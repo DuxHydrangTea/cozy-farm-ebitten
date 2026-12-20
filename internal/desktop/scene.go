@@ -184,7 +184,9 @@ func (g *Game) backdrop(area int) *ebiten.Image {
 				g.terrainPath(s, p.X-16, p.Y+28, 32, 202)
 			}
 		}
-		undisturbedField(s, g.highContrast)
+		if g.highContrast || !grassReady || !g.fieldArt.DrawFallow(s) {
+			undisturbedField(s, g.highContrast)
+		}
 		for r := world.FieldNorth; r <= world.FieldSouth; r++ {
 			for c := world.FieldWest; c <= world.FieldEast; c++ {
 				if !world.RailCell(c, r) {

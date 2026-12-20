@@ -113,6 +113,30 @@ func (a *Art) Close() {
 	*a = Art{}
 }
 
+// DrawFallow stamps the static backdrop only. It must not invalidate the
+// separate cultivated layer or make the unused field look ready to harvest.
+func (a *Art) DrawFallow(dst *ebiten.Image) bool {
+	if !a.Available() || dst == nil {
+		return false
+	}
+	b := fallowBeds()
+	for id, kind := range b {
+		if kind == 0 {
+			continue
+		}
+		mask := b.Mask(id, 1)
+		x, y := world.FieldLeft+id%world.FieldCols, world.FieldTop+id/world.FieldCols
+		var op ebiten.DrawImageOptions
+		op.GeoM.Translate(float64(x*16), float64(y*16))
+		op.ColorScale.ScaleAlpha(0.58)
+		dst.DrawImage(a.cells[0][mask], &op)
+		if detail := a.stamp(0, id, mask); detail != nil && id%3 != 0 {
+			dst.DrawImage(detail, &op)
+		}
+	}
+	return true
+}
+
 // Layer rebuilds only for actual allocation, plant/harvest, or transplants.
 // Weather, clock, growth, hover, renders and gradual fertilizer do not invalidate it.
 func (a *Art) Layer(l Layout) *ebiten.Image {

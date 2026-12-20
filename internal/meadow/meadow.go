@@ -41,7 +41,7 @@ func stampAt(x, y, area int) (int, bool) {
 	h := func(a, b int) int { return int(hash(a, b, area*7+1) % 23) }
 	nx, ny := x/6, y/6
 	pop := ((6-fx)*(6-fy)*h(nx, ny) + fx*(6-fy)*h(nx+1, ny) + (6-fx)*fy*h(nx, ny+1) + fx*fy*h(nx+1, ny+1)) / 36
-	density := 5 + pop
+	density := 6 + pop*3/2
 	// Outlying open lawn is a little richer than the more heavily walked Town grass.
 	if area == 1 {
 		density = density * 3 / 4

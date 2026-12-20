@@ -132,6 +132,12 @@ func hash(c, r int) uint32 {
 	return n ^ (n >> 16)
 }
 
+// Keep adjacent dirt tiles from repeating the same footprint-like marks.
+func roadMark(x, y int) bool {
+	v := hash(x, y)
+	return v%100 < 19 && hash(x-1, y)%100 >= 19 && hash(x, y-1)%100 >= 19
+}
+
 // Roads are a transparent cached backdrop separate from the lawn, so grass
 // beneath an authored shoulder still receives the existing cloud shading.
 func (a *Art) Roads(area world.Area, season int) *image.NRGBA {
@@ -153,7 +159,7 @@ func (a *Art) Roads(area world.Area, season int) *image.NRGBA {
 			}
 			if g.center(x, y) {
 				v := hash(x, y)
-				if a.accents != nil && v%100 < 16 {
+				if a.accents != nil && roadMark(x, y) {
 					draw.Draw(out, target, a.accents, image.Pt(int((v>>10)%3)*Tile, 0), draw.Src)
 				} else {
 					draw.Draw(out, target, sheet, image.Pt(Tile, 6*Tile), draw.Src)

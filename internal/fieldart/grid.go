@@ -32,6 +32,25 @@ func Snapshot(s *farm.State) (l Layout) {
 
 type Beds [world.FieldCount]uint8
 
+// Leave strips of living grass between broad swathes of unworked soil.
+// The stepped margins follow the native tile grid and stay fixed across seasons.
+func fallowBeds() (b Beds) {
+	// Centers and radii in field-local tiles. Overlapping patches share edges.
+	for _, patch := range [...][4]int{
+		{5, 3, 5, 3}, {10, 5, 4, 2}, {20, 3, 6, 2}, {31, 4, 4, 3},
+		{4, 12, 4, 2}, {13, 11, 6, 3}, {24, 10, 4, 2}, {30, 12, 5, 2},
+	} {
+		cx, cy, rx, ry := patch[0], patch[1], patch[2], patch[3]
+		for id := range b {
+			dx, dy := id%world.FieldCols-cx, id/world.FieldCols-cy
+			if dx*dx*ry*ry+dy*dy*rx*rx < rx*rx*ry*ry {
+				b[id] = 1
+			}
+		}
+	}
+	return
+}
+
 func (l Layout) Beds() (b Beds) {
 	for i, id := range l.IDs {
 		if id == 0 || int(id) > len(b) {
