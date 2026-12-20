@@ -8,11 +8,19 @@ A **parallel** Windows port of Cozy Hollow Farm to Go and Ebitengine. This is a 
 - Muốn chơi và lưu riêng: chạy **play-vi.cmd** hoặc `./cozy_farm.exe --play --lang vi` từ PowerShell. Tiến độ riêng được lưu trong `%APPDATA%\CozyFarmGolang\go-progress-v1.json`, không phải file của bản Odin. F5 lưu, F9 hỏi trước khi tải lại.
 - Di chuyển bằng WASD hoặc phím mũi tên; Shift để chạy. Chọn **2** (hạt lúa mì), đến sát ô đất trống và bấm **E** để gieo. Khi cây chín, chọn **1** (tay không), bấm **E** để thu. Đến nhà sau hoàng hôn để ngủ và chuyển ngày. Đi qua cổng phía đông để đến thị trấn.
 - F1 xem phím điều khiển, Z đổi góc nhìn, Esc tạm dừng. Tay cầm hỗ trợ bố cục chuẩn: cần trái di chuyển, A tương tác, LB/RB đổi ô.
-- Đồ họa hiện được vẽ trong Go; không kèm bộ PNG thương mại. Bản Odin, asset, cấu hình và bản lưu cũ không bị di chuyển hay thay thế.
+- Bản Go nạp hoạt ảnh người chơi và bảy NPC từ thư mục assets cạnh cozy_farm.exe. Khi thiếu bộ hình, game tự vẽ nhân vật thay thế. PNG thương mại chỉ ở máy có quyền sử dụng, không kèm trong Git. Game không tìm hoặc sửa asset, cấu hình hay tiến độ của bản Odin.
 
 ## Thị trấn và chế biến
 
-Qua cổng trại, đứng cạnh một quầy rồi nhấn **E**: mua hạt hoặc vật nuôi, xem khế đất, bán nông sản hay dùng quầy công thức. Ở nông trại, đến Xưởng để chế biến. Màn quầy hiện số lượng, chi phí và trạng thái thiếu tiền/hàng/chỗ; giao dịch chỉ thực hiện khi xác nhận. Mira và Theo đi theo lịch ngày/đêm, có vị trí riêng trong ngày hội. Gặp họ để xem thông tin hiện tại. Một số mục nâng cao của Odin vẫn chưa được chuyển.
+Qua cổng trại, đứng cạnh một quầy rồi nhấn **E**: mua hạt hoặc vật nuôi, xem khế đất, bán nông sản hay dùng quầy công thức. Ở nông trại, đến Xưởng để chế biến. Màn quầy hiện số lượng, chi phí và trạng thái thiếu tiền/hàng/chỗ; giao dịch chỉ thực hiện khi xác nhận. Mira và Theo đi theo lịch ngày/đêm, có vị trí riêng trong ngày hội. Gặp họ để xem hai việc có thể nhận; sau khi nhận, mang đúng hàng tới gặp lại trước khi hết hạn để nhận thưởng. Một số mục nâng cao của Odin vẫn chưa được chuyển.
+
+## Rương và chuồng
+
+Đứng gần rương cạnh nhà rồi bấm **B** để chuyển hàng giữa túi và rương; kiểm tra số lượng trước khi xác nhận. Đến cạnh chuồng và bấm **Y** để xem sản phẩm đang chờ, số có thể thu và số sẽ còn lại. Không thu được sản phẩm nào nếu túi thiếu chỗ cho cả sản phẩm lẫn phần thưởng kèm theo.
+
+## Local graphics
+
+Normal launch uses only the assets directory next to the Go executable (or an explicit directory passed via `--assets`). Source users can run `go run ./cmd/cozyfarm --assets ./assets`; a plain `go run` normally sees an executable in Go's temporary directory, so uses the procedural fallback. `cozy_farm.exe --check-local-art` verifies the six-layer player and seven NPC sheets in one unsaved, offscreen Windows render. It writes no image. Regression screenshots use only geometric graphics or generated synthetic markers, never the commercial PNGs.
 
 ## Build and verify
 

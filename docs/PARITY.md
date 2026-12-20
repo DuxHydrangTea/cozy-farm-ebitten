@@ -1,0 +1,21 @@
+# Coverage ledger
+
+The table follows the Odin runtime's main panel enum and groups only panels with the same status. It describes the **checked-out Go milestone**, not an estimate of the percentage of source lines translated. Additional windows and modal behavior can be nested inside a panel.
+
+| Original panel(s) | Go behavior | Important remaining differences |
+| --- | --- | --- |
+| None (world) | Playable farm/town movement, rolling day, gates, plots, pens, growth, rain/road speeds, camera and target resolution | Procedural environment fallback; full environment, effects, audio and settings parity not certified. |
+| Seeds, Animals, Tools, Market, Recipes | Visit each counter in Town. Select, inspect and complete a source-based offer subject to stock, funds, capacity and on-site confirmation. | Advanced market outlook, buyback/receipt history, special policy and route-planner interactions are not all present. |
+| Processor | On-site farm Workshop, single-recipe and supported alternative production. | Paired-quantity Workshop requires an actual separate UI, not only recipe tests. |
+| NPC | Mira/Theo schedules, two actionable neighbor slots each, reward, inclusive expiry, renewal and private save/reload. | Full neighbor stories/favors and all Daybook/UI context not yet equivalent. |
+| Sleep_Check, Pause | Pause and confirm, separate sleep at reachable bed after dusk. | Compare exact preferences/recovery/panel return and persistence shortcuts individually. |
+| Chest, Animal_Care | On-site transfer with exact stock/room, action review, filtering; pen partial-fit and single-use collection across five species. | Full mixed-stack transfer, rehome, batch care and shortcut behavior require feature-by-feature verification. |
+| Inventory, Bag_Search | Hotbar and item quantities serve core loop. | The full Satchel and searchable item panel are not yet replacements. |
+| Map, Calendar, Farm_Chores, Land_Plan, Field_Draft, Field_Prep, Town_Errand | Basic world overview and collision-aware travel. | The overview is not a routable map, timetable, checklist, or a substitute for those read-only/planning systems. |
+| Ledger, Ledger_Summary, Orders, Market_Outlook | Basic turnover and normal exchanges. | Journal history, Courier flow, forecasts, shop details and order planning need dedicated UI + parity checks. |
+| Save_Health, Options, Controls, Farm_Profile | Protected standalone Go storage and import, CLI diagnostics, basic keyboard/controller support. | No full settings, binding/profile management or recovery screens yet. |
+| Compost, Pantry | Some inputs and outputs already exist in the farm/trade model. | Model data alone does not mean their panels or input paths are playable. |
+| Guide_VI, Practice, Festival, Town_Bench, Town_Corners | Bilingual help and festival-aware positioning; no claim these older panels are ported. | Audit in-game guide, practice scenarios, festival interactions, bench and lore individually. |
+| Photo Studio and nested screens outside enum | Not certified. | Camera framing, filters, snapshots and Photo receipt need a distinct port and tests. |
+
+**Regression evidence:** [QA instructions](../qa/README.md), [migration baseline](MIGRATION.md). Keep current status separate from plans and future acceptance.

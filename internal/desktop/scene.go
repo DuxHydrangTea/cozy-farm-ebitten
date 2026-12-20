@@ -336,30 +336,35 @@ func (g *Game) render(s *ebiten.Image) {
 		bob = 1
 	}
 	draw(-7, -1, 14, 3, moss)
-	draw(-5, -7+bob, 4, 7-bob, ink)
-	draw(1, -7, 4, 7-bob, ink)
-	draw(-6, -14+bob, 12, 9, deep)
-	draw(-5, -13+bob, 10, 6, leaf)
-	draw(-3, -10+bob, 6, 5, water)
-	draw(-4, -20+bob, 8, 7, track)
-	draw(-5, -21+bob, 10, 4, wood)
-	if g.state.Facing != 1 {
-		draw(-3, -17+bob, 1, 1, ink)
-		draw(2, -17+bob, 1, 1, ink)
+	g.playerArtDrawn = g.sprites.DrawPlayer(s, x, y, z, g.state.Facing, g.state.Walking, float64(g.ticks)/60)
+	if !g.playerArtDrawn {
+		draw(-5, -7+bob, 4, 7-bob, ink)
+		draw(1, -7, 4, 7-bob, ink)
+		draw(-6, -14+bob, 12, 9, deep)
+		draw(-5, -13+bob, 10, 6, leaf)
+		draw(-3, -10+bob, 6, 5, water)
+		draw(-4, -20+bob, 8, 7, track)
+		draw(-5, -21+bob, 10, 4, wood)
+		if g.state.Facing != 1 {
+			draw(-3, -17+bob, 1, 1, ink)
+			draw(2, -17+bob, 1, 1, ink)
+		}
+		draw(-8, -22+bob, 16, 3, wood)
+		draw(-5, -26+bob, 10, 4, gold)
+		draw(-4, -25+bob, 8, 2, maize)
 	}
-	draw(-8, -22+bob, 16, 3, wood)
-	draw(-5, -26+bob, 10, 4, gold)
-	draw(-4, -25+bob, 8, 2, maize)
 	if g.state.Clock >= 480 {
 		fill(s, 0, 0, float64(g.w), float64(g.h), rgb{30, 40, 65, 77})
 	}
 	g.hud(s)
 	switch g.menu {
 	case playing:
+	case chest, care:
+		g.drawActivity(s)
 	case merchant:
 		g.drawShop(s)
 	case neighbor:
-		g.drawNeighbor(s)
+		g.questDraw(s)
 	default:
 		g.modal(s)
 	}

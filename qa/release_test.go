@@ -180,16 +180,26 @@ func TestReleaseBinary(t *testing.T) {
 		t.Fatalf("only %d differing pixels between EN and VI", different)
 	}
 	t.Logf("EN/VI distinct pixels=%d", different)
-	if os.Getenv("COZY_GO_QA_TOWN") == "1" {
+	if os.Getenv("COZY_GO_QA_ART") == "1" {
+		runSyntheticArt(t, scratch, frames["en"], run)
+	}
+	town, care := os.Getenv("COZY_GO_QA_TOWN") == "1", os.Getenv("COZY_GO_QA_CARE") == "1"
+	if town || care {
 		run(false, "unknown smoke scene", "--smoke", "--smoke-scene", "nowhere")
 		run(false, "provide both", "--smoke", "--width", "1280")
 		run(false, "require --smoke", "--demo", "--smoke-scene", "seeds")
-		for _, q := range []struct {
+		type sizeCase struct {
 			scene, w, h string
 			wantW       int
-		}{
-			{"seeds", "960", "600", 960}, {"market", "1280", "720", 1067}, {"mira", "840", "600", 840},
-		} {
+		}
+		var samples []sizeCase
+		if town {
+			samples = append(samples, sizeCase{"seeds", "960", "600", 960}, sizeCase{"market", "1280", "720", 1067}, sizeCase{"mira", "840", "600", 840})
+		}
+		if care {
+			samples = append(samples, sizeCase{"chest", "840", "600", 840}, sizeCase{"pen", "1280", "720", 1067}, sizeCase{"quest", "960", "600", 960})
+		}
+		for _, q := range samples {
 			var first image.Image
 			for _, lang := range []string{"en", "vi"} {
 				p := filepath.Join(scratch, q.scene+"-"+lang+".png")

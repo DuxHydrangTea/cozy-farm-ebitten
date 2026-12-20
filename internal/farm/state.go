@@ -2,6 +2,7 @@
 package farm
 
 import (
+	"cozyfarm.local/golang/internal/quests"
 	"cozyfarm.local/golang/internal/world"
 	"math"
 )
@@ -77,6 +78,7 @@ type Animal struct {
 	Feed, Progress float64
 }
 type State struct {
+	Quests                  quests.Book
 	MarketSupplyDay         int
 	Day, Level, Coins, Slot int
 	Clock                   float64
@@ -113,7 +115,11 @@ func ItemName(i int) string {
 	}
 	return itemNames[i]
 }
-func New() State { g := State{Day: 1, Coins: 24, Player: FarmStart}; g.Inv[WheatSeed] = 6; return g }
+func New() State {
+	g := State{Day: 1, Coins: 24, Player: FarmStart}
+	g.Inv[WheatSeed] = 6
+	return g
+}
 func (g *State) SelectedItem() int {
 	if g.Slot <= 0 || g.Slot >= 9 {
 		return Hands
@@ -156,6 +162,7 @@ func (g *State) Step(dt float64) {
 	if !(dt > 0 && dt < 1e8) {
 		return
 	}
+	g.Quests.Refresh(g.Day, g.Level)
 	light := min(dt, max(0, Dusk-g.Clock))
 	if light > 0 {
 		for i := 0; i < PlotCapacity(g.Level); i++ {
@@ -191,6 +198,7 @@ func (g *State) Sleep() bool {
 		return false
 	}
 	g.Day++
+	g.Quests.Refresh(g.Day, g.Level)
 	g.Clock = 0
 	return true
 }

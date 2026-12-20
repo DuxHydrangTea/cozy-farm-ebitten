@@ -34,7 +34,9 @@ func run(args []string, out, errOut io.Writer) error {
 	play := f.Bool("play", false, "play/resume using only the separate Go profile")
 	lang := f.String("lang", "en", "display language: en or vi")
 	smoke := f.Bool("smoke", false, "render a short deterministic native Demo and exit")
-	scene := f.String("smoke-scene", "", "native smoke fixture: farm, seeds, market or mira")
+	localArt := f.Bool("check-local-art", false, "verify all local actor sheets in one unsaved offscreen native frame; writes no image")
+	assets := f.String("assets", "", "optional local art root; interactive launch defaults to assets next to the Go executable")
+	scene := f.String("smoke-scene", "", "native synthetic scene: farm, seeds, market, mira, chest, pen or quest")
 	width := f.Int("width", 0, "smoke-only window width, 840..1920; pass with --height")
 	height := f.Int("height", 0, "smoke-only window height, 480..1080; pass with --width")
 	capture := f.String("capture", "", "optional new PNG under the system temp directory (requires --smoke)")
@@ -57,7 +59,7 @@ func run(args []string, out, errOut io.Writer) error {
 		return errors.New("unexpected positional argument; use --help")
 	}
 	modes := 0
-	for _, active := range []bool{*demo, *play, *smoke, *check != "", *importFile != "", *self, *version} {
+	for _, active := range []bool{*demo, *play, *smoke, *localArt, *check != "", *importFile != "", *self, *version} {
 		if active {
 			modes++
 		}
@@ -75,7 +77,7 @@ func run(args []string, out, errOut io.Writer) error {
 		if !*smoke {
 			return errors.New("smoke scene and size require --smoke")
 		}
-		if *scene != "" && *scene != "farm" && *scene != "seeds" && *scene != "market" && *scene != "mira" {
+		if *scene != "" && *scene != "farm" && *scene != "seeds" && *scene != "market" && *scene != "mira" && *scene != "chest" && *scene != "pen" && *scene != "quest" {
 			return errors.New("unknown smoke scene")
 		}
 		if (*width != 0 || *height != 0) && (*width < 840 || *width > 1920 || *height < 480 || *height > 1080) {
@@ -91,6 +93,23 @@ func run(args []string, out, errOut io.Writer) error {
 			return err
 		}
 		*capture = clean
+	}
+	if *assets != "" && (*version || *self || *check != "" || *importFile != "") {
+		return errors.New("--assets is valid only for a graphical run")
+	}
+	if *localArt {
+		if *assets != "" {
+			return errors.New("--check-local-art checks only assets next to this Go executable")
+		}
+		dir, e := artDirectory("", false)
+		if e != nil {
+			return e
+		}
+		e = desktop.Run(desktop.Options{Demo: true, Smoke: true, RequireLocalArt: true, Assets: dir, Vietnamese: *lang == "vi"})
+		if e == nil {
+			fmt.Fprintln(out, "PASS: verified 6 player layers and 7 NPC sheets from local Go assets; rendered player in a native offscreen Demo frame; no capture or save.")
+		}
+		return e
 	}
 	if *version {
 		fmt.Fprintf(out, "%s | Go / Ebitengine | Odin gameplay reference R25 | build %s\n", title, buildRevision)
@@ -126,7 +145,11 @@ func run(args []string, out, errOut io.Writer) error {
 		fmt.Fprintf(out, "Imported day %d into the new Go profile: %s\nOriginal save was read only.\n", st.Day, store.Path())
 		return nil
 	}
-	opts := desktop.Options{Demo: !*play, Smoke: *smoke, Vietnamese: *lang == "vi", CapturePath: *capture, SmokeScene: *scene, Width: *width, Height: *height}
+	artRoot, err := artDirectory(*assets, *smoke)
+	if err != nil {
+		return err
+	}
+	opts := desktop.Options{Assets: artRoot, Demo: !*play, Smoke: *smoke, Vietnamese: *lang == "vi", CapturePath: *capture, SmokeScene: *scene, Width: *width, Height: *height}
 	if *play {
 		store, err := save.OpenStore(*root)
 		if err != nil {
@@ -199,4 +222,40 @@ func captureTarget(path string) (string, error) {
 		return "", errors.New("capture destination already exists or is inaccessible")
 	}
 	return dst, nil
+}
+
+func artDirectory(requested string, smoke bool) (string, error) {
+	if requested != "" {
+		dir, err := filepath.Abs(requested)
+		if err != nil {
+			return "", err
+		}
+		if !smoke {
+			return filepath.Clean(dir), nil
+		}
+		// Smoke captures are QA artifacts. Real commercial art must never be sampled by default.
+		// Explicit test atlases are accepted only beneath a newly chosen TEMP subtree.
+		dir, err = filepath.EvalSymlinks(dir)
+		if err != nil {
+			return "", err
+		}
+		temp, err := filepath.EvalSymlinks(os.TempDir())
+		if err != nil {
+			return "", err
+		}
+		rel, err := filepath.Rel(temp, dir)
+		if err != nil || filepath.IsAbs(rel) || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+			return "", errors.New("smoke assets must be an explicit synthetic subtree of TEMP")
+		}
+		return dir, nil
+	}
+	if smoke {
+		return "", nil
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	// Only this Go installation's own assets folder. Do not discover the original project.
+	return filepath.Join(filepath.Dir(exe), "assets"), nil
 }

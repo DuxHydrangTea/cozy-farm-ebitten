@@ -3,6 +3,7 @@ package desktop
 import (
 	"cozyfarm.local/golang/internal/farm"
 	"cozyfarm.local/golang/internal/town"
+	"cozyfarm.local/golang/internal/world"
 	"fmt"
 	"github.com/hajimehoshi/ebiten/v2"
 )
@@ -44,6 +45,12 @@ func (g *Game) actionPrompt() string {
 	if g.activePad {
 		key = "A"
 	}
+	if t.Kind != "bed" && world.ChestNear(world.Area(g.state.Area), g.state.Player) {
+		if g.activePad {
+			return g.tr("LB + B   Farmhouse chest", "LB + B   Rương cạnh nhà")
+		}
+		return g.tr("B   Open farmhouse chest", "B   Mở rương cạnh nhà")
+	}
 	switch t.Kind {
 	case "bed":
 		if g.state.Clock >= 480 {
@@ -70,7 +77,7 @@ func (g *Game) actionPrompt() string {
 		}
 		return key + g.tr("   Return to the farm", "   Trở về nông trại")
 	case "pen":
-		return key + g.tr("   Tend this enclosure", "   Chăm chuồng này")
+		return key + g.tr("   Tend enclosure   •   Y: animal care", "   Chăm chuồng   •   Y: xem vật nuôi")
 	case "processor":
 		return key + g.tr("   Open the workshop", "   Mở xưởng chế biến")
 	case "stall":
@@ -125,6 +132,18 @@ func (g *Game) hud(s *ebiten.Image) {
 	}
 	g.label(s, x, h-80, g.item(selected)+count, 12, mint)
 	g.label(s, w-132, h-81, g.tr("F1  Field guide", "F1  Hướng dẫn"), 12, cream)
+	if h := g.activityChip(); h != 0 {
+		b := g.chipRect()
+		fill(s, float64(b.x), float64(b.y), float64(b.w), float64(b.h), trackDark)
+		lbl := g.tr("B: chest", "B: rương")
+		if h == 81 && g.activePad {
+			lbl = g.tr("LB+B: chest", "LB+B: rương")
+		}
+		if h == 82 {
+			lbl = g.tr("Y: animal care", "Y: vật nuôi")
+		}
+		g.fitLabel(s, float64(b.x+6), float64(b.y+4), float64(b.w-12), lbl, 13, deep)
+	}
 	for n, b := range slots(g.w, g.h) {
 		x, y := float64(b.x), float64(b.y)
 		selected := g.state.Slot == n
@@ -199,6 +218,9 @@ func (g *Game) modal(s *ebiten.Image) {
 		a = g.tr("Back to farm", "Trở lại")
 		b = g.tr("Close", "Đóng")
 		lines = []string{g.tr("WASD / arrows: walk. Shift: sprint. Alt: slow walk.", "WASD / mũi tên: đi. Shift: chạy. Alt: đi chậm."), g.tr("1–9 or wheel: select. E / click: act when nearby.", "1–9 / con lăn: chọn. E / nhấp: tương tác khi ở gần."), g.tr("Gamepad: stick / D-pad, A to act, LB / RB to select.", "Tay cầm: cần / D-pad để đi, A thao tác, LB / RB chọn."), g.tr("Z: wide view. F2: language. F5 / F9: Go save / load.", "Z: toàn cảnh. F2: ngôn ngữ. F5 / F9: lưu / tải Go.")}
+	}
+	if g.menu == help {
+		lines = append(lines, g.tr("B / LB+B: chest by house.  Y: animal care at pen.", "B / LB+B: rương cạnh nhà.  Y: vật nuôi tại chuồng."))
 	}
 	g.label(s, x+38, 177, g.tr("COZY HOLLOW   /   FIELD NOTES", "COZY HOLLOW   /   NHẬT KÝ"), 11, wood)
 	g.label(s, x+38, 198, ttl, 23, deep)

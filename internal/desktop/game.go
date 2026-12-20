@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"cozyfarm.local/golang/internal/actors"
 	"cozyfarm.local/golang/internal/farm"
 	"cozyfarm.local/golang/internal/world"
 	"github.com/hajimehoshi/ebiten/v2"
@@ -24,6 +25,8 @@ type Options struct {
 	Save                    func(farm.State) error
 	Load                    func() (farm.State, error)
 	CapturePath             string
+	RequireLocalArt         bool
+	Assets                  string
 	SmokeScene              string
 	Width, Height           int
 }
@@ -37,10 +40,16 @@ const (
 	restore
 	merchant
 	neighbor
+	chest
+	care
 )
 
 type Game struct {
 	opt                     Options
+	questsView              questView
+	activities              activityView
+	sprites                 *actors.Sprites
+	playerArtDrawn          bool
 	market                  shopView
 	neighborIndex           int
 	lastNPC                 [2]world.Vec
@@ -48,6 +57,7 @@ type Game struct {
 	pressedButton           int
 	state                   farm.State
 	camera                  world.Camera
+	surfaceW, surfaceH      int
 	w, h, ticks             int
 	menu                    panel
 	safeChoice              bool
@@ -87,6 +97,16 @@ func Run(o Options) error {
 		return e
 	}
 	g := &Game{opt: o, state: s, w: 960, h: 600, vi: o.Vietnamese, font: face, bgArea: -1, requireNeutral: true}
+	if o.RequireLocalArt && (!o.Smoke || o.CapturePath != "" || o.Assets == "") {
+		return fmt.Errorf("local art check needs private art, smoke and no capture")
+	}
+	var report actors.Report
+	g.sprites, report = actors.Load(o.Assets)
+	if o.RequireLocalArt && (report.PlayerLayers != 6 || report.NPCs != 7) {
+		g.sprites.Close()
+		return fmt.Errorf("expected six player layers and seven NPCs; loaded %d and %d", report.PlayerLayers, report.NPCs)
+	}
+	defer g.sprites.Close()
 	if o.Smoke {
 		if e := g.setupSmoke(o.SmokeScene); e != nil {
 			return e
@@ -118,11 +138,14 @@ func (g *Game) Layout(w, h int) (int, int) {
 			lw = 1440
 		}
 	}
-	if lw != g.w {
+	if lw != g.w || (g.surfaceW > 0 && (g.surfaceW != w || g.surfaceH != h)) {
 		g.requireNeutral = true
 		g.pressedButton = 0
 		g.market.painted = false
+		g.activityClear()
+		g.questClear()
 	}
+	g.surfaceW, g.surfaceH = w, h
 	g.w, g.h = lw, 600
 	return lw, 600
 }
@@ -184,6 +207,7 @@ func (g *Game) action(kind string, index int, point bool, bulk bool) {
 
 type input struct {
 	mx, my                                                                       int
+	openChest, openCare, collect, filter, sourceToggle                           bool
 	up, down, batchEdge, release                                                 bool
 	click, mouseHold, ok, back, nav, confirm, interact, padHeld, bulk, run, slow bool
 	dx, dy                                                                       float64
@@ -197,6 +221,11 @@ func (g *Game) poll() input {
 	i.click = inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft)
 	i.mouseHold = ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft)
 	i.release = inpututil.IsMouseButtonJustReleased(ebiten.MouseButtonLeft)
+	i.openChest = just(ebiten.KeyB)
+	i.openCare = just(ebiten.KeyY)
+	i.collect = just(ebiten.KeyG)
+	i.filter = just(ebiten.KeyF)
+	i.sourceToggle = just(ebiten.KeyV)
 	i.up = just(ebiten.KeyArrowUp) || just(ebiten.KeyW)
 	i.down = just(ebiten.KeyArrowDown) || just(ebiten.KeyS)
 	i.batchEdge = just(ebiten.KeyX) || just(ebiten.KeyShift)
@@ -263,6 +292,14 @@ func (g *Game) poll() input {
 		i.up = i.up || p(ebiten.StandardGamepadButtonLeftTop)
 		i.down = i.down || p(ebiten.StandardGamepadButtonLeftBottom)
 		i.batchEdge = i.batchEdge || p(ebiten.StandardGamepadButtonRightTop)
+		i.openChest = i.openChest || (h(ebiten.StandardGamepadButtonFrontTopLeft) && b)
+		i.openCare = i.openCare || p(ebiten.StandardGamepadButtonRightTop)
+		i.collect = i.collect || p(ebiten.StandardGamepadButtonRightStick)
+		i.filter = i.filter || p(ebiten.StandardGamepadButtonRightLeft)
+		i.sourceToggle = i.sourceToggle || p(ebiten.StandardGamepadButtonCenterLeft)
+		if i.openChest && g.menu == playing {
+			b = false
+		}
 		i.ok = i.ok || a
 		i.interact = i.interact || a
 		i.back = i.back || b
@@ -297,6 +334,8 @@ func (g *Game) Update() error {
 		g.requireNeutral = true
 		g.pressedButton = 0
 		g.market.painted = false
+		g.activityClear()
+		g.questClear()
 		return nil
 	}
 	i := g.poll()
@@ -314,16 +353,27 @@ func (g *Game) step(i input) error {
 	}
 	if i.lang {
 		g.vi = !g.vi
+		g.pressedButton = 0
+		g.activityClear()
+		g.questClear()
 		return nil
+	}
+	// An unsupported save/load chord inside a modal never confirms another action.
+	if g.menu != playing && (i.save || i.load) {
+		g.pressedButton = 0
+		g.market.painted = false
+		g.activityClear()
+		g.questClear()
+		return nil
+	}
+	if g.menu == chest || g.menu == care {
+		return g.activityInput(i)
 	}
 	if g.menu == merchant {
 		return g.shopInput(i)
 	}
 	if g.menu == neighbor {
-		if i.back || i.pause || i.ok || i.interact || g.closeNeighborClick(i) {
-			g.enter(playing)
-		}
-		return nil
+		return g.questInput(i)
 	}
 	if g.menu != playing {
 		if i.back || i.pause {
@@ -401,6 +451,23 @@ func (g *Game) step(i input) error {
 		}
 		return nil
 	}
+	if i.click || (i.release && g.pressedButton >= 81) {
+		h := g.activityChip()
+		r := g.chipRect()
+		if !r.contains(i.mx, i.my) {
+			h = 0
+		}
+		if h != 0 || g.pressedButton >= 81 {
+			if g.clickButton(i, h) {
+				g.openActivity(h == 81)
+			}
+			return nil
+		}
+	}
+	if i.openChest || i.openCare {
+		g.openActivity(i.openChest)
+		return nil
+	}
 	if i.z {
 		g.overview = !g.overview
 		g.camera = g.fit(true, g.state.Player.X, g.state.Player.Y)
@@ -459,6 +526,10 @@ func (g *Game) Draw(screen *ebiten.Image) {
 	if g.opt.Smoke {
 		screen.DrawImage(dst, nil)
 		if g.ticks >= 2 && !g.captureDone && g.err == nil {
+			if g.opt.RequireLocalArt && !g.playerArtDrawn {
+				g.err = fmt.Errorf("local player sprite did not draw")
+				return
+			}
 			if g.opt.CapturePath != "" {
 				b := dst.Bounds()
 				im := image.NewRGBA(b)

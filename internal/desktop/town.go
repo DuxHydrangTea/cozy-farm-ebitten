@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"cozyfarm.local/golang/internal/actors"
 	"cozyfarm.local/golang/internal/farm"
 	"cozyfarm.local/golang/internal/town"
 	"cozyfarm.local/golang/internal/trade"
@@ -60,14 +61,6 @@ func (g *Game) clickButton(i input, hit int) bool {
 	}
 	return false
 }
-func (g *Game) closeNeighborClick(i input) bool {
-	a, _ := modalButtons(g.w)
-	hit := 0
-	if a.contains(i.mx, i.my) {
-		hit = 1
-	}
-	return g.clickButton(i, hit)
-}
 func (g *Game) openTown(kind string, index int) {
 	if kind == "npc" {
 		if index < 0 || index > 1 {
@@ -75,6 +68,7 @@ func (g *Game) openTown(kind string, index int) {
 		}
 		g.neighborIndex = index
 		g.enter(neighbor)
+		g.openQuest(index)
 		return
 	}
 	if kind == "processor" {
@@ -98,16 +92,34 @@ func (g *Game) setupSmoke(scene string) error {
 			g.state.Inv[farm.Wheat] = 4
 		}
 		g.state.Player = world.Stalls[n]
-	case "mira":
+	case "chest":
+		g.state.Player = world.ChestPos
+		return g.step(input{slot: -1, openChest: true})
+	case "pen":
+		g.state.Player = world.PenPos(1)
+		g.state.Inv[farm.Egg] = farm.InventoryLimit - 1
+		g.state.Animals[0] = farm.Animal{Kind: 1, Progress: 1}
+		g.state.Animals[1] = farm.Animal{Kind: 1, Progress: 1}
+		return g.step(input{slot: -1, openCare: true})
+	case "mira", "quest":
 		g.state.Area = farm.Town
 		g.state.Clock = 140
 		p := town.Positions(g.state.Day, g.state.Clock)[0]
 		g.state.Player = world.Vec{X: p.X, Y: p.Y + 20}
+		if scene == "quest" {
+			g.state.Quests.Refresh(g.state.Day, g.state.Level)
+			q := g.state.Quests[0][0]
+			g.state.Inv[q.Item] = q.Qty
+			if !g.state.Quests.Accept(0, 0, g.state.Day) {
+				return fmt.Errorf("synthetic quest fixture failed")
+			}
+		}
 	default:
 		return fmt.Errorf("unknown smoke scene %q", scene)
 	}
 	t := g.nearTarget()
-	if scene == "mira" && t.Kind != "npc" || scene != "mira" && t.Kind != "stall" {
+	npcScene := scene == "mira" || scene == "quest"
+	if npcScene && t.Kind != "npc" || !npcScene && t.Kind != "stall" {
 		return fmt.Errorf("synthetic fixture %s found target %s", scene, t.Kind)
 	}
 	return g.step(input{slot: -1, interact: true})
@@ -378,6 +390,20 @@ func (g *Game) offerDetail(o trade.Offer) string {
 	return strings.NewReplacer("Lv.", "Cấp ", "Pen ", "Chuồng ", "Market ", "Giá chợ ", "Bag:", "Túi:", " g", " xu").Replace(detail)
 }
 func (g *Game) drawNPCs(s *ebiten.Image) {
+	for n, stall := range world.Stalls {
+		p := g.camera.Screen(world.Vec{X: stall.X + 68, Y: stall.Y + 45})
+		z := g.camera.Zoom
+		if p.X < -40 || p.X > float64(g.w)+40 || p.Y < 0 || p.Y > float64(g.h)+50 {
+			continue
+		}
+		fill(s, p.X-6*z, p.Y-z, 12*z, 3*z, moss)
+		if !g.sprites.DrawNPC(s, n+2, p.X, p.Y, z, "south", false, actors.MerchantColumn(g.state.Clock, n)) {
+			fill(s, p.X-4*z, p.Y-8*z, 8*z, 8*z, ink)
+			fill(s, p.X-5*z, p.Y-14*z, 10*z, 8*z, []rgb{leaf, clay, water, deep, gold}[n])
+			fill(s, p.X-4*z, p.Y-20*z, 8*z, 7*z, track)
+			fill(s, p.X-5*z, p.Y-22*z, 10*z, 3*z, wood)
+		}
+	}
 	ps := town.Positions(g.state.Day, g.state.Clock)
 	g.lastNPC = ps
 	g.lastNPCValid = true
@@ -399,30 +425,17 @@ func (g *Game) drawNPCs(s *ebiten.Image) {
 			shift = 1
 		}
 		R(-6, -1, 12, 3, moss)
-		R(-4, -6+shift, 3, 6, ink)
-		R(1, -6, 3, 6, wood)
-		R(-5, -14+shift, 10, 8, coat)
-		R(-4, -20+shift, 8, 7, track)
-		R(-5, -22+shift, 10, 4, head)
-		if pose.Facing != "north" {
-			R(-2, -16+shift, 1, 1, ink)
-			R(2, -16+shift, 1, 1, ink)
+		if !g.sprites.DrawNPC(s, n, x, y, z, pose.Facing, pose.Moving, pose.Column) {
+			R(-4, -6+shift, 3, 6, ink)
+			R(1, -6, 3, 6, wood)
+			R(-5, -14+shift, 10, 8, coat)
+			R(-4, -20+shift, 8, 7, track)
+			R(-5, -22+shift, 10, 4, head)
+			if pose.Facing != "north" {
+				R(-2, -16+shift, 1, 1, ink)
+				R(2, -16+shift, 1, 1, ink)
+			}
 		}
 		g.center(s, x, y-32*z, town.Name(n), 12, deep)
 	}
-}
-func (g *Game) drawNeighbor(s *ebiten.Image) {
-	x := float64(g.w)/2 - 242.
-	fill(s, 0, 0, float64(g.w), float64(g.h), rgb{30, 39, 30, 155})
-	fill(s, x, 160, 484, 262, cream)
-	border(s, x, 160, 484, 262, 3, deep)
-	fill(s, x+20, 178, 5, 50, gold)
-	n := g.neighborIndex
-	g.label(s, x+38, 178, g.tr("TOWN NEIGHBOR", "NGƯỜI DÂN PHỐ CHỢ"), 12, wood)
-	g.label(s, x+38, 199, town.Name(n), 26, deep)
-	g.label(s, x+30, 260, g.tr("Today's schedule", "Lịch trình hôm nay"), 14, wood)
-	g.fitLabel(s, x+30, 287, 430, town.PhaseLabel(g.state.Day, g.state.Clock, n, g.vi), 20, deep)
-	a, _ := modalButtons(g.w)
-	fill(s, float64(a.x), float64(a.y), float64(a.w), float64(a.h), deep)
-	g.center(s, float64(a.x+a.w/2), float64(a.y+8), g.tr("Back", "Trở lại"), 16, cream)
 }

@@ -1,9 +1,12 @@
 package save
 
-import "cozyfarm.local/golang/internal/farm"
+import (
+	"cozyfarm.local/golang/internal/farm"
+	"cozyfarm.local/golang/internal/quests"
+)
 
 // Farm maps the playable Go domain. Keep this snapshot as the baseline when writing
-// it back: unported Market Supply and NPC quest fields otherwise have no domain owner.
+// it back to retain compatible fields as the domain/reporting layers evolve.
 func (v Snapshot) Farm() (farm.State, error) {
 	if e := v.Validate(); e != nil {
 		return farm.State{}, e
@@ -21,6 +24,11 @@ func (v Snapshot) Farm() (farm.State, error) {
 	s.FieldCells = v.FieldCells
 	s.OrderClaimDay = v.OrderClaimDay
 	s.MarketSupplyDay = v.MarketSupplyDay
+	for n, board := range v.Quests {
+		for i, q := range board {
+			s.Quests[n][i] = quests.Record(q)
+		}
+	}
 	for i, p := range v.Plots {
 		s.Plots[i] = farm.Plot{Crop: p.Crop, Growth: p.Growth, Fertilized: p.Fertilized}
 	}
@@ -46,6 +54,11 @@ func FromFarm(s farm.State, baseline *Snapshot) (Snapshot, error) {
 	v.FieldCells = s.FieldCells
 	v.OrderClaimDay = s.OrderClaimDay
 	v.MarketSupplyDay = s.MarketSupplyDay
+	for n, board := range s.Quests {
+		for i, q := range board {
+			v.Quests[n][i] = Quest(q)
+		}
+	}
 	for i, p := range s.Plots {
 		v.Plots[i] = Plot{Crop: p.Crop, Growth: p.Growth, Fertilized: p.Fertilized}
 	}
