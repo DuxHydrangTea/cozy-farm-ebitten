@@ -62,6 +62,9 @@ func (g *Game) atlasLabels(s *ebiten.Image, r box, a world.Area) {
 		}
 	}
 	placeAt := func(p nav.Place) (world.Vec, bool) {
+		if !g.plazaKnown(p) {
+			return world.Vec{}, false
+		}
 		area, q, ok := (nav.Pin{Place: p}).Landmark(&g.state)
 		return miniPoint(r, q), ok && area == a
 	}

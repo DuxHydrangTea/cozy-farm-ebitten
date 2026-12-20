@@ -157,6 +157,12 @@ func (p *studioProof) Draw(screen *ebiten.Image) {
 	g := p.g
 	switch p.phase {
 	case 0:
+		if os.Getenv("COZY_GO_SYNTHETIC_STUDIO_PROOF") == "1280" {
+			if e := probeAmbientNative(); e != nil {
+				p.err = e
+				return
+			}
+		}
 		studioKey(g, studioKeys{open: true, shot: true})
 		g.drawStudio(p.stage)
 		if p.calls != 0 || !g.photo.painted {

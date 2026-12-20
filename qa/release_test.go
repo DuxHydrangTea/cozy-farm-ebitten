@@ -195,7 +195,8 @@ func TestReleaseBinary(t *testing.T) {
 	}
 	m7 := os.Getenv("COZY_GO_QA_MAP") == "1"
 	m8 := os.Getenv("COZY_GO_QA_STUDIO") == "1"
-	if town || care || m4 || m5 || m6 || m7 || m8 {
+	m9 := os.Getenv("COZY_GO_QA_WORLD") == "1"
+	if town || care || m4 || m5 || m6 || m7 || m8 || m9 {
 		run(false, "unknown smoke scene", "--smoke", "--smoke-scene", "nowhere")
 		run(false, "provide both", "--smoke", "--width", "1280")
 		run(false, "require --smoke", "--demo", "--smoke-scene", "seeds")
@@ -225,6 +226,9 @@ func TestReleaseBinary(t *testing.T) {
 		if m8 {
 			samples = append(samples, sizeCase{"studio", "960", "600", 960}, sizeCase{"studio-clean", "960", "600", 960}, sizeCase{"studio-weather", "960", "600", 960}, sizeCase{"studio-clear", "960", "600", 960}, sizeCase{"pantry", "840", "600", 840}, sizeCase{"compost", "960", "600", 960}, sizeCase{"compost-scraps", "960", "600", 960}, sizeCase{"errands", "1280", "720", 1067}, sizeCase{"errands-best", "1280", "720", 1067}, sizeCase{"favor", "960", "600", 960}, sizeCase{"stories", "840", "600", 840})
 		}
+		if m9 {
+			samples = append(samples, sizeCase{"market-outlook", "960", "600", 960}, sizeCase{"land-plan", "840", "600", 840}, sizeCase{"festival", "1280", "720", 1067}, sizeCase{"festival-plaza", "960", "600", 960}, sizeCase{"festival-bench", "840", "600", 840}, sizeCase{"town-corners", "960", "600", 960}, sizeCase{"practice", "960", "600", 960}, sizeCase{"practice-field", "960", "600", 960}, sizeCase{"practice-neighbor", "960", "600", 960}, sizeCase{"daybook", "960", "600", 960}, sizeCase{"daybook-summary", "960", "600", 960})
+		}
 		m8frames := map[string]image.Image{}
 		unarmedSteps := map[string]image.Image{}
 		for _, q := range samples {
@@ -243,6 +247,50 @@ func TestReleaseBinary(t *testing.T) {
 				}
 				if s := im.Bounds().Size(); s.X != q.wantW || s.Y != 600 {
 					t.Fatalf("%s/%s invalid logical viewport %v (%dx600 expected)", q.scene, lang, s, q.wantW)
+				}
+				if q.scene == "practice-field" || q.scene == "practice-neighbor" {
+					// Practice guidance sits above the playfield, never at the centre. Compare
+					// the actual instruction text, not changing scene art or ordinary HUD.
+					banner := image.Rect(213, 99, 747, 148)
+					if lang == "en" {
+						m8frames[q.scene+"/en"] = im
+					} else {
+						n := m8diff(m8frames[q.scene+"/en"], im, banner)
+						if n < 250 {
+							t.Fatalf("%s not localized in the lesson banner: %d", q.scene, n)
+						}
+					}
+					if q.scene == "practice-field" {
+						m8frames["field/"+lang] = im
+					} else if n := m8diff(m8frames["field/"+lang], im, banner); n < 300 {
+						t.Fatalf("two practical lessons show same objective: %s %d", lang, n)
+					}
+					continue
+				}
+				if q.scene == "festival-plaza" {
+					// A day-seven public square is ordinary gameplay, not the Festival ledger.
+					n := m8diff(frames[lang], im, image.Rect(80, 100, 880, 452))
+					if n < 40000 {
+						t.Fatalf("festival plaza didn't leave starting Farm; world delta %d", n)
+					}
+					if lang == "en" {
+						m8frames["plaza/en"] = im
+					} else {
+						hint := m8diff(m8frames["plaza/en"], im, image.Rect(224, 491, 706, 527))
+						if hint < 90 {
+							t.Fatalf("festival location has no localized action hint: %d", hint)
+						}
+					}
+					continue
+				}
+				if q.scene == "daybook" {
+					m8frames["book/"+lang] = im
+				}
+				if q.scene == "daybook-summary" {
+					n := m8diff(m8frames["book/"+lang], im, image.Rect(172, 154, 775, 437))
+					if n < 1800 {
+						t.Fatalf("%s daybook summary failed to change report rows: %d", lang, n)
+					}
 				}
 				if q.scene == "favor" {
 					// This is an active world-space follow, not a centered menu. Do not let the

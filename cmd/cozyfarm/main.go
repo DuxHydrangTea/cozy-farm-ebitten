@@ -33,6 +33,7 @@ func run(args []string, out, errOut io.Writer) error {
 	f := flag.NewFlagSet("cozy_farm", flag.ContinueOnError)
 	f.SetOutput(errOut)
 	demo := f.Bool("demo", false, "start a disposable farm; saving is disabled (default)")
+	practice := f.Bool("practice", false, "open the practice academy in a fresh disposable Demo; only --lang may be combined")
 	play := f.Bool("play", false, "play/resume using only the separate Go profile")
 	recovery := f.Bool("recovery", false, "open a guarded review of the separate Go profile/backup; no automatic restore or gameplay")
 	lang := f.String("lang", "en", "display language: en or vi")
@@ -41,7 +42,7 @@ func run(args []string, out, errOut io.Writer) error {
 	localTerrain := f.Bool("check-local-terrain", false, "load four seasonal local grass tiles, a path, soils and the fence, then verify map layer drawing without a capture or save")
 	localWorld := f.String("check-local-world", "", "verify private local artwork drawn in the native farm or town; no image or save")
 	assets := f.String("assets", "", "optional local art root; interactive launch defaults to assets next to the Go executable")
-	scene := f.String("smoke-scene", "", "native synthetic scene: farm, seeds, market, mira, chest, pen, quest, crops, herd, pair, courier, inventory, bag, calendar, draft, prep, pickup, prefs, contrast, health, health-review, rehome, terrain, map, chores, walk-route, choreflag, town-art, town-art-hc, pens, trees, studio, studio-clean, studio-weather, studio-clear, favor, stories, pantry, compost, compost-scraps, errands or errands-best")
+	scene := f.String("smoke-scene", "", "native synthetic scene: farm, seeds, market, mira, chest, pen, quest, crops, herd, pair, courier, inventory, bag, calendar, draft, prep, pickup, prefs, contrast, health, health-review, rehome, terrain, map, chores, walk-route, choreflag, town-art, town-art-hc, pens, trees, studio, studio-clean, studio-weather, studio-clear, favor, stories, pantry, compost, compost-scraps, errands, errands-best, market-outlook, land-plan, festival, festival-plaza, festival-bench, town-corners, weather-clear, weather-cloudy, weather-rain, weather-snow, weather-winter-clear, weather-dawn, weather-dusk, weather-night, weather-lanterns, weather-town-clear, practice, practice-field, practice-neighbor, daybook, daybook-summary")
 	width := f.Int("width", 0, "smoke-only window width, 840..1920; pass with --height")
 	height := f.Int("height", 0, "smoke-only window height, 480..1080; pass with --width")
 	capture := f.String("capture", "", "optional new PNG under the system temp directory (requires --smoke)")
@@ -64,13 +65,24 @@ func run(args []string, out, errOut io.Writer) error {
 		return errors.New("unexpected positional argument; use --help")
 	}
 	modes := 0
-	for _, active := range []bool{*demo, *play, *recovery, *smoke, *localArt, *localTerrain, *localWorld != "", *check != "", *importFile != "", *self, *version} {
+	for _, active := range []bool{*demo, *practice, *play, *recovery, *smoke, *localArt, *localTerrain, *localWorld != "", *check != "", *importFile != "", *self, *version} {
 		if active {
 			modes++
 		}
 	}
 	if modes > 1 {
 		return errors.New("choose only one launch mode")
+	}
+	if *practice {
+		var bad bool
+		f.Visit(func(v *flag.Flag) {
+			if v.Name != "practice" && v.Name != "lang" {
+				bad = true
+			}
+		})
+		if bad {
+			return errors.New("--practice accepts only --lang; it never opens a progress file")
+		}
 	}
 	if *lang != "en" && *lang != "vi" {
 		return errors.New("--lang must be en or vi")
@@ -191,7 +203,7 @@ func run(args []string, out, errOut io.Writer) error {
 	if err != nil {
 		return err
 	}
-	opts := desktop.Options{Assets: artRoot, Demo: !*play && !*recovery, Smoke: *smoke, Vietnamese: *lang == "vi", CapturePath: *capture, SmokeScene: *scene, Width: *width, Height: *height}
+	opts := desktop.Options{StartPractice: *practice, Assets: artRoot, Demo: !*play && !*recovery, Smoke: *smoke, Vietnamese: *lang == "vi", CapturePath: *capture, SmokeScene: *scene, Width: *width, Height: *height}
 	if *play || *recovery {
 		store, e := save.OpenStore(*root)
 		if e != nil {
@@ -271,7 +283,7 @@ func artDirectory(requested string, smoke bool) (string, error) {
 
 func knownSmokeScene(scene string) bool {
 	switch scene {
-	case "", "farm", "seeds", "market", "mira", "chest", "pen", "quest", "crops", "herd", "pair", "courier", "inventory", "bag", "calendar", "draft", "prep", "pickup", "prefs", "contrast", "health", "health-review", "rehome", "terrain", "map", "chores", "walk-route", "choreflag", "town-art", "town-art-hc", "pens", "trees", "studio", "studio-clean", "studio-weather", "studio-clear", "favor", "stories", "pantry", "compost", "compost-scraps", "errands", "errands-best":
+	case "", "farm", "seeds", "market", "mira", "chest", "pen", "quest", "crops", "herd", "pair", "courier", "inventory", "bag", "calendar", "draft", "prep", "pickup", "prefs", "contrast", "health", "health-review", "rehome", "terrain", "map", "chores", "walk-route", "choreflag", "town-art", "town-art-hc", "pens", "trees", "studio", "studio-clean", "studio-weather", "studio-clear", "favor", "stories", "pantry", "compost", "compost-scraps", "errands", "errands-best", "market-outlook", "land-plan", "festival", "festival-plaza", "festival-bench", "town-corners", "weather-clear", "weather-cloudy", "weather-rain", "weather-snow", "weather-winter-clear", "weather-dawn", "weather-dusk", "weather-night", "weather-lanterns", "weather-town-clear", "practice", "practice-field", "practice-neighbor", "daybook", "daybook-summary":
 		return true
 	}
 	return false

@@ -43,10 +43,14 @@ func runSyntheticArt(t *testing.T, scratch string, base image.Image, run func(bo
 			t.Fatal(e)
 		}
 	}
-	read := func(label string) image.Image {
+	read := func(label string, art bool) image.Image {
 		t.Helper()
 		p := filepath.Join(scratch, label+".png")
-		run(true, "", "--smoke", "--assets", root, "--capture", p)
+		args := []string{"--smoke", "--smoke-scene", "weather-clear", "--capture", p}
+		if art {
+			args = append(args, "--assets", root)
+		}
+		run(true, "", args...)
 		f, e := os.Open(p)
 		if e != nil {
 			t.Fatal(e)
@@ -60,7 +64,11 @@ func runSyntheticArt(t *testing.T, scratch string, base image.Image, run func(bo
 	}
 	write(0)
 	write(1)
-	incomplete := read("generated-player-missing-shirt")
+	// Ordinary Farm day one now correctly renders an amber dawn. For calibration
+	// use real, unmodified midday rendering on the same synthetic position on all
+	// three shots. Never introduce an option to disable world grading.
+	base = read("calibration-player-noon", false)
+	incomplete := read("generated-player-missing-shirt", true)
 	// Missing an essential overlay: full fallback, not a partially rendered player.
 	if incomplete.Bounds() != base.Bounds() {
 		t.Fatal("fallback size changed")
@@ -73,7 +81,7 @@ func runSyntheticArt(t *testing.T, scratch string, base image.Image, run func(bo
 		}
 	}
 	write(2)
-	complete := read("generated-player-three-layers")
+	complete := read("generated-player-three-layers", true)
 	sizes := complete.Bounds().Size()
 	counts := [3]int{}
 	for y := sizes.Y/2 - 100; y < sizes.Y/2+20; y++ {

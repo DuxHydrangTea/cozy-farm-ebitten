@@ -172,6 +172,12 @@ func (g *Game) planExit() {
 		return
 	}
 	g.planClear()
+	if v.origin == plazaPanel {
+		g.plaza.wait = true
+		g.plazaCancelPointer()
+		g.enter(plazaPanel)
+		return
+	}
 	g.enter(playing)
 }
 

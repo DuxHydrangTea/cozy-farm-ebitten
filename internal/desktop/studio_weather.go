@@ -36,53 +36,34 @@ func studioSky(day, mode int) int {
 	}
 	return 1
 }
-func photoGradient(s *ebiten.Image, w, h float64, c rgb, a, b float64, vertical bool) {
-	// Each band is a distinct alpha step of the smooth daylight falloff; no allocation.
-	const steps = 96
-	for j := 0; j < steps; j++ {
-		a0 := float64(j) / steps
-		a1 := float64(j+1) / steps
-		col := photoColor(c, a+(b-a)*(a0+a1)*.5)
-		if vertical {
-			y, ey := math.Round(a0*h), math.Round(a1*h)
-			fill(s, 0, y, w, ey-y, col)
-		} else {
-			x, ex := math.Round(a0*w), math.Round(a1*w)
-			fill(s, x, 0, ex-x, h, col)
-		}
-	}
-}
-func (g *Game) studioGrade(s *ebiten.Image) {
-	v := &g.photo
-	light := v.view.LightClock(g.state.Clock)
+func (g *Game) drawWeatherGrade(s *ebiten.Image) {
+	sky, light, phase := g.weatherNow()
 	w, h := float64(g.w), float64(g.h)
 	daylight := func() {
 		morning := 1 - studioEase(light/64)
 		twilight := studioEase((light - 405) / (farm.Dusk - 405))
 		if morning > 0 {
-			photoGradient(s, w, h, rgb{245, 194, 115, 255}, .29*morning, .03*morning, false)
+			g.gradient(s, w, h, rgb{245, 194, 115, 255}, .29*morning, .03*morning, false)
 		}
 		if twilight > 0 {
 			d := .51
 			if g.highContrast {
 				d = .32
 			}
-			photoGradient(s, w, h, rgb{51, 64, 86, 255}, (d+.06)*twilight, (d-.025)*twilight, true)
+			g.gradient(s, w, h, rgb{51, 64, 86, 255}, (d+.06)*twilight, (d-.025)*twilight, true)
 		}
 		if light > 405 && light < farm.Dusk+35 {
 			glow := twilight * (1 - studioEase((light-(farm.Dusk-22))/57))
-			photoGradient(s, w, h, rgb{226, 121, 89, 255}, .01*glow, .23*glow, false)
+			g.gradient(s, w, h, rgb{226, 121, 89, 255}, .01*glow, .23*glow, false)
 		}
 	}
 	if g.highContrast {
 		daylight()
 	}
-	sky := studioSky(g.state.Day, v.view.Sky)
 	if sky != 1 {
 		clrs := [5]rgb{{}, {}, {76, 92, 87, 255}, {72, 96, 101, 255}, {199, 213, 207, 255}}
 		alpha := [5]float64{0, 0, 18. / 255, 35. / 255, 31. / 255}
 		fill(s, 0, 0, w, h, photoColor(clrs[sky], alpha[sky]))
-		phase := v.phase
 		if g.reduced {
 			phase = 0
 		}
@@ -99,7 +80,7 @@ func (g *Game) studioGrade(s *ebiten.Image) {
 			y = (y - math.Floor(y)) * h
 			if sky == 3 {
 				if g.highContrast {
-					stroke(s, x, y, x+4, y+13+rate*7, 3.8, deep)
+					stroke(s, x, y, x+4, y+13+rate*7, 3.8, rgb{14, 19, 15, 255})
 					stroke(s, x, y, x+4, y+13+rate*7, 1.65, white)
 				} else {
 					stroke(s, x, y, x+3.7, y+10.5+rate*7, 1.1, photoColor(rgb{205, 228, 218, 255}, 171./255))
@@ -107,7 +88,7 @@ func (g *Game) studioGrade(s *ebiten.Image) {
 			} else {
 				r := 1.3 + rate*1.4
 				if g.highContrast {
-					dot(s, x, y, r+1.9, deep)
+					dot(s, x, y, r+1.9, rgb{14, 19, 15, 255})
 					dot(s, x, y, r+.2, white)
 				} else {
 					dot(s, x, y, r, photoColor(cream, .77))

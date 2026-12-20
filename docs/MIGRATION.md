@@ -28,3 +28,10 @@ This project ports behavior, not a mechanical translation of every Odin file. No
 **Sixth milestone.** High-visibility seasonal ground/paths/fields/fences use licensed, locally supplied 16px tiles; coordinates, collisions and gates are unchanged. Preferences and a guarded Go-only progress/backup viewer have real in-game entry points, and recovery-only startup never enables placeholder gameplay or automatic writes. Rehoming is reviewed against a single exact animal/revision and will not remove a paid/product-bearing animal. See [36-state acceptance ledger](ACCEPTANCE.md) and [QA](../qa/README.md).
 
 **Seventh milestone.** Native Town counters, farm pen objects and duck pond layers, source-positioned tree canopy and 12 mapped item icons now complement the actor/terrain layers. The actual Map/Chores runtime supports pins, collision-aware walk lines, reachable marks and explicit work on arrival. A normal-input simulation traveled from new-farm spawn to the seed counter and returned through the two gates without teleporting, buying or harvesting. GPU proxy-color probes are documented separately from private no-capture checks in [local art coverage](LOCAL_ART.md).
+
+
+The table at the top records the **initial slice**. See the numbered milestones and [36-state acceptance ledger](ACCEPTANCE.md) for subsequent work.
+
+**M8 (`093cc5c`):** Photo Studio composition with deliberate physical-frame photos, read-only Pantry, actual compost, Town itineraries and R20 favor tracking/Stories. 1,820 source subject cases and 540 original compost transitions independently cover successful and refused actions. Go screenshots and progress are not borrowed from Odin.
+
+**M9:** ordinary calendar light and weather, cloud art and night lamps, Town stroll/bench/corners/festival, session Daybook, disposable Practice Academy, Market seven-day outlook and cumulative Land deed plans. [Town plaza](plaza.md) and [private-art review](LOCAL_ART.md). Partial equivalence is still not a substitute for the original game.

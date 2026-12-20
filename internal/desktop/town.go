@@ -104,6 +104,19 @@ func (g *Game) setupSmoke(scene string) error {
 		return g.setupBagSmoke(scene)
 	case "pantry", "compost", "compost-scraps":
 		return g.setupPantrySmoke(scene)
+	case "weather-clear", "weather-cloudy", "weather-rain", "weather-snow", "weather-dawn", "weather-dusk", "weather-night", "weather-lanterns", "weather-town-clear", "weather-winter-clear":
+		return g.setupWeather(scene)
+	case "practice", "practice-field", "practice-neighbor", "practice-neighbors":
+		return g.setupPracticeSmoke(scene)
+	case "daybook", "daybook-summary":
+		return g.setupJournalSmoke(scene == "daybook-summary")
+	case "market-outlook", "land-plan":
+		return g.setupInsightSmoke(scene)
+	case "festival", "festival-plaza", "festival-bench", "town-corners":
+		if !g.plazaSmoke(scene) {
+			return fmt.Errorf("unknown Plaza scene")
+		}
+		return nil
 	case "favor", "stories":
 		return g.setupFavorSmoke(scene == "stories")
 	case "studio", "studio-clean", "studio-weather", "studio-clear":
@@ -277,6 +290,9 @@ const marketVisible = 7
 func (g *Game) shopRect() box { return box{g.w/2 - 350, 96, 700, 396} }
 func (g *Game) shopHits(x, y int, rows []trade.Offer) int {
 	b := g.shopRect()
+	if (g.market.counter == trade.Market || g.market.counter == trade.Land) && (box{b.x + 591, b.y + 316, 84, 32}).contains(x, y) {
+		return 8
+	}
 	if g.market.counter == trade.Workshop && (box{b.x + 591, b.y + 316, 84, 32}).contains(x, y) {
 		return 7
 	}
@@ -343,6 +359,10 @@ func (g *Game) shopInput(i input) error {
 		} else {
 			return nil
 		}
+	}
+	if (hit == 8 || i.openInsight) && (g.market.counter == trade.Market || g.market.counter == trade.Land) {
+		g.insightOpen() // preview reads the last displayed sale before it disarms the desk
+		return nil
 	}
 	if g.market.counter == trade.Workshop && (hit == 7 || i.openCompost || (i.compostScraps && g.activePad)) {
 		g.market.painted = false
@@ -502,6 +522,13 @@ func (g *Game) drawShop(s *ebiten.Image) {
 			}
 			button(x+591, y+316, 84, 32, txt, false)
 		}
+	}
+	if g.market.counter == trade.Market || g.market.counter == trade.Land {
+		txt := g.tr("Tab: plan", "Tab: dự tính")
+		if g.activePad {
+			txt = g.tr("RB: plan", "RB: dự tính")
+		}
+		button(x+591, y+316, 84, 32, txt, false)
 	}
 	fill(s, x+19, y+355, 662, 1, trackDark)
 	hint := g.tr("↑ ↓ Select    X / Shift: batch    Enter: confirm    Esc: back", "↑ ↓ Chọn    X / Shift: số lượng    Enter: xác nhận    Esc: quay lại")

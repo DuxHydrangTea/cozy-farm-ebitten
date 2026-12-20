@@ -33,6 +33,8 @@ const (
 	navVisit
 	navField
 	navErrands = 11
+	navStroll  = 12
+	navCorners = 13
 	navFilters = 100
 	navPlots   = 200
 	navPens    = 300
@@ -83,6 +85,15 @@ func miniPoint(r box, p world.Vec) world.Vec {
 func (g *Game) navBox(id int) box {
 	r := g.navFrame()
 	switch {
+	case id == navStroll || id == navCorners:
+		if g.navView.chores {
+			return box{}
+		}
+		xx := r.x + r.w - 396
+		if id == navCorners {
+			xx = r.x + r.w - 208
+		}
+		return box{xx, r.y + 477, 180, 29}
 	case id == navErrands:
 		if !g.navView.chores {
 			return box{r.x + r.w - 454, r.y + 14, 151, 32}
@@ -121,7 +132,7 @@ func (g *Game) navHit(x, y int) int {
 	if !v.painted {
 		return 0
 	}
-	for _, id := range []int{navClose, navSwitch, navErrands, navPrev, navNext, navApply, navClear, navLine, navNear, navVisit, navField} {
+	for _, id := range []int{navClose, navSwitch, navErrands, navStroll, navCorners, navPrev, navNext, navApply, navClear, navLine, navNear, navVisit, navField} {
 		if g.navBox(id).contains(x, y) {
 			return id
 		}
@@ -149,6 +160,9 @@ func (g *Game) navHit(x, y int) int {
 		return 0
 	}
 	for p := nav.Field; p <= nav.SouthFlowers; p++ {
+		if !g.plazaKnown(p) {
+			continue
+		}
 		if v.labelBoxes[p].contains(x, y) {
 			return navPlaces + int(p)
 		}
@@ -157,6 +171,9 @@ func (g *Game) navHit(x, y int) int {
 	best := 13. * 13
 	hit := 0
 	for p := nav.Field; p <= nav.SouthFlowers; p++ {
+		if !g.plazaKnown(p) {
+			continue
+		}
 		a, q, ok := (nav.Pin{Place: p}).Landmark(&g.state)
 		if !ok {
 			continue
@@ -174,6 +191,10 @@ func (g *Game) navAction(id int) {
 	v := &g.navView
 	s := nav.Inspect(&g.state)
 	switch {
+	case id == navStroll:
+		g.toggleStroll()
+	case id == navCorners:
+		g.openCorners()
 	case id == navErrands:
 		g.openErrands()
 	case id == navClose || id == navField:
@@ -182,6 +203,10 @@ func (g *Game) navAction(id int) {
 		g.openNavigation(!v.chores)
 	case id >= navPlaces && id <= navPlaces+int(nav.SouthFlowers):
 		p := nav.Place(id - navPlaces)
+		if !g.plazaKnown(p) {
+			return
+		}
+		g.plaza.stroll.Cancel(&v.guide)
 		v.focus = p
 		if v.guide.Pin.Place == p {
 			v.guide.SetPin(nav.Pin{})
@@ -201,18 +226,33 @@ func (g *Game) navAction(id int) {
 			step = -1
 		}
 		count := int(nav.SouthFlowers)
-		v.focus = nav.Place(1 + (int(v.focus)-1+count+step)%count)
+		for j := 0; j < count; j++ {
+			v.focus = nav.Place(1 + (int(v.focus)-1+count+step)%count)
+			if g.plazaKnown(v.focus) {
+				break
+			}
+		}
 	case id == navClear:
 		if v.chores {
 			v.guide.Mark = nav.Marker{}
 		} else {
-			v.guide.SetPin(nav.Pin{})
+			if g.plaza.stroll.Active(&v.guide) {
+				g.plaza.stroll.Cancel(&v.guide)
+				v.focus = v.guide.Pin.Place
+				if v.focus == nav.NoPin {
+					v.focus = nav.Field
+				}
+			} else {
+				v.guide.SetPin(nav.Pin{})
+			}
 		}
 	case id == navApply:
 		if v.chores {
 			v.guide.ToggleMark(&g.state, v.board)
 		} else {
-			v.guide.SetPin(nav.Pin{Place: v.focus})
+			if g.plazaKnown(v.focus) {
+				g.plazaPin(v.focus)
+			}
 		}
 	case id == navLine:
 		g.navToggleLine()
@@ -237,6 +277,18 @@ func (g *Game) navStep(i input) error {
 	}
 	if v.errand.active {
 		return g.errandStep(i)
+	}
+	if !v.chores && i.townUI.stroll {
+		g.toggleStroll()
+		return nil
+	}
+	if !v.chores && i.townUI.corners {
+		g.openCorners()
+		return nil
+	}
+	if !v.chores && i.townUI.festival {
+		g.openFestival(navPanel)
+		return nil
 	}
 	if !v.chores && i.errand.open {
 		g.openErrands()
@@ -396,6 +448,9 @@ func (g *Game) drawNavMap(s *ebiten.Image) {
 		atlasTerrain(s, b, a)
 		g.atlasLabels(s, b, a)
 		for p := nav.Field; p <= nav.SouthFlowers; p++ {
+			if !g.plazaKnown(p) {
+				continue
+			}
 			area, q, ok := (nav.Pin{Place: p}).Landmark(&g.state)
 			if !ok || area != a {
 				continue
@@ -441,7 +496,18 @@ func (g *Game) drawNavMap(s *ebiten.Image) {
 	if g.activePad {
 		footer = g.tr("D-pad: select   A: pin   LB+X: line   RT: chores   B: close", "D-pad: chọn   A: ghim   LB+X: đường   RT: xem việc   B: đóng")
 	}
-	g.fitLabel(s, x+24, y+483, float64(r.w)-48, footer, 14, deep)
+	g.fitLabel(s, x+24, y+517, float64(r.w)-48, footer, 14, deep)
+	g.navButton(s, navStroll, g.plazaStrollLabel(), g.plaza.stroll.Active(&v.guide))
+	cornerLabel := g.tr("D: Town corners", "D: Góc phố")
+	if g.activePad {
+		cornerLabel = g.tr("RT+L3: Corners", "RT+L3: Góc phố")
+	}
+	g.navButton(s, navCorners, fmt.Sprintf("%s %d/2", cornerLabel, g.plaza.corners.Count()), false)
+	fairHint := g.tr("U: festival board", "U: bảng lễ hội")
+	if g.activePad {
+		fairHint = g.tr("LB+RB: festival board", "LB+RB: bảng lễ hội")
+	}
+	g.fitLabel(s, x+24, y+482, 200, fairHint, 14, deep)
 }
 func (g *Game) drawNavChores(s *ebiten.Image) {
 	v := &g.navView

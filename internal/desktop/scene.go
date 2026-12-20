@@ -161,6 +161,12 @@ func (g *Game) backdrop(area int) *ebiten.Image {
 			}
 		}
 	}
+	// Cloud shadows cross grass, never roofs, stalls, roads or characters.
+	if g.ground != nil {
+		g.ground.Deallocate()
+	}
+	g.ground = s
+	s = ebiten.NewImage(world.WorldW, world.WorldH)
 	for _, t := range treeart.Perimeter(area == farm.Town) {
 		if !g.countWorld(worldTree, g.treeImages.Draw(s, t, farm.Season(g.state.Day), g.highContrast)) {
 			tree(s, t.X, t.Y+14*t.Scale, t.Sample)
@@ -291,6 +297,7 @@ func (g *Game) backdrop(area int) *ebiten.Image {
 			dot(s, world.FountainPos.X, world.FountainPos.Y, 12, cream)
 		}
 		g.townObjects.Planters(s, g.highContrast)
+		g.plazaBenchArt(s)
 		if !g.townObjects.Bulletin(s, world.FestivalPos.X, world.FestivalPos.Y, g.highContrast) {
 			p := world.FestivalPos
 			fill(s, p.X-5, p.Y-16, 10, 17, wood)
@@ -335,7 +342,12 @@ func (g *Game) render(s *ebiten.Image) {
 	o.GeoM.Scale(g.camera.Zoom, g.camera.Zoom)
 	p := g.camera.Screen(world.Vec{})
 	o.GeoM.Translate(p.X, p.Y)
+	if g.ground != nil {
+		s.DrawImage(g.ground, o)
+	}
+	g.drawClouds(s)
 	s.DrawImage(g.bg, o)
+	g.plazaFestivalArt(s)
 	z := g.camera.Zoom
 	if g.state.Area == 0 {
 		duck := g.camera.Screen(world.PenPos(farm.Duck))
@@ -429,19 +441,26 @@ func (g *Game) render(s *ebiten.Image) {
 		draw(-5, -26+bob, 10, 4, gold)
 		draw(-4, -25+bob, 8, 2, maize)
 	}
+	g.drawWeatherGrade(s)
+	g.drawLanterns(s)
 	if g.photo.clean {
-		g.studioGrade(s)
 		return
 	}
-	if g.state.Clock >= 480 {
-		fill(s, 0, 0, float64(g.w), float64(g.h), rgb{30, 40, 65, 77})
-	}
+	g.plazaBoardCue(s)
 	g.navWorldDraw(s)
 	g.contrastCues(s)
 	g.hud(s)
 	g.diagnosticsDraw(s)
 	switch g.menu {
 	case playing:
+	case practicePanel:
+		g.practiceDraw(s)
+	case journalPanel:
+		g.journalDraw(s)
+	case plazaPanel:
+		g.plazaDraw(s)
+	case insightPanel:
+		g.insightDraw(s)
 	case artisanPanel:
 		g.pantryDraw(s)
 	case navPanel:

@@ -40,6 +40,9 @@ func (g *Game) item(i int) string {
 	return items[i]
 }
 func (g *Game) actionPrompt() string {
+	if h := g.plazaActionHint(); h != "" {
+		return h
+	}
 	t := g.nearTarget()
 	key := "E"
 	if g.activePad {
@@ -114,9 +117,9 @@ func (g *Game) hud(s *ebiten.Image) {
 	seasons := [4]string{g.tr("Spring", "Xuân"), g.tr("Summer", "Hạ"), g.tr("Autumn", "Thu"), g.tr("Winter", "Đông")}
 	season := seasons[max(0, (g.state.Day-1)/7)%4]
 	fill(s, w-265, 10, 255, 47, deep)
-	dot(s, w-245, 32, 7, maize)
+	g.clockGlyph(s, w-245, 32, g.state.Clock)
 	g.label(s, w-229, 14, fmt.Sprintf("%s   ·   %s %d", season, g.tr("Day", "Ngày"), g.state.Day), 16, cream)
-	g.label(s, w-229, 36, timeText(g.state.Clock)+"   ·   "+fmt.Sprintf("%d %s", g.state.Coins, g.tr("coins", "xu")), 12, mint)
+	g.fitLabel(s, w-229, 36, 210, timeText(g.state.Clock)+"  ·  "+g.weatherName(studioSky(g.state.Day, 0))+"  ·  "+fmt.Sprintf("%d %s", g.state.Coins, g.tr("coins", "xu")), 12, mint)
 	if g.overview {
 		g.center(s, w/2, 19, g.tr("OVERVIEW   [Z]", "TOÀN CẢNH   [Z]"), 13, deep)
 	}
@@ -137,6 +140,9 @@ func (g *Game) hud(s *ebiten.Image) {
 	g.label(s, w-132, h-81, g.tr("F1  Field guide", "F1  Hướng dẫn"), 12, cream)
 	if g.menu == playing {
 		g.favorHUD(s)
+	}
+	if g.opt.Demo {
+		g.practiceHUD(s)
 	}
 	g.systemChips(s)
 	if h := g.activityChip(); h != 0 {

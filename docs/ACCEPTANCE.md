@@ -81,3 +81,15 @@ Compost, Pantry and Town_Errand move from Missing to **Partial with ordinary int
 Photo Studio is a cross-cutting mode, not a 37th Panel value. A deliberate Play-only photo captures the composed world before interface controls into a new local file. Sandbox previews never save. Studio has an actual physical presentation-size test, not a physical HiDPI or gamepad certification. R21's actual 1,820 subject cases were compared; the original tracked layout and the more recent owner-local field coordinates are documented separately in the independent oracle. Current Go world F2 outside Studio remains the language toggle. Generated screenshots are private and not part of Git.
 
 The fixed owner-requested visual review catalog includes a **same-camera, same-clock, same-dusk-light** clear/rain pair at the farmhouse, the Workshop Pantry and Compost panels, and a Town itinerary at the fountain. These are composed native game frames using adjacent optional local artwork and synthetic state; no actual saved farm, arbitrary atlas export, public output or automatic sending.
+
+### M8 source and R20 clarification
+
+M8 `093cc5c` also connects an active accepted Mira/Theo favor with its moving person, their Stories and a Studio subject. A changed, expired or delivered request invalidates tracking. Tracking cannot accept or deliver. The screenshot oracle checks the true top-banner and mark above the Town NPC, not an unrelated center panel.
+
+## M9 update over the M4 baseline
+
+Ledger, Ledger_Summary, Practice, Market_Outlook, Land_Plan, Town_Bench and Town_Corners now have ordinary player entry points. The Daybook records observed actions only and holds the latest 36 events in the current session. Practice uses real farm/shop/quest actions in a disposable simulated farm and does not write to Play. The Town stroll guides but never moves the player; the festival bulletin and reachable bench use the actual day/clock. Calendar weather and daylight now appear during ordinary play.
+
+Outlook compares up to seven real unit prices and the best achievable payout with the existing bag and purse. Land plans all four deeds with shared recipe inputs, separates Chest and bag stock, and gives a real Wool Cake next step at full level. Neither screen executes a transaction. 1,440 original Market examples, 180 Land plans and 37 examples covering every terminal optional goal were compared against the source.
+
+**Counting:** 34 of the 36 original named states now have at least a partial player-facing counterpart. Farm_Profile and Guide_VI are still missing at this snapshot. This is not a percentage of full-game equivalence; remaining behaviors in the source matrix, hardware, accessibility, performance and owner-local overlays must be checked separately.

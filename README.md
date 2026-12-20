@@ -77,3 +77,9 @@ $d = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ("cozy-go-" + [guid
 The importer reads an **explicit, existing** Odin JSON file only; it does not search for old saves. Use a copy you choose. To validate without writing: `./cozy_farm.exe --check-save <path>`. To make a separate Go profile: `./cozy_farm.exe --import-save <path>`. Import refuses an existing Go profile, including a malformed or newer one. You can supply an absolute, existing sandbox directory with `--data-root` to keep imported test profiles separate from regular play. Unknown or invalid contents are refused. The Go profile has its own format; do **not** copy it back over an Odin save. Some imported fields are retained for future systems without an interactive Go UI yet.
 
 See [migration status](docs/MIGRATION.md), the [original-feature acceptance checklist](docs/ACCEPTANCE.md), and [reference QA inventory](docs/ODIN_QA_INDEX.md). These distinguish a working port from full parity.
+
+## Chơi tiếp: giá chợ, nhật ký và học viện (M9)
+
+Tại quầy Chợ hoặc Đất, **Tab/RB** mở bảng xem trước, không mua bán. Chợ so sánh giá bảy ngày và khoản thật sự có thể nhận nếu ví sắp đầy. Quầy Đất cho xem chi phí và nguyên liệu của bốn cấp. Bấm trở về quầy để giao dịch.
+
+Muốn tập mà không ảnh hưởng nông trại: `.\cozy_farm.exe --practice --lang vi`. Vào Học viện, chọn bài rồi xác nhận bắt đầu. Không dùng chung với `--play`. Ghé bảng lễ hội hoặc ghế ở quảng trường để xem hay nghỉ. Trời mây, mưa, tuyết, hoàng hôn và đèn đêm phản ánh ngày/giờ khi chơi thường.

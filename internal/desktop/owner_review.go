@@ -96,7 +96,9 @@ func ownerScene(scene string) (farm.State, OwnerView, error) {
 		r.CameraX, r.CameraY, r.Zoom = 795, 455, 1.17
 		r.Note = "Generated Town notebook at the central fountain, shortly before dusk. Proposed itinerary only; no travel, purchase or save."
 	default:
-		return farm.State{}, OwnerView{}, errors.New("unsupported private review scene; choose one of the documented fixed game locations")
+		if !ownerM9Scene(scene, &g, &r) {
+			return farm.State{}, OwnerView{}, errors.New("unsupported private review scene; choose one of the documented fixed game locations")
+		}
 	}
 	return g, r, nil
 }
@@ -185,6 +187,11 @@ func OwnerReview(scene string) (*image.RGBA, OwnerView, error) {
 	defer g.pens.Close()
 	g.treeImages, trees = treeart.Load(root)
 	g.itemImages, icons = itemart.Load(root)
+	g.air = loadAmbient(root)
+	defer g.air.close()
+	if g.air.cloud == nil || g.air.lantern == nil {
+		return nil, m, errors.New("incomplete local cloud or lantern art")
+	}
 	g.terrain = terrainart.Load(root)
 	defer g.terrain.Close()
 	defer g.livestock.Close()
@@ -240,6 +247,9 @@ func (g *Game) prepareOwnerReview(m *OwnerView) error {
 		if !g.setupErrandsSmoke("errands-best") {
 			return errors.New("could not prepare Town itinerary")
 		}
+	}
+	if e := g.prepareM9Review(m); e != nil {
+		return e
 	}
 	m.Day, m.Clock, m.FarmLevel = g.state.Day, g.state.Clock, g.state.Level
 	return nil
