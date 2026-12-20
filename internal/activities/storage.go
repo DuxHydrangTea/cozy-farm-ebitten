@@ -4,6 +4,7 @@ package activities
 
 import (
 	f "cozyfarm.local/golang/internal/farm"
+	"cozyfarm.local/golang/internal/orders"
 	"cozyfarm.local/golang/internal/world"
 	"sort"
 )
@@ -70,6 +71,7 @@ func ChestRows(g *f.State, filter int, sourceOnly, deposit bool) []int {
 }
 
 type Transfer struct {
+	Impact                                                orders.Impact
 	Status                                                Status
 	Item, Amount, Limit, Bag, Chest, BagAfter, ChestAfter int
 	Deposit                                               bool
@@ -104,6 +106,9 @@ func ChestQuote(g *f.State, item, wanted int, deposit bool) (q Transfer) {
 	q.Status = Ready
 	q.Limit = min(source, room)
 	q.Amount = min(wanted, q.Limit)
+	if deposit && q.Amount > 0 {
+		q.Impact = orders.DepositImpact(g, item, q.Amount)
+	}
 	delta := q.Amount
 	if !deposit {
 		delta = -delta

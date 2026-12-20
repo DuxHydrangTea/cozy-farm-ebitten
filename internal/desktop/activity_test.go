@@ -12,7 +12,8 @@ func TestChestReviewNeedsPaintNeutralAndSameWitness(t *testing.T) {
 	g := testDesktop()
 	g.state.Player = world.ChestPos
 	g.state.Inv = [27]int{}
-	g.state.Inv[farm.Wheat] = 9
+	g.state.Day = 2
+	g.state.Inv[farm.Wheat] = 7
 	g.step(input{slot: -1, openChest: true, ok: true})
 	if g.menu != chest {
 		t.Fatal("open")
@@ -28,29 +29,33 @@ func TestChestReviewNeedsPaintNeutralAndSameWitness(t *testing.T) {
 	}
 	neutralActivity(g)
 	g.step(input{slot: -1, ok: true})
-	if !g.activities.armed || g.state.Inv[farm.Wheat] != 9 {
+	if !g.activities.armed || g.state.Inv[farm.Wheat] != 7 {
 		t.Fatal("deposit not armed separately")
 	}
 	g.actPaint(g.activityRows())
 	g.step(input{slot: -1, ok: true, confirm: true})
-	if g.state.Inv[farm.Wheat] != 9 {
+	if g.state.Inv[farm.Wheat] != 7 {
 		t.Fatal("missing release")
 	}
 	neutralActivity(g)
-	g.state.Inv[farm.Wheat] = 8
+	g.state.Inv[farm.Wheat] = 6
 	g.step(input{slot: -1, ok: true})
-	if g.state.Inv[farm.Wheat] != 8 || g.state.Stash[farm.Wheat] != 0 {
+	if g.state.Inv[farm.Wheat] != 6 || g.state.Stash[farm.Wheat] != 0 {
 		t.Fatal("stale quote")
 	}
 	neutralActivity(g)
 	g.step(input{slot: -1, ok: true})
 	neutralActivity(g)
 	g.step(input{slot: -1, ok: true})
-	if g.state.Stash[farm.Wheat] != 5 || g.state.Inv[farm.Wheat] != 3 {
+	if g.state.Stash[farm.Wheat] != 5 || g.state.Inv[farm.Wheat] != 1 {
 		t.Fatalf("failed atomic confirm %+v", g.activities)
 	}
+	g.state.Inv[farm.Wheat] = 5
 	neutralActivity(g)
 	g.step(input{slot: -1, ok: true})
+	if !g.activities.armed {
+		t.Fatal("risk not armed before resize")
+	}
 	neutralActivity(g)
 	g.Layout(1100, 600)
 	if g.activities.armed || g.activities.painted {

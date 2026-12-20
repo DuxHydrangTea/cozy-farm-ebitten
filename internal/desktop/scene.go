@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"cozyfarm.local/golang/internal/farm"
+	"cozyfarm.local/golang/internal/structureart"
 	"cozyfarm.local/golang/internal/world"
 	"fmt"
 	"github.com/hajimehoshi/ebiten/v2"
@@ -224,14 +225,27 @@ func (g *Game) backdrop(area int) *ebiten.Image {
 				cottage(s, x, y, []rgb{clay, clay, clay, wood, leaf}[k], true)
 			}
 		}
-		cottage(s, world.BedPos.X, world.BedPos.Y, clay, false)
+		pHive := world.PenPos(farm.Bee)
+		fill(s, pHive.X-17, pHive.Y-15, 34, 16, wood)
+		for row := 0; row < 3; row++ {
+			fill(s, pHive.X-14, pHive.Y-22-float64(row*6), 28, 5, gold)
+		}
+		dot(s, pHive.X, pHive.Y-17, 3, ink)
+		g.sign(s, pHive.X, pHive.Y+10, g.tr("APIARY", "TRẠI ONG"))
+		if !g.buildings.Draw(s, structureart.House, world.BedPos.X, world.BedPos.Y, 1, false) {
+			cottage(s, world.BedPos.X, world.BedPos.Y, clay, false)
+		}
 		g.sign(s, world.BedPos.X, world.BedPos.Y+8, g.tr("FARMHOUSE", "NHÀ NÔNG"))
-		cottage(s, world.ProcessPos.X, world.ProcessPos.Y, wood, false)
+		if !g.buildings.Draw(s, structureart.Workshop, world.ProcessPos.X, world.ProcessPos.Y, 1, false) {
+			cottage(s, world.ProcessPos.X, world.ProcessPos.Y, wood, false)
+		}
 		g.sign(s, world.ProcessPos.X, world.ProcessPos.Y+8, g.tr("WORKSHOP", "XƯỞNG"))
 		x, y := world.ChestPos.X, world.ChestPos.Y
-		fill(s, x-9, y-8, 18, 10, wood)
-		fill(s, x-8, y-10, 16, 4, gold)
-		fill(s, x-2, y-5, 4, 3, cream)
+		if !g.buildings.Draw(s, structureart.Chest, x, y, 1, false) {
+			fill(s, x-9, y-8, 18, 10, wood)
+			fill(s, x-8, y-10, 16, 4, gold)
+			fill(s, x-2, y-5, 4, 3, cream)
+		}
 		g.sign(s, world.GateFarm.X, world.GateFarm.Y, g.tr("TOWN  >", "PHỐ  >"))
 	} else {
 		for _, p := range world.Stalls {
@@ -295,9 +309,14 @@ func (g *Game) render(s *ebiten.Image) {
 			}
 			a := g.state.Plots[i]
 			if a.Crop == 0 {
+				plotCues(s, a, x, y, z)
 				continue
 			}
 			fill(s, x-7*z, y-5*z, 14*z, 11*z, wood)
+			if g.plants.Draw(s, a.Crop, a.Growth, a.Growth >= 1, x, y, z) {
+				plotCues(s, a, x, y, z)
+				continue
+			}
 			c := leaf
 			if a.Growth >= 1 {
 				colors := []rgb{leaf, maize, clay, leaf, gold, cream, maize, clay}
@@ -310,10 +329,8 @@ func (g *Game) render(s *ebiten.Image) {
 				h := (3 + math.Min(1, a.Growth)*8) * z
 				stroke(s, x+dx, y+3*z, x+dx, y+3*z-h, z, deep)
 				fill(s, x+dx-2*z, y+z-h, 4*z, 3*z, c)
-				if a.Fertilized {
-					fill(s, x+dx, y+4*z, z, z, maize)
-				}
 			}
+			plotCues(s, a, x, y, z)
 		}
 	}
 	q := g.state.Target()
@@ -326,6 +343,7 @@ func (g *Game) render(s *ebiten.Image) {
 		g.drawNPCs(s)
 	} else {
 		g.lastNPCValid = false
+		g.drawHerd(s)
 	}
 	pl := g.camera.Screen(world.Vec{X: g.state.Player.X, Y: g.state.Player.Y})
 	x, y := pl.X, pl.Y
@@ -359,6 +377,8 @@ func (g *Game) render(s *ebiten.Image) {
 	g.hud(s)
 	switch g.menu {
 	case playing:
+	case pairBench, courier:
+		g.commerceDraw(s)
 	case chest, care:
 		g.drawActivity(s)
 	case merchant:
@@ -367,6 +387,15 @@ func (g *Game) render(s *ebiten.Image) {
 		g.questDraw(s)
 	default:
 		g.modal(s)
+	}
+}
+func plotCues(s *ebiten.Image, a farm.Plot, x, y, z float64) {
+	if a.Fertilized {
+		fill(s, x-5*z, y+5*z, 2*z, 2*z, maize)
+		fill(s, x+2*z, y+5*z, 2*z, 2*z, maize)
+	}
+	if a.Crop != 0 && a.Growth >= 1 {
+		fill(s, x-7*z, y-8*z, 3*z, 2*z, gold)
 	}
 }
 func timeText(clock float64) string {

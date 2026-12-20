@@ -57,3 +57,9 @@ The fixture came from `qa/careoracle/main.odin` compiled against only the tracke
 For native R25 panel checks use `COZY_GO_QA_CARE=1` in addition to the EXE and Town options above: it requests bilingual chest (840-pixel logical width), partial pen (1067-pixel) and quest (960-pixel) frames.
 
 Set `COZY_GO_QA_ART=1` to generate three geometric player calibration sheets in a fresh TEMP directory, run the actual EXE with `--assets` pointing only to that synthetic directory and count each distinct color at the player anchor. With the required shirt absent the entire frame must be pixel-identical to procedural fallback. This test neither reads nor captures commercial art; NPC sheets and animation selection have separate package tests.
+
+## R25 daily Courier and paired workshop
+
+`go test ./qa -run TestR25MarketWorkshopOracle -count=1 -v` compares **2,004 synthetic outcomes** from the same pinned R25 Odin source: 28 days × 5 land levels × cash/mixed payout × 6 fixtures = 1,680 Courier transactions. Cases cover empty stock, exact 130-unit market reach vs 0.25 beyond, tight coin pouch, full fertilizer stack, prior claim and second claim. An additional 324 cases cover all 6×6 ordered standard recipe pairs across nine fixtures with stock/capacity/proximity/count/day/ingredient changes. Every paired case compares all item needs, outputs, shortages, overflow and final stock as well as review/press/release/duplicate outcomes. Generate the reference from `qa/workshoporacle` using the same isolated `d496b901` source archive recipe above; compare stdout with `qa/testdata/workshop_odin.tsv`.
+
+With COZY_GO_QA_WORKSHOP=1 (plus EXE/Town/Care/Art as desired), the native harness captures Courier and paired Workshop interfaces and the herd and crop world fixtures in English and Vietnamese. For world-only fixtures it compares the central farm against the ordinary start rather than treating a translated HUD as evidence of a changed scene.

@@ -156,6 +156,10 @@ func (g *Game) activityInput(i input) error {
 		g.actReset()
 		return nil
 	}
+	if (i.click && i.release) || ((i.click || i.release || i.mouseHold) && (i.ok || i.interact || i.collect || i.nav || i.up || i.down || i.batchEdge || i.sourceToggle || i.filter || i.roll != 0)) {
+		g.actReset()
+		return nil
+	}
 	rows := g.activityRows()
 	g.actNormalize(len(rows))
 	hit := 0
@@ -267,7 +271,7 @@ func (g *Game) activityInput(i input) error {
 	if q.Status != activities.Ready || q.Amount < 1 {
 		return nil
 	}
-	if q.Deposit && !v.armed {
+	if q.Deposit && q.Impact.Risky() && !v.armed {
 		if hit == actConfirm {
 			return nil
 		}
@@ -278,7 +282,7 @@ func (g *Game) activityInput(i input) error {
 		v.result = g.tr("Check both balances, then confirm.", "Kiểm tra hai số dư rồi xác nhận.")
 		return nil
 	}
-	if q.Deposit && (q != v.review || hit == actDo) {
+	if q.Deposit && q.Impact.Risky() && (q != v.review || hit == actDo) {
 		return nil
 	}
 	g.actReset()
@@ -375,11 +379,21 @@ func (g *Game) drawActivity(s *ebiten.Image) {
 		g.label(s, x+337, y+111, fmt.Sprintf(g.tr("Bag:    %d → %d", "Túi:       %d → %d"), q.Bag, q.BagAfter), 17, deep)
 		g.label(s, x+337, y+143, fmt.Sprintf(g.tr("Chest:  %d → %d", "Rương:  %d → %d"), q.Chest, q.ChestAfter), 17, deep)
 		g.fitLabel(s, x+337, y+181, 327, g.actStatus(q.Status), 14, wood)
+		if q.Impact.Risky() {
+			warning := fmt.Sprintf(g.tr("Orders at risk: %d • joint: %d", "Đơn bị ảnh hưởng: %d • giao cùng: %d"), q.Impact.NPCLost, q.Impact.JointLost)
+			if q.Impact.CourierLost {
+				warning += g.tr(" • Courier", " • đơn vận chuyển")
+			}
+			g.fitLabel(s, x+337, y+202, 327, warning, 14, clay)
+		}
 		label := [...]string{"1", "5", g.tr("Max", "Tối đa")}[v.amount]
 		btn(actAmount, g.tr("Amount: ", "Số lượng: ")+label, false)
 		act := g.tr("Withdraw", "Lấy ra")
 		if v.deposit {
-			act = g.tr("Review deposit", "Xem trước gửi đồ")
+			act = g.tr("Deposit", "Gửi vào rương")
+			if q.Impact.Risky() {
+				act = g.tr("Review order impact", "Xem đơn bị ảnh hưởng")
+			}
 		}
 		btn(actDo, fmt.Sprintf("%s  ×%d", act, q.Amount), q.Status == activities.Ready && !v.armed)
 		if v.armed {

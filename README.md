@@ -14,6 +14,12 @@ A **parallel** Windows port of Cozy Hollow Farm to Go and Ebitengine. This is a 
 
 Qua cổng trại, đứng cạnh một quầy rồi nhấn **E**: mua hạt hoặc vật nuôi, xem khế đất, bán nông sản hay dùng quầy công thức. Ở nông trại, đến Xưởng để chế biến. Màn quầy hiện số lượng, chi phí và trạng thái thiếu tiền/hàng/chỗ; giao dịch chỉ thực hiện khi xác nhận. Mira và Theo đi theo lịch ngày/đêm, có vị trí riêng trong ngày hội. Gặp họ để xem hai việc có thể nhận; sau khi nhận, mang đúng hàng tới gặp lại trước khi hết hạn để nhận thưởng. Một số mục nâng cao của Odin vẫn chưa được chuyển.
 
+## Ghép công thức và giao hàng
+
+- **Tại Xưởng:** mở quầy rồi nhấn **P** (tay cầm: R3) để ghép hai công thức khác nhau. Đặt 1–5 mẻ cho mỗi công thức, xem tổng nguyên liệu và chỗ trống, sau đó xác nhận. Nếu không đủ, game không trừ nguyên liệu.
+- **Tại Chợ:** mở quầy rồi nhấn **P** để xem đơn vận chuyển trong ngày. Có thể nhận tiền hoặc tiền kèm phân bón; cùng một ngày chỉ nhận thưởng một lần. Khi chuyển hàng vào rương, game cảnh báo nếu làm lỡ một đơn có thể giao.
+- Khi có bộ asset hợp lệ cạnh EXE, lúa mì, quả mọng, bí ngô, hướng dương, nhà, xưởng và rương có hình tương ứng. Các loại cây chưa đối chiếu giữ hình vẽ dự phòng. Đàn vật nuôi hiển thị trạng thái đói/có sản phẩm trong chuồng.
+
 ## Rương và chuồng
 
 Đứng gần rương cạnh nhà rồi bấm **B** để chuyển hàng giữa túi và rương; kiểm tra số lượng trước khi xác nhận. Đến cạnh chuồng và bấm **Y** để xem sản phẩm đang chờ, số có thể thu và số sẽ còn lại. Không thu được sản phẩm nào nếu túi thiếu chỗ cho cả sản phẩm lẫn phần thưởng kèm theo.

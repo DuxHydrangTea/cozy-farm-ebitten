@@ -36,7 +36,7 @@ func run(args []string, out, errOut io.Writer) error {
 	smoke := f.Bool("smoke", false, "render a short deterministic native Demo and exit")
 	localArt := f.Bool("check-local-art", false, "verify all local actor sheets in one unsaved offscreen native frame; writes no image")
 	assets := f.String("assets", "", "optional local art root; interactive launch defaults to assets next to the Go executable")
-	scene := f.String("smoke-scene", "", "native synthetic scene: farm, seeds, market, mira, chest, pen or quest")
+	scene := f.String("smoke-scene", "", "native synthetic scene: farm, seeds, market, mira, chest, pen, quest, crops, herd, pair or courier")
 	width := f.Int("width", 0, "smoke-only window width, 840..1920; pass with --height")
 	height := f.Int("height", 0, "smoke-only window height, 480..1080; pass with --width")
 	capture := f.String("capture", "", "optional new PNG under the system temp directory (requires --smoke)")
@@ -77,7 +77,7 @@ func run(args []string, out, errOut io.Writer) error {
 		if !*smoke {
 			return errors.New("smoke scene and size require --smoke")
 		}
-		if *scene != "" && *scene != "farm" && *scene != "seeds" && *scene != "market" && *scene != "mira" && *scene != "chest" && *scene != "pen" && *scene != "quest" {
+		if !knownSmokeScene(*scene) {
 			return errors.New("unknown smoke scene")
 		}
 		if (*width != 0 || *height != 0) && (*width < 840 || *width > 1920 || *height < 480 || *height > 1080) {
@@ -258,4 +258,12 @@ func artDirectory(requested string, smoke bool) (string, error) {
 	}
 	// Only this Go installation's own assets folder. Do not discover the original project.
 	return filepath.Join(filepath.Dir(exe), "assets"), nil
+}
+
+func knownSmokeScene(scene string) bool {
+	switch scene {
+	case "", "farm", "seeds", "market", "mira", "chest", "pen", "quest", "crops", "herd", "pair", "courier":
+		return true
+	}
+	return false
 }

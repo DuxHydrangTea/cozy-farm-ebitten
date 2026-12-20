@@ -184,7 +184,8 @@ func TestReleaseBinary(t *testing.T) {
 		runSyntheticArt(t, scratch, frames["en"], run)
 	}
 	town, care := os.Getenv("COZY_GO_QA_TOWN") == "1", os.Getenv("COZY_GO_QA_CARE") == "1"
-	if town || care {
+	m4 := os.Getenv("COZY_GO_QA_WORKSHOP") == "1"
+	if town || care || m4 {
 		run(false, "unknown smoke scene", "--smoke", "--smoke-scene", "nowhere")
 		run(false, "provide both", "--smoke", "--width", "1280")
 		run(false, "require --smoke", "--demo", "--smoke-scene", "seeds")
@@ -198,6 +199,9 @@ func TestReleaseBinary(t *testing.T) {
 		}
 		if care {
 			samples = append(samples, sizeCase{"chest", "840", "600", 840}, sizeCase{"pen", "1280", "720", 1067}, sizeCase{"quest", "960", "600", 960})
+		}
+		if m4 {
+			samples = append(samples, sizeCase{"pair", "840", "600", 840}, sizeCase{"courier", "1280", "720", 1067}, sizeCase{"herd", "960", "600", 960}, sizeCase{"crops", "960", "600", 960})
 		}
 		for _, q := range samples {
 			var first image.Image
@@ -215,6 +219,25 @@ func TestReleaseBinary(t *testing.T) {
 				}
 				if s := im.Bounds().Size(); s.X != q.wantW || s.Y != 600 {
 					t.Fatalf("%s/%s invalid logical viewport %v (%dx600 expected)", q.scene, lang, s, q.wantW)
+				}
+				if q.scene == "herd" || q.scene == "crops" {
+					// World scenes: confirm more than the corner HUD changes from an ordinary farm.
+					ref := frames[lang]
+					diff := 0
+					for y := 105; y < 460; y++ {
+						for x := 120; x < 840; x++ {
+							ar, ag, ab, aa := ref.At(x, y).RGBA()
+							br, bg, bb, ba := im.At(x, y).RGBA()
+							if ar != br || ag != bg || ab != bb || aa != ba {
+								diff++
+							}
+						}
+					}
+					if diff < 5000 {
+						t.Fatalf("%s %s same as starting farm: %d pixels", q.scene, lang, diff)
+					}
+					t.Logf("%s %s actual world pixels differing from new farm=%d", q.scene, lang, diff)
+					continue
 				}
 				if first == nil {
 					first = im

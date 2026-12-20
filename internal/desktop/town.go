@@ -92,6 +92,58 @@ func (g *Game) setupSmoke(scene string) error {
 			g.state.Inv[farm.Wheat] = 4
 		}
 		g.state.Player = world.Stalls[n]
+	case "herd":
+		g.state.Clock = 140
+		g.state.Level = 4
+		g.state.Player = world.PenPos(farm.Chicken)
+		g.state.Player.Y += 35
+		for i, b := range []int{farm.Chicken, farm.Chicken, farm.Chicken, farm.Duck, farm.Cow, farm.Sheep, farm.Bee} {
+			g.state.Animals[i] = farm.Animal{Kind: b, Progress: float64(i%3) * .5}
+		}
+		return nil
+	case "crops":
+		g.state.Clock = 140
+		g.state.Level = 4
+		g.state.Player = g.state.PlotPos(1)
+		g.state.Player.Y += 13
+		for i, kind := range []int{farm.CropWheat, farm.CropBerry, farm.CropPumpkin, farm.CropSunflower, farm.CropMelon, farm.CropSnowTurnip, farm.CropMoonPlum} {
+			g.state.Plots[i] = farm.Plot{Crop: kind, Growth: float64(i%3) * .5, Fertilized: i%2 == 0}
+		}
+		return nil
+	case "pair", "courier":
+		pair := scene == "pair"
+		if pair {
+			g.state.Level = 2
+			g.state.Player = world.ProcessPos
+			g.state.Inv[farm.Wheat] = 4
+			g.state.Inv[farm.Egg] = 5
+			g.state.Inv[farm.Milk] = 3
+		} else {
+			g.state.Day = 2
+			g.state.Area = farm.Town
+			g.state.Player = world.Stalls[trade.Market]
+			g.state.Inv[farm.Wheat] = 5
+		}
+		if err := g.step(input{slot: -1, interact: true}); err != nil {
+			return err
+		}
+		if e := g.step(input{slot: -1, commerceShortcut: true}); e != nil {
+			return e
+		}
+		if pair {
+			if g.menu != pairBench {
+				return fmt.Errorf("workshop panel did not open")
+			}
+			for _, row := range []int{0, 1, 2, 3, 3} {
+				r := g.commerceRect(row)
+				x, y := r.x+r.w/2, r.y+4
+				_ = g.step(input{slot: -1, mx: x, my: y, click: true, mouseHold: true})
+				_ = g.step(input{slot: -1, mx: x, my: y, release: true})
+			}
+		} else if g.menu != courier {
+			return fmt.Errorf("courier panel did not open")
+		}
+		return nil
 	case "chest":
 		g.state.Player = world.ChestPos
 		return g.step(input{slot: -1, openChest: true})
@@ -178,6 +230,9 @@ const marketVisible = 7
 func (g *Game) shopRect() box { return box{g.w/2 - 350, 96, 700, 396} }
 func (g *Game) shopHits(x, y int, rows []trade.Offer) int {
 	b := g.shopRect()
+	if (g.market.counter == trade.Market || g.market.counter == trade.Workshop) && (box{b.x + 366, b.y + 316, 219, 32}).contains(x, y) {
+		return 6
+	}
 	for n := 0; n < marketVisible && n+g.market.first < len(rows); n++ {
 		if (box{b.x + 22, b.y + 78 + n*34, 327, 30}).contains(x, y) {
 			return 10 + n
@@ -238,6 +293,13 @@ func (g *Game) shopInput(i input) error {
 		} else {
 			return nil
 		}
+	}
+	if hit == 6 || i.commerceShortcut {
+		if g.market.counter == trade.Market || g.market.counter == trade.Workshop {
+			g.market.painted = false
+			g.openCommerce(g.market.counter == trade.Workshop)
+		}
+		return nil
 	}
 	if hit == 3 {
 		g.market = shopView{}
@@ -363,7 +425,17 @@ func (g *Game) drawShop(s *ebiten.Image) {
 		}
 		button(x+519, y+247, 156, 38, g.actionTitle(o), o.Reason == "")
 	}
-	g.fitLabel(s, x+366, y+306, 310, g.market.result, 14, deep)
+	g.fitLabel(s, x+366, y+294, 310, g.market.result, 14, deep)
+	if g.market.counter == trade.Market || g.market.counter == trade.Workshop {
+		ttl := g.tr("P: courier order", "P: đơn vận chuyển")
+		if g.market.counter == trade.Workshop {
+			ttl = g.tr("P: paired recipes", "P: ghép công thức")
+		}
+		if g.activePad {
+			ttl = strings.Replace(ttl, "P:", "R3:", 1)
+		}
+		button(x+366, y+316, 219, 32, ttl, false)
+	}
 	fill(s, x+19, y+355, 662, 1, trackDark)
 	hint := g.tr("↑ ↓ Select    X / Shift: batch    Enter: confirm    Esc: back", "↑ ↓ Chọn    X / Shift: số lượng    Enter: xác nhận    Esc: quay lại")
 	if g.activePad {

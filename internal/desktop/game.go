@@ -11,7 +11,9 @@ import (
 	"path/filepath"
 
 	"cozyfarm.local/golang/internal/actors"
+	"cozyfarm.local/golang/internal/cropart"
 	"cozyfarm.local/golang/internal/farm"
+	"cozyfarm.local/golang/internal/structureart"
 	"cozyfarm.local/golang/internal/world"
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
@@ -42,11 +44,16 @@ const (
 	neighbor
 	chest
 	care
+	pairBench
+	courier
 )
 
 type Game struct {
 	opt                     Options
 	questsView              questView
+	commerce                commerceView
+	plants                  *cropart.Art
+	buildings               *structureart.Art
 	activities              activityView
 	sprites                 *actors.Sprites
 	playerArtDrawn          bool
@@ -107,6 +114,10 @@ func Run(o Options) error {
 		return fmt.Errorf("expected six player layers and seven NPCs; loaded %d and %d", report.PlayerLayers, report.NPCs)
 	}
 	defer g.sprites.Close()
+	g.plants, _ = cropart.Load(o.Assets)
+	defer g.plants.Close()
+	g.buildings, _ = structureart.Load(o.Assets)
+	defer g.buildings.Close()
 	if o.Smoke {
 		if e := g.setupSmoke(o.SmokeScene); e != nil {
 			return e
@@ -144,6 +155,7 @@ func (g *Game) Layout(w, h int) (int, int) {
 		g.market.painted = false
 		g.activityClear()
 		g.questClear()
+		g.commerceClear()
 	}
 	g.surfaceW, g.surfaceH = w, h
 	g.w, g.h = lw, 600
@@ -206,6 +218,7 @@ func (g *Game) action(kind string, index int, point bool, bulk bool) {
 }
 
 type input struct {
+	commerceShortcut                                                             bool
 	mx, my                                                                       int
 	openChest, openCare, collect, filter, sourceToggle                           bool
 	up, down, batchEdge, release                                                 bool
@@ -223,6 +236,7 @@ func (g *Game) poll() input {
 	i.release = inpututil.IsMouseButtonJustReleased(ebiten.MouseButtonLeft)
 	i.openChest = just(ebiten.KeyB)
 	i.openCare = just(ebiten.KeyY)
+	i.commerceShortcut = just(ebiten.KeyP)
 	i.collect = just(ebiten.KeyG)
 	i.filter = just(ebiten.KeyF)
 	i.sourceToggle = just(ebiten.KeyV)
@@ -294,6 +308,7 @@ func (g *Game) poll() input {
 		i.batchEdge = i.batchEdge || p(ebiten.StandardGamepadButtonRightTop)
 		i.openChest = i.openChest || (h(ebiten.StandardGamepadButtonFrontTopLeft) && b)
 		i.openCare = i.openCare || p(ebiten.StandardGamepadButtonRightTop)
+		i.commerceShortcut = i.commerceShortcut || p(ebiten.StandardGamepadButtonRightStick)
 		i.collect = i.collect || p(ebiten.StandardGamepadButtonRightStick)
 		i.filter = i.filter || p(ebiten.StandardGamepadButtonRightLeft)
 		i.sourceToggle = i.sourceToggle || p(ebiten.StandardGamepadButtonCenterLeft)
@@ -336,6 +351,7 @@ func (g *Game) Update() error {
 		g.market.painted = false
 		g.activityClear()
 		g.questClear()
+		g.commerceClear()
 		return nil
 	}
 	i := g.poll()
@@ -356,6 +372,7 @@ func (g *Game) step(i input) error {
 		g.pressedButton = 0
 		g.activityClear()
 		g.questClear()
+		g.commerceClear()
 		return nil
 	}
 	// An unsupported save/load chord inside a modal never confirms another action.
@@ -364,7 +381,11 @@ func (g *Game) step(i input) error {
 		g.market.painted = false
 		g.activityClear()
 		g.questClear()
+		g.commerceClear()
 		return nil
+	}
+	if g.menu == pairBench || g.menu == courier {
+		return g.commerceStep(i)
 	}
 	if g.menu == chest || g.menu == care {
 		return g.activityInput(i)
