@@ -24,6 +24,8 @@ type Options struct {
 	Save                    func(farm.State) error
 	Load                    func() (farm.State, error)
 	CapturePath             string
+	SmokeScene              string
+	Width, Height           int
 }
 type panel byte
 
@@ -33,10 +35,17 @@ const (
 	sleep
 	help
 	restore
+	merchant
+	neighbor
 )
 
 type Game struct {
 	opt                     Options
+	market                  shopView
+	neighborIndex           int
+	lastNPC                 [2]world.Vec
+	lastNPCValid            bool
+	pressedButton           int
 	state                   farm.State
 	camera                  world.Camera
 	w, h, ticks             int
@@ -78,9 +87,18 @@ func Run(o Options) error {
 		return e
 	}
 	g := &Game{opt: o, state: s, w: 960, h: 600, vi: o.Vietnamese, font: face, bgArea: -1, requireNeutral: true}
+	if o.Smoke {
+		if e := g.setupSmoke(o.SmokeScene); e != nil {
+			return e
+		}
+	}
 	g.camera = g.fit(true, g.state.Player.X, g.state.Player.Y)
 	ebiten.SetWindowTitle("Cozy Farm Golang")
-	ebiten.SetWindowSize(960, 600)
+	ww, wh := 960, 600
+	if o.Smoke && o.Width >= 840 && o.Width <= 1920 && o.Height >= 480 && o.Height <= 1080 {
+		ww, wh = o.Width, o.Height
+	}
+	ebiten.SetWindowSize(ww, wh)
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
 	ebiten.SetTPS(60)
 	ebiten.SetRunnableOnUnfocused(true)
@@ -102,6 +120,8 @@ func (g *Game) Layout(w, h int) (int, int) {
 	}
 	if lw != g.w {
 		g.requireNeutral = true
+		g.pressedButton = 0
+		g.market.painted = false
 	}
 	g.w, g.h = lw, 600
 	return lw, 600
@@ -118,7 +138,7 @@ func (g *Game) tr(en, vi string) string {
 }
 func (g *Game) note(msg string) {
 	if msg != "" {
-		g.notice = msg
+		g.notice = g.localized(msg)
 		g.ttl = 220
 	}
 }
@@ -135,9 +155,12 @@ func (g *Game) save() {
 	}
 	g.note(g.tr("Saved to your separate Go profile.", "Đã lưu vào hồ sơ Go riêng."))
 }
-func (g *Game) enter(p panel) { g.menu = p; g.safeChoice = true }
+func (g *Game) enter(p panel) { g.menu = p; g.safeChoice = true; g.pressedButton = 0 }
 func (g *Game) action(kind string, index int, point bool, bulk bool) {
 	switch kind {
+	case "stall", "processor", "npc":
+		g.openTown(kind, index)
+		return
 	case "bed":
 		if g.state.Clock >= 480 {
 			g.enter(sleep)
@@ -161,6 +184,7 @@ func (g *Game) action(kind string, index int, point bool, bulk bool) {
 
 type input struct {
 	mx, my                                                                       int
+	up, down, batchEdge, release                                                 bool
 	click, mouseHold, ok, back, nav, confirm, interact, padHeld, bulk, run, slow bool
 	dx, dy                                                                       float64
 	slot, roll                                                                   int
@@ -172,6 +196,10 @@ func (g *Game) poll() input {
 	i.mx, i.my = ebiten.CursorPosition()
 	i.click = inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft)
 	i.mouseHold = ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft)
+	i.release = inpututil.IsMouseButtonJustReleased(ebiten.MouseButtonLeft)
+	i.up = just(ebiten.KeyArrowUp) || just(ebiten.KeyW)
+	i.down = just(ebiten.KeyArrowDown) || just(ebiten.KeyS)
+	i.batchEdge = just(ebiten.KeyX) || just(ebiten.KeyShift)
 	i.ok = just(ebiten.KeyEnter) || just(ebiten.KeySpace)
 	i.confirm = held(ebiten.KeyEnter) || held(ebiten.KeySpace) || held(ebiten.KeyE)
 	i.back = just(ebiten.KeyEscape)
@@ -232,6 +260,9 @@ func (g *Game) poll() input {
 		if a || b || menu || left != 0 || top != 0 || previous || next {
 			g.activePad = true
 		}
+		i.up = i.up || p(ebiten.StandardGamepadButtonLeftTop)
+		i.down = i.down || p(ebiten.StandardGamepadButtonLeftBottom)
+		i.batchEdge = i.batchEdge || p(ebiten.StandardGamepadButtonRightTop)
 		i.ok = i.ok || a
 		i.interact = i.interact || a
 		i.back = i.back || b
@@ -264,6 +295,8 @@ func (g *Game) Update() error {
 	}
 	if !ebiten.IsFocused() {
 		g.requireNeutral = true
+		g.pressedButton = 0
+		g.market.painted = false
 		return nil
 	}
 	i := g.poll()
@@ -283,6 +316,15 @@ func (g *Game) step(i input) error {
 		g.vi = !g.vi
 		return nil
 	}
+	if g.menu == merchant {
+		return g.shopInput(i)
+	}
+	if g.menu == neighbor {
+		if i.back || i.pause || i.ok || i.interact || g.closeNeighborClick(i) {
+			g.enter(playing)
+		}
+		return nil
+	}
 	if g.menu != playing {
 		if i.back || i.pause {
 			g.menu = playing
@@ -292,17 +334,19 @@ func (g *Game) step(i input) error {
 			g.safeChoice = !g.safeChoice
 			return nil
 		}
-		if i.click {
+		if i.click || i.release {
 			a, b := modalButtons(g.w)
+			hit := 0
 			if a.contains(i.mx, i.my) {
-				g.safeChoice = true
-				i.ok = true
+				hit = 1
 			} else if b.contains(i.mx, i.my) {
-				g.safeChoice = false
-				i.ok = true
-			} else {
+				hit = 2
+			}
+			if !g.clickButton(i, hit) {
 				return nil
 			}
+			g.safeChoice = hit == 1
+			i.ok = true
 		}
 		if i.ok || (g.menu == help && i.guide) {
 			p := g.menu
@@ -383,13 +427,21 @@ func (g *Game) step(i input) error {
 			return nil
 		}
 		p := g.camera.World(world.Vec{X: float64(i.mx), Y: float64(i.my)})
+		if g.state.Area == farm.Town {
+			t, inReach := g.townPointer(p)
+			if inReach {
+				g.action(t.Kind, t.Index, true, i.bulk)
+			}
+			g.camera = g.fit(g.state.Area != area, old.X, old.Y)
+			return nil
+		}
 		t := g.state.TargetAt(farm.Vec{X: p.X, Y: p.Y}, true)
 		near := g.state.Target()
 		if t.Kind == "plot" || (t.Kind != "none" && t.Kind == near.Kind && t.Index == near.Index) {
 			g.action(t.Kind, t.Index, true, i.bulk)
 		}
 	} else if i.interact {
-		t := g.state.Target()
+		t := g.nearTarget()
 		g.action(t.Kind, t.Index, false, i.bulk)
 	}
 	g.camera = g.fit(g.state.Area != area, old.X, old.Y)

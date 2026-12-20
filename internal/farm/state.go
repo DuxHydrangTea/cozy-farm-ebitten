@@ -77,6 +77,7 @@ type Animal struct {
 	Feed, Progress float64
 }
 type State struct {
+	MarketSupplyDay         int
 	Day, Level, Coins, Slot int
 	Clock                   float64
 	Player                  Vec

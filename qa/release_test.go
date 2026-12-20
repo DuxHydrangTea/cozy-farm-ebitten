@@ -180,6 +180,57 @@ func TestReleaseBinary(t *testing.T) {
 		t.Fatalf("only %d differing pixels between EN and VI", different)
 	}
 	t.Logf("EN/VI distinct pixels=%d", different)
+	if os.Getenv("COZY_GO_QA_TOWN") == "1" {
+		run(false, "unknown smoke scene", "--smoke", "--smoke-scene", "nowhere")
+		run(false, "provide both", "--smoke", "--width", "1280")
+		run(false, "require --smoke", "--demo", "--smoke-scene", "seeds")
+		for _, q := range []struct {
+			scene, w, h string
+			wantW       int
+		}{
+			{"seeds", "960", "600", 960}, {"market", "1280", "720", 1067}, {"mira", "840", "600", 840},
+		} {
+			var first image.Image
+			for _, lang := range []string{"en", "vi"} {
+				p := filepath.Join(scratch, q.scene+"-"+lang+".png")
+				run(true, "", "--smoke", "--smoke-scene", q.scene, "--width", q.w, "--height", q.h, "--lang", lang, "--capture", p)
+				f, e := os.Open(p)
+				if e != nil {
+					t.Fatal(e)
+				}
+				im, e := png.Decode(f)
+				f.Close()
+				if e != nil {
+					t.Fatal(e)
+				}
+				if s := im.Bounds().Size(); s.X != q.wantW || s.Y != 600 {
+					t.Fatalf("%s/%s invalid logical viewport %v (%dx600 expected)", q.scene, lang, s, q.wantW)
+				}
+				if first == nil {
+					first = im
+					continue
+				}
+				// Restrict the comparison to the center panel: always-localized corner HUD must not satisfy this test.
+				diff := 0
+				for y := 100; y < 470; y++ {
+					for x := q.wantW/2 - 260; x < q.wantW/2+260; x++ {
+						ar, ag, ab, aa := first.At(x, y).RGBA()
+						br, bg, bb, ba := im.At(x, y).RGBA()
+						if ar != br || ag != bg || ab != bb || aa != ba {
+							diff++
+						}
+					}
+				}
+				if diff < 500 {
+					t.Fatalf("%s expected visibly localized panel; %d pixels", q.scene, diff)
+				}
+				t.Logf("%s EN/VI %dx600 actual rendered panel differing pixels=%d", q.scene, q.wantW, diff)
+			}
+		}
+	}
+	if got, e := os.ReadDir(appdata); e != nil || len(got) != 0 {
+		t.Fatalf("native smoke unexpectedly wrote to default config: %v %v", got, e)
+	}
 	if got, e := os.ReadDir(cwd); e != nil || len(got) != 0 {
 		ns := []string{}
 		for _, f := range got {

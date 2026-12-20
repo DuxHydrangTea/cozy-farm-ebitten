@@ -20,6 +20,7 @@ func (v Snapshot) Farm() (farm.State, error) {
 	s.Stash = v.Stash
 	s.FieldCells = v.FieldCells
 	s.OrderClaimDay = v.OrderClaimDay
+	s.MarketSupplyDay = v.MarketSupplyDay
 	for i, p := range v.Plots {
 		s.Plots[i] = farm.Plot{Crop: p.Crop, Growth: p.Growth, Fertilized: p.Fertilized}
 	}
@@ -44,6 +45,7 @@ func FromFarm(s farm.State, baseline *Snapshot) (Snapshot, error) {
 	v.Stash = s.Stash
 	v.FieldCells = s.FieldCells
 	v.OrderClaimDay = s.OrderClaimDay
+	v.MarketSupplyDay = s.MarketSupplyDay
 	for i, p := range s.Plots {
 		v.Plots[i] = Plot{Crop: p.Crop, Growth: p.Growth, Fertilized: p.Fertilized}
 	}

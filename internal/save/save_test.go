@@ -166,14 +166,19 @@ func TestPrivateStoreImportNoOverwriteAndBackup(t *testing.T) {
 	if e != nil || !bytes.Equal(before, data) {
 		t.Fatal("import file was modified")
 	}
-	d := filepath.Dir(store.Path())
-	if e = os.WriteFile(filepath.Join(d, writerLock), []byte{}, 0600); e != nil {
+	r, e := store.root(false)
+	if e != nil {
+		t.Fatal(e)
+	}
+	release, e := acquireWriter(r)
+	if e != nil {
 		t.Fatal(e)
 	}
 	if e = store.Save(s); !errors.Is(e, ErrBusy) {
-		t.Fatal("write did not fail busy")
+		t.Fatal(e)
 	}
-	os.Remove(filepath.Join(d, writerLock))
+	release()
+	r.Close()
 	bad := []byte(`{"format":"cozy-farm-golang/v500","snapshot":{}}`)
 	os.WriteFile(store.Path(), bad, 0600)
 	if e = store.Save(s); !errors.Is(e, ErrProtected) {

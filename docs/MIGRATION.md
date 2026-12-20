@@ -10,9 +10,11 @@ This project ports behavior, not a mechanical translation of every Odin file. No
 | World | Farm/Town geometry, active and moved plot cells, gates, collision, camera, overview. | Original sprite packs, full authored scenery and all idle animation. |
 | Desktop | Native Ebitengine Windows window, procedural render, HUD, keyboard, mouse, controller mapping, help/pause/sleep; bilingual shell. | Exact pixel parity and full localization of every domain message. |
 | Persistence | V1–V7 Odin read/import; Go-only store, explicit saves, create-only import, previous Go save backup. Retains unported quest records and market supply during load/save. | No writes to Odin saves. No automatic search for old progress or settings. |
-| Town / economy | Farm → town and back; subsequent milestones add interactive counters. | Apply only those counter, story and economy paths actually exposed by the UI. |
+| Town / economy | Farm → town and back; Seeds, Animals, Land, Market, Recipes and the farm Workshop have actionable offers, plus scheduled NPC approaches and dialogue. | Some specialty offers, advanced Workshop combinations, quest completion and other town panels remain pending. |
 | Other screens | No promise of one-to-one equivalence. | Practice, preferences/rebinding, festival, Photo Studio, detailed NPC orders, route planning and late-game features need port and individual acceptance proofs. |
 
 **Evidence.** `qa/testdata/day_one_odin.tsv` is output from an actual compiled Odin reference, with source repro in `qa/odinoracle`. Go acceptance compares the same checkpoints. Unit tests for timing, resource changes, targeting, and save codecs do not establish pixel equality, device/DPI certification, or a complete-game port. The runnable build remains side-by-side; do not switch or replace the original unless the owner requests it.
 
 **Structure:** `cmd/cozyfarm` launch and safe flags; `internal/farm` pure deterministic progression; `internal/world` geometry; `internal/save` compatibility + segregated storage; `internal/desktop` Ebitengine adapter, input and rendering; `qa` cross-engine acceptance fixtures. New features should add source-matched tests, observable UI/CLI paths, and a native smoke before being marked ported.
+
+**Second milestone.** See [porting checklist](PORTING.md). The source reference additionally covers 756 date/item market prices and 420 seed-purchase outcomes. Scripted game-state walking exercises sowing six plots, a five-wheat sale in Town and returning to bed. Save files remain segregated and the live owner save was never used.

@@ -11,7 +11,9 @@ import (
 	"math"
 )
 
-type rgb = color.RGBA
+type rgb color.RGBA
+
+func (c rgb) RGBA() (r, g, b, a uint32) { return color.RGBA(c).RGBA() }
 
 var (
 	deep      = rgb{43, 58, 46, 255}
@@ -320,6 +322,11 @@ func (g *Game) render(s *ebiten.Image) {
 		v := g.camera.Screen(world.Vec{X: pp.X, Y: pp.Y})
 		border(s, v.X-8*z, v.Y-8*z, 16*z, 16*z, 1.2*z, white)
 	}
+	if g.state.Area == farm.Town {
+		g.drawNPCs(s)
+	} else {
+		g.lastNPCValid = false
+	}
 	pl := g.camera.Screen(world.Vec{X: g.state.Player.X, Y: g.state.Player.Y})
 	x, y := pl.X, pl.Y
 	// Drawable actor uses a foot anchor: collision and camera positions remain independent.
@@ -347,7 +354,13 @@ func (g *Game) render(s *ebiten.Image) {
 		fill(s, 0, 0, float64(g.w), float64(g.h), rgb{30, 40, 65, 77})
 	}
 	g.hud(s)
-	if g.menu != playing {
+	switch g.menu {
+	case playing:
+	case merchant:
+		g.drawShop(s)
+	case neighbor:
+		g.drawNeighbor(s)
+	default:
 		g.modal(s)
 	}
 }

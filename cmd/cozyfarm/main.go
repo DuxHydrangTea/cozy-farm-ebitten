@@ -18,6 +18,8 @@ import (
 
 const title = "Cozy Farm Golang"
 
+var buildRevision = "development"
+
 func main() {
 	if err := run(os.Args[1:], os.Stdout, os.Stderr); err != nil {
 		log.New(os.Stderr, "Cozy Farm Golang: ", 0).Println(err)
@@ -32,6 +34,9 @@ func run(args []string, out, errOut io.Writer) error {
 	play := f.Bool("play", false, "play/resume using only the separate Go profile")
 	lang := f.String("lang", "en", "display language: en or vi")
 	smoke := f.Bool("smoke", false, "render a short deterministic native Demo and exit")
+	scene := f.String("smoke-scene", "", "native smoke fixture: farm, seeds, market or mira")
+	width := f.Int("width", 0, "smoke-only window width, 840..1920; pass with --height")
+	height := f.Int("height", 0, "smoke-only window height, 480..1080; pass with --width")
 	capture := f.String("capture", "", "optional new PNG under the system temp directory (requires --smoke)")
 	check := f.String("check-save", "", "parse only the named Odin save; report summary without writing")
 	importFile := f.String("import-save", "", "import an explicitly chosen Odin save into a NEW Go profile; never overwrites")
@@ -66,6 +71,17 @@ func run(args []string, out, errOut io.Writer) error {
 	if *root != "" && !*play && *importFile == "" {
 		return errors.New("--data-root is only valid with --play or --import-save")
 	}
+	if *scene != "" || *width != 0 || *height != 0 {
+		if !*smoke {
+			return errors.New("smoke scene and size require --smoke")
+		}
+		if *scene != "" && *scene != "farm" && *scene != "seeds" && *scene != "market" && *scene != "mira" {
+			return errors.New("unknown smoke scene")
+		}
+		if (*width != 0 || *height != 0) && (*width < 840 || *width > 1920 || *height < 480 || *height > 1080) {
+			return errors.New("provide both smoke width (840..1920) and height (480..1080)")
+		}
+	}
 	if *capture != "" {
 		if !*smoke {
 			return errors.New("--capture requires --smoke")
@@ -77,7 +93,7 @@ func run(args []string, out, errOut io.Writer) error {
 		*capture = clean
 	}
 	if *version {
-		fmt.Fprintln(out, title, "| Go / Ebitengine | Odin gameplay reference R25")
+		fmt.Fprintf(out, "%s | Go / Ebitengine | Odin gameplay reference R25 | build %s\n", title, buildRevision)
 		return nil
 	}
 	if *self {
@@ -110,7 +126,7 @@ func run(args []string, out, errOut io.Writer) error {
 		fmt.Fprintf(out, "Imported day %d into the new Go profile: %s\nOriginal save was read only.\n", st.Day, store.Path())
 		return nil
 	}
-	opts := desktop.Options{Demo: !*play, Smoke: *smoke, Vietnamese: *lang == "vi", CapturePath: *capture}
+	opts := desktop.Options{Demo: !*play, Smoke: *smoke, Vietnamese: *lang == "vi", CapturePath: *capture, SmokeScene: *scene, Width: *width, Height: *height}
 	if *play {
 		store, err := save.OpenStore(*root)
 		if err != nil {

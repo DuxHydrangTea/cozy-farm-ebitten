@@ -1,0 +1,428 @@
+package desktop
+
+import (
+	"cozyfarm.local/golang/internal/farm"
+	"cozyfarm.local/golang/internal/town"
+	"cozyfarm.local/golang/internal/trade"
+	"cozyfarm.local/golang/internal/world"
+	"fmt"
+	"github.com/hajimehoshi/ebiten/v2"
+	"strings"
+)
+
+type shopView struct {
+	counter, row, first int
+	batch, painted      bool
+	quote               trade.Offer
+	pressQuote          trade.Offer
+	pressReady          bool
+	result              string
+}
+
+func (g *Game) nearTarget() farm.Target {
+	if g.state.Area != farm.Town {
+		return g.state.Target()
+	}
+	t := town.KeyboardTarget(g.state.Player, g.state.Day, g.state.Clock)
+	return townTarget(t)
+}
+func townTarget(t world.Target) farm.Target {
+	kind := "none"
+	switch t.Kind {
+	case world.KindGate:
+		kind = "gate"
+	case world.KindStall:
+		kind = "stall"
+	case world.KindNPC:
+		kind = "npc"
+	case world.KindFestivalBoard:
+		kind = "festival"
+	}
+	return farm.Target{Kind: kind, Index: t.Index}
+}
+func (g *Game) townPointer(p world.Vec) (farm.Target, bool) {
+	var shown *[2]world.Vec
+	if g.lastNPCValid {
+		shown = &g.lastNPC
+	}
+	t, ok := town.PointerTarget(g.state.Player, p, g.state.Day, g.state.Clock, shown)
+	return townTarget(t), ok
+}
+func (g *Game) clickButton(i input, hit int) bool {
+	if i.click {
+		g.pressedButton = hit
+		return false
+	}
+	if i.release {
+		ok := hit != 0 && g.pressedButton == hit
+		g.pressedButton = 0
+		return ok
+	}
+	return false
+}
+func (g *Game) closeNeighborClick(i input) bool {
+	a, _ := modalButtons(g.w)
+	hit := 0
+	if a.contains(i.mx, i.my) {
+		hit = 1
+	}
+	return g.clickButton(i, hit)
+}
+func (g *Game) openTown(kind string, index int) {
+	if kind == "npc" {
+		if index < 0 || index > 1 {
+			return
+		}
+		g.neighborIndex = index
+		g.enter(neighbor)
+		return
+	}
+	if kind == "processor" {
+		index = trade.Workshop
+	}
+	if index < 0 || index > trade.Workshop {
+		return
+	}
+	g.market = shopView{counter: index}
+	g.enter(merchant)
+}
+func (g *Game) setupSmoke(scene string) error {
+	switch scene {
+	case "", "farm":
+		return nil
+	case "seeds", "market":
+		g.state.Area = farm.Town
+		n := trade.Seeds
+		if scene == "market" {
+			n = trade.Market
+			g.state.Inv[farm.Wheat] = 4
+		}
+		g.state.Player = world.Stalls[n]
+	case "mira":
+		g.state.Area = farm.Town
+		g.state.Clock = 140
+		p := town.Positions(g.state.Day, g.state.Clock)[0]
+		g.state.Player = world.Vec{X: p.X, Y: p.Y + 20}
+	default:
+		return fmt.Errorf("unknown smoke scene %q", scene)
+	}
+	t := g.nearTarget()
+	if scene == "mira" && t.Kind != "npc" || scene != "mira" && t.Kind != "stall" {
+		return fmt.Errorf("synthetic fixture %s found target %s", scene, t.Kind)
+	}
+	return g.step(input{slot: -1, interact: true})
+}
+func (g *Game) counterTitle(c int) string {
+	return [...]string{g.tr("Seed counter", "Quầy hạt giống"), g.tr("Livestock", "Quầy vật nuôi"), g.tr("Land office", "Văn phòng đất"), g.tr("Market", "Chợ nông sản"), g.tr("Recipe counter", "Quầy công thức"), g.tr("Workshop", "Xưởng chế biến")}[max(0, min(5, c))]
+}
+func (g *Game) offerTitle(o trade.Offer) string {
+	switch o.Key {
+	case "keep-seed":
+		return g.tr(o.Label, "Giữ hạt: "+g.item(o.Item))
+	case "egg-free":
+		return g.tr(o.Label, "Phô mai không trứng")
+	case "faye-sale":
+		return g.tr(o.Label, "Đặc sản hôm nay: "+g.item(o.Item))
+	case "supply":
+		return g.tr(o.Label, "Đồ tiếp tế: "+g.item(o.Item))
+	case "seed-basket":
+		return g.tr(o.Label, "Giỏ hạt theo mùa")
+	case "seed-barter":
+		return g.tr(o.Label, "Đổi lúa lấy hạt")
+	case "buy-seed", "sell", "craft":
+		return g.item(o.Item)
+	case "buy-animal":
+		switch o.Item {
+		case 1:
+			return g.tr(o.Label, "Gà")
+		case 2:
+			return g.tr(o.Label, "Vịt")
+		case 3:
+			return g.tr(o.Label, "Bò")
+		case 4:
+			return g.tr(o.Label, "Cừu")
+		case 5:
+			return g.tr(o.Label, "Ong")
+		}
+	}
+	return g.localized(o.Label)
+}
+func (g *Game) actionTitle(o trade.Offer) string {
+	switch o.Key {
+	case "sell", "faye-sale":
+		return g.tr("Sell", "Bán")
+	case "craft", "keep-seed", "egg-free":
+		return g.tr("Make", "Làm")
+	case "seed-barter":
+		return g.tr("Exchange", "Đổi")
+	case "upgrade":
+		return g.tr("Buy deed", "Mua đất")
+	}
+	return g.tr("Confirm", "Xác nhận")
+}
+
+const marketVisible = 7
+
+func (g *Game) shopRect() box { return box{g.w/2 - 350, 96, 700, 396} }
+func (g *Game) shopHits(x, y int, rows []trade.Offer) int {
+	b := g.shopRect()
+	for n := 0; n < marketVisible && n+g.market.first < len(rows); n++ {
+		if (box{b.x + 22, b.y + 78 + n*34, 327, 30}).contains(x, y) {
+			return 10 + n
+		}
+	}
+	for j, v := range []box{{b.x + 366, b.y + 247, 143, 38}, {b.x + 519, b.y + 247, 156, 38}, {b.x + 600, b.y + 17, 75, 28}, {b.x + 22, b.y + 322, 77, 26}, {b.x + 272, b.y + 322, 77, 26}} {
+		if v.contains(x, y) {
+			return j + 1
+		}
+	}
+	return 0
+}
+func (g *Game) shopNormalize(rows []trade.Offer) {
+	if len(rows) == 0 {
+		g.market.row = 0
+		g.market.first = 0
+		return
+	}
+	g.market.row = max(0, min(len(rows)-1, g.market.row))
+	g.market.first = max(0, min(g.market.first, len(rows)-1))
+	if g.market.row < g.market.first {
+		g.market.first = g.market.row
+	}
+	if g.market.row >= g.market.first+marketVisible {
+		g.market.first = g.market.row - marketVisible + 1
+	}
+}
+func (g *Game) offerPaint(rows []trade.Offer) {
+	g.shopNormalize(rows)
+	g.market.painted = false
+	if len(rows) > 0 {
+		g.market.quote = rows[g.market.row]
+		g.market.painted = true
+	}
+}
+func (g *Game) shopInput(i input) error {
+	if i.back || i.pause {
+		g.market = shopView{}
+		g.enter(playing)
+		return nil
+	}
+	rows := trade.Rows(&g.state, g.market.counter, g.market.batch)
+	g.shopNormalize(rows)
+	hit := 0
+	if i.click || i.release {
+		h := g.shopHits(i.mx, i.my, rows)
+		if i.click {
+			g.market.pressReady = h == 2 && g.market.painted
+			g.market.pressQuote = g.market.quote
+		}
+		if g.clickButton(i, h) {
+			if h == 2 && (!g.market.pressReady || g.market.pressQuote != g.market.quote) {
+				g.market.painted = false
+				g.market.result = g.localized("The offer changed. Review it again.")
+				return nil
+			}
+			hit = h
+		} else {
+			return nil
+		}
+	}
+	if hit == 3 {
+		g.market = shopView{}
+		g.enter(playing)
+		return nil
+	}
+	if hit >= 10 {
+		g.market.row = g.market.first + hit - 10
+		g.market.painted = false
+		g.market.result = ""
+		return nil
+	}
+	dir := 0
+	if i.up != i.down {
+		if i.up {
+			dir = -1
+		} else {
+			dir = 1
+		}
+	}
+	if i.roll != 0 {
+		dir = i.roll
+	}
+	if hit == 4 {
+		dir = -1
+	}
+	if hit == 5 {
+		dir = 1
+	}
+	if dir != 0 || (i.up && i.down) {
+		g.market.row += dir
+		g.shopNormalize(rows)
+		g.market.painted = false
+		g.market.result = ""
+		return nil
+	}
+	if i.batchEdge || hit == 1 {
+		if g.market.counter == trade.Livestock || g.market.counter == trade.Land {
+			return nil
+		}
+		g.market.batch = !g.market.batch
+		g.market.painted = false
+		g.market.result = ""
+		return nil
+	}
+	if !(i.ok || i.interact || hit == 2) || !g.market.painted {
+		return nil
+	}
+	o := g.market.quote
+	g.market.painted = false
+	r, ok := trade.Apply(&g.state, o)
+	if !ok {
+		g.market.result = g.localized(r.Message)
+		return nil
+	}
+	g.market.result = fmt.Sprintf("%s   ×%d", g.localized(r.Message), r.Count)
+	return nil
+}
+func (g *Game) drawShop(s *ebiten.Image) {
+	b := g.shopRect()
+	x, y := float64(b.x), float64(b.y)
+	fill(s, 0, 0, float64(g.w), float64(g.h), rgb{30, 40, 33, 145})
+	fill(s, x+5, y+6, 700, 396, rgb{30, 42, 31, 150})
+	fill(s, x, y, 700, 396, cream)
+	border(s, x, y, 700, 396, 3, deep)
+	fill(s, x+17, y+16, 4, 41, gold)
+	g.label(s, x+29, y+15, g.tr("FARM LEDGER   /   COUNTER", "SỔ NÔNG TRẠI   /   QUẦY"), 11, wood)
+	g.label(s, x+29, y+31, g.counterTitle(g.market.counter), 21, deep)
+	g.label(s, x+366, y+28, fmt.Sprintf("%s   %d %s", g.tr("Purse", "Túi tiền"), g.state.Coins, g.tr("coins", "xu")), 16, deep)
+	button := func(x, y, w, h float64, v string, primary bool) {
+		c, tc := trackDark, deep
+		if primary {
+			c, tc = deep, cream
+		}
+		fill(s, x, y, w, h, c)
+		g.center(s, x+w/2, y+(h-18)/2, v, 14, tc)
+	}
+	button(x+600, y+17, 75, 28, g.tr("Back", "Quay lại"), false)
+	rows := trade.Rows(&g.state, g.market.counter, g.market.batch)
+	g.offerPaint(rows)
+	for n := 0; n < marketVisible && n+g.market.first < len(rows); n++ {
+		idx := n + g.market.first
+		o := rows[idx]
+		yy := y + 78 + float64(n*34)
+		c, tc := rgb{226, 215, 183, 255}, deep
+		if idx == g.market.row {
+			c, tc = deep, cream
+		}
+		fill(s, x+22, yy, 327, 30, c)
+		g.fitLabel(s, x+31, yy+6, 225, g.offerTitle(o), 15, tc)
+		g.label(s, x+271, yy+7, fmt.Sprintf("×%d", o.Count), 13, tc)
+		if o.Reason != "" {
+			dot(s, x+334, yy+15, 3, wood)
+		}
+	}
+	if len(rows) == 0 {
+		msg := g.tr("No offers at this counter.", "Quầy hiện không có giao dịch.")
+		if g.market.counter == trade.Land {
+			msg = g.tr("Land fully upgraded.", "Đất đã nâng cấp tối đa.")
+		}
+		g.label(s, x+31, y+90, msg, 14, wood)
+	}
+	if len(rows) > marketVisible {
+		button(x+22, y+322, 77, 26, g.tr("Prev", "Trước"), false)
+		button(x+272, y+322, 77, 26, g.tr("Next", "Tiếp"), false)
+	}
+	if len(rows) > 0 {
+		o := g.market.quote
+		g.fitLabel(s, x+366, y+81, 309, g.offerTitle(o), 20, deep)
+		g.fitLabel(s, x+366, y+115, 309, g.offerDetail(o), 15, wood)
+		g.fitLabel(s, x+366, y+147, 309, fmt.Sprintf("%s: %d   ·   %s: %d %s", g.tr("Quantity", "Số lượng"), o.Count, g.tr("Total", "Tổng"), o.Total, g.tr("coins", "xu")), 15, deep)
+		status := g.tr("Ready", "Sẵn sàng")
+		if o.Reason != "" {
+			status = g.localized(o.Reason)
+		}
+		g.fitLabel(s, x+366, y+182, 309, status, 15, wood)
+		amount := g.tr("Batch: 1", "Lô: 1")
+		if g.market.batch {
+			amount = g.tr("Batch: up to 5", "Lô: tối đa 5")
+		}
+		if g.market.counter != trade.Livestock && g.market.counter != trade.Land {
+			button(x+366, y+247, 143, 38, amount, false)
+		}
+		button(x+519, y+247, 156, 38, g.actionTitle(o), o.Reason == "")
+	}
+	g.fitLabel(s, x+366, y+306, 310, g.market.result, 14, deep)
+	fill(s, x+19, y+355, 662, 1, trackDark)
+	hint := g.tr("↑ ↓ Select    X / Shift: batch    Enter: confirm    Esc: back", "↑ ↓ Chọn    X / Shift: số lượng    Enter: xác nhận    Esc: quay lại")
+	if g.activePad {
+		hint = g.tr("D-pad: select    Y: batch    A: confirm    B: back", "D-pad: chọn    Y: số lượng    A: xác nhận    B: quay lại")
+	}
+	g.fitLabel(s, x+25, y+366, 648, hint, 13, deep)
+}
+func (g *Game) offerDetail(o trade.Offer) string {
+	if !g.vi {
+		return o.Detail
+	}
+	switch o.Key {
+	case "buy-seed", "sell":
+		return fmt.Sprintf("Mỗi món: %d xu   ·   Túi: %d", o.Unit, g.state.Inv[o.Item])
+	case "seed-basket":
+		return "3 hạt lúa mì + 2 " + g.item(o.Item)
+	case "seed-barter":
+		return "2 lúa mì → 1 hạt lúa mì"
+	}
+	detail := o.Detail
+	for _, i := range []int{26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 4, 3, 2, 1, 8, 7, 6, 5} {
+		detail = strings.ReplaceAll(detail, farm.ItemName(i), g.item(i))
+	}
+	return strings.NewReplacer("Lv.", "Cấp ", "Pen ", "Chuồng ", "Market ", "Giá chợ ", "Bag:", "Túi:", " g", " xu").Replace(detail)
+}
+func (g *Game) drawNPCs(s *ebiten.Image) {
+	ps := town.Positions(g.state.Day, g.state.Clock)
+	g.lastNPC = ps
+	g.lastNPCValid = true
+	for n, wp := range ps {
+		p := g.camera.Screen(wp)
+		z := g.camera.Zoom
+		pose := town.PoseAt(g.state.Day, g.state.Clock, n, g.state.Player, g.menu == neighbor && g.neighborIndex == n, g.menu != playing)
+		x, y := p.X, p.Y
+		if x < -36 || x > float64(g.w)+36 || y < 0 || y > float64(g.h)+45 {
+			continue
+		}
+		R := func(dx, dy, w, h float64, c rgb) { fill(s, x+dx*z, y+dy*z, w*z, h*z, c) }
+		head, coat := cream, clay
+		if n == 1 {
+			head, coat = wood, water
+		}
+		shift := 0.
+		if pose.Moving && pose.Column%2 == 1 {
+			shift = 1
+		}
+		R(-6, -1, 12, 3, moss)
+		R(-4, -6+shift, 3, 6, ink)
+		R(1, -6, 3, 6, wood)
+		R(-5, -14+shift, 10, 8, coat)
+		R(-4, -20+shift, 8, 7, track)
+		R(-5, -22+shift, 10, 4, head)
+		if pose.Facing != "north" {
+			R(-2, -16+shift, 1, 1, ink)
+			R(2, -16+shift, 1, 1, ink)
+		}
+		g.center(s, x, y-32*z, town.Name(n), 12, deep)
+	}
+}
+func (g *Game) drawNeighbor(s *ebiten.Image) {
+	x := float64(g.w)/2 - 242.
+	fill(s, 0, 0, float64(g.w), float64(g.h), rgb{30, 39, 30, 155})
+	fill(s, x, 160, 484, 262, cream)
+	border(s, x, 160, 484, 262, 3, deep)
+	fill(s, x+20, 178, 5, 50, gold)
+	n := g.neighborIndex
+	g.label(s, x+38, 178, g.tr("TOWN NEIGHBOR", "NGƯỜI DÂN PHỐ CHỢ"), 12, wood)
+	g.label(s, x+38, 199, town.Name(n), 26, deep)
+	g.label(s, x+30, 260, g.tr("Today's schedule", "Lịch trình hôm nay"), 14, wood)
+	g.fitLabel(s, x+30, 287, 430, town.PhaseLabel(g.state.Day, g.state.Clock, n, g.vi), 20, deep)
+	a, _ := modalButtons(g.w)
+	fill(s, float64(a.x), float64(a.y), float64(a.w), float64(a.h), deep)
+	g.center(s, float64(a.x+a.w/2), float64(a.y+8), g.tr("Back", "Trở lại"), 16, cream)
+}

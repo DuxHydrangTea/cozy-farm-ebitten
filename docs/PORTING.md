@@ -1,0 +1,11 @@
+# Parity checklist (living)
+
+The source has more than thirty named panels in addition to farm simulation. A new executable or successful import is **not** proof of a complete migration. Use original behavior as reference, not the old renderer as a dependency.
+
+- **Foundation:** source-backed Farm/Town collision, layout and road speeds; follow camera; basic farm and livestock ticks; native desktop shell/controls; day boundary; safe standalone Go progress, V1–V7 synthetic read-compatibility.
+- **Town milestone:** normal counter entry and exit; market/seed quotes and transactions (including five-unit batches); soil/land, livestock, recipes and Workshop offers; Mira/Theo location/phase and approaches. Verify what is active in desktop, exact dated quote, inventory caps, counter proximity, cancellation and one fresh input before claiming completion.
+- **Next playable branches:** NPC quest key/state + offer/claim/expiration; farmhouse chest; partial pen pickup; paired Workshop / Field Prep; optional local actors/sprites. Each needs a working UI and Windows evidence, not only a model.
+- **Whole-game acceptance pending:** Practice/course progression; inventory/bag search; festival/plaza; focus, route and chore markers; journal/calendar, recipe and field plans; semantic item feedback/localization; accessible layout/controls and rebinding; settings, profile/recovery, save-feedback panels; Photo Studio; all previously published R25 regression scenarios and whole-session performance.
+- **Migration exclusions:** source-only delivery to the Go repository, no Odin executable, saves or backups, no commercial sprite redistribution. Use generated sample data and optional read-only local assets. Keep the original Odin worktree, Windows executable and user data in place.
+
+For a feature to be marked playable, make the user's normal input reach it, compare a representative path with the Odin implementation, record at least one failure/no-op path and check the actual Go executable. Report whether tests were pure rules, simulated input, an inspected native frame, or a genuine physical playtest.

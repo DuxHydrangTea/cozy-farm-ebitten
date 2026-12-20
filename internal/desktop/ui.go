@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"cozyfarm.local/golang/internal/farm"
+	"cozyfarm.local/golang/internal/town"
 	"fmt"
 	"github.com/hajimehoshi/ebiten/v2"
 )
@@ -38,7 +39,7 @@ func (g *Game) item(i int) string {
 	return items[i]
 }
 func (g *Game) actionPrompt() string {
-	t := g.state.Target()
+	t := g.nearTarget()
 	key := "E"
 	if g.activePad {
 		key = "A"
@@ -71,9 +72,11 @@ func (g *Game) actionPrompt() string {
 	case "pen":
 		return key + g.tr("   Tend this enclosure", "   Chăm chuồng này")
 	case "processor":
-		return g.tr("Workshop", "Xưởng chế biến")
+		return key + g.tr("   Open the workshop", "   Mở xưởng chế biến")
 	case "stall":
-		return g.tr("Shop Town  ·  Market stalls", "Phố chợ  ·  Các quầy hàng")
+		return key + "   " + g.counterTitle(t.Index)
+	case "npc":
+		return key + g.tr("   Talk to ", "   Trò chuyện với ") + town.Name(t.Index)
 	}
 	if g.state.Area == 0 && g.state.Day == 1 && g.state.Inv[1] > 0 {
 		return g.tr("First planting: head to the tilled field and select wheat seeds (2).", "Vụ đầu: đi tới ruộng đất nâu, chọn hạt lúa mì (2).")

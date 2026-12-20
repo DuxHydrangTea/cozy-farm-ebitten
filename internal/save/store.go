@@ -186,17 +186,11 @@ func (s Store) write(v Snapshot, newOnly bool) error {
 		return e
 	}
 	defer r.Close()
-	lock, e := r.OpenFile(writerLock, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	release, e := acquireWriter(r)
 	if e != nil {
-		if os.IsExist(e) {
-			return ErrBusy
-		}
 		return e
 	}
-	defer r.Remove(writerLock)
-	if e = lock.Close(); e != nil {
-		return e
-	}
+	defer release()
 	old, e := readAt(r, progressFile)
 	if e != nil && !errors.Is(e, os.ErrNotExist) {
 		return fmt.Errorf("%w: %w", ErrProtected, e)

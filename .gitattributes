@@ -1,0 +1,10 @@
+* text=auto
+*.go text eol=lf
+*.odin text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.tsv text eol=lf
+*.ps1 text eol=lf
+*.cmd text eol=crlf
+go.mod text eol=lf
+go.sum text eol=lf
