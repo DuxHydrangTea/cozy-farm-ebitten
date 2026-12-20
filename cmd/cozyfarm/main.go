@@ -27,6 +27,9 @@ func main() {
 }
 
 func run(args []string, out, errOut io.Writer) error {
+	if len(args) > 0 && args[0] == "--review-local-scene" {
+		return ownerReview(args[1:], out)
+	}
 	f := flag.NewFlagSet("cozy_farm", flag.ContinueOnError)
 	f.SetOutput(errOut)
 	demo := f.Bool("demo", false, "start a disposable farm; saving is disabled (default)")
