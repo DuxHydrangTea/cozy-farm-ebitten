@@ -36,7 +36,7 @@ func run(args []string, out, errOut io.Writer) error {
 	smoke := f.Bool("smoke", false, "render a short deterministic native Demo and exit")
 	localArt := f.Bool("check-local-art", false, "verify all local actor sheets in one unsaved offscreen native frame; writes no image")
 	assets := f.String("assets", "", "optional local art root; interactive launch defaults to assets next to the Go executable")
-	scene := f.String("smoke-scene", "", "native synthetic scene: farm, seeds, market, mira, chest, pen, quest, crops, herd, pair or courier")
+	scene := f.String("smoke-scene", "", "native synthetic scene: farm, seeds, market, mira, chest, pen, quest, crops, herd, pair, courier, inventory, bag, calendar, draft, prep or pickup")
 	width := f.Int("width", 0, "smoke-only window width, 840..1920; pass with --height")
 	height := f.Int("height", 0, "smoke-only window height, 480..1080; pass with --width")
 	capture := f.String("capture", "", "optional new PNG under the system temp directory (requires --smoke)")
@@ -156,21 +156,26 @@ func run(args []string, out, errOut io.Writer) error {
 			return err
 		}
 		var baseline *save.Snapshot
+		var observed save.Revision
 		load := func() (farm.State, error) {
-			v, err := store.Load()
+			v, rev, err := store.Observe()
 			if err != nil {
+				// At initial launch, only an explicitly observed missing profile may
+				// be created. A failed reload never discards an existing baseline.
+				if baseline == nil && errors.Is(err, os.ErrNotExist) {
+					observed = rev
+				}
 				return farm.State{}, err
 			}
 			s, err := v.Farm()
 			if err == nil {
 				baseline = &v
+				observed = rev
 			}
 			return s, err
 		}
-		var loadedExisting bool
 		if s, err := load(); err == nil {
 			opts.Initial = &s
-			loadedExisting = true
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("existing Go profile not loaded; refusing to replace it: %w", err)
 		}
@@ -179,24 +184,12 @@ func run(args []string, out, errOut io.Writer) error {
 			if err != nil {
 				return err
 			}
-			if loadedExisting {
-				err = store.Save(v)
-			} else {
-				err = store.SaveNew(v)
-			}
-			if err == nil {
+			if err = store.SaveObserved(v, &observed); err == nil {
 				baseline = &v
-				loadedExisting = true
 			}
 			return err
 		}
-		opts.Load = func() (farm.State, error) {
-			s, e := load()
-			if e == nil {
-				loadedExisting = true
-			}
-			return s, e
-		}
+		opts.Load = load
 	}
 	return desktop.Run(opts)
 }
@@ -262,7 +255,7 @@ func artDirectory(requested string, smoke bool) (string, error) {
 
 func knownSmokeScene(scene string) bool {
 	switch scene {
-	case "", "farm", "seeds", "market", "mira", "chest", "pen", "quest", "crops", "herd", "pair", "courier":
+	case "", "farm", "seeds", "market", "mira", "chest", "pen", "quest", "crops", "herd", "pair", "courier", "inventory", "bag", "calendar", "draft", "prep", "pickup":
 		return true
 	}
 	return false

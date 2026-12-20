@@ -78,6 +78,7 @@ type Animal struct {
 	Feed, Progress float64
 }
 type State struct {
+	ToolPin                 int // Session-only satchel selection; never serialized.
 	Quests                  quests.Book
 	MarketSupplyDay         int
 	Day, Level, Coins, Slot int
@@ -121,6 +122,9 @@ func New() State {
 	return g
 }
 func (g *State) SelectedItem() int {
+	if g.ToolPin == Fertilizer || SeedCrop(g.ToolPin) != 0 || produceCrop(g.ToolPin) != 0 {
+		return g.ToolPin
+	}
 	if g.Slot <= 0 || g.Slot >= 9 {
 		return Hands
 	}

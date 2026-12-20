@@ -377,6 +377,10 @@ func (g *Game) render(s *ebiten.Image) {
 	g.hud(s)
 	switch g.menu {
 	case playing:
+	case planning:
+		g.planDraw(s)
+	case bagPanel:
+		g.bagDraw(s)
 	case pairBench, courier:
 		g.commerceDraw(s)
 	case chest, care:

@@ -92,6 +92,10 @@ func (g *Game) setupSmoke(scene string) error {
 			g.state.Inv[farm.Wheat] = 4
 		}
 		g.state.Player = world.Stalls[n]
+	case "calendar", "draft", "prep", "pickup":
+		return g.setupPlanningSmoke(scene)
+	case "bag", "inventory":
+		return g.setupBagSmoke(scene)
 	case "herd":
 		g.state.Clock = 140
 		g.state.Level = 4

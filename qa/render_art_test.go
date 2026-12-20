@@ -93,3 +93,81 @@ func runSyntheticArt(t *testing.T, scratch string, base image.Image, run func(bo
 	}
 	t.Logf("native synthetic actor layer marker pixels %v; missing-shirt fallback pixel exact", counts)
 }
+
+// Compare a real herd scene drawn with test-only colour rectangles, against
+// the same camera without local art. Nothing is read from the user's asset path.
+func runSyntheticLivestock(t *testing.T, scratch string, run func(bool, string, ...string) string) {
+	t.Helper()
+	root := filepath.Join(scratch, "generated-animal-colors")
+	markers := []color.RGBA{{25, 231, 203, 255}, {241, 15, 169, 255}}
+	for i, s := range []struct {
+		species string
+		h       int
+	}{{"Chicken", 512}, {"Duck", 640}} {
+		dir := filepath.Join(root, "Animals", s.species)
+		if e := os.MkdirAll(dir, 0700); e != nil {
+			t.Fatal(e)
+		}
+		im := image.NewPaletted(image.Rect(0, 0, 256, s.h), color.Palette{color.Transparent, markers[i]})
+		for row := 0; row < s.h/32; row++ {
+			for col := 0; col < 8; col++ {
+				for y := 10; y < 19; y++ {
+					for x := 13; x < 20; x++ {
+						im.SetColorIndex(col*32+x, row*32+y, 1)
+					}
+				}
+			}
+		}
+		out, e := os.OpenFile(filepath.Join(dir, s.species+"_01.png"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if e := png.Encode(out, im); e != nil {
+			out.Close()
+			t.Fatal(e)
+		}
+		if e := out.Close(); e != nil {
+			t.Fatal(e)
+		}
+	}
+	path := filepath.Join(scratch, "generated-herd-chicken-and-duck.png")
+	run(true, "", "--smoke", "--smoke-scene", "herd", "--assets", root, "--capture", path)
+	file, e := os.Open(path)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer file.Close()
+	im, e := png.Decode(file)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if im.Bounds().Dx() != 960 {
+		t.Fatal("unexpected herd viewport")
+	}
+	for i, expected := range []int{3, 1} {
+		counts := 0
+		blobs := 0
+		gap := 10
+		for x := 0; x < im.Bounds().Dx(); x++ {
+			col := 0
+			for y := 70; y < 480; y++ {
+				if color.RGBAModel.Convert(im.At(x, y)).(color.RGBA) == markers[i] {
+					col++
+				}
+			}
+			if col > 0 {
+				counts += col
+				if gap > 4 {
+					blobs++
+				}
+				gap = 0
+			} else {
+				gap++
+			}
+		}
+		if blobs != expected || counts < 20*expected {
+			t.Fatalf("species %d synthetic markers: got %d spatial groups (%d pixels), want %d", i, blobs, counts, expected)
+		}
+		t.Logf("native synthetic species %d: %d distinct actors, %d calibration pixels", i, blobs, counts)
+	}
+}

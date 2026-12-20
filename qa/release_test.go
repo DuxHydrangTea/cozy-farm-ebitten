@@ -185,7 +185,11 @@ func TestReleaseBinary(t *testing.T) {
 	}
 	town, care := os.Getenv("COZY_GO_QA_TOWN") == "1", os.Getenv("COZY_GO_QA_CARE") == "1"
 	m4 := os.Getenv("COZY_GO_QA_WORKSHOP") == "1"
-	if town || care || m4 {
+	m5 := os.Getenv("COZY_GO_QA_PLANNER") == "1"
+	if m5 {
+		runSyntheticLivestock(t, scratch, run)
+	}
+	if town || care || m4 || m5 {
 		run(false, "unknown smoke scene", "--smoke", "--smoke-scene", "nowhere")
 		run(false, "provide both", "--smoke", "--width", "1280")
 		run(false, "require --smoke", "--demo", "--smoke-scene", "seeds")
@@ -203,6 +207,10 @@ func TestReleaseBinary(t *testing.T) {
 		if m4 {
 			samples = append(samples, sizeCase{"pair", "840", "600", 840}, sizeCase{"courier", "1280", "720", 1067}, sizeCase{"herd", "960", "600", 960}, sizeCase{"crops", "960", "600", 960})
 		}
+		if m5 {
+			samples = append(samples, sizeCase{"inventory", "960", "600", 960}, sizeCase{"bag", "840", "600", 840}, sizeCase{"calendar", "1280", "720", 1067}, sizeCase{"draft", "840", "600", 840}, sizeCase{"prep", "960", "600", 960}, sizeCase{"pickup", "840", "600", 840})
+		}
+		unarmedSteps := map[string]image.Image{}
 		for _, q := range samples {
 			var first image.Image
 			for _, lang := range []string{"en", "vi"} {
@@ -219,6 +227,33 @@ func TestReleaseBinary(t *testing.T) {
 				}
 				if s := im.Bounds().Size(); s.X != q.wantW || s.Y != 600 {
 					t.Fatalf("%s/%s invalid logical viewport %v (%dx600 expected)", q.scene, lang, s, q.wantW)
+				}
+				if q.scene == "prep" {
+					unarmedSteps[lang] = im
+				}
+				if q.scene == "pickup" {
+					// The initial 840px Layout once cleared the staged ticket, hiding review.
+					// Compare the centered panel at both logical widths, never the outer HUD.
+					regular := unarmedSteps[lang]
+					if regular == nil {
+						t.Fatal("missing Prep baseline")
+					}
+					dx := regular.Bounds().Dx() / 2
+					dx2 := im.Bounds().Dx() / 2
+					changed := 0
+					for y := 158; y < 503; y++ {
+						for x := -330; x < 330; x++ {
+							ar, ag, ab, aa := regular.At(dx+x, y).RGBA()
+							br, bg, bb, ba := im.At(dx2+x, y).RGBA()
+							if ar != br || ag != bg || ab != bb || aa != ba {
+								changed++
+							}
+						}
+					}
+					if changed < 6000 {
+						t.Fatalf("%s pickup is visually indistinguishable from unarmed Prep (%d centered pixels changed)", lang, changed)
+					}
+					t.Logf("%s armed pickup vs ordinary Prep: %d centered pixels", lang, changed)
 				}
 				if q.scene == "herd" || q.scene == "crops" {
 					// World scenes: confirm more than the corner HUD changes from an ordinary farm.

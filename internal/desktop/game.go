@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 
 	"cozyfarm.local/golang/internal/actors"
+	"cozyfarm.local/golang/internal/animalart"
+	"cozyfarm.local/golang/internal/bag"
 	"cozyfarm.local/golang/internal/cropart"
 	"cozyfarm.local/golang/internal/farm"
 	"cozyfarm.local/golang/internal/structureart"
@@ -46,38 +48,45 @@ const (
 	care
 	pairBench
 	courier
+	planning
+	bagPanel
 )
 
 type Game struct {
-	opt                     Options
-	questsView              questView
-	commerce                commerceView
-	plants                  *cropart.Art
-	buildings               *structureart.Art
-	activities              activityView
-	sprites                 *actors.Sprites
-	playerArtDrawn          bool
-	market                  shopView
-	neighborIndex           int
-	lastNPC                 [2]world.Vec
-	lastNPCValid            bool
-	pressedButton           int
-	state                   farm.State
-	camera                  world.Camera
-	surfaceW, surfaceH      int
-	w, h, ticks             int
-	menu                    panel
-	safeChoice              bool
-	notice                  string
-	ttl                     int
-	overview, activePad, vi bool
-	padIDs                  []ebiten.GamepadID
-	requireNeutral          bool
-	font                    *text.GoTextFaceSource
-	stage, bg               *ebiten.Image
-	bgArea                  int
-	captureDone             bool
-	err                     error
+	opt                                          Options
+	questsView                                   questView
+	planning                                     plannerView
+	bag                                          bagView
+	commerce                                     commerceView
+	livestock                                    *animalart.Art
+	plants                                       *cropart.Art
+	buildings                                    *structureart.Art
+	activities                                   activityView
+	sprites                                      *actors.Sprites
+	playerArtDrawn                               bool
+	market                                       shopView
+	neighborIndex                                int
+	lastNPC                                      [2]world.Vec
+	lastNPCValid                                 bool
+	pressedButton                                int
+	state                                        farm.State
+	camera                                       world.Camera
+	surfaceW, surfaceH                           int
+	w, h, ticks                                  int
+	menu                                         panel
+	safeChoice                                   bool
+	notice                                       string
+	ttl                                          int
+	overview, activePad, vi                      bool
+	padIDs                                       []ebiten.GamepadID
+	requireNeutral                               bool
+	font                                         *text.GoTextFaceSource
+	stage, bg                                    *ebiten.Image
+	bgArea                                       int
+	smokeReady                                   bool
+	smokeW, smokeH, smokeSurfaceW, smokeSurfaceH int
+	captureDone                                  bool
+	err                                          error
 }
 
 func Run(o Options) error {
@@ -116,13 +125,10 @@ func Run(o Options) error {
 	defer g.sprites.Close()
 	g.plants, _ = cropart.Load(o.Assets)
 	defer g.plants.Close()
+	g.livestock, _ = animalart.Load(o.Assets)
+	defer g.livestock.Close()
 	g.buildings, _ = structureart.Load(o.Assets)
 	defer g.buildings.Close()
-	if o.Smoke {
-		if e := g.setupSmoke(o.SmokeScene); e != nil {
-			return e
-		}
-	}
 	g.camera = g.fit(true, g.state.Player.X, g.state.Player.Y)
 	ebiten.SetWindowTitle("Cozy Farm Golang")
 	ww, wh := 960, 600
@@ -156,6 +162,8 @@ func (g *Game) Layout(w, h int) (int, int) {
 		g.activityClear()
 		g.questClear()
 		g.commerceClear()
+		g.planClear()
+		g.bagClear()
 	}
 	g.surfaceW, g.surfaceH = w, h
 	g.w, g.h = lw, 600
@@ -218,6 +226,9 @@ func (g *Game) action(kind string, index int, point bool, bulk bool) {
 }
 
 type input struct {
+	openCalendar, openPrep, openBag, find, erase, planPrev, planNext             bool
+	clearFind, bagHome, bagEnd, bagPagePrev, bagPageNext, bagLeft, bagRight      bool
+	query                                                                        []rune
 	commerceShortcut                                                             bool
 	mx, my                                                                       int
 	openChest, openCare, collect, filter, sourceToggle                           bool
@@ -236,7 +247,24 @@ func (g *Game) poll() input {
 	i.release = inpututil.IsMouseButtonJustReleased(ebiten.MouseButtonLeft)
 	i.openChest = just(ebiten.KeyB)
 	i.openCare = just(ebiten.KeyY)
+	i.bagLeft = just(ebiten.KeyArrowLeft)
+	i.bagRight = just(ebiten.KeyArrowRight)
+	i.bagPagePrev = just(ebiten.KeyPageUp)
+	i.bagPageNext = just(ebiten.KeyPageDown)
+	i.openBag = just(ebiten.KeyI)
+	i.openCalendar = just(ebiten.KeyC)
+	i.find = just(ebiten.KeySlash) || just(ebiten.KeyF)
+	i.erase = just(ebiten.KeyBackspace)
+	i.clearFind = i.erase && held(ebiten.KeyControl)
+	i.bagHome = just(ebiten.KeyHome)
+	i.bagEnd = just(ebiten.KeyEnd)
+	i.planPrev = just(ebiten.KeyArrowLeft) || just(ebiten.KeyPageUp)
+	i.planNext = just(ebiten.KeyArrowRight) || just(ebiten.KeyPageDown)
+	if g.menu == bagPanel {
+		i.query = ebiten.AppendInputChars(nil)
+	}
 	i.commerceShortcut = just(ebiten.KeyP)
+	i.openPrep = i.commerceShortcut
 	i.collect = just(ebiten.KeyG)
 	i.filter = just(ebiten.KeyF)
 	i.sourceToggle = just(ebiten.KeyV)
@@ -276,7 +304,7 @@ func (g *Game) poll() input {
 	i.guide = just(ebiten.KeyF1)
 	i.save = just(ebiten.KeyF5)
 	i.load = just(ebiten.KeyF9)
-	if i.interact || i.click || i.dx != 0 || i.dy != 0 || i.ok || i.back || i.slot >= 0 || i.roll != 0 {
+	if i.interact || i.click || i.dx != 0 || i.dy != 0 || i.ok || i.back || i.slot >= 0 || i.roll != 0 || i.openBag || i.openCalendar || i.openCare || i.openChest || i.openPrep || i.collect || i.filter || i.find || len(i.query) > 0 {
 		g.activePad = false
 	}
 	g.padIDs = ebiten.AppendGamepadIDs(g.padIDs[:0])
@@ -300,14 +328,25 @@ func (g *Game) poll() input {
 		if i.dx == 0 && i.dy == 0 {
 			i.dx, i.dy = left, top
 		}
-		if a || b || menu || left != 0 || top != 0 || previous || next {
+		if a || b || menu || left != 0 || top != 0 || previous || next || p(ebiten.StandardGamepadButtonRightTop) || p(ebiten.StandardGamepadButtonRightLeft) || p(ebiten.StandardGamepadButtonCenterLeft) || p(ebiten.StandardGamepadButtonRightStick) {
 			g.activePad = true
 		}
 		i.up = i.up || p(ebiten.StandardGamepadButtonLeftTop)
 		i.down = i.down || p(ebiten.StandardGamepadButtonLeftBottom)
 		i.batchEdge = i.batchEdge || p(ebiten.StandardGamepadButtonRightTop)
 		i.openChest = i.openChest || (h(ebiten.StandardGamepadButtonFrontTopLeft) && b)
-		i.openCare = i.openCare || p(ebiten.StandardGamepadButtonRightTop)
+		i.openCare = i.openCare || (h(ebiten.StandardGamepadButtonFrontTopRight) && p(ebiten.StandardGamepadButtonRightTop))
+		i.openBag = i.openBag || (!h(ebiten.StandardGamepadButtonFrontTopRight) && p(ebiten.StandardGamepadButtonRightTop))
+		i.openCalendar = i.openCalendar || p(ebiten.StandardGamepadButtonCenterLeft)
+		i.planPrev = i.planPrev || p(ebiten.StandardGamepadButtonLeftLeft)
+		i.planNext = i.planNext || p(ebiten.StandardGamepadButtonLeftRight)
+		i.bagPagePrev = i.bagPagePrev || previous
+		i.bagPageNext = i.bagPageNext || next
+		i.bagLeft = i.bagLeft || p(ebiten.StandardGamepadButtonLeftLeft)
+		i.bagRight = i.bagRight || p(ebiten.StandardGamepadButtonLeftRight)
+		i.clearFind = i.clearFind || previous
+		i.find = i.find || p(ebiten.StandardGamepadButtonRightLeft)
+		i.openPrep = i.openPrep || p(ebiten.StandardGamepadButtonRightStick)
 		i.commerceShortcut = i.commerceShortcut || p(ebiten.StandardGamepadButtonRightStick)
 		i.collect = i.collect || p(ebiten.StandardGamepadButtonRightStick)
 		i.filter = i.filter || p(ebiten.StandardGamepadButtonRightLeft)
@@ -352,6 +391,8 @@ func (g *Game) Update() error {
 		g.activityClear()
 		g.questClear()
 		g.commerceClear()
+		g.planClear()
+		g.bagClear()
 		return nil
 	}
 	i := g.poll()
@@ -373,6 +414,8 @@ func (g *Game) step(i input) error {
 		g.activityClear()
 		g.questClear()
 		g.commerceClear()
+		g.planClear()
+		g.bagClear()
 		return nil
 	}
 	// An unsupported save/load chord inside a modal never confirms another action.
@@ -382,7 +425,15 @@ func (g *Game) step(i input) error {
 		g.activityClear()
 		g.questClear()
 		g.commerceClear()
+		g.planClear()
+		g.bagClear()
 		return nil
+	}
+	if g.menu == planning {
+		return g.planInput(i)
+	}
+	if g.menu == bagPanel {
+		return g.bagInput(i)
 	}
 	if g.menu == pairBench || g.menu == courier {
 		return g.commerceStep(i)
@@ -444,6 +495,8 @@ func (g *Game) step(i input) error {
 						g.note(fmt.Sprintf("%s: %v", g.tr("Load failed", "Tải thất bại"), e))
 					} else {
 						g.state = s
+						g.planning = plannerView{}
+						g.bag = bagView{}
 						g.camera = g.fit(true, s.Player.X, s.Player.Y)
 						g.note(g.tr("Go profile loaded.", "Đã tải hồ sơ Go."))
 					}
@@ -472,6 +525,27 @@ func (g *Game) step(i input) error {
 		}
 		return nil
 	}
+	if i.openCalendar || i.openBag {
+		if i.openCalendar {
+			g.planOpen()
+		} else {
+			g.openBag()
+		}
+		return nil
+	}
+	if i.click || (i.release && (g.pressedButton == bagChip || g.pressedButton == calendarChip)) {
+		h := g.systemChipHit(i.mx, i.my)
+		if h != 0 || g.pressedButton == bagChip || g.pressedButton == calendarChip {
+			if g.clickButton(i, h) {
+				if h == bagChip {
+					g.openBag()
+				} else {
+					g.planOpen()
+				}
+			}
+			return nil
+		}
+	}
 	if i.click || (i.release && g.pressedButton >= 81) {
 		h := g.activityChip()
 		r := g.chipRect()
@@ -499,16 +573,16 @@ func (g *Game) step(i input) error {
 	g.state.Step(1.0 / 60)
 	g.state.Move(i.dx, i.dy, 1.0/60, i.run, i.slow)
 	if i.slot >= 0 {
-		g.state.Slot = i.slot
+		bag.SelectSlot(&g.state, i.slot)
 		return nil
 	}
 	if i.roll != 0 {
-		g.state.Slot = (g.state.Slot + i.roll + 9) % 9
+		bag.SelectSlot(&g.state, (g.state.Slot+i.roll+9)%9)
 		return nil
 	}
 	if i.click {
 		if slot := hitSlot(g.w, g.h, i.mx, i.my); slot >= 0 {
-			g.state.Slot = slot
+			bag.SelectSlot(&g.state, slot)
 			return nil
 		}
 		if i.my >= g.h-114 || i.my < 74 {
@@ -535,7 +609,37 @@ func (g *Game) step(i input) error {
 	g.camera = g.fit(g.state.Area != area, old.X, old.Y)
 	return nil
 }
+
+// Smoke fixtures are synthetic and must be staged after Ebitengine presents the final viewport.
+// Normal Layout still cancels every pending review when a real window is resized.
+func (g *Game) prepareSmokeFrame() error {
+	if !g.opt.Smoke {
+		return nil
+	}
+	if g.smokeReady && g.smokeW == g.w && g.smokeH == g.h && g.surfaceW == g.smokeSurfaceW && g.surfaceH == g.smokeSurfaceH {
+		return nil
+	}
+	g.state = farm.New()
+	g.enter(playing)
+	g.planning = plannerView{}
+	g.bag = bagView{}
+	g.activities = activityView{}
+	g.commerce = commerceView{}
+	g.market = shopView{}
+	g.questsView = questView{}
+	if e := g.setupSmoke(g.opt.SmokeScene); e != nil {
+		return e
+	}
+	g.camera = g.fit(true, g.state.Player.X, g.state.Player.Y)
+	g.smokeReady = true
+	g.smokeW, g.smokeH, g.smokeSurfaceW, g.smokeSurfaceH = g.w, g.h, g.surfaceW, g.surfaceH
+	return nil
+}
 func (g *Game) Draw(screen *ebiten.Image) {
+	if e := g.prepareSmokeFrame(); e != nil {
+		g.err = e
+		return
+	}
 	dst := screen
 	if g.opt.Smoke {
 		if g.stage == nil || g.stage.Bounds() != screen.Bounds() {

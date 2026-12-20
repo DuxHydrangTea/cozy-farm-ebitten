@@ -54,6 +54,7 @@ const (
 	actPrev
 	actNext
 	actConfirm
+	actPrep
 )
 
 func (g *Game) actRect(hit int) box {
@@ -72,7 +73,9 @@ func (g *Game) actRect(hit int) box {
 	case actFilter:
 		return box{x + 183, y + 61, 136, 32}
 	case actSource:
-		return box{x + 22, y + 327, 297, 29}
+		return box{x + 22, y + 327, 143, 29}
+	case actPrep:
+		return box{x + 169, y + 327, 150, 29}
 	case actDo:
 		return box{x + 337, y + 268, 327, 42}
 	case actPrev:
@@ -105,7 +108,7 @@ func (g *Game) actNormalize(n int) {
 func (g *Game) actHit(i input, rows []int) int {
 	keys := []int{actBack, actDo}
 	if g.menu == chest {
-		keys = append(keys, actDirection, actAmount, actFilter, actSource)
+		keys = append(keys, actDirection, actAmount, actFilter, actSource, actPrep)
 		if len(rows) > actVisible {
 			keys = append(keys, actPrev, actNext)
 		}
@@ -180,6 +183,13 @@ func (g *Game) activityInput(i input) error {
 			}
 		}
 		hit = h
+	}
+	if g.menu == chest && (i.openPrep || hit == actPrep) {
+		if !v.armed && !i.ok && !i.interact && !i.confirm && !i.mouseHold && !i.padHeld {
+			g.actReset()
+			g.planOpenPrepFromChest()
+		}
+		return nil
 	}
 	if hit == actBack {
 		g.actReset()
@@ -356,6 +366,11 @@ func (g *Game) drawActivity(s *ebiten.Image) {
 			scope = g.tr("Show: source stock", "Hiện: có ở nguồn")
 		}
 		btn(actSource, scope, false)
+		prep := g.tr("P: field prep", "P: chuẩn bị ruộng")
+		if g.activePad {
+			prep = g.tr("R3: field prep", "R3: chuẩn bị ruộng")
+		}
+		btn(actPrep, prep, !v.armed)
 	} else {
 		g.label(s, x+24, y+68, g.tr("Choose an enclosure", "Chọn chuồng"), 15, wood)
 	}

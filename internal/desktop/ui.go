@@ -77,6 +77,9 @@ func (g *Game) actionPrompt() string {
 		}
 		return key + g.tr("   Return to the farm", "   Trở về nông trại")
 	case "pen":
+		if g.activePad {
+			return g.tr("A: tend enclosure   •   RB+Y: animal care", "A: chăm chuồng   •   RB+Y: vật nuôi")
+		}
 		return key + g.tr("   Tend enclosure   •   Y: animal care", "   Chăm chuồng   •   Y: xem vật nuôi")
 	case "processor":
 		return key + g.tr("   Open the workshop", "   Mở xưởng chế biến")
@@ -132,6 +135,7 @@ func (g *Game) hud(s *ebiten.Image) {
 	}
 	g.label(s, x, h-80, g.item(selected)+count, 12, mint)
 	g.label(s, w-132, h-81, g.tr("F1  Field guide", "F1  Hướng dẫn"), 12, cream)
+	g.systemChips(s)
 	if h := g.activityChip(); h != 0 {
 		b := g.chipRect()
 		fill(s, float64(b.x), float64(b.y), float64(b.w), float64(b.h), trackDark)
@@ -141,6 +145,9 @@ func (g *Game) hud(s *ebiten.Image) {
 		}
 		if h == 82 {
 			lbl = g.tr("Y: animal care", "Y: vật nuôi")
+			if g.activePad {
+				lbl = g.tr("RB+Y: animal care", "RB+Y: vật nuôi")
+			}
 		}
 		g.fitLabel(s, float64(b.x+6), float64(b.y+4), float64(b.w-12), lbl, 13, deep)
 	}
@@ -155,6 +162,7 @@ func (g *Game) hud(s *ebiten.Image) {
 		fill(s, x+2, y+2, float64(b.w-4), float64(b.h-4), deep)
 		copy := g.state
 		copy.Slot = n
+		copy.ToolPin = 0
 		item := copy.SelectedItem()
 		g.label(s, x+4, y+1, fmt.Sprint(n+1), 11, cream)
 		icon(s, x+28, y+22, item)

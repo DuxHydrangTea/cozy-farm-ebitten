@@ -1,0 +1,279 @@
+0		26	1:2:0	2:3:0	3:4:0	4:5:0	5:6:0	6:7:0	7:8:0	8:9:0	9:1:0	10:2:0	11:3:0	12:4:0	13:5:0	14:6:0	15:7:0	16:8:0	17:9:0	18:1:0	19:2:0	20:3:0	21:4:0	22:5:0	23:6:0	24:7:0	25:8:0	26:9:0
+0	    	26	1:2:0	2:3:0	3:4:0	4:5:0	5:6:0	6:7:0	7:8:0	8:9:0	9:1:0	10:2:0	11:3:0	12:4:0	13:5:0	14:6:0	15:7:0	16:8:0	17:9:0	18:1:0	19:2:0	20:3:0	21:4:0	22:5:0	23:6:0	24:7:0	25:8:0	26:9:0
+0	egg	2	9:1:0	12:4:1
+0	  EGG  	2	9:1:0	12:4:1
+0	eGg	2	9:1:0	12:4:1
+0	seed	7	1:2:1	2:3:1	3:4:1	4:5:1	18:1:1	19:2:1	20:3:1
+0	ee	8	1:2:3	2:3:3	3:4:3	4:5:3	16:8:3	18:1:3	19:2:3	20:3:3
+0	hat	7	1:2:1	2:3:1	3:4:1	4:5:1	18:1:1	19:2:1	20:3:1
+0	hạt	7	1:2:1	2:3:1	3:4:1	4:5:1	18:1:1	19:2:1	20:3:1
+0	Lua mi	2	5:6:0	1:2:1
+0	lúa mì	2	5:6:0	1:2:1
+0	lua hat	1	1:2:1
+0	mật ong	1	13:5:0
+0	ĐẬU	0
+0	seeds	7	1:2:0	2:3:0	3:4:0	4:5:0	18:1:0	19:2:0	20:3:0
+0	crops	7	5:6:0	6:7:0	7:8:0	8:9:0	21:4:0	22:5:0	23:6:0
+0	animals	5	9:1:0	10:2:0	11:3:0	12:4:0	13:5:0
+0	crafted	6	15:7:0	16:8:0	17:9:0	24:7:0	25:8:0	26:9:0
+0	supplies	1	14:6:0
+0	hạt giống	7	1:2:0	2:3:0	3:4:0	4:5:0	18:1:0	19:2:0	20:3:0
+0	nông sản	7	5:6:0	6:7:0	7:8:0	8:9:0	21:4:0	22:5:0	23:6:0
+0	chăn nuôi	5	9:1:0	10:2:0	11:3:0	12:4:0	13:5:0
+0	chế biến	6	15:7:0	16:8:0	17:9:0	24:7:0	25:8:0	26:9:0
+0	vật tư	1	14:6:0
+0	min 3	21	2:3:0	3:4:0	4:5:0	5:6:0	6:7:0	7:8:0	8:9:0	11:3:0	12:4:0	13:5:0	14:6:0	15:7:0	16:8:0	17:9:0	20:3:0	21:4:0	22:5:0	23:6:0	24:7:0	25:8:0	26:9:0
+0	max 2	5	1:2:0	9:1:0	10:2:0	18:1:0	19:2:0
+0	min 3 max 6	12	2:3:0	3:4:0	4:5:0	5:6:0	11:3:0	12:4:0	13:5:0	14:6:0	20:3:0	21:4:0	22:5:0	23:6:0
+0	max 1 min 9	0
+0	min	0
+0	max one	0
+0	min 0004	18	3:4:0	4:5:0	5:6:0	6:7:0	7:8:0	8:9:0	12:4:0	13:5:0	14:6:0	15:7:0	16:8:0	17:9:0	21:4:0	22:5:0	23:6:0	24:7:0	25:8:0	26:9:0
+0	min 1000	0
+0	wheat min 1	2	5:6:0	1:2:1
+0	seeds min 4	2	3:4:0	4:5:0
+0	ít nhất 3	21	2:3:0	3:4:0	4:5:0	5:6:0	6:7:0	7:8:0	8:9:0	11:3:0	12:4:0	13:5:0	14:6:0	15:7:0	16:8:0	17:9:0	20:3:0	21:4:0	22:5:0	23:6:0	24:7:0	25:8:0	26:9:0
+0	tối đa 4	11	1:2:0	2:3:0	3:4:0	9:1:0	10:2:0	11:3:0	12:4:0	18:1:0	19:2:0	20:3:0	21:4:0
+0	seeds hạt	7	1:2:1	2:3:1	3:4:1	4:5:1	18:1:1	19:2:1	20:3:1
+0	wheat_Seed	0
+0	wheat-seed	1	1:2:0
+0	eg!g	2	9:1:0	12:4:1
+0	seed seed seed seed seed seed seed 999999999	7	1:2:2	2:3:2	3:4:2	4:5:2	18:1:2	19:2:2	20:3:2
+0	Wheat seed	1	1:2:0
+0	Hạt lúa mì	1	1:2:0
+0	Berry seed	1	2:3:0
+0	Hạt quả mọng	1	2:3:0
+0	Melon seed	1	3:4:0
+0	Hạt dưa	1	3:4:0
+0	Pumpkin seed	1	4:5:0
+0	Hạt bí ngô	1	4:5:0
+0	Wheat	2	5:6:0	1:2:1
+0	Lúa mì	2	5:6:0	1:2:1
+0	Berry	3	6:7:0	2:3:1	24:7:1
+0	Quả mọng	3	6:7:0	2:3:1	24:7:1
+0	Melon	2	7:8:0	3:4:1
+0	Dưa	2	7:8:0	3:4:1
+0	Pumpkin	2	8:9:0	4:5:1
+0	Bí ngô	2	8:9:0	4:5:1
+0	Egg	2	9:1:0	12:4:1
+0	Trứng gà	1	9:1:0
+0	Milk	1	10:2:0
+0	Sữa	1	10:2:0
+0	Wool	2	11:3:0	17:9:1
+0	Len	2	11:3:0	17:9:1
+0	Duck egg	1	12:4:0
+0	Trứng vịt	1	12:4:0
+0	Honey	1	13:5:0
+0	Mật ong	1	13:5:0
+0	Fertilizer	1	14:6:0
+0	Phân bón	1	14:6:0
+0	Bread	1	15:7:0
+0	Bánh mì	1	15:7:0
+0	Cheese	1	16:8:0
+0	Phô mai	1	16:8:0
+0	Wool cake	1	17:9:0
+0	Bánh len	1	17:9:0
+0	Snow turnip seed	1	18:1:0
+0	Hạt củ cải tuyết	1	18:1:0
+0	Sunflower seed	1	19:2:0
+0	Hạt hướng dương	1	19:2:0
+0	Moon plum seed	1	20:3:0
+0	Hạt mận trăng	1	20:3:0
+0	Snow turnip	2	21:4:0	18:1:1
+0	Củ cải tuyết	2	21:4:0	18:1:1
+0	Sunflower	3	22:5:0	19:2:1	25:8:1
+0	Hướng dương	3	22:5:0	19:2:1	25:8:1
+0	Moon plum	2	23:6:0	20:3:1
+0	Mận trăng	3	23:6:0	20:3:1	26:9:1
+0	Berry tart	1	24:7:0
+0	Bánh tart quả mọng	1	24:7:0
+0	Sunflower crunch	1	25:8:0
+0	Bánh giòn hướng dương	1	25:8:0
+0	Moon preserve	1	26:9:0
+0	Mứt mận trăng	1	26:9:0
+1		13	1:2:0	3:4:0	5:6:0	7:8:0	9:1:0	11:3:0	13:5:0	15:7:0	17:9:0	19:2:0	21:4:0	23:6:0	25:8:0
+1	    	13	1:2:0	3:4:0	5:6:0	7:8:0	9:1:0	11:3:0	13:5:0	15:7:0	17:9:0	19:2:0	21:4:0	23:6:0	25:8:0
+1	egg	1	9:1:0
+1	  EGG  	1	9:1:0
+1	eGg	1	9:1:0
+1	seed	3	1:2:1	3:4:1	19:2:1
+1	ee	3	1:2:3	3:4:3	19:2:3
+1	hat	3	1:2:1	3:4:1	19:2:1
+1	hạt	3	1:2:1	3:4:1	19:2:1
+1	Lua mi	2	5:6:0	1:2:1
+1	lúa mì	2	5:6:0	1:2:1
+1	lua hat	1	1:2:1
+1	mật ong	1	13:5:0
+1	ĐẬU	0
+1	seeds	3	1:2:0	3:4:0	19:2:0
+1	crops	4	5:6:0	7:8:0	21:4:0	23:6:0
+1	animals	3	9:1:0	11:3:0	13:5:0
+1	crafted	3	15:7:0	17:9:0	25:8:0
+1	supplies	0
+1	hạt giống	3	1:2:0	3:4:0	19:2:0
+1	nông sản	4	5:6:0	7:8:0	21:4:0	23:6:0
+1	chăn nuôi	3	9:1:0	11:3:0	13:5:0
+1	chế biến	3	15:7:0	17:9:0	25:8:0
+1	vật tư	0
+1	min 3	10	3:4:0	5:6:0	7:8:0	11:3:0	13:5:0	15:7:0	17:9:0	21:4:0	23:6:0	25:8:0
+1	max 2	3	1:2:0	9:1:0	19:2:0
+1	min 3 max 6	6	3:4:0	5:6:0	11:3:0	13:5:0	21:4:0	23:6:0
+1	max 1 min 9	0
+1	min	0
+1	max one	0
+1	min 0004	9	3:4:0	5:6:0	7:8:0	13:5:0	15:7:0	17:9:0	21:4:0	23:6:0	25:8:0
+1	min 1000	0
+1	wheat min 1	2	5:6:0	1:2:1
+1	seeds min 4	1	3:4:0
+1	ít nhất 3	10	3:4:0	5:6:0	7:8:0	11:3:0	13:5:0	15:7:0	17:9:0	21:4:0	23:6:0	25:8:0
+1	tối đa 4	6	1:2:0	3:4:0	9:1:0	11:3:0	19:2:0	21:4:0
+1	seeds hạt	3	1:2:1	3:4:1	19:2:1
+1	wheat_Seed	0
+1	wheat-seed	1	1:2:0
+1	eg!g	1	9:1:0
+1	seed seed seed seed seed seed seed 999999999	3	1:2:2	3:4:2	19:2:2
+1	Wheat seed	1	1:2:0
+1	Hạt lúa mì	1	1:2:0
+1	Berry seed	0
+1	Hạt quả mọng	0
+1	Melon seed	1	3:4:0
+1	Hạt dưa	1	3:4:0
+1	Pumpkin seed	0
+1	Hạt bí ngô	0
+1	Wheat	2	5:6:0	1:2:1
+1	Lúa mì	2	5:6:0	1:2:1
+1	Berry	0
+1	Quả mọng	0
+1	Melon	2	7:8:0	3:4:1
+1	Dưa	2	7:8:0	3:4:1
+1	Pumpkin	0
+1	Bí ngô	0
+1	Egg	1	9:1:0
+1	Trứng gà	1	9:1:0
+1	Milk	0
+1	Sữa	0
+1	Wool	2	11:3:0	17:9:1
+1	Len	2	11:3:0	17:9:1
+1	Duck egg	0
+1	Trứng vịt	0
+1	Honey	1	13:5:0
+1	Mật ong	1	13:5:0
+1	Fertilizer	0
+1	Phân bón	0
+1	Bread	1	15:7:0
+1	Bánh mì	1	15:7:0
+1	Cheese	0
+1	Phô mai	0
+1	Wool cake	1	17:9:0
+1	Bánh len	1	17:9:0
+1	Snow turnip seed	0
+1	Hạt củ cải tuyết	0
+1	Sunflower seed	1	19:2:0
+1	Hạt hướng dương	1	19:2:0
+1	Moon plum seed	0
+1	Hạt mận trăng	0
+1	Snow turnip	1	21:4:0
+1	Củ cải tuyết	1	21:4:0
+1	Sunflower	2	19:2:1	25:8:1
+1	Hướng dương	2	19:2:1	25:8:1
+1	Moon plum	1	23:6:0
+1	Mận trăng	1	23:6:0
+1	Berry tart	0
+1	Bánh tart quả mọng	0
+1	Sunflower crunch	1	25:8:0
+1	Bánh giòn hướng dương	1	25:8:0
+1	Moon preserve	0
+1	Mứt mận trăng	0
+2		0
+2	    	0
+2	egg	0
+2	  EGG  	0
+2	eGg	0
+2	seed	0
+2	ee	0
+2	hat	0
+2	hạt	0
+2	Lua mi	0
+2	lúa mì	0
+2	lua hat	0
+2	mật ong	0
+2	ĐẬU	0
+2	seeds	0
+2	crops	0
+2	animals	0
+2	crafted	0
+2	supplies	0
+2	hạt giống	0
+2	nông sản	0
+2	chăn nuôi	0
+2	chế biến	0
+2	vật tư	0
+2	min 3	0
+2	max 2	0
+2	min 3 max 6	0
+2	max 1 min 9	0
+2	min	0
+2	max one	0
+2	min 0004	0
+2	min 1000	0
+2	wheat min 1	0
+2	seeds min 4	0
+2	ít nhất 3	0
+2	tối đa 4	0
+2	seeds hạt	0
+2	wheat_Seed	0
+2	wheat-seed	0
+2	eg!g	0
+2	seed seed seed seed seed seed seed 999999999	0
+2	Wheat seed	0
+2	Hạt lúa mì	0
+2	Berry seed	0
+2	Hạt quả mọng	0
+2	Melon seed	0
+2	Hạt dưa	0
+2	Pumpkin seed	0
+2	Hạt bí ngô	0
+2	Wheat	0
+2	Lúa mì	0
+2	Berry	0
+2	Quả mọng	0
+2	Melon	0
+2	Dưa	0
+2	Pumpkin	0
+2	Bí ngô	0
+2	Egg	0
+2	Trứng gà	0
+2	Milk	0
+2	Sữa	0
+2	Wool	0
+2	Len	0
+2	Duck egg	0
+2	Trứng vịt	0
+2	Honey	0
+2	Mật ong	0
+2	Fertilizer	0
+2	Phân bón	0
+2	Bread	0
+2	Bánh mì	0
+2	Cheese	0
+2	Phô mai	0
+2	Wool cake	0
+2	Bánh len	0
+2	Snow turnip seed	0
+2	Hạt củ cải tuyết	0
+2	Sunflower seed	0
+2	Hạt hướng dương	0
+2	Moon plum seed	0
+2	Hạt mận trăng	0
+2	Snow turnip	0
+2	Củ cải tuyết	0
+2	Sunflower	0
+2	Hướng dương	0
+2	Moon plum	0
+2	Mận trăng	0
+2	Berry tart	0
+2	Bánh tart quả mọng	0
+2	Sunflower crunch	0
+2	Bánh giòn hướng dương	0
+2	Moon preserve	0
+2	Mứt mận trăng	0

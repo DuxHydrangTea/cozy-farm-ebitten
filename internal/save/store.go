@@ -2,6 +2,7 @@ package save
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -134,18 +135,51 @@ func readAt(r *os.Root, name string) ([]byte, error) {
 	defer f.Close()
 	return readBounded(f, i)
 }
-func (s Store) Load() (Snapshot, error) {
+
+// Revision belongs to one Go profile. Its zero value never authorizes a write.
+type Revision struct {
+	path   string
+	exists bool
+	digest [sha256.Size]byte
+}
+
+func (s Store) revision(b []byte) Revision {
+	r := Revision{path: s.Path(), exists: b != nil}
+	if b != nil {
+		r.digest = sha256.Sum256(b)
+	}
+	return r
+}
+
+// Observe reads a validated snapshot and its exact on-disk revision without writing.
+// Missing files return os.ErrNotExist and a valid "missing" revision for create-only saves.
+func (s Store) Observe() (Snapshot, Revision, error) {
 	r, e := s.root(false)
 	if e != nil {
-		return Snapshot{}, e
+		if errors.Is(e, os.ErrNotExist) {
+			return Snapshot{}, s.revision(nil), e
+		}
+		return Snapshot{}, Revision{}, e
 	}
 	defer r.Close()
 	b, e := readAt(r, progressFile)
 	if e != nil {
-		return Snapshot{}, e
+		if errors.Is(e, os.ErrNotExist) {
+			return Snapshot{}, s.revision(nil), e
+		}
+		return Snapshot{}, Revision{}, e
 	}
-	return decodeNative(b)
+	v, e := decodeNative(b)
+	if e != nil {
+		return Snapshot{}, Revision{}, e
+	}
+	return v, s.revision(b), nil
 }
+func (s Store) Load() (Snapshot, error) {
+	v, _, e := s.Observe()
+	return v, e
+}
+
 func replace(r *os.Root, name string, data []byte) error {
 	var u [16]byte
 	if _, e := rand.Read(u[:]); e != nil {
@@ -172,11 +206,20 @@ func replace(r *os.Root, name string, data []byte) error {
 	}
 	return r.Rename(tmp, name)
 }
-func (s Store) Save(v Snapshot) error { return s.write(v, false) }
+func (s Store) Save(v Snapshot) error { return s.write(v, false, nil) }
 
 // SaveNew refuses an existing profile including invalid or newer data; used by explicit import.
-func (s Store) SaveNew(v Snapshot) error { return s.write(v, true) }
-func (s Store) write(v Snapshot, newOnly bool) error {
+func (s Store) SaveNew(v Snapshot) error { return s.write(v, true, nil) }
+
+// SaveObserved fails closed if another cooperating session changed, created, or
+// removed the profile since it was read. Call Observe again to explicitly reload.
+func (s Store) SaveObserved(v Snapshot, observed *Revision) error {
+	if observed == nil || observed.path != s.Path() {
+		return ErrProtected
+	}
+	return s.write(v, false, observed)
+}
+func (s Store) write(v Snapshot, newOnly bool, observed *Revision) error {
 	data, e := encodeNative(v)
 	if e != nil {
 		return e
@@ -194,6 +237,9 @@ func (s Store) write(v Snapshot, newOnly bool) error {
 	old, e := readAt(r, progressFile)
 	if e != nil && !errors.Is(e, os.ErrNotExist) {
 		return fmt.Errorf("%w: %w", ErrProtected, e)
+	}
+	if observed != nil && *observed != s.revision(old) {
+		return fmt.Errorf("%w: progress changed since it was read; reload to continue", ErrProtected)
 	}
 	if e == nil {
 		if newOnly {
@@ -217,5 +263,11 @@ func (s Store) write(v Snapshot, newOnly bool) error {
 			return e
 		}
 	}
-	return replace(r, progressFile, data)
+	if e = replace(r, progressFile, data); e != nil {
+		return e
+	}
+	if observed != nil {
+		*observed = s.revision(data)
+	}
+	return nil
 }

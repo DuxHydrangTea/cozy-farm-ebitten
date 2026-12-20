@@ -69,50 +69,55 @@ func (g *Game) drawHerd(s *ebiten.Image) {
 		}
 		r := func(dx, dy, w, h float64, c rgb) { fill(s, x+dx*z, y+dy*z, w*z, h*z, c) }
 		d := func(dx, dy, rad float64, c rgb) { dot(s, x+dx*z, y+dy*z, rad*z, c) }
-		if a.Kind == farm.Bee {
-			d(0, 0, 4, gold)
-			r(-1, -3, 1.5, 6, ink)
-			d(2, -3, 2, cream)
-		} else if a.Kind == farm.Chicken || a.Kind == farm.Duck {
-			r(-6, -1, 13, 2, moss)
-			r(-3, -4, 2, 4, wood)
-			r(2, -4, 2, 4, wood)
-			body := cream
-			if a.Kind == farm.Duck {
-				body = leaf
-			}
-			d(-1, -8, 6, body)
-			d(4, -12, 4, body)
-			r(6, -12, 4, 2, gold)
-			r(4, -13, 1, 1, ink)
-			if a.Kind == farm.Chicken {
-				r(2, -17, 3, 2, clay)
+		if a.Kind != farm.Bee {
+			r(-7, 0, 14, 2, moss)
+		}
+		if !g.livestock.Draw(s, a.Kind, x, y, z, t, i, g.state.Clock < farm.Dusk, sh, false) {
+			if a.Kind == farm.Bee {
+				d(0, 0, 4, gold)
+				r(-1, -3, 1.5, 6, ink)
+				d(2, -3, 2, cream)
+			} else if a.Kind == farm.Chicken || a.Kind == farm.Duck {
+				r(-6, -1, 13, 2, moss)
+				r(-3, -4, 2, 4, wood)
+				r(2, -4, 2, 4, wood)
+				body := cream
+				if a.Kind == farm.Duck {
+					body = leaf
+				}
+				d(-1, -8, 6, body)
+				d(4, -12, 4, body)
+				r(6, -12, 4, 2, gold)
+				r(4, -13, 1, 1, ink)
+				if a.Kind == farm.Chicken {
+					r(2, -17, 3, 2, clay)
+				} else {
+					r(2, -9, 4, 2, cream)
+				}
+				r(-7, -10, 3, 3, body)
 			} else {
-				r(2, -9, 4, 2, cream)
-			}
-			r(-7, -10, 3, 3, body)
-		} else {
-			r(-9, -1, 18, 3, moss)
-			r(-7, -7, 3, 7, wood)
-			r(4, -7, 3, 7, wood)
-			r(-10, -15, 18, 10, cream)
-			r(5, -18, 9, 9, cream)
-			r(12, -13, 3, 3, track)
-			r(10, -16, 2, 2, ink)
-			if a.Kind == farm.Cow {
-				r(-7, -15, 4, 4, ink)
-				r(-1, -12, 5, 4, ink)
-				r(6, -21, 2, 4, gold)
-				r(11, -21, 2, 4, gold)
-			} else {
-				d(-7, -14, 4, cream)
-				d(-2, -15, 5, cream)
-				d(3, -15, 4, cream)
-				r(5, -16, 4, 5, wood)
+				r(-9, -1, 18, 3, moss)
+				r(-7, -7, 3, 7, wood)
+				r(4, -7, 3, 7, wood)
+				r(-10, -15, 18, 10, cream)
+				r(5, -18, 9, 9, cream)
+				r(12, -13, 3, 3, track)
+				r(10, -16, 2, 2, ink)
+				if a.Kind == farm.Cow {
+					r(-7, -15, 4, 4, ink)
+					r(-1, -12, 5, 4, ink)
+					r(6, -21, 2, 4, gold)
+					r(11, -21, 2, 4, gold)
+				} else {
+					d(-7, -14, 4, cream)
+					d(-2, -15, 5, cream)
+					d(3, -15, 4, cream)
+					r(5, -16, 4, 5, wood)
+				}
 			}
 		}
 		if a.Progress >= 1 {
-			dy := -24.
+			dy := -28.
 			if a.Kind == farm.Bee {
 				dy = -11
 			}
