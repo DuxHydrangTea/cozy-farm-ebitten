@@ -12,6 +12,7 @@ import (
 )
 
 type shopView struct {
+	variants            tradeVariantsUI
 	counter, row, first int
 	batch, painted      bool
 	quote               trade.Offer
@@ -81,7 +82,18 @@ func (g *Game) openTown(kind string, index int) {
 	g.enter(merchant)
 }
 func (g *Game) setupSmoke(scene string) error {
+	if g.referenceSmoke(scene) {
+		return nil
+	}
 	switch scene {
+	case "profile", "profile-picker":
+		return g.setupProfileSmoke(scene)
+	case "focus", "focus-next", "focus-stale":
+		return g.setupFocusSmoke(scene)
+	case "transplant", "transplant-source", "transplant-moved":
+		return g.setupTransplant(scene)
+	case "market-spare", "market-buyback", "courier-deed":
+		return g.setupTradeVariantSmoke(scene)
 	case "", "farm":
 		return nil
 	case "seeds", "market":
@@ -240,6 +252,9 @@ func (g *Game) counterTitle(c int) string {
 	return [...]string{g.tr("Seed counter", "Quầy hạt giống"), g.tr("Livestock", "Quầy vật nuôi"), g.tr("Land office", "Văn phòng đất"), g.tr("Market", "Chợ nông sản"), g.tr("Recipe counter", "Quầy công thức"), g.tr("Workshop", "Xưởng chế biến")}[max(0, min(5, c))]
 }
 func (g *Game) offerTitle(o trade.Offer) string {
+	if x, ok := g.variantTitle(o); ok {
+		return x
+	}
 	switch o.Key {
 	case "keep-seed":
 		return g.tr(o.Label, "Giữ hạt: "+g.item(o.Item))
@@ -340,7 +355,10 @@ func (g *Game) shopInput(i input) error {
 		g.enter(playing)
 		return nil
 	}
-	rows := trade.Rows(&g.state, g.market.counter, g.market.batch)
+	if g.tradeVariantInput(i) {
+		return nil
+	}
+	rows := g.counterRows()
 	g.shopNormalize(rows)
 	hit := 0
 	if i.click || i.release {
@@ -430,12 +448,12 @@ func (g *Game) shopInput(i input) error {
 	}
 	o := g.market.quote
 	g.market.painted = false
-	r, ok := trade.Apply(&g.state, o)
+	r, ok := g.counterApply(o)
 	if !ok {
-		g.market.result = g.localized(r.Message)
+		g.market.result = g.variantMessage(r.Message)
 		return nil
 	}
-	g.market.result = fmt.Sprintf("%s   ×%d", g.localized(r.Message), r.Count)
+	g.market.result = fmt.Sprintf("%s   ×%d", g.variantMessage(r.Message), r.Count)
 	return nil
 }
 func (g *Game) drawShop(s *ebiten.Image) {
@@ -458,7 +476,7 @@ func (g *Game) drawShop(s *ebiten.Image) {
 		g.center(s, x+w/2, y+(h-18)/2, v, 14, tc)
 	}
 	button(x+600, y+17, 75, 28, g.tr("Back", "Quay lại"), false)
-	rows := trade.Rows(&g.state, g.market.counter, g.market.batch)
+	rows := g.counterRows()
 	g.offerPaint(rows)
 	for n := 0; n < marketVisible && n+g.market.first < len(rows); n++ {
 		idx := n + g.market.first
@@ -493,7 +511,7 @@ func (g *Game) drawShop(s *ebiten.Image) {
 		g.fitLabel(s, x+366, y+147, 309, fmt.Sprintf("%s: %d   ·   %s: %d %s", g.tr("Quantity", "Số lượng"), o.Count, g.tr("Total", "Tổng"), o.Total, g.tr("coins", "xu")), 15, deep)
 		status := g.tr("Ready", "Sẵn sàng")
 		if o.Reason != "" {
-			status = g.localized(o.Reason)
+			status = g.variantMessage(o.Reason)
 		}
 		g.fitLabel(s, x+366, y+182, 309, status, 15, wood)
 		amount := g.tr("Batch: 1", "Lô: 1")
@@ -536,8 +554,12 @@ func (g *Game) drawShop(s *ebiten.Image) {
 		hint = g.tr("D-pad: select    Y: batch    A: confirm    B: back", "D-pad: chọn    Y: số lượng    A: xác nhận    B: quay lại")
 	}
 	g.fitLabel(s, x+25, y+366, 648, hint, 13, deep)
+	g.tradeVariantDraw(s, b)
 }
 func (g *Game) offerDetail(o trade.Offer) string {
+	if x, ok := g.variantDetail(o); ok {
+		return x
+	}
 	if !g.vi {
 		return o.Detail
 	}

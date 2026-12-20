@@ -196,7 +196,8 @@ func TestReleaseBinary(t *testing.T) {
 	m7 := os.Getenv("COZY_GO_QA_MAP") == "1"
 	m8 := os.Getenv("COZY_GO_QA_STUDIO") == "1"
 	m9 := os.Getenv("COZY_GO_QA_WORLD") == "1"
-	if town || care || m4 || m5 || m6 || m7 || m8 || m9 {
+	m10 := os.Getenv("COZY_GO_QA_ACTIONS") == "1"
+	if town || care || m4 || m5 || m6 || m7 || m8 || m9 || m10 {
 		run(false, "unknown smoke scene", "--smoke", "--smoke-scene", "nowhere")
 		run(false, "provide both", "--smoke", "--width", "1280")
 		run(false, "require --smoke", "--demo", "--smoke-scene", "seeds")
@@ -229,6 +230,9 @@ func TestReleaseBinary(t *testing.T) {
 		if m9 {
 			samples = append(samples, sizeCase{"market-outlook", "960", "600", 960}, sizeCase{"land-plan", "840", "600", 840}, sizeCase{"festival", "1280", "720", 1067}, sizeCase{"festival-plaza", "960", "600", 960}, sizeCase{"festival-bench", "840", "600", 840}, sizeCase{"town-corners", "960", "600", 960}, sizeCase{"practice", "960", "600", 960}, sizeCase{"practice-field", "960", "600", 960}, sizeCase{"practice-neighbor", "960", "600", 960}, sizeCase{"daybook", "960", "600", 960}, sizeCase{"daybook-summary", "960", "600", 960})
 		}
+		if m10 {
+			samples = append(samples, sizeCase{"focus", "960", "600", 960}, sizeCase{"focus-next", "960", "600", 960}, sizeCase{"focus-stale", "960", "600", 960}, sizeCase{"guide-vi", "840", "600", 840}, sizeCase{"guide-large", "840", "600", 840}, sizeCase{"guide-market", "840", "600", 840}, sizeCase{"guide-save", "840", "600", 840}, sizeCase{"controls", "960", "600", 960}, sizeCase{"controls-town", "960", "600", 960}, sizeCase{"market-spare", "960", "600", 960}, sizeCase{"market-buyback", "960", "600", 960}, sizeCase{"courier-deed", "960", "600", 960}, sizeCase{"transplant", "960", "600", 960}, sizeCase{"transplant-source", "960", "600", 960}, sizeCase{"transplant-moved", "960", "600", 960}, sizeCase{"profile", "960", "600", 960}, sizeCase{"profile-picker", "840", "600", 840})
+		}
 		m8frames := map[string]image.Image{}
 		unarmedSteps := map[string]image.Image{}
 		for _, q := range samples {
@@ -247,6 +251,58 @@ func TestReleaseBinary(t *testing.T) {
 				}
 				if s := im.Bounds().Size(); s.X != q.wantW || s.Y != 600 {
 					t.Fatalf("%s/%s invalid logical viewport %v (%dx600 expected)", q.scene, lang, s, q.wantW)
+				}
+				if strings.HasPrefix(q.scene, "focus") {
+					card := image.Rect(273, 400, 685, 441)
+					if lang == "en" {
+						m8frames[q.scene+"/en"] = im
+					} else if n := m8diff(m8frames[q.scene+"/en"], im, card); n < 160 {
+						t.Fatalf("%s missing localized focus title/action at real card: %d", q.scene, n)
+					}
+					if q.scene == "focus" {
+						m8frames["focus0/"+lang] = im
+					} else if q.scene == "focus-next" {
+						n := m8diff(m8frames["focus0/"+lang], im, card)
+						if n < 150 {
+							t.Fatalf("%s same target/preview after cycle: %d", lang, n)
+						}
+					} else if q.scene == "focus-stale" {
+						n := m8diff(m8frames["focus0/"+lang], im, image.Rect(481, 448, 580, 471))
+						if n < 650 {
+							t.Fatalf("%s stale action not visually disabled: %d", lang, n)
+						}
+					}
+					continue
+				}
+				if strings.HasPrefix(q.scene, "guide-") {
+					// This is the deliberately Vietnamese guide even when standard game UI is set to English.
+					body := image.Rect(105, 189, 730, 371)
+					if lang == "en" {
+						m8frames[q.scene+"/en"] = im
+					} else if n := m8diff(m8frames[q.scene+"/en"], im, body); n != 0 {
+						t.Fatalf("Vietnamese guide unexpectedly changed language with outer game locale: %s, %d body pixels", q.scene, n)
+					}
+					if q.scene == "guide-vi" {
+						m8frames["vi-first/"+lang] = im
+					} else if n := m8diff(m8frames["vi-first/"+lang], im, body); n < 600 {
+						t.Fatalf("%s %s falsely identical to initial chapter or standard type: %d pixels", q.scene, lang, n)
+					}
+					continue
+				}
+				if q.scene == "transplant-source" {
+					m8frames["transplant0/"+lang] = im
+					continue
+				}
+				if q.scene == "transplant-moved" {
+					old := m8frames["transplant0/"+lang]
+					src := m8diff(old, im, image.Rect(466, 266, 496, 317))
+					dst := m8diff(old, im, image.Rect(498, 266, 528, 317))
+					control := m8diff(old, im, image.Rect(572, 230, 650, 278))
+					if src < 25 || dst < 25 || control > 12 {
+						t.Fatalf("%s actual crop transplant: source=%d adjacent destination=%d unchanged scenery=%d", lang, src, dst, control)
+					}
+					t.Logf("%s real 32px crop transfer: %d source, %d destination pixel changes; control=%d", lang, src, dst, control)
+					continue
 				}
 				if q.scene == "practice-field" || q.scene == "practice-neighbor" {
 					// Practice guidance sits above the playfield, never at the centre. Compare

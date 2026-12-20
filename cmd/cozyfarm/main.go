@@ -42,12 +42,13 @@ func run(args []string, out, errOut io.Writer) error {
 	localTerrain := f.Bool("check-local-terrain", false, "load four seasonal local grass tiles, a path, soils and the fence, then verify map layer drawing without a capture or save")
 	localWorld := f.String("check-local-world", "", "verify private local artwork drawn in the native farm or town; no image or save")
 	assets := f.String("assets", "", "optional local art root; interactive launch defaults to assets next to the Go executable")
-	scene := f.String("smoke-scene", "", "native synthetic scene: farm, seeds, market, mira, chest, pen, quest, crops, herd, pair, courier, inventory, bag, calendar, draft, prep, pickup, prefs, contrast, health, health-review, rehome, terrain, map, chores, walk-route, choreflag, town-art, town-art-hc, pens, trees, studio, studio-clean, studio-weather, studio-clear, favor, stories, pantry, compost, compost-scraps, errands, errands-best, market-outlook, land-plan, festival, festival-plaza, festival-bench, town-corners, weather-clear, weather-cloudy, weather-rain, weather-snow, weather-winter-clear, weather-dawn, weather-dusk, weather-night, weather-lanterns, weather-town-clear, practice, practice-field, practice-neighbor, daybook, daybook-summary")
+	scene := f.String("smoke-scene", "", "native synthetic scene: farm, seeds, market, mira, chest, pen, quest, crops, herd, pair, courier, inventory, bag, calendar, draft, prep, pickup, prefs, contrast, health, health-review, rehome, terrain, map, chores, walk-route, choreflag, town-art, town-art-hc, pens, trees, studio, studio-clean, studio-weather, studio-clear, favor, stories, pantry, compost, compost-scraps, errands, errands-best, market-outlook, land-plan, festival, festival-plaza, festival-bench, town-corners, weather-clear, weather-cloudy, weather-rain, weather-snow, weather-winter-clear, weather-dawn, weather-dusk, weather-night, weather-lanterns, weather-town-clear, practice, practice-field, practice-neighbor, daybook, daybook-summary, focus, focus-next, focus-stale, guide-vi, guide-large, guide-market, guide-save, controls, controls-town, transplant, transplant-source, transplant-moved, profile, profile-picker, market-spare, market-buyback, courier-deed")
 	width := f.Int("width", 0, "smoke-only window width, 840..1920; pass with --height")
 	height := f.Int("height", 0, "smoke-only window height, 480..1080; pass with --width")
 	capture := f.String("capture", "", "optional new PNG under the system temp directory (requires --smoke)")
 	check := f.String("check-save", "", "parse only the named Odin save; report summary without writing")
 	importFile := f.String("import-save", "", "import an explicitly chosen Odin save into a NEW Go profile; never overwrites")
+	farmName := f.String("farm", "", "existing named Go farm; valid only with --play or --recovery; no implicit creation")
 	root := f.String("data-root", "", "absolute existing parent of the private Go profile (default: user config)")
 	self := f.Bool("self-test", false, "test one farm day and a save/reload in a new temporary profile")
 	version := f.Bool("version", false, "print the build identity and exit")
@@ -86,6 +87,9 @@ func run(args []string, out, errOut io.Writer) error {
 	}
 	if *lang != "en" && *lang != "vi" {
 		return errors.New("--lang must be en or vi")
+	}
+	if *farmName != "" && ((!*play && !*recovery) || !save.ValidFarmID(*farmName)) {
+		return errors.New("--farm requires --play or --recovery and an exact farm ID")
 	}
 	if *root != "" && !*play && !*recovery && *importFile == "" {
 		return errors.New("--data-root is only valid with --play, --recovery or --import-save")
@@ -215,6 +219,12 @@ func run(args []string, out, errOut io.Writer) error {
 				requestedLang = true
 			}
 		})
+		if *farmName != "" {
+			store, e = store.Farm(*farmName)
+			if e != nil {
+				return e
+			}
+		}
 		if e = configureProfile(&opts, store, *recovery, requestedLang); e != nil {
 			return e
 		}
@@ -283,7 +293,7 @@ func artDirectory(requested string, smoke bool) (string, error) {
 
 func knownSmokeScene(scene string) bool {
 	switch scene {
-	case "", "farm", "seeds", "market", "mira", "chest", "pen", "quest", "crops", "herd", "pair", "courier", "inventory", "bag", "calendar", "draft", "prep", "pickup", "prefs", "contrast", "health", "health-review", "rehome", "terrain", "map", "chores", "walk-route", "choreflag", "town-art", "town-art-hc", "pens", "trees", "studio", "studio-clean", "studio-weather", "studio-clear", "favor", "stories", "pantry", "compost", "compost-scraps", "errands", "errands-best", "market-outlook", "land-plan", "festival", "festival-plaza", "festival-bench", "town-corners", "weather-clear", "weather-cloudy", "weather-rain", "weather-snow", "weather-winter-clear", "weather-dawn", "weather-dusk", "weather-night", "weather-lanterns", "weather-town-clear", "practice", "practice-field", "practice-neighbor", "daybook", "daybook-summary":
+	case "", "farm", "seeds", "market", "mira", "chest", "pen", "quest", "crops", "herd", "pair", "courier", "inventory", "bag", "calendar", "draft", "prep", "pickup", "prefs", "contrast", "health", "health-review", "rehome", "terrain", "map", "chores", "walk-route", "choreflag", "town-art", "town-art-hc", "pens", "trees", "studio", "studio-clean", "studio-weather", "studio-clear", "favor", "stories", "pantry", "compost", "compost-scraps", "errands", "errands-best", "market-outlook", "land-plan", "festival", "festival-plaza", "festival-bench", "town-corners", "weather-clear", "weather-cloudy", "weather-rain", "weather-snow", "weather-winter-clear", "weather-dawn", "weather-dusk", "weather-night", "weather-lanterns", "weather-town-clear", "practice", "practice-field", "practice-neighbor", "daybook", "daybook-summary", "focus", "focus-next", "focus-stale", "guide-vi", "guide-large", "guide-market", "guide-save", "controls", "controls-town", "transplant", "transplant-source", "transplant-moved", "profile", "profile-picker", "market-spare", "market-buyback", "courier-deed":
 		return true
 	}
 	return false

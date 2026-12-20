@@ -2,12 +2,15 @@ package qa_test
 
 import (
 	"context"
+	"fmt"
 	"image"
 	"image/draw"
 	"image/png"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
+	"strings"
 	"testing"
 	"time"
 )
@@ -109,6 +112,7 @@ func TestM9OrdinaryWeather(t *testing.T) {
 			wet, dry := frames[pair[0]], frames[pair[1]]
 			different := m8diff(wet, dry, area)
 			bright, groups := m8rain(wet, dry, area)
+			checkR25ParticleCenters(t, wet, dry, pair[0], lang)
 			if different < area.Dx()*area.Dy()/2 || len(groups) < 3 || bright < 25 {
 				t.Fatalf("%s same-season %s/%s: %d world pixels %d bright particles %v components", lang, pair[0], pair[1], different, bright, groups)
 			}
@@ -125,4 +129,59 @@ func TestM9OrdinaryWeather(t *testing.T) {
 	if fileHash(t, exe) != sum {
 		t.Fatal("candidate bytes changed")
 	}
+}
+
+func checkR25ParticleCenters(t *testing.T, wet, dry image.Image, scene, lang string) {
+	t.Helper()
+	data, e := os.ReadFile("testdata/weather_centers_odin.tsv")
+	if e != nil {
+		t.Fatal(e)
+	}
+	kind, want := 0, 7
+	if scene == "snow" {
+		kind, want = 1, 8
+	}
+	delta := func(x, y int) int {
+		r, g, b, _ := wet.At(x, y).RGBA()
+		u, v, w, _ := dry.At(x, y).RGBA()
+		return int(r>>8) + int(g>>8) + int(b>>8) - int(u>>8) - int(v>>8) - int(w>>8)
+	}
+	hits, outliers := 0, 0
+	for _, s := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		var k, id, x, y int
+		if n, e := fmt.Sscan(s, &k, &id, &x, &y); e != nil || n != 4 {
+			t.Fatal(s, e)
+		}
+		if k != kind {
+			continue
+		}
+		if kind == 0 {
+			x += 2
+			y += 6
+		}
+		var neighbours []int
+		for _, dx := range []int{-8, 8} {
+			for _, dy := range []int{-6, 0, 6} {
+				neighbours = append(neighbours, delta(x+dx, y+dy))
+			}
+		}
+		sort.Ints(neighbours)
+		amb := neighbours[2]
+		peak := -1000
+		for dx := -1; dx <= 1; dx++ {
+			for dy := -1; dy <= 1; dy++ {
+				peak = max(peak, delta(x+dx, y+dy))
+			}
+		}
+		if peak-amb > 55 {
+			hits++
+		}
+		if neighbours[5]-amb > 55 {
+			outliers++
+		}
+	}
+	if hits != want || outliers > 1 {
+		t.Fatalf("%s %s / Odin particle centers: %d/%d, adjacent control outliers=%d", lang, scene, hits, want, outliers)
+	}
+	t.Logf("%s actual %s pixels at %d/%d independent Odin particle sites, surrounding-control outliers=%d", lang, scene, hits, want, outliers)
 }

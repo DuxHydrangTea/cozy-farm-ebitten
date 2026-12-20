@@ -12,6 +12,7 @@ import (
 )
 
 type journalView struct {
+	sponsor                      journal.Event // Verified successful combined deed, consumed in this step.
 	book                         journal.Book
 	epoch                        uint64
 	filter                       journal.Filter
@@ -27,12 +28,13 @@ type journalFrame struct {
 }
 
 func (g *Game) journalBefore() journalFrame {
+	g.journal.sponsor = journal.Event{}
 	c := journalFrame{epoch: g.journal.epoch, active: true, source: journal.Farm}
 	// Only gameplay and actual transaction panels yield events. Read-only
 	// panels, photo composition, profile recovery and menu/account settings
 	// do not become a newly earned balance or a new animal in the log.
 	switch g.menu {
-	case playing, sleep, chest, care, rehomePanel, planning, artisanPanel, plazaPanel:
+	case playing, sleep, chest, care, rehomePanel, planning, artisanPanel, plazaPanel, focusPanel:
 	case merchant, pairBench:
 		c.source = journal.Trade
 	case neighbor, courier:
@@ -47,7 +49,19 @@ func (g *Game) journalBefore() journalFrame {
 func (g *Game) journalAfter(c journalFrame) {
 	if c.active && c.epoch == g.journal.epoch {
 		g.journal.book.Record(c.before, &g.state, c.source)
+		p := g.journal.sponsor
+		if c.source == journal.Trade && p.Kind == journal.Courier && p.Day == g.state.Day &&
+			c.before.OrderClaimDay < g.state.Day && g.state.OrderClaimDay == g.state.Day &&
+			g.state.Level == c.before.Level+1 {
+			g.journal.book.Add(p)
+		}
 	}
+}
+func (g *Game) journalSponsor(item, n int) {
+	if item <= 0 || item >= farm.NumItems || n < 1 || n > 4 {
+		return
+	}
+	g.journal.sponsor = journal.Event{Kind: journal.Courier, Source: journal.Quest, Item: item, Delta: n, Day: g.state.Day, Minute: journal.Minute(g.state.Clock)}
 }
 func (g *Game) journalReset() { g.journal = journalView{epoch: g.journal.epoch + 1}; g.journalClear() }
 func (g *Game) journalRestore(saved journalView) {

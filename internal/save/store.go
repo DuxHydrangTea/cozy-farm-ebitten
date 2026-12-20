@@ -16,7 +16,10 @@ const progressFile = "go-progress-v1.json"
 const writerLock = "profile-write.lock"
 
 // Store only writes fixed names in its private namespace, never the selected import path or cwd.
-type Store struct{ base string }
+type Store struct {
+	base  string
+	named namedFarm
+}
 
 func OpenStore(base string) (Store, error) {
 	if base == "" {
@@ -31,7 +34,12 @@ func OpenStore(base string) (Store, error) {
 	}
 	return Store{base: filepath.Clean(base)}, nil
 }
-func (s Store) Path() string { return filepath.Join(s.base, profileFolder, progressFile) }
+func (s Store) Path() string {
+	if s.named.id != "" {
+		return s.namedProgressPath()
+	}
+	return filepath.Join(s.base, profileFolder, progressFile)
+}
 func safeBase(base string) error {
 	if base == "" || !filepath.IsAbs(base) {
 		return bad("uninitialized profile")
@@ -56,6 +64,12 @@ func safeBase(base string) error {
 	return nil
 }
 func (s Store) root(create bool) (*os.Root, error) {
+	if s.named.id != "" {
+		return s.namedRoot()
+	}
+	return s.defaultRoot(create)
+}
+func (s Store) defaultRoot(create bool) (*os.Root, error) {
 	if e := safeBase(s.base); e != nil {
 		return nil, e
 	}
@@ -77,7 +91,7 @@ func (s Store) root(create bool) (*os.Root, error) {
 	if !i.IsDir() || i.Mode()&os.ModeSymlink != 0 {
 		return nil, ErrProtected
 	}
-	return b.OpenRoot(profileFolder)
+	return distinctDir(b, profileFolder)
 }
 func readBounded(f *os.File, before os.FileInfo) ([]byte, error) {
 	after, e := f.Stat()
@@ -138,13 +152,14 @@ func readAt(r *os.Root, name string) ([]byte, error) {
 
 // Revision belongs to one Go profile. Its zero value never authorizes a write.
 type Revision struct {
-	path   string
-	exists bool
-	digest [sha256.Size]byte
+	path     string
+	exists   bool
+	digest   [sha256.Size]byte
+	identity [16]byte
 }
 
 func (s Store) revision(b []byte) Revision {
-	r := Revision{path: s.Path(), exists: b != nil}
+	r := Revision{path: s.Path(), exists: b != nil, identity: s.named.key}
 	if b != nil {
 		r.digest = sha256.Sum256(b)
 	}

@@ -11,6 +11,8 @@ import (
 )
 
 type navView struct {
+	transplant                       nav.Transplant
+	transWait                        bool
 	errand                           errandView
 	labelBoxes                       [nav.SouthFlowers + 1]box // last actually drawn labels; invalidated with painted
 	guide                            nav.Guidance
@@ -42,6 +44,8 @@ const (
 )
 
 func (g *Game) navCancelPointer() {
+	g.navView.transplant = nav.Transplant{}
+	g.navView.transWait = false
 	g.navView.painted = false
 	g.navView.flagDrawn = false
 	g.pressedButton = 0
@@ -275,6 +279,9 @@ func (g *Game) navStep(i input) error {
 		}
 		return nil
 	}
+	if v.chores && g.transplantStep(i) {
+		return nil
+	}
 	if v.errand.active {
 		return g.errandStep(i)
 	}
@@ -423,6 +430,7 @@ func (g *Game) navDraw(s *ebiten.Image) {
 	g.navButton(s, navClose, g.tr("Close", "Đóng"), false)
 	if v.chores {
 		g.drawNavChores(s)
+		g.drawTransplant(s)
 	} else {
 		g.drawNavMap(s)
 	}

@@ -154,7 +154,7 @@ func (g *Game) insightDraw(s *ebiten.Image) {
 			h := 36 * float64(row.Unit) / float64(m.Days[m.Best].Unit)
 			fill(s, xx+10, y+245-h, cols-26, h, deep)
 			if row.Unit == m.Days[m.Best].Unit {
-				g.fitLabel(s, xx+7, y+251, cols-14, g.tr("★ BEST", "★ NHẤT"), 12, ink)
+				g.fitLabel(s, xx+7, y+251, cols-14, g.tr("BEST", "NHẤT"), 12, ink)
 			}
 		}
 		today, best, fit := m.Days[0], m.Days[m.Best], m.Days[m.WalletBest]

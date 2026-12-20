@@ -40,6 +40,9 @@ func (g *Game) item(i int) string {
 	return items[i]
 }
 func (g *Game) actionPrompt() string {
+	if g.menu == focusPanel {
+		return g.tr("Focus: use the selected target, or close to return.", "Chọn mục tiêu: dùng đúng mục đã chọn hoặc đóng để quay lại.")
+	}
 	if h := g.plazaActionHint(); h != "" {
 		return h
 	}
@@ -137,7 +140,7 @@ func (g *Game) hud(s *ebiten.Image) {
 		count = fmt.Sprintf("   ×%d", g.state.Inv[selected])
 	}
 	g.label(s, x, h-80, g.item(selected)+count, 12, mint)
-	g.label(s, w-132, h-81, g.tr("F1  Field guide", "F1  Hướng dẫn"), 12, cream)
+	g.referenceHUD(s)
 	if g.menu == playing {
 		g.favorHUD(s)
 	}

@@ -25,6 +25,11 @@ func ownerM9Scene(n string, s *farm.State, m *OwnerView) bool {
 		return true
 	}
 	switch n {
+	case "farm-start":
+		*s = farm.New()
+		m.Width, m.Height = 960, 600
+		m.Note = "Normal double-click Go Demo: unmodified new farm, default English, normal 960x600 camera and installed local art. Fixed starting instant, no input or save."
+		return true
 	case "festival-plaza", "town-bench-world", "town-south-corner":
 		s.Area, s.Day, s.Clock = farm.Town, 7, 242
 		switch n {
@@ -39,6 +44,14 @@ func ownerM9Scene(n string, s *farm.State, m *OwnerView) bool {
 			m.Note = "South Town path corner at (1168,656); only the actual landscape is shown, no map pin or discovery granted."
 		}
 		m.CameraX, m.CameraY, m.Zoom = s.Player.X, s.Player.Y, 2
+		return true
+	case "transplant-before", "transplant-after":
+		s.Area, s.Level, s.Clock = farm.Farm, 2, 180
+		s.Player = s.PlotPos(1).Add(world.Vec{X: 8, Y: 22})
+		s.Plots[1] = farm.Plot{Crop: farm.CropBerry, Growth: .62, Fertilized: true}
+		mid := s.PlotPos(1).Add(world.Vec{X: 8, Y: 0})
+		m.CameraX, m.CameraY, m.Zoom = mid.X, mid.Y, 3.0
+		m.Note = "Same farm, time, exact plot geometry and crop: before/after an explicit transplant between adjacent plots 2 and 3. No save loaded or written."
 		return true
 	case "market-outlook", "land-plan":
 		s.Area = farm.Town
@@ -55,7 +68,18 @@ func ownerM9Scene(n string, s *farm.State, m *OwnerView) bool {
 	return false
 }
 func (g *Game) prepareM9Review(m *OwnerView) error {
-	if normalWeatherReview(m.Scene) {
+	if m.Scene == "transplant-after" {
+		if e := g.setupTransplant("transplant-moved"); e != nil {
+			return e
+		}
+		g.state.Player = g.state.PlotPos(1).Add(world.Vec{X: 8, Y: 22})
+	} else if m.Scene == "farm-start" {
+		g.opt.Vietnamese = false
+		g.vi = false
+		g.initializePrefs()
+		g.camera = g.fit(true, g.state.Player.X, g.state.Player.Y)
+		m.CameraX, m.CameraY, m.Zoom = g.camera.Target.X, g.camera.Target.Y, g.camera.Zoom
+	} else if normalWeatherReview(m.Scene) {
 		if e := g.setupWeather(m.Scene); e != nil {
 			return e
 		}

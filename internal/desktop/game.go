@@ -30,6 +30,9 @@ import (
 )
 
 type Options struct {
+	ProfileID                   string
+	ListFarms                   func() ([]save.FarmProfile, error)
+	SelectFarm                  func(id string, create bool, current farm.State) (farm.State, error)
 	StartPractice               bool
 	SavePhoto                   func(day, area int, composed bool, frame image.Image) (string, error)
 	InitialPrefs                *save.Preferences
@@ -75,9 +78,14 @@ const (
 	insightPanel
 	practicePanel
 	journalPanel
+	focusPanel
+	profilePanel
 )
 
 type Game struct {
+	profile                                           profileView
+	focus                                             focusPane
+	reader                                            referenceView
 	journal                                           journalView
 	practice                                          practiceView
 	plaza                                             plazaView
@@ -148,6 +156,8 @@ func Run(o Options) error {
 		o.Demo = true
 	}
 	if o.StartHealth || o.Demo {
+		o.ListFarms = nil
+		o.SelectFarm = nil
 		o.SavePhoto = nil
 	}
 	if o.StartHealth {
@@ -155,6 +165,7 @@ func Run(o Options) error {
 		o.Load = nil
 	}
 	if o.Demo {
+		o.ProfileID = ""
 		o.InitialPrefs = nil
 		o.SavePrefs = nil
 		o.InspectHealth = nil
@@ -273,6 +284,10 @@ func (g *Game) Layout(w, h int) (int, int) {
 		g.planClear()
 		g.navCancelPointer()
 		g.plazaCancelPointer()
+		g.focusClear()
+		g.profileClear()
+		g.referenceClear()
+		g.tradeVariantClear()
 		g.journalClear()
 		g.practiceClear()
 		g.bagClear()
@@ -317,6 +332,24 @@ func (g *Game) save() {
 func (g *Game) enter(p panel) { g.menu = p; g.safeChoice = true; g.pressedButton = 0 }
 func (g *Game) action(kind string, index int, point bool, bulk bool) {
 	switch kind {
+	case "gate":
+		a, p := world.Destination(world.Area(g.state.Area))
+		g.state.Area = int(a)
+		g.state.Player = p
+		g.lastNPCValid = false
+		g.camera = g.fit(true, p.X, p.Y)
+		if a == world.Town {
+			g.note(g.tr("Visit Shop Town", "Đến phố chợ"))
+		} else {
+			g.note(g.tr("Return to the farm", "Trở về nông trại"))
+		}
+		return
+	case "pen":
+		g.note(g.state.WorkPen(index, g.state.SelectedItem(), bulk))
+		return
+	case "festival":
+		g.openFestival(playing)
+		return
 	case "stall", "processor", "npc":
 		g.openTown(kind, index)
 		return
@@ -338,10 +371,40 @@ func (g *Game) action(kind string, index int, point bool, bulk bool) {
 		g.note(g.state.FieldWork(index, g.state.SelectedItem(), bulk))
 		return
 	}
-	g.note(g.state.Interact(bulk))
+	g.note(g.tr("Move closer to an object.", "Hãy đến gần mục tiêu."))
+}
+
+// Pointer selection and avatar reach are separate source checks. A clicked target
+// must never silently become a different, nearer keyboard target.
+func (g *Game) farmPointerInReach(t farm.Target) bool {
+	var p world.Vec
+	var r float64
+	switch t.Kind {
+	case "gate":
+		p, r = world.GateFarm, 105
+	case "bed":
+		p, r = world.BedPos, 100
+	case "processor":
+		p, r = world.ProcessPos, 100
+	case "pen":
+		if t.Index < farm.Chicken || t.Index > farm.Bee {
+			return false
+		}
+		p, r = world.PenPos(t.Index), 108
+	case "plot":
+		p, r = g.state.PlotPos(t.Index), world.PlotClickReach
+	default:
+		return false
+	}
+	return world.Dist2(p, g.state.Player) <= r*r
 }
 
 type input struct {
+	openProfile                                                                      bool
+	profileText                                                                      string
+	focus                                                                            focusKeys
+	readUI                                                                           referenceKeys
+	marketSpare, marketFilter, marketBuyback, transplant                             bool
 	insightLot                                                                       bool
 	openJournal, journalSummary, journalFilter, journalNeighbor, openPractice        bool
 	townUI                                                                           plazaKeys
@@ -366,9 +429,38 @@ type input struct {
 	z, lang, guide, pause, save, load                                                bool
 }
 
+// Original read_panel_world_pad consumes ambiguous LT directions without opening
+// a panel or leaking a movement/action. Right alone is not a reading shortcut.
+func readingPanelDirection(up, down, left, right bool) (bool, panel) {
+	if !up && !down && !left {
+		return false, playing
+	}
+	n := 0
+	for _, v := range []bool{up, down, left, right} {
+		if v {
+			n++
+		}
+	}
+	if n != 1 {
+		return true, playing
+	}
+	if up {
+		return true, planning
+	}
+	if down {
+		return true, artisanPanel
+	}
+	return true, profilePanel
+}
 func (g *Game) poll() input {
 	i := input{slot: -1}
 	i.townUI = plazaKeyboard()
+	i.focus = focusKeys{open: just(ebiten.KeyTab), tab: just(ebiten.KeyTab), reverse: held(ebiten.KeyShift), prev: just(ebiten.KeyArrowLeft), next: just(ebiten.KeyArrowRight)}
+	i.readUI = referenceKeyboard()
+	i.marketSpare = just(ebiten.KeyR)
+	i.marketFilter = just(ebiten.KeyF)
+	i.marketBuyback = just(ebiten.KeyBackspace)
+	i.transplant = just(ebiten.KeyG)
 	i.openJournal, i.journalSummary, i.journalFilter, i.journalNeighbor = just(ebiten.KeyL), just(ebiten.KeyT), just(ebiten.KeyTab), just(ebiten.KeyR)
 	i.openPractice = just(ebiten.KeyP)
 	i.openInsight = just(ebiten.KeyTab)
@@ -446,6 +538,10 @@ func (g *Game) poll() input {
 	i.z = just(ebiten.KeyZ)
 	i.openPrefs = just(ebiten.KeyF4)
 	i.openHealth = just(ebiten.KeyF12)
+	i.openProfile = just(ebiten.KeyF10)
+	if g.menu == profilePanel {
+		i.profileText = string(ebiten.AppendInputChars(nil))
+	}
 	i.openRehome = just(ebiten.KeyH)
 	i.toggleMotion = just(ebiten.KeyF7)
 	i.toggleDiagnostics = just(ebiten.KeyF3) && !held(ebiten.KeyControl)
@@ -453,13 +549,18 @@ func (g *Game) poll() input {
 	i.guide = just(ebiten.KeyF1)
 	i.save = just(ebiten.KeyF5)
 	i.load = just(ebiten.KeyF9)
-	if i.openJournal || i.journalSummary || i.journalNeighbor || i.openPractice || i.townUI.any() || i.openInsight || i.openPantry || i.openCompost || i.compostScraps || i.errand.any() || i.studio.any() || i.openMap || i.openChores || i.navLine || i.navVisit || i.navHome || i.navMarkClear || i.chCycle || i.navField || i.interact || i.click || i.dx != 0 || i.dy != 0 || i.ok || i.back || i.slot >= 0 || i.roll != 0 || i.openBag || i.openCalendar || i.openCare || i.openChest || i.openPrep || i.collect || i.filter || i.find || len(i.query) > 0 {
+	if i.openProfile || len(i.profileText) > 0 || i.readUI.any() || i.focus.open || i.marketSpare || i.marketFilter || i.marketBuyback || i.transplant || i.openJournal || i.journalSummary || i.journalNeighbor || i.openPractice || i.townUI.any() || i.openInsight || i.openPantry || i.openCompost || i.compostScraps || i.errand.any() || i.studio.any() || i.openMap || i.openChores || i.navLine || i.navVisit || i.navHome || i.navMarkClear || i.chCycle || i.navField || i.interact || i.click || i.dx != 0 || i.dy != 0 || i.ok || i.back || i.slot >= 0 || i.roll != 0 || i.openBag || i.openCalendar || i.openCare || i.openChest || i.openPrep || i.collect || i.filter || i.find || len(i.query) > 0 {
 		g.activePad = false
 	}
 	g.padIDs = ebiten.AppendGamepadIDs(g.padIDs[:0])
 	for _, id := range g.padIDs {
 		if !ebiten.IsStandardGamepadLayoutAvailable(id) {
 			continue
+		}
+		rk := referencePad(id)
+		i.readUI.merge(rk)
+		if rk.any() {
+			g.activePad = true
 		}
 		pk := plazaPad(id)
 		i.townUI.merge(pk)
@@ -512,16 +613,13 @@ func (g *Game) poll() input {
 		i.openCalendar = i.openCalendar || p(ebiten.StandardGamepadButtonCenterLeft)
 		if g.menu == playing && h(ebiten.StandardGamepadButtonFrontBottomLeft) {
 			up, down, left, right := p(ebiten.StandardGamepadButtonLeftTop), p(ebiten.StandardGamepadButtonLeftBottom), p(ebiten.StandardGamepadButtonLeftLeft), p(ebiten.StandardGamepadButtonLeftRight)
-			if up || down {
+			ch, page := readingPanelDirection(up, down, left, right)
+			if ch {
 				i.readChord = true
 				g.activePad = true
-				if !left && !right && up != down {
-					i.openPantry = down
-					i.openCalendar = up
-				} else {
-					i.openCalendar = false
-					i.openPantry = false
-				}
+				i.openPantry = page == artisanPanel
+				i.openCalendar = page == planning
+				i.openProfile = page == profilePanel
 			}
 		}
 		i.planPrev = i.planPrev || p(ebiten.StandardGamepadButtonLeftLeft)
@@ -543,6 +641,16 @@ func (g *Game) poll() input {
 		i.compostScraps = i.compostScraps || p(ebiten.StandardGamepadButtonLeftStick)
 		i.openInsight = i.openInsight || next
 		i.insightLot = i.insightLot || p(ebiten.StandardGamepadButtonLeftStick)
+		i.focus.open = i.focus.open || (lb && a)
+		i.focus.prev = i.focus.prev || previous || p(ebiten.StandardGamepadButtonLeftLeft)
+		i.focus.next = i.focus.next || next || p(ebiten.StandardGamepadButtonLeftRight)
+		i.marketSpare = i.marketSpare || p(ebiten.StandardGamepadButtonFrontBottomLeft)
+		i.marketFilter = i.marketFilter || previous
+		if g.menu == profilePanel && next {
+			i.openHealth = true
+		}
+		i.marketBuyback = i.marketBuyback || p(ebiten.StandardGamepadButtonLeftStick)
+		i.transplant = i.transplant || p(ebiten.StandardGamepadButtonFrontBottomLeft)
 		i.openJournal = i.openJournal || (lb && p(ebiten.StandardGamepadButtonCenterLeft))
 		i.journalSummary = i.journalSummary || next
 		i.journalFilter = i.journalFilter || previous
@@ -592,6 +700,10 @@ func (g *Game) Update() error {
 		g.planClear()
 		g.navCancelPointer()
 		g.plazaCancelPointer()
+		g.focusClear()
+		g.profileClear()
+		g.referenceClear()
+		g.tradeVariantClear()
 		g.journalClear()
 		g.practiceClear()
 		g.bagClear()
@@ -630,6 +742,8 @@ func (g *Game) step(i input) error {
 			g.pantryOpen(false)
 		} else if i.openCalendar {
 			g.planOpen()
+		} else if i.openProfile {
+			g.profileOpen()
 		}
 		return nil
 	}
@@ -650,6 +764,10 @@ func (g *Game) step(i input) error {
 		g.planClear()
 		g.navCancelPointer()
 		g.plazaCancelPointer()
+		g.focusClear()
+		g.profileClear()
+		g.referenceClear()
+		g.tradeVariantClear()
 		g.journalClear()
 		g.practiceClear()
 		g.bagClear()
@@ -670,6 +788,10 @@ func (g *Game) step(i input) error {
 		g.planClear()
 		g.navCancelPointer()
 		g.plazaCancelPointer()
+		g.focusClear()
+		g.profileClear()
+		g.referenceClear()
+		g.tradeVariantClear()
 		g.journalClear()
 		g.practiceClear()
 		g.bagClear()
@@ -677,6 +799,18 @@ func (g *Game) step(i input) error {
 		g.rehomeClear()
 		g.pauseClear()
 		g.pantryClear()
+		return nil
+	}
+	if g.menu == profilePanel {
+		return g.profileInput(i)
+	}
+	if g.menu == focusPanel {
+		return g.focusInput(i)
+	}
+	if g.menu == help {
+		return g.referenceStep(i)
+	}
+	if !i.save && !i.load && g.referenceEntry(i) {
 		return nil
 	}
 	if g.menu == journalPanel {
@@ -704,6 +838,10 @@ func (g *Game) step(i input) error {
 		return g.prefsInput(i)
 	}
 	if g.menu == playing || g.menu == paused {
+		if i.openProfile && !i.save && !i.load {
+			g.profileOpen()
+			return nil
+		}
 		if i.openPrefs {
 			g.openPrefs()
 			return nil
@@ -827,6 +965,10 @@ func (g *Game) step(i input) error {
 		}
 		return nil
 	}
+	if i.focus.open {
+		g.focusStart(i.focus.reverse)
+		return nil
+	}
 	if i.openJournal {
 		g.openJournal()
 		return nil
@@ -930,8 +1072,7 @@ func (g *Game) step(i input) error {
 			return nil
 		}
 		t := g.state.TargetAt(farm.Vec{X: p.X, Y: p.Y}, true)
-		near := g.state.Target()
-		if t.Kind == "plot" || (t.Kind != "none" && t.Kind == near.Kind && t.Index == near.Index) {
+		if t.Kind == "plot" || g.farmPointerInReach(t) {
 			g.action(t.Kind, t.Index, true, i.bulk)
 		}
 	} else if i.interact {

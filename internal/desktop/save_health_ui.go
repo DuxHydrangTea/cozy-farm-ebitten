@@ -90,7 +90,7 @@ func (g *Game) healthBack() error {
 		return ebiten.Termination
 	}
 	origin := v.origin
-	if origin != paused {
+	if origin != paused && origin != profilePanel {
 		origin = playing
 	}
 	g.enter(origin)

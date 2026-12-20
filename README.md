@@ -83,3 +83,5 @@ See [migration status](docs/MIGRATION.md), the [original-feature acceptance chec
 Tại quầy Chợ hoặc Đất, **Tab/RB** mở bảng xem trước, không mua bán. Chợ so sánh giá bảy ngày và khoản thật sự có thể nhận nếu ví sắp đầy. Quầy Đất cho xem chi phí và nguyên liệu của bốn cấp. Bấm trở về quầy để giao dịch.
 
 Muốn tập mà không ảnh hưởng nông trại: `.\cozy_farm.exe --practice --lang vi`. Vào Học viện, chọn bài rồi xác nhận bắt đầu. Không dùng chung với `--play`. Ghé bảng lễ hội hoặc ghế ở quảng trường để xem hay nghỉ. Trời mây, mưa, tuyết, hoàng hôn và đèn đêm phản ánh ngày/giờ khi chơi thường.
+
+M10: [Focus and crop transplant, native Go farms, new trade options and large Vietnamese Guide](docs/M10_PARITY.md). Double-click stays read-only Demo; save-capable Play must be chosen explicitly.

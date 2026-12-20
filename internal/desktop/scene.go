@@ -400,7 +400,7 @@ func (g *Game) render(s *ebiten.Image) {
 		}
 	}
 	q := g.state.Target()
-	if !g.photo.clean && g.state.Area == 0 && q.Kind == "plot" {
+	if !g.photo.clean && g.menu != focusPanel && g.state.Area == 0 && q.Kind == "plot" {
 		pp := g.state.PlotPos(q.Index)
 		v := g.camera.Screen(world.Vec{X: pp.X, Y: pp.Y})
 		border(s, v.X-8*z, v.Y-8*z, 16*z, 16*z, 1.2*z, white)
@@ -447,12 +447,20 @@ func (g *Game) render(s *ebiten.Image) {
 		return
 	}
 	g.plazaBoardCue(s)
-	g.navWorldDraw(s)
+	if g.menu != focusPanel {
+		g.navWorldDraw(s)
+	}
 	g.contrastCues(s)
 	g.hud(s)
 	g.diagnosticsDraw(s)
 	switch g.menu {
 	case playing:
+	case help:
+		g.referenceDraw(s)
+	case focusPanel:
+		g.focusDraw(s)
+	case profilePanel:
+		g.profileDraw(s)
 	case practicePanel:
 		g.practiceDraw(s)
 	case journalPanel:

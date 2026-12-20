@@ -16,6 +16,9 @@ func (g *Game) contrastCues(s *ebiten.Image) {
 	z := g.camera.Zoom
 	border(s, p.X-10*z, p.Y-28*z, 20*z, 30*z, 2.7*z, ink)
 	border(s, p.X-10*z, p.Y-28*z, 20*z, 30*z, 1.1*z, white)
+	if g.menu == focusPanel {
+		return
+	} // Keep the avatar, not a competing nearest-target outline.
 	t := g.nearTarget()
 	var at world.Vec
 	size := 12.

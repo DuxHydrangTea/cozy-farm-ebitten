@@ -93,3 +93,10 @@ Ledger, Ledger_Summary, Practice, Market_Outlook, Land_Plan, Town_Bench and Town
 Outlook compares up to seven real unit prices and the best achievable payout with the existing bag and purse. Land plans all four deeds with shared recipe inputs, separates Chest and bag stock, and gives a real Wool Cake next step at full level. Neither screen executes a transaction. 1,440 original Market examples, 180 Land plans and 37 examples covering every terminal optional goal were compared against the source.
 
 **Counting:** 34 of the 36 original named states now have at least a partial player-facing counterpart. Farm_Profile and Guide_VI are still missing at this snapshot. This is not a percentage of full-game equivalence; remaining behaviors in the source matrix, hardware, accessibility, performance and owner-local overlays must be checked separately.
+
+
+## M10: named categories, not feature-complete
+
+Farm_Profile and Guide_VI now have actual player-facing entry points. F10 is read-only in Demo; the named-farm switch uses create-only ID reservation, current-state/disk checks and isolated progress in Play. The real guide includes its original three chapters, separate controls, and large print. All **36 of 36 named categories now have at least a partial player-facing equivalent**; this is not a completeness percentage. The full behavior, resource and platform matrix remains open. Focus, buyback, reserve-aware trading, sponsored deeds and an explicit two-tile crop transplant also deepen previously partial rows. See [M10 evidence and boundaries](M10_PARITY.md).
+
+Next acceptance order: visible correctly composed ground/roads/field instead of flat texture fills; source-defined Breakfast/Specialty parcels, accurate dusk/terminal review; reviewed ingredient pickup from Pantry; verify remaining normal gameplay and persistence/mode differences. No completed-equivalence or physical-input certification is implied.
