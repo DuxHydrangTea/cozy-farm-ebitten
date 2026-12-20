@@ -72,3 +72,12 @@ Options and Save_Health move from Missing to **Partial with reachable controls a
 ## M7 update over the M4 baseline
 
 Map and Farm_Chores now have active native routes: guide pins, walkable routes to a gate/counter, temporary exact-target chore marks, filters and explicit Visit. Marking never moves the player or performs work for them. Independent original-Odin comparisons cover chore resource co-fit, target direction/selection and source route end-points. Town Errand, narrative progress and full map/pin equivalence are not claimed here. See [routes](navigation.md), [verified visual replacement coverage](LOCAL_ART.md) and [QA](../qa/README.md).
+
+
+## M8 update over the M4 baseline
+
+Compost, Pantry and Town_Errand move from Missing to **Partial with ordinary interactive entry**. Near the actual Workshop, the player can commit either two crop blends or six prepared-dish scraps against exact ingredients and fertilizer headroom. Pantry is a *read-only* recipe forecast: shared plot/fertilizer/feed/order and inventory constraints are reflected, but Pantry itself does not withdraw goods from the Chest. Town Errand compares up to five counter stops and a return leg, uses ordinary walking and manual done/undo, and never purchases or teleports for the player. See [Town Errand](town_errands.md).
+
+Photo Studio is a cross-cutting mode, not a 37th Panel value. A deliberate Play-only photo captures the composed world before interface controls into a new local file. Sandbox previews never save. Studio has an actual physical presentation-size test, not a physical HiDPI or gamepad certification. R21's actual 1,820 subject cases were compared; the original tracked layout and the more recent owner-local field coordinates are documented separately in the independent oracle. Current Go world F2 outside Studio remains the language toggle. Generated screenshots are private and not part of Git.
+
+The fixed owner-requested visual review catalog includes a **same-camera, same-clock, same-dusk-light** clear/rain pair at the farmhouse, the Workshop Pantry and Compost panels, and a Town itinerary at the fountain. These are composed native game frames using adjacent optional local artwork and synthetic state; no actual saved farm, arbitrary atlas export, public output or automatic sending.

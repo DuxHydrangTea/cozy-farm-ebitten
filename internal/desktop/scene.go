@@ -355,14 +355,18 @@ func (g *Game) render(s *ebiten.Image) {
 			}
 			a := g.state.Plots[i]
 			if a.Crop == 0 {
-				plotCues(s, a, x, y, z)
+				if !g.photo.clean {
+					plotCues(s, a, x, y, z)
+				}
 				continue
 			}
 			if !g.plantedSoil(s, x, y, z) {
 				fill(s, x-7*z, y-5*z, 14*z, 11*z, wood)
 			}
 			if !g.highContrast && g.plants.Draw(s, a.Crop, a.Growth, a.Growth >= 1, x, y, z) {
-				plotCues(s, a, x, y, z)
+				if !g.photo.clean {
+					plotCues(s, a, x, y, z)
+				}
 				continue
 			}
 			c := leaf
@@ -378,11 +382,13 @@ func (g *Game) render(s *ebiten.Image) {
 				stroke(s, x+dx, y+3*z, x+dx, y+3*z-h, z, deep)
 				fill(s, x+dx-2*z, y+z-h, 4*z, 3*z, c)
 			}
-			plotCues(s, a, x, y, z)
+			if !g.photo.clean {
+				plotCues(s, a, x, y, z)
+			}
 		}
 	}
 	q := g.state.Target()
-	if g.state.Area == 0 && q.Kind == "plot" {
+	if !g.photo.clean && g.state.Area == 0 && q.Kind == "plot" {
 		pp := g.state.PlotPos(q.Index)
 		v := g.camera.Screen(world.Vec{X: pp.X, Y: pp.Y})
 		border(s, v.X-8*z, v.Y-8*z, 16*z, 16*z, 1.2*z, white)
@@ -423,6 +429,10 @@ func (g *Game) render(s *ebiten.Image) {
 		draw(-5, -26+bob, 10, 4, gold)
 		draw(-4, -25+bob, 8, 2, maize)
 	}
+	if g.photo.clean {
+		g.studioGrade(s)
+		return
+	}
 	if g.state.Clock >= 480 {
 		fill(s, 0, 0, float64(g.w), float64(g.h), rgb{30, 40, 65, 77})
 	}
@@ -432,6 +442,8 @@ func (g *Game) render(s *ebiten.Image) {
 	g.diagnosticsDraw(s)
 	switch g.menu {
 	case playing:
+	case artisanPanel:
+		g.pantryDraw(s)
 	case navPanel:
 		g.navDraw(s)
 	case paused:

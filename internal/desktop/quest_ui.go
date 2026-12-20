@@ -43,6 +43,7 @@ type questView struct {
 }
 
 func (g *Game) openQuest(npc int) {
+	g.openFavorNeighbor()
 	g.questClear()
 	g.questsView = questView{}
 	if npc < 0 || npc >= len(g.state.Quests) {
@@ -141,6 +142,9 @@ func (g *Game) questInput(i input) error {
 	v := &g.questsView
 	if !v.open || i.back || i.pause {
 		g.questExit()
+		return nil
+	}
+	if g.favorInput(i) {
 		return nil
 	}
 	navigate := i.up || i.down || i.nav || i.roll != 0 || i.slot == 0 || i.slot == 1
@@ -301,9 +305,11 @@ func (g *Game) questDraw(s *ebiten.Image) {
 	fill(s, x+18, y+16, 5, 48, gold)
 	g.label(s, x+31, y+16, g.tr("TOWN NEIGHBOR  /  OPTIONAL ORDERS", "NGƯỜI PHỐ CHỢ  /  ĐƠN TÙY CHỌN"), 11, wood)
 	g.label(s, x+31, y+34, town.Name(v.npc), 23, deep)
-	g.fitLabel(s, x+153, y+40, 406, town.PhaseLabel(q.day, g.state.Clock, v.npc, g.vi), 15, wood)
-	g.label(s, x+24, y+75, g.tr("ORDERS", "ĐƠN HÀNG"), 12, wood)
-	g.label(s, x+354, y+75, g.tr("ORDER DETAILS", "CHI TIẾT ĐƠN"), 12, wood)
+	g.fitLabel(s, x+153, y+40, 261, town.PhaseLabel(q.day, g.state.Clock, v.npc, g.vi), 15, wood)
+	if !g.favor.story {
+		g.label(s, x+24, y+75, g.tr("ORDERS", "ĐƠN HÀNG"), 12, wood)
+		g.label(s, x+354, y+75, g.tr("ORDER DETAILS", "CHI TIẾT ĐƠN"), 12, wood)
+	}
 
 	button := func(r box, label string, primary bool) {
 		c, t := trackDark, deep
@@ -314,6 +320,9 @@ func (g *Game) questDraw(s *ebiten.Image) {
 		g.center(s, float64(r.x+r.w/2), float64(r.y)+(float64(r.h)-17)/2, label, 15, t)
 	}
 	button(b.back, g.tr("Back", "Quay lại"), true)
+	if g.favorDraw(s, b) {
+		return
+	}
 	if v.npc >= 0 && v.npc < len(g.state.Quests) {
 		for n, r := range b.rows {
 			rec := g.state.Quests[v.npc][n]
@@ -348,8 +357,8 @@ func (g *Game) questDraw(s *ebiten.Image) {
 		}
 		button(b.apply, label, q.action != questNoAction)
 	}
-	g.fitLabel(s, x+24, y+252, 313, g.tr("Orders never block your day.", "Không cần làm đơn để sang ngày."), 14, wood)
-	g.fitLabel(s, x+24, y+286, 640, v.result, 15, deep)
+	g.fitLabel(s, x+24, y+229, 313, g.tr("Orders never block your day.", "Không cần làm đơn để sang ngày."), 14, wood)
+	g.fitLabel(s, x+24, y+311, 640, v.result, 15, deep)
 	fill(s, x+22, y+333, 665, 1, trackDark)
 	hint := g.tr("↑ / ↓ or 1 / 2: select   •   Enter: accept or deliver   •   Esc: back", "↑ / ↓ hoặc 1 / 2: chọn   •   Enter: nhận hoặc giao   •   Esc: quay lại")
 	if g.activePad {

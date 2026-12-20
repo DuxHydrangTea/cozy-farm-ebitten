@@ -66,6 +66,12 @@ $d = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ("cozy-go-" + [guid
 .\cozy_farm.exe --smoke --lang vi --capture (Join-Path $d.FullName "farm.png")
 ```
 
+## Xưởng, lịch đi chợ và chụp ảnh (M8)
+
+- **Ở Xưởng:** đến gần rồi nhấn **K** để ủ nông sản hoặc món ăn thành phân. Chọn nguyên liệu, số mẻ và xem số lượng còn lại trước khi bấm *Làm*. **J** mở Sổ bếp: phân biệt món đã đủ nguyên liệu trong túi, món cần chuyển từ Rương và món còn phải sản xuất. Sổ không tự rút đồ hay chế biến.
+- **Đi chợ:** mở Bản đồ và chọn *Sổ lộ trình*. Có thể so sánh hai thứ tự ghé tối đa năm quầy cùng ước tính giờ về. Ghim điểm kế tiếp và đánh dấu xong là hai thao tác riêng; đi ngang quầy không tự ghi xong, mua hay bán.
+- **Photo Studio:** nhấn **O** hoặc chọn từ Pause. Di chuyển máy ảnh, đổi chủ thể, ánh sáng/thời tiết; **H** ẩn bảng điều khiển. Chỉ trong **Play**, nhấn **F2** hoặc nút chụp ở Studio để ghi một khung hình sạch trong thư mục `CozyFarmGolang/screenshots` của hồ sơ Go. Demo chỉ xem. Ảnh không tự chia sẻ. Ngoài Studio, F2 vẫn đổi ngôn ngữ.
+
 ## Save compatibility
 
 The importer reads an **explicit, existing** Odin JSON file only; it does not search for old saves. Use a copy you choose. To validate without writing: `./cozy_farm.exe --check-save <path>`. To make a separate Go profile: `./cozy_farm.exe --import-save <path>`. Import refuses an existing Go profile, including a malformed or newer one. You can supply an absolute, existing sandbox directory with `--data-root` to keep imported test profiles separate from regular play. Unknown or invalid contents are refused. The Go profile has its own format; do **not** copy it back over an Odin save. Some imported fields are retained for future systems without an interactive Go UI yet.

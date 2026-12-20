@@ -102,7 +102,13 @@ func (g *Game) setupSmoke(scene string) error {
 		return g.setupPlanningSmoke(scene)
 	case "bag", "inventory":
 		return g.setupBagSmoke(scene)
-	case "map", "chores", "walk-route", "choreflag":
+	case "pantry", "compost", "compost-scraps":
+		return g.setupPantrySmoke(scene)
+	case "favor", "stories":
+		return g.setupFavorSmoke(scene == "stories")
+	case "studio", "studio-clean", "studio-weather", "studio-clear":
+		return g.setupStudioSmoke(scene)
+	case "map", "chores", "walk-route", "choreflag", "errands", "errands-best":
 		if !g.navSmoke(scene) {
 			return fmt.Errorf("unknown navigation scene")
 		}
@@ -271,6 +277,9 @@ const marketVisible = 7
 func (g *Game) shopRect() box { return box{g.w/2 - 350, 96, 700, 396} }
 func (g *Game) shopHits(x, y int, rows []trade.Offer) int {
 	b := g.shopRect()
+	if g.market.counter == trade.Workshop && (box{b.x + 591, b.y + 316, 84, 32}).contains(x, y) {
+		return 7
+	}
 	if (g.market.counter == trade.Market || g.market.counter == trade.Workshop) && (box{b.x + 366, b.y + 316, 219, 32}).contains(x, y) {
 		return 6
 	}
@@ -334,6 +343,16 @@ func (g *Game) shopInput(i input) error {
 		} else {
 			return nil
 		}
+	}
+	if g.market.counter == trade.Workshop && (hit == 7 || i.openCompost || (i.compostScraps && g.activePad)) {
+		g.market.painted = false
+		g.pantryOpen(true)
+		return nil
+	}
+	if i.openPantry {
+		g.market.painted = false
+		g.pantryOpen(false)
+		return nil
 	}
 	if hit == 6 || i.commerceShortcut {
 		if g.market.counter == trade.Market || g.market.counter == trade.Workshop {
@@ -476,6 +495,13 @@ func (g *Game) drawShop(s *ebiten.Image) {
 			ttl = strings.Replace(ttl, "P:", "R3:", 1)
 		}
 		button(x+366, y+316, 219, 32, ttl, false)
+		if g.market.counter == trade.Workshop {
+			txt := g.tr("K: compost", "K: ủ phân")
+			if g.activePad {
+				txt = g.tr("L3: compost", "L3: ủ phân")
+			}
+			button(x+591, y+316, 84, 32, txt, false)
+		}
 	}
 	fill(s, x+19, y+355, 662, 1, trackDark)
 	hint := g.tr("↑ ↓ Select    X / Shift: batch    Enter: confirm    Esc: back", "↑ ↓ Chọn    X / Shift: số lượng    Enter: xác nhận    Esc: quay lại")
@@ -557,6 +583,8 @@ func (g *Game) drawNPCs(s *ebiten.Image) {
 				R(2, -16+shift, 1, 1, ink)
 			}
 		}
-		g.center(s, x, y-32*z, town.Name(n), 12, deep)
+		if !g.photo.clean {
+			g.center(s, x, y-32*z, town.Name(n), 12, deep)
+		}
 	}
 }

@@ -38,6 +38,8 @@ func (g *Game) pauseRowLabel(i int) string {
 		return g.tr("Preferences", "Tùy chỉnh")
 	case 5:
 		return g.tr("Save health", "Tình trạng bản lưu")
+	case 7:
+		return g.tr("Photo studio", "Phòng chụp ảnh")
 	case 6:
 		if g.opt.Save != nil {
 			return g.tr("Save and quit", "Lưu và thoát")
@@ -48,7 +50,7 @@ func (g *Game) pauseRowLabel(i int) string {
 }
 func (g *Game) pauseHitBox(row int) box {
 	if !g.pauseUI.quit {
-		return box{g.w/2 - 267, 143 + row*42, 534, 35}
+		return box{g.w/2 - 267, 138 + row*39, 534, 35}
 	}
 	n := 2
 	if g.pauseUI.failed {
@@ -77,6 +79,8 @@ func (g *Game) pauseAccept(n int) error {
 			g.openPrefs()
 		case 5:
 			g.healthOpen()
+		case 7:
+			g.openStudio()
 		case 6:
 			g.pauseClear()
 			v.quit = true
@@ -116,7 +120,7 @@ func (g *Game) pauseInput(i input) error {
 		}
 		return nil
 	}
-	n := 7
+	n := 8
 	target := &v.row
 	if v.quit {
 		n = 2
@@ -187,7 +191,7 @@ func (g *Game) pauseDraw(s *ebiten.Image) {
 		title = g.tr("Leave the farm?", "Rời nông trại?")
 	}
 	g.label(s, x+24, 105, title, 24, deep)
-	n := 7
+	n := 8
 	idx := v.row
 	if v.quit {
 		idx = v.choice
@@ -226,6 +230,6 @@ func (g *Game) pauseDraw(s *ebiten.Image) {
 		}
 		g.fitLabel(s, float64(b.x+12), float64(b.y+7), float64(b.w-22), txt, 16, fg)
 	}
-	g.fitLabel(s, x+24, 448, 532, v.receipt, 14, wood)
+	g.fitLabel(s, x+24, 459, 532, v.receipt, 14, wood)
 	g.fitLabel(s, x+24, 488, 530, g.tr("Arrows / D-pad: select   Enter / A: confirm   Esc / B: back", "Mũi tên / D-pad: chọn   Enter / A: xác nhận   Esc / B: quay lại"), 14, deep)
 }

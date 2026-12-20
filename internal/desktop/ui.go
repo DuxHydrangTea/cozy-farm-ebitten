@@ -135,6 +135,9 @@ func (g *Game) hud(s *ebiten.Image) {
 	}
 	g.label(s, x, h-80, g.item(selected)+count, 12, mint)
 	g.label(s, w-132, h-81, g.tr("F1  Field guide", "F1  Hướng dẫn"), 12, cream)
+	if g.menu == playing {
+		g.favorHUD(s)
+	}
 	g.systemChips(s)
 	if h := g.activityChip(); h != 0 {
 		b := g.chipRect()

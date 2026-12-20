@@ -30,6 +30,7 @@ import (
 )
 
 type Options struct {
+	SavePhoto                   func(day, area int, composed bool, frame image.Image) (string, error)
 	InitialPrefs                *save.Preferences
 	SavePrefs                   func(save.Preferences) error
 	PrefsProtected, StartHealth bool
@@ -67,9 +68,14 @@ const (
 	healthPanel
 	rehomePanel
 	navPanel
+	studioPanel
+	artisanPanel
 )
 
 type Game struct {
+	favor                                             favorsView
+	photo                                             studioPane
+	artisan                                           artisanView
 	worldDrawMask                                     uint32
 	pens                                              *penart.Art
 	treeImages                                        *treeart.Art
@@ -128,6 +134,9 @@ func Run(o Options) error {
 	}
 	if o.Smoke {
 		o.Demo = true
+	}
+	if o.StartHealth || o.Demo {
+		o.SavePhoto = nil
 	}
 	if o.StartHealth {
 		o.Save = nil
@@ -196,6 +205,9 @@ func Run(o Options) error {
 	g.terrain = terrainart.Load(o.Assets)
 	defer g.terrain.Close()
 	defer func() {
+		if g.photo.frame != nil {
+			g.photo.frame.Deallocate()
+		}
 		if g.plantTile != nil {
 			g.plantTile.Deallocate()
 		}
@@ -227,11 +239,13 @@ func (g *Game) Layout(w, h int) (int, int) {
 		}
 	}
 	if lw != g.w || (g.surfaceW > 0 && (g.surfaceW != w || g.surfaceH != h)) {
+		g.studioCancel()
 		g.requireNeutral = true
 		g.pressedButton = 0
 		g.market.painted = false
 		g.activityClear()
 		g.questClear()
+		g.favorClear()
 		g.commerceClear()
 		g.planClear()
 		g.navCancelPointer()
@@ -239,6 +253,7 @@ func (g *Game) Layout(w, h int) (int, int) {
 		g.healthClear()
 		g.rehomeClear()
 		g.pauseClear()
+		g.pantryClear()
 	}
 	g.surfaceW, g.surfaceH = w, h
 	g.w, g.h = lw, 600
@@ -301,6 +316,11 @@ func (g *Game) action(kind string, index int, point bool, bulk bool) {
 }
 
 type input struct {
+	trackFavor, openStories                                                          bool
+	readChord                                                                        bool
+	errand                                                                           errandKeys
+	studio                                                                           studioKeys
+	openPantry, openCompost, compostScraps                                           bool
 	openMap, openChores, navLine, navVisit, navHome, navMarkClear, chCycle, navField bool
 	openPrefs, openHealth, openRehome, toggleMotion, toggleDiagnostics               bool
 	openCalendar, openPrep, openBag, find, erase, planPrev, planNext                 bool
@@ -318,6 +338,10 @@ type input struct {
 
 func (g *Game) poll() input {
 	i := input{slot: -1}
+	i.errand = g.errandKeyboard()
+	i.studio = studioKeyboard()
+	i.trackFavor, i.openStories = just(ebiten.KeyP), just(ebiten.KeyH)
+	i.openPantry, i.openCompost, i.compostScraps = just(ebiten.KeyJ), just(ebiten.KeyK), just(ebiten.KeyR)
 	i.mx, i.my = ebiten.CursorPosition()
 	i.click = inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft)
 	i.mouseHold = ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft)
@@ -394,13 +418,20 @@ func (g *Game) poll() input {
 	i.guide = just(ebiten.KeyF1)
 	i.save = just(ebiten.KeyF5)
 	i.load = just(ebiten.KeyF9)
-	if i.openMap || i.openChores || i.navLine || i.navVisit || i.navHome || i.navMarkClear || i.chCycle || i.navField || i.interact || i.click || i.dx != 0 || i.dy != 0 || i.ok || i.back || i.slot >= 0 || i.roll != 0 || i.openBag || i.openCalendar || i.openCare || i.openChest || i.openPrep || i.collect || i.filter || i.find || len(i.query) > 0 {
+	if i.openPantry || i.openCompost || i.compostScraps || i.errand.any() || i.studio.any() || i.openMap || i.openChores || i.navLine || i.navVisit || i.navHome || i.navMarkClear || i.chCycle || i.navField || i.interact || i.click || i.dx != 0 || i.dy != 0 || i.ok || i.back || i.slot >= 0 || i.roll != 0 || i.openBag || i.openCalendar || i.openCare || i.openChest || i.openPrep || i.collect || i.filter || i.find || len(i.query) > 0 {
 		g.activePad = false
 	}
 	g.padIDs = ebiten.AppendGamepadIDs(g.padIDs[:0])
 	for _, id := range g.padIDs {
 		if !ebiten.IsStandardGamepadLayoutAvailable(id) {
 			continue
+		}
+		padErrand := g.errandPad(id)
+		i.errand.merge(padErrand)
+		padStudio := studioPad(id)
+		i.studio.merge(padStudio)
+		if padErrand.any() || padStudio.any() {
+			g.activePad = true
 		}
 		p := func(b ebiten.StandardGamepadButton) bool { return inpututil.IsStandardGamepadButtonJustPressed(id, b) }
 		h := func(b ebiten.StandardGamepadButton) bool { return ebiten.IsStandardGamepadButtonPressed(id, b) }
@@ -439,6 +470,20 @@ func (g *Game) poll() input {
 		i.openCare = i.openCare || (h(ebiten.StandardGamepadButtonFrontTopRight) && p(ebiten.StandardGamepadButtonRightTop))
 		i.openBag = i.openBag || (!h(ebiten.StandardGamepadButtonFrontTopRight) && p(ebiten.StandardGamepadButtonRightTop))
 		i.openCalendar = i.openCalendar || p(ebiten.StandardGamepadButtonCenterLeft)
+		if g.menu == playing && h(ebiten.StandardGamepadButtonFrontBottomLeft) {
+			up, down, left, right := p(ebiten.StandardGamepadButtonLeftTop), p(ebiten.StandardGamepadButtonLeftBottom), p(ebiten.StandardGamepadButtonLeftLeft), p(ebiten.StandardGamepadButtonLeftRight)
+			if up || down {
+				i.readChord = true
+				g.activePad = true
+				if !left && !right && up != down {
+					i.openPantry = down
+					i.openCalendar = up
+				} else {
+					i.openCalendar = false
+					i.openPantry = false
+				}
+			}
+		}
 		i.planPrev = i.planPrev || p(ebiten.StandardGamepadButtonLeftLeft)
 		i.planNext = i.planNext || p(ebiten.StandardGamepadButtonLeftRight)
 		i.bagPagePrev = i.bagPagePrev || previous
@@ -455,6 +500,9 @@ func (g *Game) poll() input {
 		if i.openChest && g.menu == playing {
 			b = false
 		}
+		i.compostScraps = i.compostScraps || p(ebiten.StandardGamepadButtonLeftStick)
+		i.trackFavor = i.trackFavor || next
+		i.openStories = i.openStories || previous
 		i.ok = i.ok || a
 		i.interact = i.interact || a
 		i.back = i.back || b
@@ -486,11 +534,13 @@ func (g *Game) Update() error {
 		return nil
 	}
 	if !ebiten.IsFocused() {
+		g.studioCancel()
 		g.requireNeutral = true
 		g.pressedButton = 0
 		g.market.painted = false
 		g.activityClear()
 		g.questClear()
+		g.favorClear()
 		g.commerceClear()
 		g.planClear()
 		g.navCancelPointer()
@@ -498,6 +548,7 @@ func (g *Game) Update() error {
 		g.healthClear()
 		g.rehomeClear()
 		g.pauseClear()
+		g.pantryClear()
 		return nil
 	}
 	i := g.poll()
@@ -513,11 +564,27 @@ func (g *Game) step(i input) error {
 	if g.ttl > 0 {
 		g.ttl--
 	}
+	if g.menu == playing && i.readChord && !i.save && !i.load {
+		if i.openPantry {
+			g.pantryOpen(false)
+		} else if i.openCalendar {
+			g.planOpen()
+		}
+		return nil
+	}
+	if g.menu == studioPanel {
+		return g.studioInput(i)
+	}
+	if g.menu == playing && i.studio.open && !i.save && !i.load && !i.back {
+		g.openStudio()
+		return nil
+	}
 	if i.lang {
 		g.vi = !g.vi
 		g.pressedButton = 0
 		g.activityClear()
 		g.questClear()
+		g.favorClear()
 		g.commerceClear()
 		g.planClear()
 		g.navCancelPointer()
@@ -525,6 +592,7 @@ func (g *Game) step(i input) error {
 		g.healthClear()
 		g.rehomeClear()
 		g.pauseClear()
+		g.pantryClear()
 		return nil
 	}
 	// An unsupported save/load chord inside a modal never confirms another action.
@@ -533,6 +601,7 @@ func (g *Game) step(i input) error {
 		g.market.painted = false
 		g.activityClear()
 		g.questClear()
+		g.favorClear()
 		g.commerceClear()
 		g.planClear()
 		g.navCancelPointer()
@@ -540,7 +609,11 @@ func (g *Game) step(i input) error {
 		g.healthClear()
 		g.rehomeClear()
 		g.pauseClear()
+		g.pantryClear()
 		return nil
+	}
+	if g.menu == artisanPanel {
+		return g.pantryInput(i)
 	}
 	if g.menu == navPanel {
 		return g.navStep(i)
@@ -678,6 +751,10 @@ func (g *Game) step(i input) error {
 		}
 		return nil
 	}
+	if i.openPantry || i.openCompost {
+		g.pantryOpen(i.openCompost)
+		return nil
+	}
 	if i.openMap || i.openChores {
 		g.openNavigation(i.openChores)
 		return nil
@@ -735,7 +812,7 @@ func (g *Game) step(i input) error {
 		return nil
 	}
 	old := g.state.Player
-	defer g.navRefresh()
+	defer func() { g.favorSync(); g.navRefresh() }()
 	area := g.state.Area
 	g.state.Step(1.0 / 60)
 	g.state.Move(i.dx, i.dy, 1.0/60, i.run, i.slow)
@@ -815,7 +892,15 @@ func (g *Game) Draw(screen *ebiten.Image) {
 		}
 		dst = g.stage
 	}
-	g.render(dst)
+	if g.menu == studioPanel {
+		// A focus or minimize change can occur between the input Update and its Draw.
+		if !g.opt.Smoke && g.photo.pending && (!ebiten.IsFocused() || ebiten.IsWindowMinimized() || g.surfaceW < 1 || g.surfaceH < 1) {
+			g.studioCancel()
+		}
+		g.drawStudio(dst)
+	} else {
+		g.render(dst)
+	}
 	if g.opt.Smoke {
 		screen.DrawImage(dst, nil)
 		if g.ticks >= 2 && !g.captureDone && g.err == nil {

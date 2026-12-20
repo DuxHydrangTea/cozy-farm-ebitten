@@ -35,6 +35,7 @@ func configureProfile(opts *desktop.Options, store save.Store, recovery, explici
 	if recovery {
 		return nil
 	}
+	opts.SavePhoto = store.SavePhoto
 	pref, stamp, err := store.ObservePreferences()
 	switch {
 	case err == nil:

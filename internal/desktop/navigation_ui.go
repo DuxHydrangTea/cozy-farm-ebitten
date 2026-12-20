@@ -11,6 +11,7 @@ import (
 )
 
 type navView struct {
+	errand                           errandView
 	labelBoxes                       [nav.SouthFlowers + 1]box // last actually drawn labels; invalidated with painted
 	guide                            nav.Guidance
 	board                            nav.Board
@@ -31,6 +32,7 @@ const (
 	navNear
 	navVisit
 	navField
+	navErrands = 11
 	navFilters = 100
 	navPlots   = 200
 	navPens    = 300
@@ -58,6 +60,7 @@ func (g *Game) openNavigation(chores bool) {
 		g.note(g.tr("Return to the farm to visit chores.", "Hãy về nông trại để xem việc đồng áng."))
 		return
 	}
+	v.errand.active = false
 	v.chores, v.wait = chores, true
 	v.focus = v.guide.Pin.Place
 	if v.focus == nav.NoPin {
@@ -80,6 +83,11 @@ func miniPoint(r box, p world.Vec) world.Vec {
 func (g *Game) navBox(id int) box {
 	r := g.navFrame()
 	switch {
+	case id == navErrands:
+		if !g.navView.chores {
+			return box{r.x + r.w - 454, r.y + 14, 151, 32}
+		}
+		return box{}
 	case id == navClose:
 		return box{r.x + r.w - 108, r.y + 14, 84, 32}
 	case id == navSwitch:
@@ -113,7 +121,7 @@ func (g *Game) navHit(x, y int) int {
 	if !v.painted {
 		return 0
 	}
-	for _, id := range []int{navClose, navSwitch, navPrev, navNext, navApply, navClear, navLine, navNear, navVisit, navField} {
+	for _, id := range []int{navClose, navSwitch, navErrands, navPrev, navNext, navApply, navClear, navLine, navNear, navVisit, navField} {
 		if g.navBox(id).contains(x, y) {
 			return id
 		}
@@ -166,6 +174,8 @@ func (g *Game) navAction(id int) {
 	v := &g.navView
 	s := nav.Inspect(&g.state)
 	switch {
+	case id == navErrands:
+		g.openErrands()
 	case id == navClose || id == navField:
 		g.navLeave()
 	case id == navSwitch:
@@ -223,6 +233,13 @@ func (g *Game) navStep(i input) error {
 		if !i.confirm && !i.mouseHold && !i.padHeld && !i.ok && !i.click {
 			v.wait = false
 		}
+		return nil
+	}
+	if v.errand.active {
+		return g.errandStep(i)
+	}
+	if !v.chores && i.errand.open {
+		g.openErrands()
 		return nil
 	}
 	if i.back || i.pause {
@@ -318,6 +335,10 @@ func (g *Game) navStatus(st nav.Status) string {
 	return g.tr(p[st][0], p[st][1])
 }
 func (g *Game) navDraw(s *ebiten.Image) {
+	if g.navView.errand.active {
+		g.errandDraw(s)
+		return
+	}
 	v := &g.navView
 	r := g.navFrame()
 	x, y, w := float64(r.x), float64(r.y), float64(r.w)
@@ -335,6 +356,16 @@ func (g *Game) navDraw(s *ebiten.Image) {
 	label := g.tr("Farm chores", "Việc đồng áng")
 	if v.chores {
 		label = g.tr("Field atlas", "Bản đồ")
+	}
+	if !v.chores {
+		title := g.tr("T: town errands", "T: lộ trình đi chợ")
+		if g.activePad {
+			title = g.tr("LT: town errands", "LT: lộ trình đi chợ")
+		}
+		if next := v.errand.plan.Next(); next.Valid() {
+			title = g.tr("Next: ", "Kế: ") + g.ePlace(next)
+		}
+		g.navButton(s, navErrands, title, false)
 	}
 	g.navButton(s, navSwitch, label, false)
 	g.navButton(s, navClose, g.tr("Close", "Đóng"), false)
@@ -370,6 +401,10 @@ func (g *Game) drawNavMap(s *ebiten.Image) {
 				continue
 			}
 			q = miniPoint(b, q)
+			if a == world.Town && v.errand.plan.Next().Place() == p {
+				border(s, q.X-11, q.Y-11, 22, 22, 1, deep)
+				fill(s, q.X-11, q.Y-11, 6, 3, water)
+			}
 			if v.focus == p {
 				border(s, q.X-8, q.Y-8, 16, 16, 2, white)
 			}
@@ -545,6 +580,9 @@ func (g *Game) navWorldHit(mx, my int) bool {
 
 // Geometry-only fixtures for local executable QA. Never read/write a profile.
 func (g *Game) navSmoke(scene string) bool {
+	if g.setupErrandsSmoke(scene) {
+		return true
+	}
 	switch scene {
 	case "map", "chores", "choreflag", "walk-route":
 	default:

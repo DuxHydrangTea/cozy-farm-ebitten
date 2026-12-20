@@ -69,8 +69,34 @@ func ownerScene(scene string) (farm.State, OwnerView, error) {
 			g.Plots[i] = farm.Plot{Crop: kind, Growth: []float64{.4, .75, 1, .5}[i]}
 		}
 		r.Note = "Generated field near the road: seasonal grass, road, cropped soil, field rail and wheat/berry/pumpkin/sunflower. M6 layers in this build."
+	case "studio-rain", "studio-clear":
+		g.Clock, r.Clock = 180, 180
+		g.Player = world.BedPos
+		r.CameraX, r.CameraY, r.Zoom = g.Player.X, g.Player.Y, 1.65
+		r.Note = "Photo Studio at farmhouse; fixed Dusk lighting, clear sky. Same seed, background, simulation time and lens as the rain view."
+		if scene == "studio-rain" {
+			r.Note = "Photo Studio at farmhouse; fixed Dusk lighting and rain. Same seed, background, simulation time and lens as the clear view."
+		}
+	case "farm-compost", "farm-pantry":
+		g.Player = world.ProcessPos
+		r.CameraX, r.CameraY, r.Zoom = g.Player.X, g.Player.Y, 1.65
+		g.Inv[farm.Wheat], g.Inv[farm.Berry] = 2, 3
+		g.Animals[0] = farm.Animal{Kind: farm.Cow, Progress: 1}
+		g.Animals[1] = farm.Animal{Kind: farm.Chicken, Progress: 1}
+		g.Inv[farm.Fertilizer] = farm.InventoryLimit - 1
+		r.Note = "Generated example at the actual Farm workshop. No recipe or transfer is executed; local item icons and numbers are rendered in the ordinary panel."
+	case "town-favor":
+		g.Day, r.Day = 2, 2
+		g.Area = farm.Town
+		r.CameraX, r.CameraY, r.Zoom = 795, 455, 1.65
+		r.Note = "Synthetic accepted Mira favor at her actual scheduled Town location. The game selects her dynamic map pin; no actual profile or order is touched."
+	case "town-errand":
+		g.Area, g.Player = farm.Town, world.FountainPos
+		g.Day, g.Clock, r.Day, r.Clock = 4, farm.Dusk-9, 4, farm.Dusk-9
+		r.CameraX, r.CameraY, r.Zoom = 795, 455, 1.17
+		r.Note = "Generated Town notebook at the central fountain, shortly before dusk. Proposed itinerary only; no travel, purchase or save."
 	default:
-		return farm.State{}, OwnerView{}, errors.New("supported private review scenes: farm-pens, farm-cattle, town-stalls, farm-terrain")
+		return farm.State{}, OwnerView{}, errors.New("unsupported private review scene; choose one of the documented fixed game locations")
 	}
 	return g, r, nil
 }
@@ -97,7 +123,11 @@ func (r *reviewDisplay) Draw(screen *ebiten.Image) {
 	if r.frame != nil || r.err != nil {
 		return
 	}
-	r.g.render(r.off)
+	if r.g.menu == studioPanel {
+		r.g.drawStudio(r.off)
+	} else {
+		r.g.render(r.off)
+	}
 	// Verify that the native renderer actually used the supplied ground layers.
 	a := r.g.terrain.Drawn()
 	if a.Grass == 0 || a.Paths == 0 {
@@ -137,6 +167,9 @@ func OwnerReview(scene string) (*image.RGBA, OwnerView, error) {
 	}
 	g := &Game{opt: Options{Demo: true, Vietnamese: true}, state: s, font: f, vi: true, w: m.Width, h: m.Height, bgArea: -1, menu: playing, requireNeutral: true}
 	g.camera = world.Camera{Target: world.Vec{X: m.CameraX, Y: m.CameraY}, Offset: world.Vec{X: float64(m.Width) / 2, Y: float64(m.Height) / 2}, Zoom: m.Zoom}
+	if e := g.prepareOwnerReview(&m); e != nil {
+		return nil, m, e
+	}
 	var ar actors.Report
 	g.sprites, ar = actors.Load(root)
 	defer g.sprites.Close()
@@ -178,4 +211,36 @@ func OwnerReview(scene string) (*image.RGBA, OwnerView, error) {
 		return nil, m, errors.New("no native frame rendered")
 	}
 	return r.frame, m, nil
+}
+
+func (g *Game) prepareOwnerReview(m *OwnerView) error {
+	switch m.Scene {
+	case "studio-rain", "studio-clear":
+		g.openStudio()
+		g.photo.view.Sky, g.photo.view.Light = 1, 3
+		if m.Scene == "studio-rain" {
+			g.photo.view.Sky = 3
+		}
+		g.photo.view.Overlay = false
+		g.photo.view.Adjust(g.w, g.h, 0, 0, 0, 0, 0, false, false)
+		c := g.photo.view.Camera
+		m.CameraX, m.CameraY, m.Zoom = c.Target.X, c.Target.Y, c.Zoom
+	case "farm-pantry", "farm-compost":
+		g.pantryOpen(m.Scene == "farm-compost")
+		if m.Scene == "farm-pantry" {
+			g.artisan.index = 1
+		}
+	case "town-favor":
+		if e := g.setupFavorSmoke(false); e != nil {
+			return e
+		}
+		g.camera = g.fit(true, g.state.Player.X, g.state.Player.Y)
+		m.CameraX, m.CameraY, m.Zoom = g.camera.Target.X, g.camera.Target.Y, g.camera.Zoom
+	case "town-errand":
+		if !g.setupErrandsSmoke("errands-best") {
+			return errors.New("could not prepare Town itinerary")
+		}
+	}
+	m.Day, m.Clock, m.FarmLevel = g.state.Day, g.state.Clock, g.state.Level
+	return nil
 }

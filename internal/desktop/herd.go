@@ -54,7 +54,7 @@ func (g *Game) drawHerd(s *ebiten.Image) {
 		rank := ranks[a.Kind]
 		ranks[a.Kind]++
 		if sh >= .94 && a.Kind != farm.Duck {
-			if a.Progress >= 1 && !readyInHouse[a.Kind] {
+			if !g.photo.clean && a.Progress >= 1 && !readyInHouse[a.Kind] {
 				p := world.PenPos(a.Kind)
 				p.X += 26
 				p.Y -= 40
@@ -118,6 +118,9 @@ func (g *Game) drawHerd(s *ebiten.Image) {
 					r(5, -16, 4, 5, wood)
 				}
 			}
+		}
+		if g.photo.clean {
+			continue
 		}
 		if a.Progress >= 1 {
 			dy := -28.

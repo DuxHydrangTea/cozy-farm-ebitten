@@ -15,7 +15,7 @@ import (
 // accepted from a caller, and cannot name the old farm or any public repository.
 func ownerReview(args []string, out io.Writer) error {
 	if len(args) != 1 {
-		return errors.New("use --review-local-scene farm-pens|farm-cattle|town-stalls|farm-terrain alone")
+		return errors.New("use --review-local-scene <documented fixed scene> alone")
 	}
 	im, m, e := desktop.OwnerReview(args[0])
 	if e != nil {

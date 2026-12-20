@@ -1,0 +1,1820 @@
+farm	0	0	0	Farmhouse	250.0000	300.0000
+farm	0	0	1	Crop field	544.0000	448.0000
+farm	0	0	2	Henhouse	485.0000	170.0000
+farm	0	0	3	Workshop	1100.0000	760.0000
+farm	0	1	0	Farmhouse	250.0000	300.0000
+farm	0	1	1	Planted field	544.0000	448.0000
+farm	0	1	2	Henhouse	485.0000	170.0000
+farm	0	1	3	Workshop	1100.0000	760.0000
+farm	0	2	0	Farmhouse	250.0000	300.0000
+farm	0	2	1	Ripe crops	448.0000	448.0000
+farm	0	2	2	Henhouse	485.0000	170.0000
+farm	0	2	3	Workshop	1100.0000	760.0000
+farm	0	3	0	Farmhouse	250.0000	300.0000
+farm	0	3	1	Ripe crops	448.0000	448.0000
+farm	0	3	2	Henhouse	485.0000	170.0000
+farm	0	3	3	Workshop	1100.0000	760.0000
+farm	0	4	0	Farmhouse	250.0000	300.0000
+farm	0	4	1	Ripe crops	448.0000	448.0000
+farm	0	4	2	Henhouse	485.0000	170.0000
+farm	0	4	3	Workshop	1100.0000	760.0000
+farm	0	5	0	Farmhouse	250.0000	300.0000
+farm	0	5	1	Ripe crops	448.0000	448.0000
+farm	0	5	2	Henhouse	485.0000	170.0000
+farm	0	5	3	Workshop	1100.0000	760.0000
+farm	0	6	0	Farmhouse	250.0000	300.0000
+farm	0	6	1	Ripe crops	448.0000	448.0000
+farm	0	6	2	Henhouse	485.0000	170.0000
+farm	0	6	3	Workshop	1100.0000	760.0000
+farm	1	0	0	Farmhouse	250.0000	300.0000
+farm	1	0	1	Crop field	640.0000	480.0000
+farm	1	0	2	Duck pond	695.0000	170.0000
+farm	1	0	3	Workshop	1100.0000	760.0000
+farm	1	1	0	Farmhouse	250.0000	300.0000
+farm	1	1	1	Planted field	544.0000	480.0000
+farm	1	1	2	Duck pond	695.0000	170.0000
+farm	1	1	3	Workshop	1100.0000	760.0000
+farm	1	2	0	Farmhouse	250.0000	300.0000
+farm	1	2	1	Ripe crops	672.0000	448.0000
+farm	1	2	2	Duck pond	695.0000	170.0000
+farm	1	2	3	Workshop	1100.0000	760.0000
+farm	1	3	0	Farmhouse	250.0000	300.0000
+farm	1	3	1	Ripe crops	672.0000	448.0000
+farm	1	3	2	Henhouse	485.0000	170.0000
+farm	1	3	3	Workshop	1100.0000	760.0000
+farm	1	4	0	Farmhouse	250.0000	300.0000
+farm	1	4	1	Ripe crops	672.0000	448.0000
+farm	1	4	2	Duck pond	695.0000	170.0000
+farm	1	4	3	Workshop	1100.0000	760.0000
+farm	1	5	0	Farmhouse	250.0000	300.0000
+farm	1	5	1	Ripe crops	672.0000	448.0000
+farm	1	5	2	Duck pond	695.0000	170.0000
+farm	1	5	3	Workshop	1100.0000	760.0000
+farm	1	6	0	Farmhouse	250.0000	300.0000
+farm	1	6	1	Ripe crops	672.0000	448.0000
+farm	1	6	2	Duck pond	695.0000	170.0000
+farm	1	6	3	Workshop	1100.0000	760.0000
+farm	2	0	0	Farmhouse	250.0000	300.0000
+farm	2	0	1	Crop field	640.0000	512.0000
+farm	2	0	2	Duck pond	695.0000	170.0000
+farm	2	0	3	Workshop	1100.0000	760.0000
+farm	2	1	0	Farmhouse	250.0000	300.0000
+farm	2	1	1	Planted field	576.0000	480.0000
+farm	2	1	2	Duck pond	695.0000	170.0000
+farm	2	1	3	Workshop	1100.0000	760.0000
+farm	2	2	0	Farmhouse	250.0000	300.0000
+farm	2	2	1	Ripe crops	672.0000	480.0000
+farm	2	2	2	Duck pond	695.0000	170.0000
+farm	2	2	3	Workshop	1100.0000	760.0000
+farm	2	3	0	Farmhouse	250.0000	300.0000
+farm	2	3	1	Ripe crops	672.0000	480.0000
+farm	2	3	2	Henhouse	485.0000	170.0000
+farm	2	3	3	Workshop	1100.0000	760.0000
+farm	2	4	0	Farmhouse	250.0000	300.0000
+farm	2	4	1	Ripe crops	672.0000	480.0000
+farm	2	4	2	Duck pond	695.0000	170.0000
+farm	2	4	3	Workshop	1100.0000	760.0000
+farm	2	5	0	Farmhouse	250.0000	300.0000
+farm	2	5	1	Ripe crops	672.0000	480.0000
+farm	2	5	2	Duck pond	695.0000	170.0000
+farm	2	5	3	Workshop	1100.0000	760.0000
+farm	2	6	0	Farmhouse	250.0000	300.0000
+farm	2	6	1	Ripe crops	672.0000	480.0000
+farm	2	6	2	Cow pasture	905.0000	170.0000
+farm	2	6	3	Workshop	1100.0000	760.0000
+farm	3	0	0	Farmhouse	250.0000	300.0000
+farm	3	0	1	Crop field	640.0000	544.0000
+farm	3	0	2	Duck pond	695.0000	170.0000
+farm	3	0	3	Workshop	1100.0000	760.0000
+farm	3	1	0	Farmhouse	250.0000	300.0000
+farm	3	1	1	Planted field	608.0000	512.0000
+farm	3	1	2	Duck pond	695.0000	170.0000
+farm	3	1	3	Workshop	1100.0000	760.0000
+farm	3	2	0	Farmhouse	250.0000	300.0000
+farm	3	2	1	Ripe crops	672.0000	512.0000
+farm	3	2	2	Duck pond	695.0000	170.0000
+farm	3	2	3	Workshop	1100.0000	760.0000
+farm	3	3	0	Farmhouse	250.0000	300.0000
+farm	3	3	1	Ripe crops	672.0000	512.0000
+farm	3	3	2	Henhouse	485.0000	170.0000
+farm	3	3	3	Workshop	1100.0000	760.0000
+farm	3	4	0	Farmhouse	250.0000	300.0000
+farm	3	4	1	Ripe crops	672.0000	512.0000
+farm	3	4	2	Duck pond	695.0000	170.0000
+farm	3	4	3	Workshop	1100.0000	760.0000
+farm	3	5	0	Farmhouse	250.0000	300.0000
+farm	3	5	1	Ripe crops	672.0000	512.0000
+farm	3	5	2	Duck pond	695.0000	170.0000
+farm	3	5	3	Workshop	1100.0000	760.0000
+farm	3	6	0	Farmhouse	250.0000	300.0000
+farm	3	6	1	Ripe crops	672.0000	512.0000
+farm	3	6	2	Cow pasture	905.0000	170.0000
+farm	3	6	3	Workshop	1100.0000	760.0000
+farm	4	0	0	Farmhouse	250.0000	300.0000
+farm	4	0	1	Crop field	640.0000	544.0000
+farm	4	0	2	Duck pond	695.0000	170.0000
+farm	4	0	3	Workshop	1100.0000	760.0000
+farm	4	1	0	Farmhouse	250.0000	300.0000
+farm	4	1	1	Planted field	640.0000	544.0000
+farm	4	1	2	Duck pond	695.0000	170.0000
+farm	4	1	3	Workshop	1100.0000	760.0000
+farm	4	2	0	Farmhouse	250.0000	300.0000
+farm	4	2	1	Ripe crops	672.0000	544.0000
+farm	4	2	2	Duck pond	695.0000	170.0000
+farm	4	2	3	Workshop	1100.0000	760.0000
+farm	4	3	0	Farmhouse	250.0000	300.0000
+farm	4	3	1	Ripe crops	672.0000	544.0000
+farm	4	3	2	Henhouse	485.0000	170.0000
+farm	4	3	3	Workshop	1100.0000	760.0000
+farm	4	4	0	Farmhouse	250.0000	300.0000
+farm	4	4	1	Ripe crops	672.0000	544.0000
+farm	4	4	2	Duck pond	695.0000	170.0000
+farm	4	4	3	Workshop	1100.0000	760.0000
+farm	4	5	0	Farmhouse	250.0000	300.0000
+farm	4	5	1	Ripe crops	672.0000	544.0000
+farm	4	5	2	Apiary	1270.0000	760.0000
+farm	4	5	3	Workshop	1100.0000	760.0000
+farm	4	6	0	Farmhouse	250.0000	300.0000
+farm	4	6	1	Ripe crops	672.0000	544.0000
+farm	4	6	2	Cow pasture	905.0000	170.0000
+farm	4	6	3	Workshop	1100.0000	760.0000
+town	1	119.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	1	119.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	1	119.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	1	119.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	1	119.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	1	119.00	0	0	1	Harvest Market	570.0000	660.0000
+town	1	119.00	0	0	2	Mira	681.2098	497.8079
+town	1	119.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	1	119.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	1	119.00	1	1	1	Harvest Market	570.0000	660.0000
+town	1	119.00	1	1	2	Theo	1288.1035	486.9209
+town	1	119.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	1	120.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	1	120.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	1	120.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	1	120.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	1	120.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	1	120.00	0	0	1	Harvest Market	570.0000	660.0000
+town	1	120.00	0	0	2	Mira	687.6838	496.8280
+town	1	120.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	1	120.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	1	120.00	1	1	1	Harvest Market	570.0000	660.0000
+town	1	120.00	1	1	2	Theo	1282.1307	485.1235
+town	1	120.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	1	300.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	1	300.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	1	300.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	1	300.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	1	300.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	1	300.00	0	0	1	Harvest Market	570.0000	660.0000
+town	1	300.00	0	0	2	Mira	461.0277	478.3864
+town	1	300.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	1	300.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	1	300.00	1	1	1	Harvest Market	570.0000	660.0000
+town	1	300.00	1	1	2	Theo	1156.0769	545.8447
+town	1	300.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	1	419.75	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	1	419.75	-1	-1	1	Harvest Market	570.0000	660.0000
+town	1	419.75	-1	-1	2	Seed Shop	420.0000	260.0000
+town	1	419.75	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	1	419.75	0	0	0	Fountain Plaza	809.0000	417.0000
+town	1	419.75	0	0	1	Harvest Market	570.0000	660.0000
+town	1	419.75	0	0	2	Mira	500.8227	494.7625
+town	1	419.75	0	0	3	Recipe Stall	1010.0000	660.0000
+town	1	419.75	1	1	0	Fountain Plaza	809.0000	417.0000
+town	1	419.75	1	1	1	Harvest Market	570.0000	660.0000
+town	1	419.75	1	1	2	Theo	1261.6903	535.7327
+town	1	419.75	1	1	3	Recipe Stall	1010.0000	660.0000
+town	1	420.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	1	420.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	1	420.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	1	420.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	1	420.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	1	420.00	0	0	1	Harvest Market	570.0000	660.0000
+town	1	420.00	0	0	2	Mira	502.2658	495.0480
+town	1	420.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	1	420.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	1	420.00	1	1	1	Harvest Market	570.0000	660.0000
+town	1	420.00	1	1	2	Theo	1263.5610	535.3531
+town	1	420.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	2	119.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	2	119.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	2	119.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	2	119.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	2	119.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	2	119.00	0	0	1	Harvest Market	570.0000	660.0000
+town	2	119.00	0	0	2	Mira	681.2098	497.8079
+town	2	119.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	2	119.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	2	119.00	1	1	1	Harvest Market	570.0000	660.0000
+town	2	119.00	1	1	2	Theo	1288.1035	486.9209
+town	2	119.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	2	120.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	2	120.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	2	120.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	2	120.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	2	120.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	2	120.00	0	0	1	Harvest Market	570.0000	660.0000
+town	2	120.00	0	0	2	Mira	687.6838	496.8280
+town	2	120.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	2	120.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	2	120.00	1	1	1	Harvest Market	570.0000	660.0000
+town	2	120.00	1	1	2	Theo	1282.1307	485.1235
+town	2	120.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	2	300.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	2	300.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	2	300.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	2	300.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	2	300.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	2	300.00	0	0	1	Harvest Market	570.0000	660.0000
+town	2	300.00	0	0	2	Mira	461.0277	478.3864
+town	2	300.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	2	300.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	2	300.00	1	1	1	Harvest Market	570.0000	660.0000
+town	2	300.00	1	1	2	Theo	1156.0769	545.8447
+town	2	300.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	2	419.75	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	2	419.75	-1	-1	1	Harvest Market	570.0000	660.0000
+town	2	419.75	-1	-1	2	Seed Shop	420.0000	260.0000
+town	2	419.75	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	2	419.75	0	0	0	Fountain Plaza	809.0000	417.0000
+town	2	419.75	0	0	1	Harvest Market	570.0000	660.0000
+town	2	419.75	0	0	2	Mira	500.8227	494.7625
+town	2	419.75	0	0	3	Recipe Stall	1010.0000	660.0000
+town	2	419.75	1	1	0	Fountain Plaza	809.0000	417.0000
+town	2	419.75	1	1	1	Harvest Market	570.0000	660.0000
+town	2	419.75	1	1	2	Theo	1261.6903	535.7327
+town	2	419.75	1	1	3	Recipe Stall	1010.0000	660.0000
+town	2	420.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	2	420.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	2	420.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	2	420.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	2	420.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	2	420.00	0	0	1	Harvest Market	570.0000	660.0000
+town	2	420.00	0	0	2	Mira	502.2658	495.0480
+town	2	420.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	2	420.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	2	420.00	1	1	1	Harvest Market	570.0000	660.0000
+town	2	420.00	1	1	2	Theo	1263.5610	535.3531
+town	2	420.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	3	119.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	3	119.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	3	119.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	3	119.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	3	119.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	3	119.00	0	0	1	Harvest Market	570.0000	660.0000
+town	3	119.00	0	0	2	Mira	681.2098	497.8079
+town	3	119.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	3	119.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	3	119.00	1	1	1	Harvest Market	570.0000	660.0000
+town	3	119.00	1	1	2	Theo	1288.1035	486.9209
+town	3	119.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	3	120.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	3	120.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	3	120.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	3	120.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	3	120.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	3	120.00	0	0	1	Harvest Market	570.0000	660.0000
+town	3	120.00	0	0	2	Mira	687.6838	496.8280
+town	3	120.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	3	120.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	3	120.00	1	1	1	Harvest Market	570.0000	660.0000
+town	3	120.00	1	1	2	Theo	1282.1307	485.1235
+town	3	120.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	3	300.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	3	300.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	3	300.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	3	300.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	3	300.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	3	300.00	0	0	1	Harvest Market	570.0000	660.0000
+town	3	300.00	0	0	2	Mira	461.0277	478.3864
+town	3	300.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	3	300.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	3	300.00	1	1	1	Harvest Market	570.0000	660.0000
+town	3	300.00	1	1	2	Theo	1156.0769	545.8447
+town	3	300.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	3	419.75	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	3	419.75	-1	-1	1	Harvest Market	570.0000	660.0000
+town	3	419.75	-1	-1	2	Seed Shop	420.0000	260.0000
+town	3	419.75	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	3	419.75	0	0	0	Fountain Plaza	809.0000	417.0000
+town	3	419.75	0	0	1	Harvest Market	570.0000	660.0000
+town	3	419.75	0	0	2	Mira	500.8227	494.7625
+town	3	419.75	0	0	3	Recipe Stall	1010.0000	660.0000
+town	3	419.75	1	1	0	Fountain Plaza	809.0000	417.0000
+town	3	419.75	1	1	1	Harvest Market	570.0000	660.0000
+town	3	419.75	1	1	2	Theo	1261.6903	535.7327
+town	3	419.75	1	1	3	Recipe Stall	1010.0000	660.0000
+town	3	420.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	3	420.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	3	420.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	3	420.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	3	420.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	3	420.00	0	0	1	Harvest Market	570.0000	660.0000
+town	3	420.00	0	0	2	Mira	502.2658	495.0480
+town	3	420.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	3	420.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	3	420.00	1	1	1	Harvest Market	570.0000	660.0000
+town	3	420.00	1	1	2	Theo	1263.5610	535.3531
+town	3	420.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	4	119.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	4	119.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	4	119.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	4	119.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	4	119.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	4	119.00	0	0	1	Harvest Market	570.0000	660.0000
+town	4	119.00	0	0	2	Mira	681.2098	497.8079
+town	4	119.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	4	119.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	4	119.00	1	1	1	Harvest Market	570.0000	660.0000
+town	4	119.00	1	1	2	Theo	1288.1035	486.9209
+town	4	119.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	4	120.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	4	120.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	4	120.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	4	120.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	4	120.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	4	120.00	0	0	1	Harvest Market	570.0000	660.0000
+town	4	120.00	0	0	2	Mira	687.6838	496.8280
+town	4	120.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	4	120.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	4	120.00	1	1	1	Harvest Market	570.0000	660.0000
+town	4	120.00	1	1	2	Theo	1282.1307	485.1235
+town	4	120.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	4	300.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	4	300.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	4	300.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	4	300.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	4	300.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	4	300.00	0	0	1	Harvest Market	570.0000	660.0000
+town	4	300.00	0	0	2	Mira	461.0277	478.3864
+town	4	300.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	4	300.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	4	300.00	1	1	1	Harvest Market	570.0000	660.0000
+town	4	300.00	1	1	2	Theo	1156.0769	545.8447
+town	4	300.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	4	419.75	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	4	419.75	-1	-1	1	Harvest Market	570.0000	660.0000
+town	4	419.75	-1	-1	2	Seed Shop	420.0000	260.0000
+town	4	419.75	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	4	419.75	0	0	0	Fountain Plaza	809.0000	417.0000
+town	4	419.75	0	0	1	Harvest Market	570.0000	660.0000
+town	4	419.75	0	0	2	Mira	500.8227	494.7625
+town	4	419.75	0	0	3	Recipe Stall	1010.0000	660.0000
+town	4	419.75	1	1	0	Fountain Plaza	809.0000	417.0000
+town	4	419.75	1	1	1	Harvest Market	570.0000	660.0000
+town	4	419.75	1	1	2	Theo	1261.6903	535.7327
+town	4	419.75	1	1	3	Recipe Stall	1010.0000	660.0000
+town	4	420.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	4	420.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	4	420.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	4	420.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	4	420.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	4	420.00	0	0	1	Harvest Market	570.0000	660.0000
+town	4	420.00	0	0	2	Mira	502.2658	495.0480
+town	4	420.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	4	420.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	4	420.00	1	1	1	Harvest Market	570.0000	660.0000
+town	4	420.00	1	1	2	Theo	1263.5610	535.3531
+town	4	420.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	5	119.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	5	119.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	5	119.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	5	119.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	5	119.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	5	119.00	0	0	1	Harvest Market	570.0000	660.0000
+town	5	119.00	0	0	2	Mira	681.2098	497.8079
+town	5	119.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	5	119.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	5	119.00	1	1	1	Harvest Market	570.0000	660.0000
+town	5	119.00	1	1	2	Theo	1288.1035	486.9209
+town	5	119.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	5	120.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	5	120.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	5	120.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	5	120.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	5	120.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	5	120.00	0	0	1	Harvest Market	570.0000	660.0000
+town	5	120.00	0	0	2	Mira	687.6838	496.8280
+town	5	120.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	5	120.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	5	120.00	1	1	1	Harvest Market	570.0000	660.0000
+town	5	120.00	1	1	2	Theo	1282.1307	485.1235
+town	5	120.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	5	300.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	5	300.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	5	300.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	5	300.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	5	300.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	5	300.00	0	0	1	Harvest Market	570.0000	660.0000
+town	5	300.00	0	0	2	Mira	461.0277	478.3864
+town	5	300.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	5	300.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	5	300.00	1	1	1	Harvest Market	570.0000	660.0000
+town	5	300.00	1	1	2	Theo	1156.0769	545.8447
+town	5	300.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	5	419.75	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	5	419.75	-1	-1	1	Harvest Market	570.0000	660.0000
+town	5	419.75	-1	-1	2	Seed Shop	420.0000	260.0000
+town	5	419.75	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	5	419.75	0	0	0	Fountain Plaza	809.0000	417.0000
+town	5	419.75	0	0	1	Harvest Market	570.0000	660.0000
+town	5	419.75	0	0	2	Mira	500.8227	494.7625
+town	5	419.75	0	0	3	Recipe Stall	1010.0000	660.0000
+town	5	419.75	1	1	0	Fountain Plaza	809.0000	417.0000
+town	5	419.75	1	1	1	Harvest Market	570.0000	660.0000
+town	5	419.75	1	1	2	Theo	1261.6903	535.7327
+town	5	419.75	1	1	3	Recipe Stall	1010.0000	660.0000
+town	5	420.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	5	420.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	5	420.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	5	420.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	5	420.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	5	420.00	0	0	1	Harvest Market	570.0000	660.0000
+town	5	420.00	0	0	2	Mira	502.2658	495.0480
+town	5	420.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	5	420.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	5	420.00	1	1	1	Harvest Market	570.0000	660.0000
+town	5	420.00	1	1	2	Theo	1263.5610	535.3531
+town	5	420.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	6	119.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	6	119.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	6	119.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	6	119.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	6	119.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	6	119.00	0	0	1	Harvest Market	570.0000	660.0000
+town	6	119.00	0	0	2	Mira	681.2098	497.8079
+town	6	119.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	6	119.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	6	119.00	1	1	1	Harvest Market	570.0000	660.0000
+town	6	119.00	1	1	2	Theo	1288.1035	486.9209
+town	6	119.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	6	120.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	6	120.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	6	120.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	6	120.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	6	120.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	6	120.00	0	0	1	Harvest Market	570.0000	660.0000
+town	6	120.00	0	0	2	Mira	687.6838	496.8280
+town	6	120.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	6	120.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	6	120.00	1	1	1	Harvest Market	570.0000	660.0000
+town	6	120.00	1	1	2	Theo	1282.1307	485.1235
+town	6	120.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	6	300.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	6	300.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	6	300.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	6	300.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	6	300.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	6	300.00	0	0	1	Harvest Market	570.0000	660.0000
+town	6	300.00	0	0	2	Mira	461.0277	478.3864
+town	6	300.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	6	300.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	6	300.00	1	1	1	Harvest Market	570.0000	660.0000
+town	6	300.00	1	1	2	Theo	1156.0769	545.8447
+town	6	300.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	6	419.75	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	6	419.75	-1	-1	1	Harvest Market	570.0000	660.0000
+town	6	419.75	-1	-1	2	Seed Shop	420.0000	260.0000
+town	6	419.75	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	6	419.75	0	0	0	Fountain Plaza	809.0000	417.0000
+town	6	419.75	0	0	1	Harvest Market	570.0000	660.0000
+town	6	419.75	0	0	2	Mira	500.8227	494.7625
+town	6	419.75	0	0	3	Recipe Stall	1010.0000	660.0000
+town	6	419.75	1	1	0	Fountain Plaza	809.0000	417.0000
+town	6	419.75	1	1	1	Harvest Market	570.0000	660.0000
+town	6	419.75	1	1	2	Theo	1261.6903	535.7327
+town	6	419.75	1	1	3	Recipe Stall	1010.0000	660.0000
+town	6	420.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	6	420.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	6	420.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	6	420.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	6	420.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	6	420.00	0	0	1	Harvest Market	570.0000	660.0000
+town	6	420.00	0	0	2	Mira	502.2658	495.0480
+town	6	420.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	6	420.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	6	420.00	1	1	1	Harvest Market	570.0000	660.0000
+town	6	420.00	1	1	2	Theo	1263.5610	535.3531
+town	6	420.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	7	119.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	7	119.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	7	119.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	7	119.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	7	119.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	7	119.00	0	0	1	Harvest Market	570.0000	660.0000
+town	7	119.00	0	0	2	Mira	681.2098	497.8079
+town	7	119.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	7	119.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	7	119.00	1	1	1	Harvest Market	570.0000	660.0000
+town	7	119.00	1	1	2	Theo	1288.1035	486.9209
+town	7	119.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	7	120.00	-1	-1	0	Festival guests	809.0000	432.0000
+town	7	120.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	7	120.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	7	120.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	7	120.00	0	0	0	Festival guests	809.0000	432.0000
+town	7	120.00	0	0	1	Harvest Market	570.0000	660.0000
+town	7	120.00	0	0	2	Mira	739.0000	432.0000
+town	7	120.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	7	120.00	1	1	0	Festival guests	809.0000	432.0000
+town	7	120.00	1	1	1	Harvest Market	570.0000	660.0000
+town	7	120.00	1	1	2	Theo	879.0000	432.0000
+town	7	120.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	7	300.00	-1	-1	0	Festival guests	809.0000	432.0000
+town	7	300.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	7	300.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	7	300.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	7	300.00	0	0	0	Festival guests	809.0000	432.0000
+town	7	300.00	0	0	1	Harvest Market	570.0000	660.0000
+town	7	300.00	0	0	2	Mira	739.0000	432.0000
+town	7	300.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	7	300.00	1	1	0	Festival guests	809.0000	432.0000
+town	7	300.00	1	1	1	Harvest Market	570.0000	660.0000
+town	7	300.00	1	1	2	Theo	879.0000	432.0000
+town	7	300.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	7	419.75	-1	-1	0	Festival guests	809.0000	432.0000
+town	7	419.75	-1	-1	1	Harvest Market	570.0000	660.0000
+town	7	419.75	-1	-1	2	Seed Shop	420.0000	260.0000
+town	7	419.75	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	7	419.75	0	0	0	Festival guests	809.0000	432.0000
+town	7	419.75	0	0	1	Harvest Market	570.0000	660.0000
+town	7	419.75	0	0	2	Mira	739.0000	432.0000
+town	7	419.75	0	0	3	Recipe Stall	1010.0000	660.0000
+town	7	419.75	1	1	0	Festival guests	809.0000	432.0000
+town	7	419.75	1	1	1	Harvest Market	570.0000	660.0000
+town	7	419.75	1	1	2	Theo	879.0000	432.0000
+town	7	419.75	1	1	3	Recipe Stall	1010.0000	660.0000
+town	7	420.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	7	420.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	7	420.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	7	420.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	7	420.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	7	420.00	0	0	1	Harvest Market	570.0000	660.0000
+town	7	420.00	0	0	2	Mira	502.2658	495.0480
+town	7	420.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	7	420.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	7	420.00	1	1	1	Harvest Market	570.0000	660.0000
+town	7	420.00	1	1	2	Theo	1263.5610	535.3531
+town	7	420.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	8	119.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	8	119.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	8	119.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	8	119.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	8	119.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	8	119.00	0	0	1	Harvest Market	570.0000	660.0000
+town	8	119.00	0	0	2	Mira	681.2098	497.8079
+town	8	119.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	8	119.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	8	119.00	1	1	1	Harvest Market	570.0000	660.0000
+town	8	119.00	1	1	2	Theo	1288.1035	486.9209
+town	8	119.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	8	120.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	8	120.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	8	120.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	8	120.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	8	120.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	8	120.00	0	0	1	Harvest Market	570.0000	660.0000
+town	8	120.00	0	0	2	Mira	687.6838	496.8280
+town	8	120.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	8	120.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	8	120.00	1	1	1	Harvest Market	570.0000	660.0000
+town	8	120.00	1	1	2	Theo	1282.1307	485.1235
+town	8	120.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	8	300.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	8	300.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	8	300.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	8	300.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	8	300.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	8	300.00	0	0	1	Harvest Market	570.0000	660.0000
+town	8	300.00	0	0	2	Mira	461.0277	478.3864
+town	8	300.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	8	300.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	8	300.00	1	1	1	Harvest Market	570.0000	660.0000
+town	8	300.00	1	1	2	Theo	1156.0769	545.8447
+town	8	300.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	8	419.75	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	8	419.75	-1	-1	1	Harvest Market	570.0000	660.0000
+town	8	419.75	-1	-1	2	Seed Shop	420.0000	260.0000
+town	8	419.75	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	8	419.75	0	0	0	Fountain Plaza	809.0000	417.0000
+town	8	419.75	0	0	1	Harvest Market	570.0000	660.0000
+town	8	419.75	0	0	2	Mira	500.8227	494.7625
+town	8	419.75	0	0	3	Recipe Stall	1010.0000	660.0000
+town	8	419.75	1	1	0	Fountain Plaza	809.0000	417.0000
+town	8	419.75	1	1	1	Harvest Market	570.0000	660.0000
+town	8	419.75	1	1	2	Theo	1261.6903	535.7327
+town	8	419.75	1	1	3	Recipe Stall	1010.0000	660.0000
+town	8	420.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	8	420.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	8	420.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	8	420.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	8	420.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	8	420.00	0	0	1	Harvest Market	570.0000	660.0000
+town	8	420.00	0	0	2	Mira	502.2658	495.0480
+town	8	420.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	8	420.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	8	420.00	1	1	1	Harvest Market	570.0000	660.0000
+town	8	420.00	1	1	2	Theo	1263.5610	535.3531
+town	8	420.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	9	119.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	9	119.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	9	119.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	9	119.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	9	119.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	9	119.00	0	0	1	Harvest Market	570.0000	660.0000
+town	9	119.00	0	0	2	Mira	681.2098	497.8079
+town	9	119.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	9	119.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	9	119.00	1	1	1	Harvest Market	570.0000	660.0000
+town	9	119.00	1	1	2	Theo	1288.1035	486.9209
+town	9	119.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	9	120.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	9	120.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	9	120.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	9	120.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	9	120.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	9	120.00	0	0	1	Harvest Market	570.0000	660.0000
+town	9	120.00	0	0	2	Mira	687.6838	496.8280
+town	9	120.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	9	120.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	9	120.00	1	1	1	Harvest Market	570.0000	660.0000
+town	9	120.00	1	1	2	Theo	1282.1307	485.1235
+town	9	120.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	9	300.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	9	300.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	9	300.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	9	300.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	9	300.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	9	300.00	0	0	1	Harvest Market	570.0000	660.0000
+town	9	300.00	0	0	2	Mira	461.0277	478.3864
+town	9	300.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	9	300.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	9	300.00	1	1	1	Harvest Market	570.0000	660.0000
+town	9	300.00	1	1	2	Theo	1156.0769	545.8447
+town	9	300.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	9	419.75	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	9	419.75	-1	-1	1	Harvest Market	570.0000	660.0000
+town	9	419.75	-1	-1	2	Seed Shop	420.0000	260.0000
+town	9	419.75	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	9	419.75	0	0	0	Fountain Plaza	809.0000	417.0000
+town	9	419.75	0	0	1	Harvest Market	570.0000	660.0000
+town	9	419.75	0	0	2	Mira	500.8227	494.7625
+town	9	419.75	0	0	3	Recipe Stall	1010.0000	660.0000
+town	9	419.75	1	1	0	Fountain Plaza	809.0000	417.0000
+town	9	419.75	1	1	1	Harvest Market	570.0000	660.0000
+town	9	419.75	1	1	2	Theo	1261.6903	535.7327
+town	9	419.75	1	1	3	Recipe Stall	1010.0000	660.0000
+town	9	420.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	9	420.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	9	420.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	9	420.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	9	420.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	9	420.00	0	0	1	Harvest Market	570.0000	660.0000
+town	9	420.00	0	0	2	Mira	502.2658	495.0480
+town	9	420.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	9	420.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	9	420.00	1	1	1	Harvest Market	570.0000	660.0000
+town	9	420.00	1	1	2	Theo	1263.5610	535.3531
+town	9	420.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	10	119.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	10	119.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	10	119.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	10	119.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	10	119.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	10	119.00	0	0	1	Harvest Market	570.0000	660.0000
+town	10	119.00	0	0	2	Mira	681.2098	497.8079
+town	10	119.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	10	119.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	10	119.00	1	1	1	Harvest Market	570.0000	660.0000
+town	10	119.00	1	1	2	Theo	1288.1035	486.9209
+town	10	119.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	10	120.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	10	120.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	10	120.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	10	120.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	10	120.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	10	120.00	0	0	1	Harvest Market	570.0000	660.0000
+town	10	120.00	0	0	2	Mira	687.6838	496.8280
+town	10	120.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	10	120.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	10	120.00	1	1	1	Harvest Market	570.0000	660.0000
+town	10	120.00	1	1	2	Theo	1282.1307	485.1235
+town	10	120.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	10	300.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	10	300.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	10	300.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	10	300.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	10	300.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	10	300.00	0	0	1	Harvest Market	570.0000	660.0000
+town	10	300.00	0	0	2	Mira	461.0277	478.3864
+town	10	300.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	10	300.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	10	300.00	1	1	1	Harvest Market	570.0000	660.0000
+town	10	300.00	1	1	2	Theo	1156.0769	545.8447
+town	10	300.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	10	419.75	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	10	419.75	-1	-1	1	Harvest Market	570.0000	660.0000
+town	10	419.75	-1	-1	2	Seed Shop	420.0000	260.0000
+town	10	419.75	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	10	419.75	0	0	0	Fountain Plaza	809.0000	417.0000
+town	10	419.75	0	0	1	Harvest Market	570.0000	660.0000
+town	10	419.75	0	0	2	Mira	500.8227	494.7625
+town	10	419.75	0	0	3	Recipe Stall	1010.0000	660.0000
+town	10	419.75	1	1	0	Fountain Plaza	809.0000	417.0000
+town	10	419.75	1	1	1	Harvest Market	570.0000	660.0000
+town	10	419.75	1	1	2	Theo	1261.6903	535.7327
+town	10	419.75	1	1	3	Recipe Stall	1010.0000	660.0000
+town	10	420.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	10	420.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	10	420.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	10	420.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	10	420.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	10	420.00	0	0	1	Harvest Market	570.0000	660.0000
+town	10	420.00	0	0	2	Mira	502.2658	495.0480
+town	10	420.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	10	420.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	10	420.00	1	1	1	Harvest Market	570.0000	660.0000
+town	10	420.00	1	1	2	Theo	1263.5610	535.3531
+town	10	420.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	11	119.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	11	119.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	11	119.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	11	119.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	11	119.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	11	119.00	0	0	1	Harvest Market	570.0000	660.0000
+town	11	119.00	0	0	2	Mira	681.2098	497.8079
+town	11	119.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	11	119.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	11	119.00	1	1	1	Harvest Market	570.0000	660.0000
+town	11	119.00	1	1	2	Theo	1288.1035	486.9209
+town	11	119.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	11	120.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	11	120.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	11	120.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	11	120.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	11	120.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	11	120.00	0	0	1	Harvest Market	570.0000	660.0000
+town	11	120.00	0	0	2	Mira	687.6838	496.8280
+town	11	120.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	11	120.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	11	120.00	1	1	1	Harvest Market	570.0000	660.0000
+town	11	120.00	1	1	2	Theo	1282.1307	485.1235
+town	11	120.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	11	300.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	11	300.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	11	300.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	11	300.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	11	300.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	11	300.00	0	0	1	Harvest Market	570.0000	660.0000
+town	11	300.00	0	0	2	Mira	461.0277	478.3864
+town	11	300.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	11	300.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	11	300.00	1	1	1	Harvest Market	570.0000	660.0000
+town	11	300.00	1	1	2	Theo	1156.0769	545.8447
+town	11	300.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	11	419.75	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	11	419.75	-1	-1	1	Harvest Market	570.0000	660.0000
+town	11	419.75	-1	-1	2	Seed Shop	420.0000	260.0000
+town	11	419.75	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	11	419.75	0	0	0	Fountain Plaza	809.0000	417.0000
+town	11	419.75	0	0	1	Harvest Market	570.0000	660.0000
+town	11	419.75	0	0	2	Mira	500.8227	494.7625
+town	11	419.75	0	0	3	Recipe Stall	1010.0000	660.0000
+town	11	419.75	1	1	0	Fountain Plaza	809.0000	417.0000
+town	11	419.75	1	1	1	Harvest Market	570.0000	660.0000
+town	11	419.75	1	1	2	Theo	1261.6903	535.7327
+town	11	419.75	1	1	3	Recipe Stall	1010.0000	660.0000
+town	11	420.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	11	420.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	11	420.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	11	420.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	11	420.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	11	420.00	0	0	1	Harvest Market	570.0000	660.0000
+town	11	420.00	0	0	2	Mira	502.2658	495.0480
+town	11	420.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	11	420.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	11	420.00	1	1	1	Harvest Market	570.0000	660.0000
+town	11	420.00	1	1	2	Theo	1263.5610	535.3531
+town	11	420.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	12	119.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	12	119.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	12	119.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	12	119.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	12	119.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	12	119.00	0	0	1	Harvest Market	570.0000	660.0000
+town	12	119.00	0	0	2	Mira	681.2098	497.8079
+town	12	119.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	12	119.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	12	119.00	1	1	1	Harvest Market	570.0000	660.0000
+town	12	119.00	1	1	2	Theo	1288.1035	486.9209
+town	12	119.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	12	120.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	12	120.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	12	120.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	12	120.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	12	120.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	12	120.00	0	0	1	Harvest Market	570.0000	660.0000
+town	12	120.00	0	0	2	Mira	687.6838	496.8280
+town	12	120.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	12	120.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	12	120.00	1	1	1	Harvest Market	570.0000	660.0000
+town	12	120.00	1	1	2	Theo	1282.1307	485.1235
+town	12	120.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	12	300.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	12	300.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	12	300.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	12	300.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	12	300.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	12	300.00	0	0	1	Harvest Market	570.0000	660.0000
+town	12	300.00	0	0	2	Mira	461.0277	478.3864
+town	12	300.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	12	300.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	12	300.00	1	1	1	Harvest Market	570.0000	660.0000
+town	12	300.00	1	1	2	Theo	1156.0769	545.8447
+town	12	300.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	12	419.75	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	12	419.75	-1	-1	1	Harvest Market	570.0000	660.0000
+town	12	419.75	-1	-1	2	Seed Shop	420.0000	260.0000
+town	12	419.75	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	12	419.75	0	0	0	Fountain Plaza	809.0000	417.0000
+town	12	419.75	0	0	1	Harvest Market	570.0000	660.0000
+town	12	419.75	0	0	2	Mira	500.8227	494.7625
+town	12	419.75	0	0	3	Recipe Stall	1010.0000	660.0000
+town	12	419.75	1	1	0	Fountain Plaza	809.0000	417.0000
+town	12	419.75	1	1	1	Harvest Market	570.0000	660.0000
+town	12	419.75	1	1	2	Theo	1261.6903	535.7327
+town	12	419.75	1	1	3	Recipe Stall	1010.0000	660.0000
+town	12	420.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	12	420.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	12	420.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	12	420.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	12	420.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	12	420.00	0	0	1	Harvest Market	570.0000	660.0000
+town	12	420.00	0	0	2	Mira	502.2658	495.0480
+town	12	420.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	12	420.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	12	420.00	1	1	1	Harvest Market	570.0000	660.0000
+town	12	420.00	1	1	2	Theo	1263.5610	535.3531
+town	12	420.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	13	119.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	13	119.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	13	119.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	13	119.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	13	119.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	13	119.00	0	0	1	Harvest Market	570.0000	660.0000
+town	13	119.00	0	0	2	Mira	681.2098	497.8079
+town	13	119.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	13	119.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	13	119.00	1	1	1	Harvest Market	570.0000	660.0000
+town	13	119.00	1	1	2	Theo	1288.1035	486.9209
+town	13	119.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	13	120.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	13	120.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	13	120.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	13	120.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	13	120.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	13	120.00	0	0	1	Harvest Market	570.0000	660.0000
+town	13	120.00	0	0	2	Mira	687.6838	496.8280
+town	13	120.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	13	120.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	13	120.00	1	1	1	Harvest Market	570.0000	660.0000
+town	13	120.00	1	1	2	Theo	1282.1307	485.1235
+town	13	120.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	13	300.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	13	300.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	13	300.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	13	300.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	13	300.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	13	300.00	0	0	1	Harvest Market	570.0000	660.0000
+town	13	300.00	0	0	2	Mira	461.0277	478.3864
+town	13	300.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	13	300.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	13	300.00	1	1	1	Harvest Market	570.0000	660.0000
+town	13	300.00	1	1	2	Theo	1156.0769	545.8447
+town	13	300.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	13	419.75	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	13	419.75	-1	-1	1	Harvest Market	570.0000	660.0000
+town	13	419.75	-1	-1	2	Seed Shop	420.0000	260.0000
+town	13	419.75	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	13	419.75	0	0	0	Fountain Plaza	809.0000	417.0000
+town	13	419.75	0	0	1	Harvest Market	570.0000	660.0000
+town	13	419.75	0	0	2	Mira	500.8227	494.7625
+town	13	419.75	0	0	3	Recipe Stall	1010.0000	660.0000
+town	13	419.75	1	1	0	Fountain Plaza	809.0000	417.0000
+town	13	419.75	1	1	1	Harvest Market	570.0000	660.0000
+town	13	419.75	1	1	2	Theo	1261.6903	535.7327
+town	13	419.75	1	1	3	Recipe Stall	1010.0000	660.0000
+town	13	420.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	13	420.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	13	420.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	13	420.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	13	420.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	13	420.00	0	0	1	Harvest Market	570.0000	660.0000
+town	13	420.00	0	0	2	Mira	502.2658	495.0480
+town	13	420.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	13	420.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	13	420.00	1	1	1	Harvest Market	570.0000	660.0000
+town	13	420.00	1	1	2	Theo	1263.5610	535.3531
+town	13	420.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	14	119.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	14	119.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	14	119.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	14	119.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	14	119.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	14	119.00	0	0	1	Harvest Market	570.0000	660.0000
+town	14	119.00	0	0	2	Mira	681.2098	497.8079
+town	14	119.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	14	119.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	14	119.00	1	1	1	Harvest Market	570.0000	660.0000
+town	14	119.00	1	1	2	Theo	1288.1035	486.9209
+town	14	119.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	14	120.00	-1	-1	0	Festival guests	809.0000	432.0000
+town	14	120.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	14	120.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	14	120.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	14	120.00	0	0	0	Festival guests	809.0000	432.0000
+town	14	120.00	0	0	1	Harvest Market	570.0000	660.0000
+town	14	120.00	0	0	2	Mira	739.0000	432.0000
+town	14	120.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	14	120.00	1	1	0	Festival guests	809.0000	432.0000
+town	14	120.00	1	1	1	Harvest Market	570.0000	660.0000
+town	14	120.00	1	1	2	Theo	879.0000	432.0000
+town	14	120.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	14	300.00	-1	-1	0	Festival guests	809.0000	432.0000
+town	14	300.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	14	300.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	14	300.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	14	300.00	0	0	0	Festival guests	809.0000	432.0000
+town	14	300.00	0	0	1	Harvest Market	570.0000	660.0000
+town	14	300.00	0	0	2	Mira	739.0000	432.0000
+town	14	300.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	14	300.00	1	1	0	Festival guests	809.0000	432.0000
+town	14	300.00	1	1	1	Harvest Market	570.0000	660.0000
+town	14	300.00	1	1	2	Theo	879.0000	432.0000
+town	14	300.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	14	419.75	-1	-1	0	Festival guests	809.0000	432.0000
+town	14	419.75	-1	-1	1	Harvest Market	570.0000	660.0000
+town	14	419.75	-1	-1	2	Seed Shop	420.0000	260.0000
+town	14	419.75	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	14	419.75	0	0	0	Festival guests	809.0000	432.0000
+town	14	419.75	0	0	1	Harvest Market	570.0000	660.0000
+town	14	419.75	0	0	2	Mira	739.0000	432.0000
+town	14	419.75	0	0	3	Recipe Stall	1010.0000	660.0000
+town	14	419.75	1	1	0	Festival guests	809.0000	432.0000
+town	14	419.75	1	1	1	Harvest Market	570.0000	660.0000
+town	14	419.75	1	1	2	Theo	879.0000	432.0000
+town	14	419.75	1	1	3	Recipe Stall	1010.0000	660.0000
+town	14	420.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	14	420.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	14	420.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	14	420.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	14	420.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	14	420.00	0	0	1	Harvest Market	570.0000	660.0000
+town	14	420.00	0	0	2	Mira	502.2658	495.0480
+town	14	420.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	14	420.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	14	420.00	1	1	1	Harvest Market	570.0000	660.0000
+town	14	420.00	1	1	2	Theo	1263.5610	535.3531
+town	14	420.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	15	119.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	15	119.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	15	119.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	15	119.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	15	119.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	15	119.00	0	0	1	Harvest Market	570.0000	660.0000
+town	15	119.00	0	0	2	Mira	681.2098	497.8079
+town	15	119.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	15	119.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	15	119.00	1	1	1	Harvest Market	570.0000	660.0000
+town	15	119.00	1	1	2	Theo	1288.1035	486.9209
+town	15	119.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	15	120.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	15	120.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	15	120.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	15	120.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	15	120.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	15	120.00	0	0	1	Harvest Market	570.0000	660.0000
+town	15	120.00	0	0	2	Mira	687.6838	496.8280
+town	15	120.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	15	120.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	15	120.00	1	1	1	Harvest Market	570.0000	660.0000
+town	15	120.00	1	1	2	Theo	1282.1307	485.1235
+town	15	120.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	15	300.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	15	300.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	15	300.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	15	300.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	15	300.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	15	300.00	0	0	1	Harvest Market	570.0000	660.0000
+town	15	300.00	0	0	2	Mira	461.0277	478.3864
+town	15	300.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	15	300.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	15	300.00	1	1	1	Harvest Market	570.0000	660.0000
+town	15	300.00	1	1	2	Theo	1156.0769	545.8447
+town	15	300.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	15	419.75	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	15	419.75	-1	-1	1	Harvest Market	570.0000	660.0000
+town	15	419.75	-1	-1	2	Seed Shop	420.0000	260.0000
+town	15	419.75	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	15	419.75	0	0	0	Fountain Plaza	809.0000	417.0000
+town	15	419.75	0	0	1	Harvest Market	570.0000	660.0000
+town	15	419.75	0	0	2	Mira	500.8227	494.7625
+town	15	419.75	0	0	3	Recipe Stall	1010.0000	660.0000
+town	15	419.75	1	1	0	Fountain Plaza	809.0000	417.0000
+town	15	419.75	1	1	1	Harvest Market	570.0000	660.0000
+town	15	419.75	1	1	2	Theo	1261.6903	535.7327
+town	15	419.75	1	1	3	Recipe Stall	1010.0000	660.0000
+town	15	420.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	15	420.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	15	420.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	15	420.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	15	420.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	15	420.00	0	0	1	Harvest Market	570.0000	660.0000
+town	15	420.00	0	0	2	Mira	502.2658	495.0480
+town	15	420.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	15	420.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	15	420.00	1	1	1	Harvest Market	570.0000	660.0000
+town	15	420.00	1	1	2	Theo	1263.5610	535.3531
+town	15	420.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	16	119.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	16	119.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	16	119.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	16	119.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	16	119.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	16	119.00	0	0	1	Harvest Market	570.0000	660.0000
+town	16	119.00	0	0	2	Mira	681.2098	497.8079
+town	16	119.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	16	119.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	16	119.00	1	1	1	Harvest Market	570.0000	660.0000
+town	16	119.00	1	1	2	Theo	1288.1035	486.9209
+town	16	119.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	16	120.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	16	120.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	16	120.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	16	120.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	16	120.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	16	120.00	0	0	1	Harvest Market	570.0000	660.0000
+town	16	120.00	0	0	2	Mira	687.6838	496.8280
+town	16	120.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	16	120.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	16	120.00	1	1	1	Harvest Market	570.0000	660.0000
+town	16	120.00	1	1	2	Theo	1282.1307	485.1235
+town	16	120.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	16	300.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	16	300.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	16	300.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	16	300.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	16	300.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	16	300.00	0	0	1	Harvest Market	570.0000	660.0000
+town	16	300.00	0	0	2	Mira	461.0277	478.3864
+town	16	300.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	16	300.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	16	300.00	1	1	1	Harvest Market	570.0000	660.0000
+town	16	300.00	1	1	2	Theo	1156.0769	545.8447
+town	16	300.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	16	419.75	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	16	419.75	-1	-1	1	Harvest Market	570.0000	660.0000
+town	16	419.75	-1	-1	2	Seed Shop	420.0000	260.0000
+town	16	419.75	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	16	419.75	0	0	0	Fountain Plaza	809.0000	417.0000
+town	16	419.75	0	0	1	Harvest Market	570.0000	660.0000
+town	16	419.75	0	0	2	Mira	500.8227	494.7625
+town	16	419.75	0	0	3	Recipe Stall	1010.0000	660.0000
+town	16	419.75	1	1	0	Fountain Plaza	809.0000	417.0000
+town	16	419.75	1	1	1	Harvest Market	570.0000	660.0000
+town	16	419.75	1	1	2	Theo	1261.6903	535.7327
+town	16	419.75	1	1	3	Recipe Stall	1010.0000	660.0000
+town	16	420.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	16	420.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	16	420.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	16	420.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	16	420.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	16	420.00	0	0	1	Harvest Market	570.0000	660.0000
+town	16	420.00	0	0	2	Mira	502.2658	495.0480
+town	16	420.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	16	420.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	16	420.00	1	1	1	Harvest Market	570.0000	660.0000
+town	16	420.00	1	1	2	Theo	1263.5610	535.3531
+town	16	420.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	17	119.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	17	119.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	17	119.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	17	119.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	17	119.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	17	119.00	0	0	1	Harvest Market	570.0000	660.0000
+town	17	119.00	0	0	2	Mira	681.2098	497.8079
+town	17	119.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	17	119.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	17	119.00	1	1	1	Harvest Market	570.0000	660.0000
+town	17	119.00	1	1	2	Theo	1288.1035	486.9209
+town	17	119.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	17	120.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	17	120.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	17	120.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	17	120.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	17	120.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	17	120.00	0	0	1	Harvest Market	570.0000	660.0000
+town	17	120.00	0	0	2	Mira	687.6838	496.8280
+town	17	120.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	17	120.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	17	120.00	1	1	1	Harvest Market	570.0000	660.0000
+town	17	120.00	1	1	2	Theo	1282.1307	485.1235
+town	17	120.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	17	300.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	17	300.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	17	300.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	17	300.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	17	300.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	17	300.00	0	0	1	Harvest Market	570.0000	660.0000
+town	17	300.00	0	0	2	Mira	461.0277	478.3864
+town	17	300.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	17	300.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	17	300.00	1	1	1	Harvest Market	570.0000	660.0000
+town	17	300.00	1	1	2	Theo	1156.0769	545.8447
+town	17	300.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	17	419.75	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	17	419.75	-1	-1	1	Harvest Market	570.0000	660.0000
+town	17	419.75	-1	-1	2	Seed Shop	420.0000	260.0000
+town	17	419.75	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	17	419.75	0	0	0	Fountain Plaza	809.0000	417.0000
+town	17	419.75	0	0	1	Harvest Market	570.0000	660.0000
+town	17	419.75	0	0	2	Mira	500.8227	494.7625
+town	17	419.75	0	0	3	Recipe Stall	1010.0000	660.0000
+town	17	419.75	1	1	0	Fountain Plaza	809.0000	417.0000
+town	17	419.75	1	1	1	Harvest Market	570.0000	660.0000
+town	17	419.75	1	1	2	Theo	1261.6903	535.7327
+town	17	419.75	1	1	3	Recipe Stall	1010.0000	660.0000
+town	17	420.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	17	420.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	17	420.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	17	420.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	17	420.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	17	420.00	0	0	1	Harvest Market	570.0000	660.0000
+town	17	420.00	0	0	2	Mira	502.2658	495.0480
+town	17	420.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	17	420.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	17	420.00	1	1	1	Harvest Market	570.0000	660.0000
+town	17	420.00	1	1	2	Theo	1263.5610	535.3531
+town	17	420.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	18	119.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	18	119.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	18	119.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	18	119.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	18	119.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	18	119.00	0	0	1	Harvest Market	570.0000	660.0000
+town	18	119.00	0	0	2	Mira	681.2098	497.8079
+town	18	119.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	18	119.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	18	119.00	1	1	1	Harvest Market	570.0000	660.0000
+town	18	119.00	1	1	2	Theo	1288.1035	486.9209
+town	18	119.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	18	120.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	18	120.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	18	120.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	18	120.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	18	120.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	18	120.00	0	0	1	Harvest Market	570.0000	660.0000
+town	18	120.00	0	0	2	Mira	687.6838	496.8280
+town	18	120.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	18	120.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	18	120.00	1	1	1	Harvest Market	570.0000	660.0000
+town	18	120.00	1	1	2	Theo	1282.1307	485.1235
+town	18	120.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	18	300.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	18	300.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	18	300.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	18	300.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	18	300.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	18	300.00	0	0	1	Harvest Market	570.0000	660.0000
+town	18	300.00	0	0	2	Mira	461.0277	478.3864
+town	18	300.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	18	300.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	18	300.00	1	1	1	Harvest Market	570.0000	660.0000
+town	18	300.00	1	1	2	Theo	1156.0769	545.8447
+town	18	300.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	18	419.75	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	18	419.75	-1	-1	1	Harvest Market	570.0000	660.0000
+town	18	419.75	-1	-1	2	Seed Shop	420.0000	260.0000
+town	18	419.75	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	18	419.75	0	0	0	Fountain Plaza	809.0000	417.0000
+town	18	419.75	0	0	1	Harvest Market	570.0000	660.0000
+town	18	419.75	0	0	2	Mira	500.8227	494.7625
+town	18	419.75	0	0	3	Recipe Stall	1010.0000	660.0000
+town	18	419.75	1	1	0	Fountain Plaza	809.0000	417.0000
+town	18	419.75	1	1	1	Harvest Market	570.0000	660.0000
+town	18	419.75	1	1	2	Theo	1261.6903	535.7327
+town	18	419.75	1	1	3	Recipe Stall	1010.0000	660.0000
+town	18	420.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	18	420.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	18	420.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	18	420.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	18	420.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	18	420.00	0	0	1	Harvest Market	570.0000	660.0000
+town	18	420.00	0	0	2	Mira	502.2658	495.0480
+town	18	420.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	18	420.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	18	420.00	1	1	1	Harvest Market	570.0000	660.0000
+town	18	420.00	1	1	2	Theo	1263.5610	535.3531
+town	18	420.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	19	119.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	19	119.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	19	119.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	19	119.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	19	119.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	19	119.00	0	0	1	Harvest Market	570.0000	660.0000
+town	19	119.00	0	0	2	Mira	681.2098	497.8079
+town	19	119.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	19	119.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	19	119.00	1	1	1	Harvest Market	570.0000	660.0000
+town	19	119.00	1	1	2	Theo	1288.1035	486.9209
+town	19	119.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	19	120.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	19	120.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	19	120.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	19	120.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	19	120.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	19	120.00	0	0	1	Harvest Market	570.0000	660.0000
+town	19	120.00	0	0	2	Mira	687.6838	496.8280
+town	19	120.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	19	120.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	19	120.00	1	1	1	Harvest Market	570.0000	660.0000
+town	19	120.00	1	1	2	Theo	1282.1307	485.1235
+town	19	120.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	19	300.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	19	300.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	19	300.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	19	300.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	19	300.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	19	300.00	0	0	1	Harvest Market	570.0000	660.0000
+town	19	300.00	0	0	2	Mira	461.0277	478.3864
+town	19	300.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	19	300.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	19	300.00	1	1	1	Harvest Market	570.0000	660.0000
+town	19	300.00	1	1	2	Theo	1156.0769	545.8447
+town	19	300.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	19	419.75	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	19	419.75	-1	-1	1	Harvest Market	570.0000	660.0000
+town	19	419.75	-1	-1	2	Seed Shop	420.0000	260.0000
+town	19	419.75	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	19	419.75	0	0	0	Fountain Plaza	809.0000	417.0000
+town	19	419.75	0	0	1	Harvest Market	570.0000	660.0000
+town	19	419.75	0	0	2	Mira	500.8227	494.7625
+town	19	419.75	0	0	3	Recipe Stall	1010.0000	660.0000
+town	19	419.75	1	1	0	Fountain Plaza	809.0000	417.0000
+town	19	419.75	1	1	1	Harvest Market	570.0000	660.0000
+town	19	419.75	1	1	2	Theo	1261.6903	535.7327
+town	19	419.75	1	1	3	Recipe Stall	1010.0000	660.0000
+town	19	420.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	19	420.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	19	420.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	19	420.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	19	420.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	19	420.00	0	0	1	Harvest Market	570.0000	660.0000
+town	19	420.00	0	0	2	Mira	502.2658	495.0480
+town	19	420.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	19	420.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	19	420.00	1	1	1	Harvest Market	570.0000	660.0000
+town	19	420.00	1	1	2	Theo	1263.5610	535.3531
+town	19	420.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	20	119.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	20	119.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	20	119.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	20	119.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	20	119.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	20	119.00	0	0	1	Harvest Market	570.0000	660.0000
+town	20	119.00	0	0	2	Mira	681.2098	497.8079
+town	20	119.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	20	119.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	20	119.00	1	1	1	Harvest Market	570.0000	660.0000
+town	20	119.00	1	1	2	Theo	1288.1035	486.9209
+town	20	119.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	20	120.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	20	120.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	20	120.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	20	120.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	20	120.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	20	120.00	0	0	1	Harvest Market	570.0000	660.0000
+town	20	120.00	0	0	2	Mira	687.6838	496.8280
+town	20	120.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	20	120.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	20	120.00	1	1	1	Harvest Market	570.0000	660.0000
+town	20	120.00	1	1	2	Theo	1282.1307	485.1235
+town	20	120.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	20	300.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	20	300.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	20	300.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	20	300.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	20	300.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	20	300.00	0	0	1	Harvest Market	570.0000	660.0000
+town	20	300.00	0	0	2	Mira	461.0277	478.3864
+town	20	300.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	20	300.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	20	300.00	1	1	1	Harvest Market	570.0000	660.0000
+town	20	300.00	1	1	2	Theo	1156.0769	545.8447
+town	20	300.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	20	419.75	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	20	419.75	-1	-1	1	Harvest Market	570.0000	660.0000
+town	20	419.75	-1	-1	2	Seed Shop	420.0000	260.0000
+town	20	419.75	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	20	419.75	0	0	0	Fountain Plaza	809.0000	417.0000
+town	20	419.75	0	0	1	Harvest Market	570.0000	660.0000
+town	20	419.75	0	0	2	Mira	500.8227	494.7625
+town	20	419.75	0	0	3	Recipe Stall	1010.0000	660.0000
+town	20	419.75	1	1	0	Fountain Plaza	809.0000	417.0000
+town	20	419.75	1	1	1	Harvest Market	570.0000	660.0000
+town	20	419.75	1	1	2	Theo	1261.6903	535.7327
+town	20	419.75	1	1	3	Recipe Stall	1010.0000	660.0000
+town	20	420.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	20	420.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	20	420.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	20	420.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	20	420.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	20	420.00	0	0	1	Harvest Market	570.0000	660.0000
+town	20	420.00	0	0	2	Mira	502.2658	495.0480
+town	20	420.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	20	420.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	20	420.00	1	1	1	Harvest Market	570.0000	660.0000
+town	20	420.00	1	1	2	Theo	1263.5610	535.3531
+town	20	420.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	21	119.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	21	119.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	21	119.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	21	119.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	21	119.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	21	119.00	0	0	1	Harvest Market	570.0000	660.0000
+town	21	119.00	0	0	2	Mira	681.2098	497.8079
+town	21	119.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	21	119.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	21	119.00	1	1	1	Harvest Market	570.0000	660.0000
+town	21	119.00	1	1	2	Theo	1288.1035	486.9209
+town	21	119.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	21	120.00	-1	-1	0	Festival guests	809.0000	432.0000
+town	21	120.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	21	120.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	21	120.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	21	120.00	0	0	0	Festival guests	809.0000	432.0000
+town	21	120.00	0	0	1	Harvest Market	570.0000	660.0000
+town	21	120.00	0	0	2	Mira	739.0000	432.0000
+town	21	120.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	21	120.00	1	1	0	Festival guests	809.0000	432.0000
+town	21	120.00	1	1	1	Harvest Market	570.0000	660.0000
+town	21	120.00	1	1	2	Theo	879.0000	432.0000
+town	21	120.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	21	300.00	-1	-1	0	Festival guests	809.0000	432.0000
+town	21	300.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	21	300.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	21	300.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	21	300.00	0	0	0	Festival guests	809.0000	432.0000
+town	21	300.00	0	0	1	Harvest Market	570.0000	660.0000
+town	21	300.00	0	0	2	Mira	739.0000	432.0000
+town	21	300.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	21	300.00	1	1	0	Festival guests	809.0000	432.0000
+town	21	300.00	1	1	1	Harvest Market	570.0000	660.0000
+town	21	300.00	1	1	2	Theo	879.0000	432.0000
+town	21	300.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	21	419.75	-1	-1	0	Festival guests	809.0000	432.0000
+town	21	419.75	-1	-1	1	Harvest Market	570.0000	660.0000
+town	21	419.75	-1	-1	2	Seed Shop	420.0000	260.0000
+town	21	419.75	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	21	419.75	0	0	0	Festival guests	809.0000	432.0000
+town	21	419.75	0	0	1	Harvest Market	570.0000	660.0000
+town	21	419.75	0	0	2	Mira	739.0000	432.0000
+town	21	419.75	0	0	3	Recipe Stall	1010.0000	660.0000
+town	21	419.75	1	1	0	Festival guests	809.0000	432.0000
+town	21	419.75	1	1	1	Harvest Market	570.0000	660.0000
+town	21	419.75	1	1	2	Theo	879.0000	432.0000
+town	21	419.75	1	1	3	Recipe Stall	1010.0000	660.0000
+town	21	420.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	21	420.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	21	420.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	21	420.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	21	420.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	21	420.00	0	0	1	Harvest Market	570.0000	660.0000
+town	21	420.00	0	0	2	Mira	502.2658	495.0480
+town	21	420.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	21	420.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	21	420.00	1	1	1	Harvest Market	570.0000	660.0000
+town	21	420.00	1	1	2	Theo	1263.5610	535.3531
+town	21	420.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	22	119.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	22	119.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	22	119.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	22	119.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	22	119.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	22	119.00	0	0	1	Harvest Market	570.0000	660.0000
+town	22	119.00	0	0	2	Mira	681.2098	497.8079
+town	22	119.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	22	119.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	22	119.00	1	1	1	Harvest Market	570.0000	660.0000
+town	22	119.00	1	1	2	Theo	1288.1035	486.9209
+town	22	119.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	22	120.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	22	120.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	22	120.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	22	120.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	22	120.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	22	120.00	0	0	1	Harvest Market	570.0000	660.0000
+town	22	120.00	0	0	2	Mira	687.6838	496.8280
+town	22	120.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	22	120.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	22	120.00	1	1	1	Harvest Market	570.0000	660.0000
+town	22	120.00	1	1	2	Theo	1282.1307	485.1235
+town	22	120.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	22	300.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	22	300.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	22	300.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	22	300.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	22	300.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	22	300.00	0	0	1	Harvest Market	570.0000	660.0000
+town	22	300.00	0	0	2	Mira	461.0277	478.3864
+town	22	300.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	22	300.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	22	300.00	1	1	1	Harvest Market	570.0000	660.0000
+town	22	300.00	1	1	2	Theo	1156.0769	545.8447
+town	22	300.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	22	419.75	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	22	419.75	-1	-1	1	Harvest Market	570.0000	660.0000
+town	22	419.75	-1	-1	2	Seed Shop	420.0000	260.0000
+town	22	419.75	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	22	419.75	0	0	0	Fountain Plaza	809.0000	417.0000
+town	22	419.75	0	0	1	Harvest Market	570.0000	660.0000
+town	22	419.75	0	0	2	Mira	500.8227	494.7625
+town	22	419.75	0	0	3	Recipe Stall	1010.0000	660.0000
+town	22	419.75	1	1	0	Fountain Plaza	809.0000	417.0000
+town	22	419.75	1	1	1	Harvest Market	570.0000	660.0000
+town	22	419.75	1	1	2	Theo	1261.6903	535.7327
+town	22	419.75	1	1	3	Recipe Stall	1010.0000	660.0000
+town	22	420.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	22	420.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	22	420.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	22	420.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	22	420.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	22	420.00	0	0	1	Harvest Market	570.0000	660.0000
+town	22	420.00	0	0	2	Mira	502.2658	495.0480
+town	22	420.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	22	420.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	22	420.00	1	1	1	Harvest Market	570.0000	660.0000
+town	22	420.00	1	1	2	Theo	1263.5610	535.3531
+town	22	420.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	23	119.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	23	119.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	23	119.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	23	119.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	23	119.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	23	119.00	0	0	1	Harvest Market	570.0000	660.0000
+town	23	119.00	0	0	2	Mira	681.2098	497.8079
+town	23	119.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	23	119.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	23	119.00	1	1	1	Harvest Market	570.0000	660.0000
+town	23	119.00	1	1	2	Theo	1288.1035	486.9209
+town	23	119.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	23	120.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	23	120.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	23	120.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	23	120.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	23	120.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	23	120.00	0	0	1	Harvest Market	570.0000	660.0000
+town	23	120.00	0	0	2	Mira	687.6838	496.8280
+town	23	120.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	23	120.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	23	120.00	1	1	1	Harvest Market	570.0000	660.0000
+town	23	120.00	1	1	2	Theo	1282.1307	485.1235
+town	23	120.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	23	300.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	23	300.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	23	300.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	23	300.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	23	300.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	23	300.00	0	0	1	Harvest Market	570.0000	660.0000
+town	23	300.00	0	0	2	Mira	461.0277	478.3864
+town	23	300.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	23	300.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	23	300.00	1	1	1	Harvest Market	570.0000	660.0000
+town	23	300.00	1	1	2	Theo	1156.0769	545.8447
+town	23	300.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	23	419.75	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	23	419.75	-1	-1	1	Harvest Market	570.0000	660.0000
+town	23	419.75	-1	-1	2	Seed Shop	420.0000	260.0000
+town	23	419.75	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	23	419.75	0	0	0	Fountain Plaza	809.0000	417.0000
+town	23	419.75	0	0	1	Harvest Market	570.0000	660.0000
+town	23	419.75	0	0	2	Mira	500.8227	494.7625
+town	23	419.75	0	0	3	Recipe Stall	1010.0000	660.0000
+town	23	419.75	1	1	0	Fountain Plaza	809.0000	417.0000
+town	23	419.75	1	1	1	Harvest Market	570.0000	660.0000
+town	23	419.75	1	1	2	Theo	1261.6903	535.7327
+town	23	419.75	1	1	3	Recipe Stall	1010.0000	660.0000
+town	23	420.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	23	420.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	23	420.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	23	420.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	23	420.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	23	420.00	0	0	1	Harvest Market	570.0000	660.0000
+town	23	420.00	0	0	2	Mira	502.2658	495.0480
+town	23	420.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	23	420.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	23	420.00	1	1	1	Harvest Market	570.0000	660.0000
+town	23	420.00	1	1	2	Theo	1263.5610	535.3531
+town	23	420.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	24	119.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	24	119.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	24	119.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	24	119.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	24	119.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	24	119.00	0	0	1	Harvest Market	570.0000	660.0000
+town	24	119.00	0	0	2	Mira	681.2098	497.8079
+town	24	119.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	24	119.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	24	119.00	1	1	1	Harvest Market	570.0000	660.0000
+town	24	119.00	1	1	2	Theo	1288.1035	486.9209
+town	24	119.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	24	120.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	24	120.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	24	120.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	24	120.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	24	120.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	24	120.00	0	0	1	Harvest Market	570.0000	660.0000
+town	24	120.00	0	0	2	Mira	687.6838	496.8280
+town	24	120.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	24	120.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	24	120.00	1	1	1	Harvest Market	570.0000	660.0000
+town	24	120.00	1	1	2	Theo	1282.1307	485.1235
+town	24	120.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	24	300.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	24	300.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	24	300.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	24	300.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	24	300.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	24	300.00	0	0	1	Harvest Market	570.0000	660.0000
+town	24	300.00	0	0	2	Mira	461.0277	478.3864
+town	24	300.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	24	300.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	24	300.00	1	1	1	Harvest Market	570.0000	660.0000
+town	24	300.00	1	1	2	Theo	1156.0769	545.8447
+town	24	300.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	24	419.75	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	24	419.75	-1	-1	1	Harvest Market	570.0000	660.0000
+town	24	419.75	-1	-1	2	Seed Shop	420.0000	260.0000
+town	24	419.75	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	24	419.75	0	0	0	Fountain Plaza	809.0000	417.0000
+town	24	419.75	0	0	1	Harvest Market	570.0000	660.0000
+town	24	419.75	0	0	2	Mira	500.8227	494.7625
+town	24	419.75	0	0	3	Recipe Stall	1010.0000	660.0000
+town	24	419.75	1	1	0	Fountain Plaza	809.0000	417.0000
+town	24	419.75	1	1	1	Harvest Market	570.0000	660.0000
+town	24	419.75	1	1	2	Theo	1261.6903	535.7327
+town	24	419.75	1	1	3	Recipe Stall	1010.0000	660.0000
+town	24	420.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	24	420.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	24	420.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	24	420.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	24	420.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	24	420.00	0	0	1	Harvest Market	570.0000	660.0000
+town	24	420.00	0	0	2	Mira	502.2658	495.0480
+town	24	420.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	24	420.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	24	420.00	1	1	1	Harvest Market	570.0000	660.0000
+town	24	420.00	1	1	2	Theo	1263.5610	535.3531
+town	24	420.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	25	119.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	25	119.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	25	119.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	25	119.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	25	119.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	25	119.00	0	0	1	Harvest Market	570.0000	660.0000
+town	25	119.00	0	0	2	Mira	681.2098	497.8079
+town	25	119.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	25	119.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	25	119.00	1	1	1	Harvest Market	570.0000	660.0000
+town	25	119.00	1	1	2	Theo	1288.1035	486.9209
+town	25	119.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	25	120.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	25	120.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	25	120.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	25	120.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	25	120.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	25	120.00	0	0	1	Harvest Market	570.0000	660.0000
+town	25	120.00	0	0	2	Mira	687.6838	496.8280
+town	25	120.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	25	120.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	25	120.00	1	1	1	Harvest Market	570.0000	660.0000
+town	25	120.00	1	1	2	Theo	1282.1307	485.1235
+town	25	120.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	25	300.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	25	300.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	25	300.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	25	300.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	25	300.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	25	300.00	0	0	1	Harvest Market	570.0000	660.0000
+town	25	300.00	0	0	2	Mira	461.0277	478.3864
+town	25	300.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	25	300.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	25	300.00	1	1	1	Harvest Market	570.0000	660.0000
+town	25	300.00	1	1	2	Theo	1156.0769	545.8447
+town	25	300.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	25	419.75	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	25	419.75	-1	-1	1	Harvest Market	570.0000	660.0000
+town	25	419.75	-1	-1	2	Seed Shop	420.0000	260.0000
+town	25	419.75	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	25	419.75	0	0	0	Fountain Plaza	809.0000	417.0000
+town	25	419.75	0	0	1	Harvest Market	570.0000	660.0000
+town	25	419.75	0	0	2	Mira	500.8227	494.7625
+town	25	419.75	0	0	3	Recipe Stall	1010.0000	660.0000
+town	25	419.75	1	1	0	Fountain Plaza	809.0000	417.0000
+town	25	419.75	1	1	1	Harvest Market	570.0000	660.0000
+town	25	419.75	1	1	2	Theo	1261.6903	535.7327
+town	25	419.75	1	1	3	Recipe Stall	1010.0000	660.0000
+town	25	420.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	25	420.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	25	420.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	25	420.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	25	420.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	25	420.00	0	0	1	Harvest Market	570.0000	660.0000
+town	25	420.00	0	0	2	Mira	502.2658	495.0480
+town	25	420.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	25	420.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	25	420.00	1	1	1	Harvest Market	570.0000	660.0000
+town	25	420.00	1	1	2	Theo	1263.5610	535.3531
+town	25	420.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	26	119.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	26	119.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	26	119.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	26	119.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	26	119.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	26	119.00	0	0	1	Harvest Market	570.0000	660.0000
+town	26	119.00	0	0	2	Mira	681.2098	497.8079
+town	26	119.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	26	119.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	26	119.00	1	1	1	Harvest Market	570.0000	660.0000
+town	26	119.00	1	1	2	Theo	1288.1035	486.9209
+town	26	119.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	26	120.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	26	120.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	26	120.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	26	120.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	26	120.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	26	120.00	0	0	1	Harvest Market	570.0000	660.0000
+town	26	120.00	0	0	2	Mira	687.6838	496.8280
+town	26	120.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	26	120.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	26	120.00	1	1	1	Harvest Market	570.0000	660.0000
+town	26	120.00	1	1	2	Theo	1282.1307	485.1235
+town	26	120.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	26	300.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	26	300.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	26	300.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	26	300.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	26	300.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	26	300.00	0	0	1	Harvest Market	570.0000	660.0000
+town	26	300.00	0	0	2	Mira	461.0277	478.3864
+town	26	300.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	26	300.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	26	300.00	1	1	1	Harvest Market	570.0000	660.0000
+town	26	300.00	1	1	2	Theo	1156.0769	545.8447
+town	26	300.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	26	419.75	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	26	419.75	-1	-1	1	Harvest Market	570.0000	660.0000
+town	26	419.75	-1	-1	2	Seed Shop	420.0000	260.0000
+town	26	419.75	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	26	419.75	0	0	0	Fountain Plaza	809.0000	417.0000
+town	26	419.75	0	0	1	Harvest Market	570.0000	660.0000
+town	26	419.75	0	0	2	Mira	500.8227	494.7625
+town	26	419.75	0	0	3	Recipe Stall	1010.0000	660.0000
+town	26	419.75	1	1	0	Fountain Plaza	809.0000	417.0000
+town	26	419.75	1	1	1	Harvest Market	570.0000	660.0000
+town	26	419.75	1	1	2	Theo	1261.6903	535.7327
+town	26	419.75	1	1	3	Recipe Stall	1010.0000	660.0000
+town	26	420.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	26	420.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	26	420.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	26	420.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	26	420.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	26	420.00	0	0	1	Harvest Market	570.0000	660.0000
+town	26	420.00	0	0	2	Mira	502.2658	495.0480
+town	26	420.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	26	420.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	26	420.00	1	1	1	Harvest Market	570.0000	660.0000
+town	26	420.00	1	1	2	Theo	1263.5610	535.3531
+town	26	420.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	27	119.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	27	119.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	27	119.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	27	119.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	27	119.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	27	119.00	0	0	1	Harvest Market	570.0000	660.0000
+town	27	119.00	0	0	2	Mira	681.2098	497.8079
+town	27	119.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	27	119.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	27	119.00	1	1	1	Harvest Market	570.0000	660.0000
+town	27	119.00	1	1	2	Theo	1288.1035	486.9209
+town	27	119.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	27	120.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	27	120.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	27	120.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	27	120.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	27	120.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	27	120.00	0	0	1	Harvest Market	570.0000	660.0000
+town	27	120.00	0	0	2	Mira	687.6838	496.8280
+town	27	120.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	27	120.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	27	120.00	1	1	1	Harvest Market	570.0000	660.0000
+town	27	120.00	1	1	2	Theo	1282.1307	485.1235
+town	27	120.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	27	300.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	27	300.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	27	300.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	27	300.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	27	300.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	27	300.00	0	0	1	Harvest Market	570.0000	660.0000
+town	27	300.00	0	0	2	Mira	461.0277	478.3864
+town	27	300.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	27	300.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	27	300.00	1	1	1	Harvest Market	570.0000	660.0000
+town	27	300.00	1	1	2	Theo	1156.0769	545.8447
+town	27	300.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	27	419.75	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	27	419.75	-1	-1	1	Harvest Market	570.0000	660.0000
+town	27	419.75	-1	-1	2	Seed Shop	420.0000	260.0000
+town	27	419.75	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	27	419.75	0	0	0	Fountain Plaza	809.0000	417.0000
+town	27	419.75	0	0	1	Harvest Market	570.0000	660.0000
+town	27	419.75	0	0	2	Mira	500.8227	494.7625
+town	27	419.75	0	0	3	Recipe Stall	1010.0000	660.0000
+town	27	419.75	1	1	0	Fountain Plaza	809.0000	417.0000
+town	27	419.75	1	1	1	Harvest Market	570.0000	660.0000
+town	27	419.75	1	1	2	Theo	1261.6903	535.7327
+town	27	419.75	1	1	3	Recipe Stall	1010.0000	660.0000
+town	27	420.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	27	420.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	27	420.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	27	420.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	27	420.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	27	420.00	0	0	1	Harvest Market	570.0000	660.0000
+town	27	420.00	0	0	2	Mira	502.2658	495.0480
+town	27	420.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	27	420.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	27	420.00	1	1	1	Harvest Market	570.0000	660.0000
+town	27	420.00	1	1	2	Theo	1263.5610	535.3531
+town	27	420.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	28	119.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	28	119.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	28	119.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	28	119.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	28	119.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	28	119.00	0	0	1	Harvest Market	570.0000	660.0000
+town	28	119.00	0	0	2	Mira	681.2098	497.8079
+town	28	119.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	28	119.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	28	119.00	1	1	1	Harvest Market	570.0000	660.0000
+town	28	119.00	1	1	2	Theo	1288.1035	486.9209
+town	28	119.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	28	120.00	-1	-1	0	Festival guests	809.0000	432.0000
+town	28	120.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	28	120.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	28	120.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	28	120.00	0	0	0	Festival guests	809.0000	432.0000
+town	28	120.00	0	0	1	Harvest Market	570.0000	660.0000
+town	28	120.00	0	0	2	Mira	739.0000	432.0000
+town	28	120.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	28	120.00	1	1	0	Festival guests	809.0000	432.0000
+town	28	120.00	1	1	1	Harvest Market	570.0000	660.0000
+town	28	120.00	1	1	2	Theo	879.0000	432.0000
+town	28	120.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	28	300.00	-1	-1	0	Festival guests	809.0000	432.0000
+town	28	300.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	28	300.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	28	300.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	28	300.00	0	0	0	Festival guests	809.0000	432.0000
+town	28	300.00	0	0	1	Harvest Market	570.0000	660.0000
+town	28	300.00	0	0	2	Mira	739.0000	432.0000
+town	28	300.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	28	300.00	1	1	0	Festival guests	809.0000	432.0000
+town	28	300.00	1	1	1	Harvest Market	570.0000	660.0000
+town	28	300.00	1	1	2	Theo	879.0000	432.0000
+town	28	300.00	1	1	3	Recipe Stall	1010.0000	660.0000
+town	28	419.75	-1	-1	0	Festival guests	809.0000	432.0000
+town	28	419.75	-1	-1	1	Harvest Market	570.0000	660.0000
+town	28	419.75	-1	-1	2	Seed Shop	420.0000	260.0000
+town	28	419.75	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	28	419.75	0	0	0	Festival guests	809.0000	432.0000
+town	28	419.75	0	0	1	Harvest Market	570.0000	660.0000
+town	28	419.75	0	0	2	Mira	739.0000	432.0000
+town	28	419.75	0	0	3	Recipe Stall	1010.0000	660.0000
+town	28	419.75	1	1	0	Festival guests	809.0000	432.0000
+town	28	419.75	1	1	1	Harvest Market	570.0000	660.0000
+town	28	419.75	1	1	2	Theo	879.0000	432.0000
+town	28	419.75	1	1	3	Recipe Stall	1010.0000	660.0000
+town	28	420.00	-1	-1	0	Fountain Plaza	809.0000	417.0000
+town	28	420.00	-1	-1	1	Harvest Market	570.0000	660.0000
+town	28	420.00	-1	-1	2	Seed Shop	420.0000	260.0000
+town	28	420.00	-1	-1	3	Recipe Stall	1010.0000	660.0000
+town	28	420.00	0	0	0	Fountain Plaza	809.0000	417.0000
+town	28	420.00	0	0	1	Harvest Market	570.0000	660.0000
+town	28	420.00	0	0	2	Mira	502.2658	495.0480
+town	28	420.00	0	0	3	Recipe Stall	1010.0000	660.0000
+town	28	420.00	1	1	0	Fountain Plaza	809.0000	417.0000
+town	28	420.00	1	1	1	Harvest Market	570.0000	660.0000
+town	28	420.00	1	1	2	Theo	1263.5610	535.3531
+town	28	420.00	1	1	3	Recipe Stall	1010.0000	660.0000
