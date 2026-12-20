@@ -68,3 +68,7 @@ Inventory, Bag_Search, Calendar, Field_Draft and Field_Prep above move from Miss
 ## M6 update over the M4 baseline
 
 Options and Save_Health move from Missing to **Partial with reachable controls and actual disk guards**. Animal_Care gains reviewed R21 rehoming for one eligible named slot, with ready/fed/changed protection. Four seasons of grass, path, bare/planted soil and N/E/S/W rail atlas now render from optional local tiles at original 16px coordinates. Normal-scene synthetic draw checks cover five visible roles; private checks never export the actual commercial tile images. Accessibility still needs complete game-wide verification. Optional unsupported cosmetic clutter may be left out only if it does not affect navigation, item IDs, recipes, economy, quests, collision, visual input cues, progression or original-save compatibility. No functional object is removed as a substitute for its artwork.
+
+## M7 update over the M4 baseline
+
+Map and Farm_Chores now have active native routes: guide pins, walkable routes to a gate/counter, temporary exact-target chore marks, filters and explicit Visit. Marking never moves the player or performs work for them. Independent original-Odin comparisons cover chore resource co-fit, target direction/selection and source route end-points. Town Errand, narrative progress and full map/pin equivalence are not claimed here. See [routes](navigation.md), [verified visual replacement coverage](LOCAL_ART.md) and [QA](../qa/README.md).

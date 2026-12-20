@@ -24,6 +24,7 @@ func (g *Game) replaceProgress(s farm.State) {
 	s.ToolPin = 0
 	s.RosterRevision = g.state.RosterRevision + 1
 	g.state = s
+	g.navReset()
 	g.planning = plannerView{}
 	g.bag = bagView{}
 	g.market = shopView{}

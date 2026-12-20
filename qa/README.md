@@ -77,3 +77,22 @@ With COZY_GO_QA_WORKSHOP=1 (plus EXE/Town/Care/Art as desired), the native harne
 `go test ./qa -run TestRehomeOdinReference -count=1` compares the R25 production model via `qa/rehomeoracle` against 200 cases: five species, two real roster positions, proximity exactly at the pen and beyond, locked or changed species, status priority for a paid ration/product, stale revision or changed animal, repeated confirmation, and harmless changes. It verifies that a valid rehome affects only the named slot and revision, never coins, items, or a neighboring animal.
 
 Set `COZY_GO_QA_HEALTH=1` to capture synthetic Preferences, high contrast, Save Health, its confirmation, Rehome preview and Terrain scenes. The terrain probe writes synthetic test tiles only in TEMP and counts five distinct calibration colors in the actual world frame, covering grass, path, empty and planted soil, and fences.
+
+## R25 farm chore filter and collision-aware walking routes
+
+`go test ./qa -run TestFarmChoresAndWalkingOdin -count=1 -v` compares 25 production Odin surveys, 4,500 ordered plot/filter/marker combinations and available direction changes; includes inventory blockers, shared fertilizer limits, and Farm vs Town. Six travel fixtures compare reachability, forbidden straight lines and final approach points. Every reachable Go route is then replayed without teleporting via the normal farm actor's movement/collision, including detours behind the farmhouse, shop and fountain. `qa/choreoracle` used the same isolated tracked R25 source as the earlier oracle packages.
+
+Add `COZY_GO_QA_MAP=1` for native bilingual Map, Chores, chore flag, walking line, Town overview (normal and high-contrast), pond/pens and tree scenes; these captures use the procedural game when no explicit synthetic art exists.
+
+To reproduce the cumulative M7 native suite in PowerShell (all files synthetic/fallback; never use a live save root):
+
+```powershell
+$env:COZY_GO_QA_EXE = (Resolve-Path .\cozy_farm.exe).Path
+foreach ($feature in 'TOWN','ART','CARE','WORKSHOP','PLANNER','HEALTH','MAP') {
+  [Environment]::SetEnvironmentVariable(('COZY_GO_QA_' + $feature), '1', 'Process')
+}
+$env:COZY_GO_QA_KEEP = '1' # optional: retain main harness screenshots under TEMP
+go test ./qa -count=1 -v
+```
+
+The release harness writes 66 PNGs with all seven feature flags. In addition, the standalone native tests `TestNativeTownAndItemArt` and `TestM7NativePenWorld` use their own generated fixture directories and the same `COZY_GO_QA_EXE`: independent source-role markers verify the actual town/pen/HUD draw paths rather than the existence of output files. The main harness distinguishes the temporary white farm flag and gold walking line by counting their expected pixels *outside* the HUD in fixed windows. These are synthetic native graphics and collision simulation tests, not a hands-on hardware input, audio or frame-pacing certification.

@@ -36,8 +36,9 @@ func run(args []string, out, errOut io.Writer) error {
 	smoke := f.Bool("smoke", false, "render a short deterministic native Demo and exit")
 	localArt := f.Bool("check-local-art", false, "verify all local actor sheets in one unsaved offscreen native frame; writes no image")
 	localTerrain := f.Bool("check-local-terrain", false, "load four seasonal local grass tiles, a path, soils and the fence, then verify map layer drawing without a capture or save")
+	localWorld := f.String("check-local-world", "", "verify private local artwork drawn in the native farm or town; no image or save")
 	assets := f.String("assets", "", "optional local art root; interactive launch defaults to assets next to the Go executable")
-	scene := f.String("smoke-scene", "", "native synthetic scene: farm, seeds, market, mira, chest, pen, quest, crops, herd, pair, courier, inventory, bag, calendar, draft, prep, pickup, prefs, contrast, health, health-review, rehome or terrain")
+	scene := f.String("smoke-scene", "", "native synthetic scene: farm, seeds, market, mira, chest, pen, quest, crops, herd, pair, courier, inventory, bag, calendar, draft, prep, pickup, prefs, contrast, health, health-review, rehome, terrain, map, chores, walk-route, choreflag, town-art, town-art-hc, pens or trees")
 	width := f.Int("width", 0, "smoke-only window width, 840..1920; pass with --height")
 	height := f.Int("height", 0, "smoke-only window height, 480..1080; pass with --width")
 	capture := f.String("capture", "", "optional new PNG under the system temp directory (requires --smoke)")
@@ -60,7 +61,7 @@ func run(args []string, out, errOut io.Writer) error {
 		return errors.New("unexpected positional argument; use --help")
 	}
 	modes := 0
-	for _, active := range []bool{*demo, *play, *recovery, *smoke, *localArt, *localTerrain, *check != "", *importFile != "", *self, *version} {
+	for _, active := range []bool{*demo, *play, *recovery, *smoke, *localArt, *localTerrain, *localWorld != "", *check != "", *importFile != "", *self, *version} {
 		if active {
 			modes++
 		}
@@ -97,6 +98,29 @@ func run(args []string, out, errOut io.Writer) error {
 	}
 	if *assets != "" && (*version || *self || *check != "" || *importFile != "") {
 		return errors.New("--assets is valid only for a graphical run")
+	}
+	if *localWorld != "" {
+		if *assets != "" {
+			return errors.New("--check-local-world checks only assets next to the Go executable")
+		}
+		scene := ""
+		switch *localWorld {
+		case "farm":
+			scene = "pens"
+		case "town":
+			scene = "town-art"
+		default:
+			return errors.New("--check-local-world accepts farm or town")
+		}
+		dir, e := artDirectory("", false)
+		if e != nil {
+			return e
+		}
+		e = desktop.Run(desktop.Options{Demo: true, Smoke: true, SmokeScene: scene, RequireLocalWorld: true, Assets: dir, Vietnamese: *lang == "vi"})
+		if e == nil {
+			fmt.Fprintf(out, "PASS: verified native local %s art, trees and HUD item including visible actors; no image or save written.\n", *localWorld)
+		}
+		return e
 	}
 	if *localTerrain {
 		if *assets != "" {
@@ -244,7 +268,7 @@ func artDirectory(requested string, smoke bool) (string, error) {
 
 func knownSmokeScene(scene string) bool {
 	switch scene {
-	case "", "farm", "seeds", "market", "mira", "chest", "pen", "quest", "crops", "herd", "pair", "courier", "inventory", "bag", "calendar", "draft", "prep", "pickup", "prefs", "contrast", "health", "health-review", "rehome", "terrain":
+	case "", "farm", "seeds", "market", "mira", "chest", "pen", "quest", "crops", "herd", "pair", "courier", "inventory", "bag", "calendar", "draft", "prep", "pickup", "prefs", "contrast", "health", "health-review", "rehome", "terrain", "map", "chores", "walk-route", "choreflag", "town-art", "town-art-hc", "pens", "trees":
 		return true
 	}
 	return false

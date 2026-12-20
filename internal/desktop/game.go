@@ -15,9 +15,13 @@ import (
 	"cozyfarm.local/golang/internal/bag"
 	"cozyfarm.local/golang/internal/cropart"
 	"cozyfarm.local/golang/internal/farm"
+	"cozyfarm.local/golang/internal/itemart"
+	"cozyfarm.local/golang/internal/penart"
 	"cozyfarm.local/golang/internal/save"
 	"cozyfarm.local/golang/internal/structureart"
 	"cozyfarm.local/golang/internal/terrainart"
+	"cozyfarm.local/golang/internal/townart"
+	"cozyfarm.local/golang/internal/treeart"
 	"cozyfarm.local/golang/internal/world"
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
@@ -36,6 +40,7 @@ type Options struct {
 	Save                        func(farm.State) error
 	Load                        func() (farm.State, error)
 	CapturePath                 string
+	RequireLocalWorld           bool
 	RequireLocalTerrain         bool
 	RequireLocalArt             bool
 	Assets                      string
@@ -61,9 +66,16 @@ const (
 	preferences
 	healthPanel
 	rehomePanel
+	navPanel
 )
 
 type Game struct {
+	worldDrawMask                                     uint32
+	pens                                              *penart.Art
+	treeImages                                        *treeart.Art
+	itemImages                                        *itemart.Art
+	navView                                           navView
+	townObjects                                       *townart.Art
 	terrainRoles                                      terrainart.Report
 	terrain                                           *terrainart.Art
 	plantTile                                         *ebiten.Image
@@ -145,6 +157,9 @@ func Run(o Options) error {
 	if o.StartHealth {
 		g.healthOpen()
 	}
+	if o.RequireLocalWorld && (!o.Smoke || o.Assets == "" || o.CapturePath != "" || (o.SmokeScene != "town-art" && o.SmokeScene != "pens")) {
+		return fmt.Errorf("local world check requires no-capture Town or Farm smoke")
+	}
 	if o.RequireLocalTerrain {
 		if !o.Smoke || o.CapturePath != "" || o.Assets == "" || o.SmokeScene != "terrain" {
 			return fmt.Errorf("local terrain check requires the no-capture terrain smoke scene")
@@ -170,6 +185,14 @@ func Run(o Options) error {
 	defer g.livestock.Close()
 	g.buildings, _ = structureart.Load(o.Assets)
 	defer g.buildings.Close()
+	g.townObjects, _ = townart.Load(o.Assets)
+	defer g.townObjects.Close()
+	g.pens, _ = penart.Load(o.Assets)
+	defer g.pens.Close()
+	g.treeImages, _ = treeart.Load(o.Assets)
+	defer g.treeImages.Close()
+	g.itemImages, _ = itemart.Load(o.Assets)
+	defer g.itemImages.Close()
 	g.terrain = terrainart.Load(o.Assets)
 	defer g.terrain.Close()
 	defer func() {
@@ -211,6 +234,7 @@ func (g *Game) Layout(w, h int) (int, int) {
 		g.questClear()
 		g.commerceClear()
 		g.planClear()
+		g.navCancelPointer()
 		g.bagClear()
 		g.healthClear()
 		g.rehomeClear()
@@ -277,18 +301,19 @@ func (g *Game) action(kind string, index int, point bool, bulk bool) {
 }
 
 type input struct {
-	openPrefs, openHealth, openRehome, toggleMotion, toggleDiagnostics           bool
-	openCalendar, openPrep, openBag, find, erase, planPrev, planNext             bool
-	clearFind, bagHome, bagEnd, bagPagePrev, bagPageNext, bagLeft, bagRight      bool
-	query                                                                        []rune
-	commerceShortcut                                                             bool
-	mx, my                                                                       int
-	openChest, openCare, collect, filter, sourceToggle                           bool
-	up, down, batchEdge, release                                                 bool
-	click, mouseHold, ok, back, nav, confirm, interact, padHeld, bulk, run, slow bool
-	dx, dy                                                                       float64
-	slot, roll                                                                   int
-	z, lang, guide, pause, save, load                                            bool
+	openMap, openChores, navLine, navVisit, navHome, navMarkClear, chCycle, navField bool
+	openPrefs, openHealth, openRehome, toggleMotion, toggleDiagnostics               bool
+	openCalendar, openPrep, openBag, find, erase, planPrev, planNext                 bool
+	clearFind, bagHome, bagEnd, bagPagePrev, bagPageNext, bagLeft, bagRight          bool
+	query                                                                            []rune
+	commerceShortcut                                                                 bool
+	mx, my                                                                           int
+	openChest, openCare, collect, filter, sourceToggle                               bool
+	up, down, batchEdge, release                                                     bool
+	click, mouseHold, ok, back, nav, confirm, interact, padHeld, bulk, run, slow     bool
+	dx, dy                                                                           float64
+	slot, roll                                                                       int
+	z, lang, guide, pause, save, load                                                bool
 }
 
 func (g *Game) poll() input {
@@ -303,6 +328,14 @@ func (g *Game) poll() input {
 	i.bagRight = just(ebiten.KeyArrowRight)
 	i.bagPagePrev = just(ebiten.KeyPageUp)
 	i.bagPageNext = just(ebiten.KeyPageDown)
+	i.openMap = just(ebiten.KeyM)
+	i.openChores = just(ebiten.KeyH)
+	i.navLine = just(ebiten.KeyN)
+	i.navHome = just(ebiten.KeyHome)
+	i.navVisit = i.navHome && held(ebiten.KeyShift)
+	i.navMarkClear = just(ebiten.KeyDelete) || just(ebiten.KeyC)
+	i.chCycle = just(ebiten.KeyTab)
+	i.navField = just(ebiten.KeySpace)
 	i.openBag = just(ebiten.KeyI)
 	i.openCalendar = just(ebiten.KeyC)
 	i.find = just(ebiten.KeySlash) || just(ebiten.KeyF)
@@ -361,7 +394,7 @@ func (g *Game) poll() input {
 	i.guide = just(ebiten.KeyF1)
 	i.save = just(ebiten.KeyF5)
 	i.load = just(ebiten.KeyF9)
-	if i.interact || i.click || i.dx != 0 || i.dy != 0 || i.ok || i.back || i.slot >= 0 || i.roll != 0 || i.openBag || i.openCalendar || i.openCare || i.openChest || i.openPrep || i.collect || i.filter || i.find || len(i.query) > 0 {
+	if i.openMap || i.openChores || i.navLine || i.navVisit || i.navHome || i.navMarkClear || i.chCycle || i.navField || i.interact || i.click || i.dx != 0 || i.dy != 0 || i.ok || i.back || i.slot >= 0 || i.roll != 0 || i.openBag || i.openCalendar || i.openCare || i.openChest || i.openPrep || i.collect || i.filter || i.find || len(i.query) > 0 {
 		g.activePad = false
 	}
 	g.padIDs = ebiten.AppendGamepadIDs(g.padIDs[:0])
@@ -392,6 +425,16 @@ func (g *Game) poll() input {
 		i.down = i.down || p(ebiten.StandardGamepadButtonLeftBottom)
 		i.batchEdge = i.batchEdge || p(ebiten.StandardGamepadButtonRightTop)
 		i.openChest = i.openChest || (h(ebiten.StandardGamepadButtonFrontTopLeft) && b)
+		faceX := p(ebiten.StandardGamepadButtonRightLeft)
+		faceY := p(ebiten.StandardGamepadButtonRightTop)
+		lb := h(ebiten.StandardGamepadButtonFrontTopLeft)
+		i.openMap = i.openMap || (faceX && g.menu == playing && !lb)
+		i.navLine = i.navLine || (faceX && lb)
+		i.navVisit = i.navVisit || (faceY && lb)
+		i.navHome = i.navHome || faceY
+		i.navMarkClear = i.navMarkClear || faceX
+		i.chCycle = i.chCycle || next
+		i.navField = i.navField || p(ebiten.StandardGamepadButtonFrontBottomRight)
 		i.openRehome = i.openRehome || (h(ebiten.StandardGamepadButtonFrontBottomRight) && p(ebiten.StandardGamepadButtonRightTop))
 		i.openCare = i.openCare || (h(ebiten.StandardGamepadButtonFrontTopRight) && p(ebiten.StandardGamepadButtonRightTop))
 		i.openBag = i.openBag || (!h(ebiten.StandardGamepadButtonFrontTopRight) && p(ebiten.StandardGamepadButtonRightTop))
@@ -450,6 +493,7 @@ func (g *Game) Update() error {
 		g.questClear()
 		g.commerceClear()
 		g.planClear()
+		g.navCancelPointer()
 		g.bagClear()
 		g.healthClear()
 		g.rehomeClear()
@@ -476,6 +520,7 @@ func (g *Game) step(i input) error {
 		g.questClear()
 		g.commerceClear()
 		g.planClear()
+		g.navCancelPointer()
 		g.bagClear()
 		g.healthClear()
 		g.rehomeClear()
@@ -490,11 +535,15 @@ func (g *Game) step(i input) error {
 		g.questClear()
 		g.commerceClear()
 		g.planClear()
+		g.navCancelPointer()
 		g.bagClear()
 		g.healthClear()
 		g.rehomeClear()
 		g.pauseClear()
 		return nil
+	}
+	if g.menu == navPanel {
+		return g.navStep(i)
 	}
 	if g.menu == healthPanel {
 		return g.healthInput(i)
@@ -629,6 +678,14 @@ func (g *Game) step(i input) error {
 		}
 		return nil
 	}
+	if i.openMap || i.openChores {
+		g.openNavigation(i.openChores)
+		return nil
+	}
+	if i.navLine {
+		g.navToggleLine()
+		return nil
+	}
 	if i.openCalendar || i.openBag {
 		if i.openCalendar {
 			g.planOpen()
@@ -637,11 +694,13 @@ func (g *Game) step(i input) error {
 		}
 		return nil
 	}
-	if i.click || (i.release && (g.pressedButton == bagChip || g.pressedButton == calendarChip)) {
+	if i.click || (i.release && (g.pressedButton == bagChip || g.pressedButton == calendarChip || g.pressedButton == mapChip)) {
 		h := g.systemChipHit(i.mx, i.my)
-		if h != 0 || g.pressedButton == bagChip || g.pressedButton == calendarChip {
+		if h != 0 || g.pressedButton == bagChip || g.pressedButton == calendarChip || g.pressedButton == mapChip {
 			if g.clickButton(i, h) {
-				if h == bagChip {
+				if h == mapChip {
+					g.openNavigation(false)
+				} else if h == bagChip {
 					g.openBag()
 				} else {
 					g.planOpen()
@@ -672,7 +731,11 @@ func (g *Game) step(i input) error {
 		g.camera = g.fit(true, g.state.Player.X, g.state.Player.Y)
 		return nil
 	}
+	if i.click && g.navWorldHit(i.mx, i.my) {
+		return nil
+	}
 	old := g.state.Player
+	defer g.navRefresh()
 	area := g.state.Area
 	g.state.Step(1.0 / 60)
 	g.state.Move(i.dx, i.dy, 1.0/60, i.run, i.slow)
@@ -724,6 +787,7 @@ func (g *Game) prepareSmokeFrame() error {
 		return nil
 	}
 	g.state = farm.New()
+	g.navReset()
 	g.enter(playing)
 	g.planning = plannerView{}
 	g.bag = bagView{}
@@ -755,6 +819,12 @@ func (g *Game) Draw(screen *ebiten.Image) {
 	if g.opt.Smoke {
 		screen.DrawImage(dst, nil)
 		if g.ticks >= 2 && !g.captureDone && g.err == nil {
+			if g.opt.RequireLocalWorld {
+				if e := g.worldRoleCheck(); e != nil {
+					g.err = e
+					return
+				}
+			}
 			if g.opt.RequireLocalTerrain {
 				r := g.terrainRoles
 				if r.Grass == 0 || r.Paths == 0 || r.Soils == 0 || r.Fences == 0 {

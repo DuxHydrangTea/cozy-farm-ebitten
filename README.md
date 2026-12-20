@@ -14,12 +14,18 @@ A **parallel** Windows port of Cozy Hollow Farm to Go and Ebitengine. This is a 
 
 Qua cổng trại, đứng cạnh một quầy rồi nhấn **E**: mua hạt hoặc vật nuôi, xem khế đất, bán nông sản hay dùng quầy công thức. Ở nông trại, đến Xưởng để chế biến. Màn quầy hiện số lượng, chi phí và trạng thái thiếu tiền/hàng/chỗ; giao dịch chỉ thực hiện khi xác nhận. Mira và Theo đi theo lịch ngày/đêm, có vị trí riêng trong ngày hội. Gặp họ để xem hai việc có thể nhận; sau khi nhận, mang đúng hàng tới gặp lại trước khi hết hạn để nhận thưởng. Một số mục nâng cao của Odin vẫn chưa được chuyển.
 
+## Bản đồ và cảnh vật
+
+Nhấn **M** để mở bản đồ, chọn đích rồi **Enter** để ghim. **N** bật đường đi bộ tránh vật cản. Nhấn **H** khi ở ngoài đồng để xem danh sách việc: đánh dấu ô/chuồng chỉ chỉ đường, không tự thu hoạch, mua bán hoặc dịch chuyển. Ghim bản đồ và đánh dấu việc là hai thứ riêng. Xem [phím và thao tác bản đồ](docs/navigation.md).
+
+Khi tìm thấy bộ hình cục bộ, game vẽ năm quầy Town, vật dụng/cảnh quan thị trấn, nhà chuồng và ao vịt, cùng cây viền bản đồ và các biểu tượng thực phẩm đã đối chiếu. Hình ảnh không đổi vị trí tương tác hoặc điều kiện gameplay. Xem [các asset đã gắn và phần còn dùng đồ họa dự phòng](docs/LOCAL_ART.md).
+
 ## Nền, tùy chọn và phục hồi
 
 Bản cài có asset sẽ dùng gạch cỏ theo bốn mùa, đường mòn, hai trạng thái đất và hàng rào được nối theo bốn hướng. Nền được ghép theo lưới 16 px của bản gốc, không đổi va chạm, kích thước nông trại hay vị trí chuồng. Lệnh `cozy_farm.exe --check-local-terrain` kiểm tra bốn lớp đã thực sự được vẽ trên máy mà không ghi ảnh hay tiến độ.
 
 - **F4** mở tùy chọn (tương phản cao, giảm chuyển động, góc nhìn, chẩn đoán và ngôn ngữ). Thay đổi áp dụng trong phiên; chọn **Lưu** để giữ cho lần chơi sau. Demo không đọc/ghi tùy chọn hoặc tiến độ.
-- Khi đến chuồng, nhấn **H** để xét chuyển nhà cho một con vật. Bản xem trước nêu rõ đúng con và lý do chặn; chỉ con không có sản phẩm và không còn khẩu phần đã trả mới đủ điều kiện. Việc chuyển chỉ thực hiện sau lần xác nhận riêng.
+- Khi đến chuồng, mở **Y** (bảng chăm vật nuôi), rồi nhấn **H** để xét chuyển nhà cho một con vật. Bản xem trước nêu rõ đúng con và lý do chặn; chỉ con không có sản phẩm và không còn khẩu phần đã trả mới đủ điều kiện. Việc chuyển chỉ thực hiện sau lần xác nhận riêng.
 - **F6** xem tình trạng bản lưu **Go**. Gặp tiến độ lỗi, dùng `cozy_farm.exe --recovery` để vào màn xem lại thay vì khởi tạo trại mới. Khôi phục không tự chạy: phải chọn bản sao hợp lệ và xác nhận. Nếu có bản chính cũ, game giữ một bản riêng, không thay đổi bản dự phòng đã xem. Chưa áp dụng cho save Odin.
 
 ## Túi đồ và kế hoạch gieo trồng

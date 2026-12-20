@@ -102,12 +102,36 @@ func (g *Game) setupSmoke(scene string) error {
 		return g.setupPlanningSmoke(scene)
 	case "bag", "inventory":
 		return g.setupBagSmoke(scene)
+	case "map", "chores", "walk-route", "choreflag":
+		if !g.navSmoke(scene) {
+			return fmt.Errorf("unknown navigation scene")
+		}
+		return nil
+	case "town-art", "town-art-hc":
+		g.highContrast = scene == "town-art-hc"
+		g.state.Area = farm.Town
+		g.state.Clock = 140
+		g.state.Player = world.FountainPos
+		g.overview = true
+		return nil
+	case "pens", "pond":
+		g.state.Clock = 140
+		g.state.Level = 4
+		g.state.Player = world.PenPos(farm.Duck)
+		g.state.Player.Y += 36
+		g.state.Animals[0] = farm.Animal{Kind: farm.Duck, Feed: 1}
+		g.state.Animals[1] = farm.Animal{Kind: farm.Cow}
+		return nil
 	case "terrain":
 		g.state.Clock = 140
 		g.state.Level = 2
 		g.state.Player = g.state.PlotPos(1)
 		g.state.Player.Y += 13
 		g.state.Plots[1] = farm.Plot{Crop: farm.CropWheat, Growth: .4, Fertilized: true}
+		return nil
+	case "trees":
+		g.state.Clock = 140
+		g.state.Player = world.Vec{X: 450, Y: 95}
 		return nil
 	case "herd":
 		g.state.Clock = 140
@@ -490,7 +514,7 @@ func (g *Game) drawNPCs(s *ebiten.Image) {
 		if g.reduced {
 			col = 0
 		}
-		if g.highContrast || !g.sprites.DrawNPC(s, n+2, p.X, p.Y, z, "south", false, col) {
+		if g.highContrast || !g.countWorld(worldMerchant, g.sprites.DrawNPC(s, n+2, p.X, p.Y, z, "south", false, col)) {
 			fill(s, p.X-4*z, p.Y-8*z, 8*z, 8*z, ink)
 			fill(s, p.X-5*z, p.Y-14*z, 10*z, 8*z, []rgb{leaf, clay, water, deep, gold}[n])
 			fill(s, p.X-4*z, p.Y-20*z, 8*z, 7*z, track)

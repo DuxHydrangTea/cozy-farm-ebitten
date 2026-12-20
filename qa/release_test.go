@@ -193,7 +193,8 @@ func TestReleaseBinary(t *testing.T) {
 	if m6 {
 		runSyntheticTerrain(t, scratch, run)
 	}
-	if town || care || m4 || m5 || m6 {
+	m7 := os.Getenv("COZY_GO_QA_MAP") == "1"
+	if town || care || m4 || m5 || m6 || m7 {
 		run(false, "unknown smoke scene", "--smoke", "--smoke-scene", "nowhere")
 		run(false, "provide both", "--smoke", "--width", "1280")
 		run(false, "require --smoke", "--demo", "--smoke-scene", "seeds")
@@ -217,6 +218,9 @@ func TestReleaseBinary(t *testing.T) {
 		if m6 {
 			samples = append(samples, sizeCase{"prefs", "840", "600", 840}, sizeCase{"contrast", "960", "600", 960}, sizeCase{"health", "960", "600", 960}, sizeCase{"health-review", "840", "600", 840}, sizeCase{"rehome", "840", "600", 840}, sizeCase{"terrain", "960", "600", 960})
 		}
+		if m7 {
+			samples = append(samples, sizeCase{"map", "840", "600", 840}, sizeCase{"chores", "1280", "720", 1067}, sizeCase{"choreflag", "960", "600", 960}, sizeCase{"walk-route", "960", "600", 960}, sizeCase{"town-art", "960", "600", 960}, sizeCase{"town-art-hc", "960", "600", 960}, sizeCase{"pens", "960", "600", 960}, sizeCase{"trees", "960", "600", 960})
+		}
 		unarmedSteps := map[string]image.Image{}
 		for _, q := range samples {
 			var first image.Image
@@ -234,6 +238,30 @@ func TestReleaseBinary(t *testing.T) {
 				}
 				if s := im.Bounds().Size(); s.X != q.wantW || s.Y != 600 {
 					t.Fatalf("%s/%s invalid logical viewport %v (%dx600 expected)", q.scene, lang, s, q.wantW)
+				}
+				if q.scene == "choreflag" || q.scene == "walk-route" {
+					// Check the actual world overlay, not camera movement or changed HUD.
+					match := 0
+					area := image.Rect(460, 0, 650, 63)
+					rr, gg, bb := uint32(255), uint32(250), uint32(230)
+					need := 300
+					if q.scene == "walk-route" {
+						area = image.Rect(0, 76, 440, 280)
+						rr, gg, bb = 249, 204, 92
+						need = 120
+					}
+					for yy := area.Min.Y; yy < area.Max.Y; yy++ {
+						for xx := area.Min.X; xx < area.Max.X; xx++ {
+							r, g, b, a := im.At(xx, yy).RGBA()
+							if r>>8 == rr && g>>8 == gg && b>>8 == bb && a>>8 == 255 {
+								match++
+							}
+						}
+					}
+					if match < need {
+						t.Fatalf("%s %s expected painted overlay, only %d matching pixels", q.scene, lang, match)
+					}
+					t.Logf("%s %s actual authored guide overlay pixels=%d", q.scene, lang, match)
 				}
 				if q.scene == "prep" {
 					unarmedSteps[lang] = im
@@ -262,7 +290,7 @@ func TestReleaseBinary(t *testing.T) {
 					}
 					t.Logf("%s armed pickup vs ordinary Prep: %d centered pixels", lang, changed)
 				}
-				if q.scene == "herd" || q.scene == "crops" || q.scene == "terrain" || q.scene == "contrast" {
+				if q.scene == "herd" || q.scene == "crops" || q.scene == "terrain" || q.scene == "contrast" || q.scene == "choreflag" || q.scene == "walk-route" || q.scene == "town-art" || q.scene == "town-art-hc" || q.scene == "pens" || q.scene == "trees" {
 					// World scenes: confirm more than the corner HUD changes from an ordinary farm.
 					ref := frames[lang]
 					diff := 0

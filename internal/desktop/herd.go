@@ -75,7 +75,7 @@ func (g *Game) drawHerd(s *ebiten.Image) {
 		if a.Kind != farm.Bee {
 			r(-7, 0, 14, 2, moss)
 		}
-		if !g.livestock.Draw(s, a.Kind, x, y, z, t, i, g.state.Clock < farm.Dusk, sh, g.highContrast) {
+		if !g.countWorld(worldAnimal, g.livestock.Draw(s, a.Kind, x, y, z, t, i, g.state.Clock < farm.Dusk, sh, g.highContrast)) {
 			if a.Kind == farm.Bee {
 				d(0, 0, 4, gold)
 				r(-1, -3, 1.5, 6, ink)

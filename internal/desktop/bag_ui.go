@@ -407,7 +407,10 @@ func (g *Game) bagDraw(s *ebiten.Image) {
 		if !finder && g.state.SelectedItem() == item {
 			title = "• " + title
 		}
-		g.fitLabel(s, float64(r.x+9), float64(r.y+(r.h-16)/2), float64(r.w-80), title, 15, fg)
+		ix, iy := float64(r.x+9), float64(r.y+(r.h-16)/2)
+		aw := float64(r.w - 80)
+		gap := g.itemImages.Caption(s, item, ix, iy, g.measure(title, 15), aw, g.highContrast)
+		g.fitLabel(s, ix+gap, iy, aw-gap, title, 15, fg)
 		g.label(s, float64(r.x+r.w-40), float64(r.y+(r.h-16)/2), fmt.Sprintf("%d", count), 14, fg)
 	}
 	g.label(s, x+28, y+12, g.tr("FARM  /  INVENTORY", "NÔNG TRẠI  /  TÚI ĐỒ"), 11, wood)

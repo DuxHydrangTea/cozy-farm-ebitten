@@ -38,7 +38,7 @@ func (g *Game) plantedSoil(dst *ebiten.Image, x, y, z float64) bool {
 	return true
 }
 func (g *Game) terrainBackdropKey() int {
-	n := g.state.Area*16 + farm.Season(g.state.Day)*4
+	n := g.state.Area*128 + g.state.Level*16 + farm.Season(g.state.Day)*4
 	if g.vi {
 		n++
 	}

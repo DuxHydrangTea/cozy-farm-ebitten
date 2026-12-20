@@ -165,7 +165,9 @@ func (g *Game) hud(s *ebiten.Image) {
 		copy.ToolPin = 0
 		item := copy.SelectedItem()
 		g.label(s, x+4, y+1, fmt.Sprint(n+1), 11, cream)
-		icon(s, x+28, y+22, item)
+		if !g.countWorld(worldItem, g.itemImages.Draw(s, item, x+20, y+14, g.highContrast)) {
+			icon(s, x+28, y+22, item)
+		}
 		if item > 0 && item < len(g.state.Inv) {
 			g.label(s, x+4, y+30, fmt.Sprintf("×%d", g.state.Inv[item]), 10, mint)
 		}

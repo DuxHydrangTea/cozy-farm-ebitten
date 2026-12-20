@@ -2,7 +2,10 @@ package desktop
 
 import (
 	"cozyfarm.local/golang/internal/farm"
+	"cozyfarm.local/golang/internal/penart"
 	"cozyfarm.local/golang/internal/structureart"
+	"cozyfarm.local/golang/internal/townart"
+	"cozyfarm.local/golang/internal/treeart"
 	"cozyfarm.local/golang/internal/world"
 	"fmt"
 	"github.com/hajimehoshi/ebiten/v2"
@@ -158,10 +161,10 @@ func (g *Game) backdrop(area int) *ebiten.Image {
 			}
 		}
 	}
-	for i := 0; i < 32; i++ {
-		x := float64(28 + i*50)
-		tree(s, x, float64(70+groundNoise(i)%13), i)
-		tree(s, x, float64(930+groundNoise(i*3)%31), i+1)
+	for _, t := range treeart.Perimeter(area == farm.Town) {
+		if !g.countWorld(worldTree, g.treeImages.Draw(s, t, farm.Season(g.state.Day), g.highContrast)) {
+			tree(s, t.X, t.Y+14*t.Scale, t.Sample)
+		}
 	}
 	if area == 0 {
 		for _, a := range [][4]float64{{127, 363, 1380, 53}, {211, 296, 78, 107}, {1359, 378, 106, 231}, {267, 394, 52, 420}, {289, 744, 1090, 59}, {930, 409, 48, 346}, {1369, 478, 139, 65}} {
@@ -214,36 +217,43 @@ func (g *Game) backdrop(area int) *ebiten.Image {
 		for k := 1; k <= 4; k++ {
 			p := world.PenPos(k)
 			x, y := p.X, p.Y
-			fill(s, x-80, y-25, 160, 99, rgb{169, 178, 112, 255})
-			for n := 0; n < 2; n++ {
-				h := y + 65 + float64(n)*7
-				fill(s, x-80, h, 49, 3, wood)
-				fill(s, x+31, h, 49, 3, wood)
-			}
-			for j := -80; j <= 80; j += 16 {
-				if j > -30 && j < 30 {
-					continue
+			if !penart.Enclosure(s, k, x, y, g.state.Level >= k-1, g.highContrast) {
+				fill(s, x-80, y-25, 160, 99, rgb{169, 178, 112, 255})
+				for n := 0; n < 2; n++ {
+					h := y + 65 + float64(n)*7
+					fill(s, x-80, h, 49, 3, wood)
+					fill(s, x+31, h, 49, 3, wood)
 				}
-				fill(s, x+float64(j), y+61, 4, 18, wood)
+				for j := -80; j <= 80; j += 16 {
+					if j > -30 && j < 30 {
+						continue
+					}
+					fill(s, x+float64(j), y+61, 4, 18, wood)
+				}
 			}
 			if k == 2 {
-				for l := 0; l < 5; l++ {
-					yy := y - 19 + float64(l)*8
-					edge := float64(abs(l-2)) * 4
-					fill(s, x-52+edge, yy, 104-2*edge, 9, water)
+				g.pens.DrawDeck(s, x, y, 1, g.highContrast)
+				if !g.pens.HasWater(g.highContrast) {
+					for l := 0; l < 5; l++ {
+						yy := y - 19 + float64(l)*8
+						edge := float64(abs(l-2)) * 4
+						fill(s, x-52+edge, yy, 104-2*edge, 9, water)
+					}
+					fill(s, x-26, y-4, 18, 1, mint)
+					fill(s, x+10, y+9, 13, 1, mint)
 				}
-				fill(s, x-26, y-4, 18, 1, mint)
-				fill(s, x+10, y+9, 13, 1, mint)
-			} else {
+			} else if !g.countWorld(worldHouse0+k, g.pens.DrawHouse(s, k, x, y, 1, g.highContrast)) {
 				cottage(s, x, y, []rgb{clay, clay, clay, wood, leaf}[k], true)
 			}
 		}
 		pHive := world.PenPos(farm.Bee)
-		fill(s, pHive.X-17, pHive.Y-15, 34, 16, wood)
-		for row := 0; row < 3; row++ {
-			fill(s, pHive.X-14, pHive.Y-22-float64(row*6), 28, 5, gold)
+		if !g.countWorld(worldHouse0+farm.Bee, g.pens.DrawHouse(s, farm.Bee, pHive.X, pHive.Y, 1, g.highContrast)) {
+			fill(s, pHive.X-17, pHive.Y-15, 34, 16, wood)
+			for row := 0; row < 3; row++ {
+				fill(s, pHive.X-14, pHive.Y-22-float64(row*6), 28, 5, gold)
+			}
+			dot(s, pHive.X, pHive.Y-17, 3, ink)
 		}
-		dot(s, pHive.X, pHive.Y-17, 3, ink)
 		g.sign(s, pHive.X, pHive.Y+5, g.tr("APIARY", "TRẠI ONG"))
 		if !g.buildings.Draw(s, structureart.House, world.BedPos.X, world.BedPos.Y, 1, g.highContrast) {
 			cottage(s, world.BedPos.X, world.BedPos.Y, clay, false)
@@ -275,18 +285,31 @@ func (g *Game) backdrop(area int) *ebiten.Image {
 				fill(s, 119+float64(i*37+j%2*12), 477+float64(j*19), 31, 14, rgb{222, 196, 148, 255})
 			}
 		}
-		dot(s, world.FountainPos.X, world.FountainPos.Y, 41, trackDark)
-		dot(s, world.FountainPos.X, world.FountainPos.Y, 32, water)
-		dot(s, world.FountainPos.X, world.FountainPos.Y, 12, cream)
+		if !g.countWorld(worldFountain, g.townObjects.Fountain(s, world.FountainPos.X, world.FountainPos.Y, g.highContrast)) {
+			dot(s, world.FountainPos.X, world.FountainPos.Y, 41, trackDark)
+			dot(s, world.FountainPos.X, world.FountainPos.Y, 32, water)
+			dot(s, world.FountainPos.X, world.FountainPos.Y, 12, cream)
+		}
+		g.townObjects.Planters(s, g.highContrast)
+		if !g.townObjects.Bulletin(s, world.FestivalPos.X, world.FestivalPos.Y, g.highContrast) {
+			p := world.FestivalPos
+			fill(s, p.X-5, p.Y-16, 10, 17, wood)
+			fill(s, p.X-13, p.Y-28, 26, 16, trackDark)
+		}
 		for j, p := range world.Stalls {
 			x, y := p.X, p.Y
-			fill(s, x-37, y-29, 74, 27, wood)
-			fill(s, x-40, y-38, 80, 12, cream)
-			for c := 0; c < 8; c += 2 {
-				fill(s, x-40+float64(10*c), y-38, 10, 12, []rgb{leaf, gold, clay, water, wood}[j])
+			labelY := y - float64(townart.StallLabelLift)
+			if !g.countWorld(worldStall0+j, g.townObjects.Stall(s, x, y, j, g.highContrast)) {
+				labelY = y + 7
+				fill(s, x-37, y-29, 74, 27, wood)
+				fill(s, x-40, y-38, 80, 12, cream)
+				for c := 0; c < 8; c += 2 {
+					fill(s, x-40+float64(10*c), y-38, 10, 12, []rgb{leaf, gold, clay, water, wood}[j])
+				}
 			}
-			g.sign(s, x, y+7, []string{g.tr("SEEDS", "HẠT GIỐNG"), g.tr("LIVESTOCK", "VẬT NUÔI"), g.tr("TOOLS", "DỤNG CỤ"), g.tr("MARKET", "CHỢ"), g.tr("RECIPES", "CÔNG THỨC")}[j])
+			g.sign(s, x, labelY, []string{g.tr("SEEDS", "HẠT GIỐNG"), g.tr("LIVESTOCK", "VẬT NUÔI"), g.tr("TOOLS", "DỤNG CỤ"), g.tr("MARKET", "CHỢ"), g.tr("RECIPES", "CÔNG THỨC")}[j])
 		}
+		g.drawWaypost(s)
 		g.sign(s, world.GateTown.X, world.GateTown.Y, g.tr("<  FARM", "<  TRẠI"))
 	}
 	return s
@@ -315,6 +338,14 @@ func (g *Game) render(s *ebiten.Image) {
 	s.DrawImage(g.bg, o)
 	z := g.camera.Zoom
 	if g.state.Area == 0 {
+		duck := g.camera.Screen(world.PenPos(farm.Duck))
+		g.countWorld(worldPond, g.pens.DrawWater(s, duck.X, duck.Y, z, g.state.Clock, g.reduced, g.highContrast))
+		for _, k := range []int{farm.Cow, farm.Sheep} {
+			if penart.TroughNeeded(&g.state, k) {
+				p := g.camera.Screen(world.PenPos(k))
+				g.pens.DrawTrough(s, k, p.X, p.Y, z, g.highContrast)
+			}
+		}
 		for i := 0; i < farm.PlotCapacity(g.state.Level); i++ {
 			pp := g.state.PlotPos(i)
 			p := g.camera.Screen(world.Vec{X: pp.X, Y: pp.Y})
@@ -395,11 +426,14 @@ func (g *Game) render(s *ebiten.Image) {
 	if g.state.Clock >= 480 {
 		fill(s, 0, 0, float64(g.w), float64(g.h), rgb{30, 40, 65, 77})
 	}
+	g.navWorldDraw(s)
 	g.contrastCues(s)
 	g.hud(s)
 	g.diagnosticsDraw(s)
 	switch g.menu {
 	case playing:
+	case navPanel:
+		g.navDraw(s)
 	case paused:
 		g.pauseDraw(s)
 	case preferences:
