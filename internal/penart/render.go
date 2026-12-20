@@ -172,6 +172,9 @@ func rounded(dst *ebiten.Image, x, y, w, h, r float64, c color.RGBA) {
 // the same 70-pixel front opening remains unpainted, and no segment is
 // ever set in the collision map. High contrast uses the older vector path.
 func Enclosure(dst *ebiten.Image, kind int, x, y float64, unlocked, highContrast bool) bool {
+	return EnclosureOverGrass(dst, kind, x, y, unlocked, highContrast, false)
+}
+func EnclosureOverGrass(dst *ebiten.Image, kind int, x, y float64, unlocked, highContrast, overGrass bool) bool {
 	if dst == nil || kind < farm.Chicken || kind > farm.Sheep || highContrast || !validDraw(x, y, 1) {
 		return false
 	}
@@ -179,7 +182,11 @@ func Enclosure(dst *ebiten.Image, kind int, x, y float64, unlocked, highContrast
 	if !unlocked {
 		c = lockedYard
 	}
-	rounded(dst, x-85, y-37, 170, 129, 13, c)
+	if overGrass {
+		naturalYard(dst, kind, x, y, unlocked)
+	} else {
+		rounded(dst, x-85, y-37, 170, 129, 13, c)
+	}
 	for _, seg := range [4][4]float64{{-81, 9, -81, 79}, {81, 9, 81, 79}, {-81, 79, -35, 79}, {35, 79, 81, 79}} {
 		x1, y1, x2, y2 := x+seg[0], y+seg[1], x+seg[2], y+seg[3]
 		line := func(offset, width float64, color color.RGBA) {

@@ -1,0 +1,7 @@
+# Connected soil
+
+This is a **visual change**, not a new farming mechanic. The Odin renderer uses the same small empty and occupied sprite for every open terrain cell. In this Go presentation, all 37×16 native cells remain available for planting and transplants. Only the 6–36 allocated plot slots are emphasized as cultivated beds; actual crops get the darker layer. There is no wet flag and no watering requirement. Target radii, movement, slot IDs, capacity and saved progress do not depend on this package.
+
+The optional two 112×128 FarmLand sheets are read from the user's adjacent assets directory. Both must match the expected dimensions and all **47** valid edge/corner topologies. Side bits are north/east/south/west; northeast/southeast/southwest/northwest corner bits require both joined sides. The dark sheet's native alpha gives the corresponding dry sheet its silhouette. This allows adjacent soil to meet without dark grid lines and grass to show outside the bed. A plot move invalidates only the bounded 592×256 visual layer. Crop growth and fertilizer do not rebuild the ground. Crops draw in world row order, not in the order of the save slots.
+
+Missing art retains a native-sized marked soil fallback on allocated plots. High contrast retains explicit crops/markers and avoids the texture overlay. Rendering never writes image files or saves. The Windows opt-in synthetic test `COZY_FIELD_NATIVE=1 go test -count=1 ./internal/fieldart` uses generated markers, not private artwork.

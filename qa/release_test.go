@@ -197,7 +197,8 @@ func TestReleaseBinary(t *testing.T) {
 	m8 := os.Getenv("COZY_GO_QA_STUDIO") == "1"
 	m9 := os.Getenv("COZY_GO_QA_WORLD") == "1"
 	m10 := os.Getenv("COZY_GO_QA_ACTIONS") == "1"
-	if town || care || m4 || m5 || m6 || m7 || m8 || m9 || m10 {
+	m11 := os.Getenv("COZY_GO_QA_GROUND") == "1"
+	if town || care || m4 || m5 || m6 || m7 || m8 || m9 || m10 || m11 {
 		run(false, "unknown smoke scene", "--smoke", "--smoke-scene", "nowhere")
 		run(false, "provide both", "--smoke", "--width", "1280")
 		run(false, "require --smoke", "--demo", "--smoke-scene", "seeds")
@@ -232,6 +233,9 @@ func TestReleaseBinary(t *testing.T) {
 		}
 		if m10 {
 			samples = append(samples, sizeCase{"focus", "960", "600", 960}, sizeCase{"focus-next", "960", "600", 960}, sizeCase{"focus-stale", "960", "600", 960}, sizeCase{"guide-vi", "840", "600", 840}, sizeCase{"guide-large", "840", "600", 840}, sizeCase{"guide-market", "840", "600", 840}, sizeCase{"guide-save", "840", "600", 840}, sizeCase{"controls", "960", "600", 960}, sizeCase{"controls-town", "960", "600", 960}, sizeCase{"market-spare", "960", "600", 960}, sizeCase{"market-buyback", "960", "600", 960}, sizeCase{"courier-deed", "960", "600", 960}, sizeCase{"transplant", "960", "600", 960}, sizeCase{"transplant-source", "960", "600", 960}, sizeCase{"transplant-moved", "960", "600", 960}, sizeCase{"profile", "960", "600", 960}, sizeCase{"profile-picker", "840", "600", 840})
+		}
+		if m11 {
+			samples = append(samples, sizeCase{"cultivated-field", "960", "600", 960}, sizeCase{"town-lanes", "960", "600", 960}, sizeCase{"pen-yard", "960", "600", 960}, sizeCase{"courier-breakfast", "840", "600", 840}, sizeCase{"courier-specialty", "960", "600", 960})
 		}
 		m8frames := map[string]image.Image{}
 		unarmedSteps := map[string]image.Image{}
@@ -490,7 +494,7 @@ func TestReleaseBinary(t *testing.T) {
 					}
 					t.Logf("%s armed pickup vs ordinary Prep: %d centered pixels", lang, changed)
 				}
-				if q.scene == "herd" || q.scene == "crops" || q.scene == "terrain" || q.scene == "contrast" || q.scene == "choreflag" || q.scene == "walk-route" || q.scene == "town-art" || q.scene == "town-art-hc" || q.scene == "pens" || q.scene == "trees" {
+				if q.scene == "cultivated-field" || q.scene == "town-lanes" || q.scene == "pen-yard" || q.scene == "herd" || q.scene == "crops" || q.scene == "terrain" || q.scene == "contrast" || q.scene == "choreflag" || q.scene == "walk-route" || q.scene == "town-art" || q.scene == "town-art-hc" || q.scene == "pens" || q.scene == "trees" {
 					// World scenes: confirm more than the corner HUD changes from an ordinary farm.
 					ref := frames[lang]
 					diff := 0

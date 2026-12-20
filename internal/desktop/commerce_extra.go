@@ -11,10 +11,12 @@ import (
 )
 
 type commerceStamp struct {
-	pair  activities.Pair
-	order orders.Offer
+	parcel orders.Parcel
+	pair   activities.Pair
+	order  orders.Offer
 }
 type commerceView struct {
+	parcelMode                                 orders.CourierKind
 	row                                        int
 	recipes, counts                            [2]int
 	mixed, armed, neutral, painted, pressValid bool
@@ -75,7 +77,11 @@ func (g *Game) commerceSnapshot() (s commerceStamp) {
 	if g.menu == pairBench {
 		s.pair = activities.PairedQuote(&g.state, v.recipes[0], v.recipes[1], v.counts[0], v.counts[1])
 	} else if g.menu == courier {
-		s.order = orders.Quote(&g.state, v.mixed)
+		if v.parcelMode == orders.CropOrder {
+			s.order = orders.Quote(&g.state, v.mixed)
+		} else {
+			s.parcel = orders.QuoteParcel(&g.state, v.parcelMode)
+		}
 	}
 	return
 }
@@ -92,7 +98,11 @@ func (g *Game) commerceReset() { g.commerceClear(); g.commerce.notice = ""; g.pr
 func (g *Game) commerceChoose(row, dir int) {
 	v := &g.commerce
 	if g.menu == courier {
-		v.mixed = !v.mixed
+		if v.parcelMode == orders.CropOrder {
+			v.mixed = !v.mixed
+		} else {
+			g.parcelChange(dir)
+		}
 		return
 	}
 	slot := row / 2
@@ -122,6 +132,9 @@ func (g *Game) commerceStep(i input) error {
 	}
 	if i.save || i.load || i.guide || i.z || i.lang {
 		g.commerceReset()
+		return nil
+	}
+	if g.parcelInput(i) {
 		return nil
 	}
 	action := g.commerceAction()
@@ -212,7 +225,7 @@ func (g *Game) commerceStep(i input) error {
 		g.commerceReset()
 		return nil
 	}
-	if g.menu == pairBench && v.stamp.pair.Status != activities.PairReady || g.menu == courier && (v.stamp.order.Status != orders.Ready || v.stamp.order.BagFull || !orders.AtMarket(&g.state)) {
+	if g.menu == pairBench && v.stamp.pair.Status != activities.PairReady || g.menu == courier && !g.parcelReady(v.stamp) {
 		return nil
 	}
 	if !v.armed {
@@ -235,11 +248,13 @@ func (g *Game) commerceStep(i input) error {
 	if g.menu == pairBench {
 		ok = v.pending.Confirm(&g.state, v.recipes[0], v.recipes[1], v.counts[0], v.counts[1]) == activities.PairDone
 	} else {
-		ok = orders.Deliver(&g.state, v.stamp.order)
+		ok = g.parcelDeliver(v.stamp)
 	}
 	g.commerceReset()
 	if ok && g.menu == pairBench {
 		v.notice = g.tr("Both recipe batches are ready.", "Đã làm xong cả hai mẻ.")
+	} else if ok && v.parcelMode != orders.CropOrder {
+		v.notice = g.parcelName(v.parcelMode) + g.tr(": delivered.", ": đã giao.")
 	} else if ok {
 		v.notice = g.tr("Daily request delivered.", "Đã giao yêu cầu hôm nay.")
 	} else {
@@ -340,22 +355,29 @@ func (g *Game) commerceDraw(s *ebiten.Image) {
 		}
 		g.fitLabel(s, x+339, y+266, 326, g.pairReason(q), 15, deep)
 	} else {
-		q := v.stamp.order
-		label = g.tr("Review delivery", "Xem lại đơn giao")
-		method := g.tr("Payment: coins", "Nhận thưởng: xu")
-		if v.mixed {
-			method = g.tr("Payment: coins + fertilizer", "Nhận thưởng: xu + phân bón")
-		}
-		btn(0, method, v.row == 0)
-		g.label(s, x+339, y+83, g.tr("Today's request", "Đơn hôm nay"), 17, deep)
-		if q.Item > 0 {
-			g.fitLabel(s, x+339, y+120, 326, fmt.Sprintf("%d × %s", q.Amount, g.item(q.Item)), 20, deep)
-			g.fitLabel(s, x+339, y+158, 326, fmt.Sprintf(g.tr("In bag: %d    Reward: %d coins", "Trong túi: %d    Thưởng: %d xu"), q.Stock, q.Coins), 16, wood)
-			if q.Fertilizer > 0 {
-				g.fitLabel(s, x+339, y+190, 326, fmt.Sprintf("+ %d %s", q.Fertilizer, g.item(farm.Fertilizer)), 15, wood)
+		if v.parcelMode != orders.CropOrder {
+			label = g.tr("Review basket", "Xem lại giỏ")
+			btn(0, g.tr("Next offer", "Đơn tiếp theo"), v.row == 0)
+			g.parcelCard(s, v.stamp.parcel, x, y)
+		} else {
+			q := v.stamp.order
+			label = g.tr("Review delivery", "Xem lại đơn giao")
+			method := g.tr("Payment: coins", "Nhận thưởng: xu")
+			if v.mixed {
+				method = g.tr("Payment: coins + fertilizer", "Nhận thưởng: xu + phân bón")
 			}
+			btn(0, method, v.row == 0)
+			g.label(s, x+339, y+83, g.tr("Today's request", "Đơn hôm nay"), 17, deep)
+			if q.Item > 0 {
+				g.fitLabel(s, x+339, y+120, 326, fmt.Sprintf("%d × %s", q.Amount, g.item(q.Item)), 20, deep)
+				g.fitLabel(s, x+339, y+158, 326, fmt.Sprintf(g.tr("In bag: %d    Reward: %d coins", "Trong túi: %d    Thưởng: %d xu"), q.Stock, q.Coins), 16, wood)
+				if q.Fertilizer > 0 {
+					g.fitLabel(s, x+339, y+190, 326, fmt.Sprintf("+ %d %s", q.Fertilizer, g.item(farm.Fertilizer)), 15, wood)
+				}
+			}
+			g.fitLabel(s, x+339, y+266, 326, g.courierReason(q), 15, deep)
 		}
-		g.fitLabel(s, x+339, y+266, 326, g.courierReason(q), 15, deep)
+		g.parcelSwitchDraw(s)
 	}
 	if v.armed {
 		label = g.tr("Confirm reviewed terms", "Xác nhận theo điều kiện đã xem")
@@ -365,6 +387,12 @@ func (g *Game) commerceDraw(s *ebiten.Image) {
 	help := g.tr("Up/Down: select    Enter: change or confirm    Esc: back", "Lên/xuống: chọn    Enter: đổi hoặc xác nhận    Esc: quay lại")
 	if g.activePad {
 		help = g.tr("D-pad: select    A: change or confirm    B: back", "D-pad: chọn    A: đổi hoặc xác nhận    B: quay lại")
+	}
+	if g.menu == courier {
+		help = g.tr("Left/right: offer   T: crop payment   Enter: review/confirm   Esc: back", "Trái/phải: đổi đơn   T: thưởng đơn nông sản   Enter: xác nhận   Esc: quay lại")
+		if g.activePad {
+			help = g.tr("D-pad: offer/focus   L3: crop payment   A: review/confirm   B: back", "D-pad: đổi đơn/chọn   L3: thưởng đơn nông sản   A: xác nhận   B: quay lại")
+		}
 	}
 	g.fitLabel(s, x+27, y+407, 645, help, 13, wood)
 }

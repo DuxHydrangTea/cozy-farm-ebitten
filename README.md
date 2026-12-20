@@ -10,6 +10,10 @@ A **parallel** Windows port of Cozy Hollow Farm to Go and Ebitengine. This is a 
 - F1 xem phím điều khiển, Z đổi góc nhìn, Esc tạm dừng. Tay cầm hỗ trợ bố cục chuẩn: cần trái di chuyển, A tương tác, LB/RB đổi ô.
 - Bản Go nạp hoạt ảnh người chơi và bảy NPC từ thư mục assets cạnh cozy_farm.exe. Khi thiếu bộ hình, game tự vẽ nhân vật thay thế. PNG thương mại chỉ ở máy có quyền sử dụng, không kèm trong Git. Game không tìm hoặc sửa asset, cấu hình hay tiến độ của bản Odin.
 
+## Địa hình và chuồng trại
+
+Khi có bộ ảnh bản quyền cạnh EXE, cỏ thay đổi theo mùa, mép đường đất nối qua các ngã rẽ, lối mòn dừng ở cổng chuồng và sân lát đá nối đài phun nước với phố chợ. Ruộng chỉ hiện luống đã mở; cả 592 vị trí trồng hợp lệ vẫn giữ nguyên. Mở Demo là thấy cảnh này, không cần vào Photo Studio hoặc dùng save riêng. [Chi tiết kiểm tra hình ảnh](docs/LANDSCAPE_REVIEW.md).
+
 ## Thị trấn và chế biến
 
 Qua cổng trại, đứng cạnh một quầy rồi nhấn **E**: mua hạt hoặc vật nuôi, xem khế đất, bán nông sản hay dùng quầy công thức. Ở nông trại, đến Xưởng để chế biến. Màn quầy hiện số lượng, chi phí và trạng thái thiếu tiền/hàng/chỗ; giao dịch chỉ thực hiện khi xác nhận. Mira và Theo đi theo lịch ngày/đêm, có vị trí riêng trong ngày hội. Gặp họ để xem hai việc có thể nhận; sau khi nhận, mang đúng hàng tới gặp lại trước khi hết hạn để nhận thưởng. Một số mục nâng cao của Odin vẫn chưa được chuyển.

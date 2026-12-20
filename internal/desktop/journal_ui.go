@@ -5,6 +5,7 @@ import (
 
 	"cozyfarm.local/golang/internal/farm"
 	"cozyfarm.local/golang/internal/journal"
+	"cozyfarm.local/golang/internal/orders"
 	"cozyfarm.local/golang/internal/town"
 	"cozyfarm.local/golang/internal/trade"
 	"cozyfarm.local/golang/internal/world"
@@ -12,6 +13,7 @@ import (
 )
 
 type journalView struct {
+	parcel                       journal.Event // Successful typed parcel handoff in this action frame.
 	sponsor                      journal.Event // Verified successful combined deed, consumed in this step.
 	book                         journal.Book
 	epoch                        uint64
@@ -29,6 +31,7 @@ type journalFrame struct {
 
 func (g *Game) journalBefore() journalFrame {
 	g.journal.sponsor = journal.Event{}
+	g.journal.parcel = journal.Event{}
 	c := journalFrame{epoch: g.journal.epoch, active: true, source: journal.Farm}
 	// Only gameplay and actual transaction panels yield events. Read-only
 	// panels, photo composition, profile recovery and menu/account settings
@@ -49,6 +52,11 @@ func (g *Game) journalBefore() journalFrame {
 func (g *Game) journalAfter(c journalFrame) {
 	if c.active && c.epoch == g.journal.epoch {
 		g.journal.book.Record(c.before, &g.state, c.source)
+		q := g.journal.parcel
+		if c.source == journal.Quest && q.Kind == journal.Courier && q.Day == g.state.Day &&
+			c.before.OrderClaimDay < g.state.Day && g.state.OrderClaimDay == g.state.Day {
+			g.journal.book.Add(q)
+		}
 		p := g.journal.sponsor
 		if c.source == journal.Trade && p.Kind == journal.Courier && p.Day == g.state.Day &&
 			c.before.OrderClaimDay < g.state.Day && g.state.OrderClaimDay == g.state.Day &&
@@ -56,6 +64,16 @@ func (g *Game) journalAfter(c journalFrame) {
 			g.journal.book.Add(p)
 		}
 	}
+}
+func (g *Game) journalParcel(r orders.ParcelReceipt) {
+	if r.Day != g.state.Day || r.Qty != 2 || r.Coins <= 0 || r.Kind != orders.Breakfast && r.Kind != orders.Specialty {
+		return
+	}
+	marker := 0
+	if r.Kind == orders.Specialty {
+		marker = -1
+	}
+	g.journal.parcel = journal.Event{Kind: journal.Courier, Source: journal.Quest, Neighbor: marker, Delta: 2, Day: r.Day, Minute: journal.Minute(g.state.Clock)}
 }
 func (g *Game) journalSponsor(item, n int) {
 	if item <= 0 || item >= farm.NumItems || n < 1 || n > 4 {
@@ -241,6 +259,12 @@ func (g *Game) journalKind(e journal.Event) string {
 	case journal.Expired:
 		return fmt.Sprintf(g.tr("%s: %s order expired", "%s: đơn %s hết hạn"), town.Name(e.Neighbor), g.item(e.Item))
 	case journal.Courier:
+		if e.Item == 0 {
+			if e.Neighbor == -1 {
+				return g.tr("Courier: specialty basket delivered", "Giao hàng: đã giao giỏ đặc sản")
+			}
+			return g.tr("Courier: breakfast basket delivered", "Giao hàng: đã giao giỏ bữa sáng")
+		}
 		return fmt.Sprintf(g.tr("Courier: delivered %d %s", "Giao hàng: gửi %d %s"), e.Delta, g.item(e.Item))
 	case journal.Arrived:
 		return fmt.Sprintf(g.tr("Arrived on the farm: %s", "Về nông trại: %s"), g.penName(e.Beast))

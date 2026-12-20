@@ -147,6 +147,7 @@ func (g *Game) backdrop(area int) *ebiten.Image {
 	grassReady := !g.highContrast && g.terrain != nil && g.terrain.Grass(s, farm.Season(g.state.Day), s.Bounds())
 	if grassReady {
 		g.terrainRoles.Grass++
+		g.landscape.MeadowStamps = g.meadow.Draw(s, area, farm.Season(g.state.Day), s.Bounds(), g.highContrast)
 	} else {
 		for i := 0; i < 2450; i++ {
 			a, b := groundNoise(i*2), groundNoise(i*2+1)
@@ -167,32 +168,23 @@ func (g *Game) backdrop(area int) *ebiten.Image {
 	}
 	g.ground = s
 	s = ebiten.NewImage(world.WorldW, world.WorldH)
+	nativeRoad := g.m11Roads(s, area)
 	for _, t := range treeart.Perimeter(area == farm.Town) {
 		if !g.countWorld(worldTree, g.treeImages.Draw(s, t, farm.Season(g.state.Day), g.highContrast)) {
 			tree(s, t.X, t.Y+14*t.Scale, t.Sample)
 		}
 	}
 	if area == 0 {
-		for _, a := range [][4]float64{{127, 363, 1380, 53}, {211, 296, 78, 107}, {1359, 378, 106, 231}, {267, 394, 52, 420}, {289, 744, 1090, 59}, {930, 409, 48, 346}, {1369, 478, 139, 65}} {
-			g.terrainPath(s, a[0], a[1], a[2], a[3])
-		}
-		for k := 1; k <= 4; k++ {
-			p := world.PenPos(k)
-			g.terrainPath(s, p.X-16, p.Y+28, 32, 202)
-		}
-		for r := world.FieldTop; r < world.FieldSouth; r++ {
-			for c := world.FieldLeft; c < world.FieldEast; c++ {
-				if !g.highContrast && g.terrain != nil && g.terrain.Soil(s, c*16, r*16, false) {
-					g.terrainRoles.Soils++
-					continue
-				}
-				x, y := float64(c*16), float64(r*16)
-				fill(s, x, y, 16, 16, rgb{161, 130, 88, 255})
-				fill(s, x+1, y+1, 14, 14, rgb{183, 148, 99, 255})
-				fill(s, x+2, y+6, 12, 1, trackDark)
-				fill(s, x+4, y+11, 9, 1, trackDark)
+		if !nativeRoad {
+			for _, a := range [][4]float64{{127, 363, 1380, 53}, {211, 296, 78, 107}, {1359, 378, 106, 231}, {267, 394, 52, 420}, {289, 744, 1090, 59}, {930, 409, 48, 346}, {1369, 478, 139, 65}} {
+				g.terrainPath(s, a[0], a[1], a[2], a[3])
+			}
+			for k := 1; k <= 4; k++ {
+				p := world.PenPos(k)
+				g.terrainPath(s, p.X-16, p.Y+28, 32, 202)
 			}
 		}
+		undisturbedField(s, g.highContrast)
 		for r := world.FieldNorth; r <= world.FieldSouth; r++ {
 			for c := world.FieldWest; c <= world.FieldEast; c++ {
 				if !world.RailCell(c, r) {
@@ -223,7 +215,11 @@ func (g *Game) backdrop(area int) *ebiten.Image {
 		for k := 1; k <= 4; k++ {
 			p := world.PenPos(k)
 			x, y := p.X, p.Y
-			if !penart.Enclosure(s, k, x, y, g.state.Level >= k-1, g.highContrast) {
+			paintedYard := penart.EnclosureOverGrass(s, k, x, y, g.state.Level >= k-1, g.highContrast, grassReady)
+			if paintedYard && grassReady {
+				g.landscape.TexturedPens++
+			}
+			if !paintedYard {
 				fill(s, x-80, y-25, 160, 99, rgb{169, 178, 112, 255})
 				for n := 0; n < 2; n++ {
 					h := y + 65 + float64(n)*7
@@ -282,16 +278,18 @@ func (g *Game) backdrop(area int) *ebiten.Image {
 		}
 		g.sign(s, world.GateFarm.X, world.GateFarm.Y, g.tr("TOWN  >", "PHỐ  >"))
 	} else {
-		for _, p := range world.Stalls {
-			g.terrainPath(s, p.X-28, min(503, p.Y-17), 56, math.Abs(p.Y-493)+25)
-		}
-		g.terrainPath(s, 106, 463, 1394, 95)
-		for j := 0; j < 4; j++ {
-			for i := 0; i < 36; i++ {
-				fill(s, 119+float64(i*37+j%2*12), 477+float64(j*19), 31, 14, rgb{222, 196, 148, 255})
+		if !nativeRoad {
+			for _, p := range world.Stalls {
+				g.terrainPath(s, p.X-28, min(503, p.Y-17), 56, math.Abs(p.Y-493)+25)
+			}
+			g.terrainPath(s, 106, 463, 1394, 95)
+			for j := 0; j < 4; j++ {
+				for i := 0; i < 36; i++ {
+					fill(s, 119+float64(i*37+j%2*12), 477+float64(j*19), 31, 14, rgb{222, 196, 148, 255})
+				}
 			}
 		}
-		if !g.countWorld(worldFountain, g.townObjects.Fountain(s, world.FountainPos.X, world.FountainPos.Y, g.highContrast)) {
+		if !g.countWorld(worldFountain, g.m11Basin(s)) && !g.countWorld(worldFountain, g.townObjects.Fountain(s, world.FountainPos.X, world.FountainPos.Y, g.highContrast)) {
 			dot(s, world.FountainPos.X, world.FountainPos.Y, 41, trackDark)
 			dot(s, world.FountainPos.X, world.FountainPos.Y, 32, water)
 			dot(s, world.FountainPos.X, world.FountainPos.Y, 12, cream)
@@ -347,6 +345,7 @@ func (g *Game) render(s *ebiten.Image) {
 	}
 	g.drawClouds(s)
 	s.DrawImage(g.bg, o)
+	g.m11Jet(s)
 	g.plazaFestivalArt(s)
 	z := g.camera.Zoom
 	if g.state.Area == 0 {
@@ -358,7 +357,9 @@ func (g *Game) render(s *ebiten.Image) {
 				g.pens.DrawTrough(s, k, p.X, p.Y, z, g.highContrast)
 			}
 		}
-		for i := 0; i < farm.PlotCapacity(g.state.Level); i++ {
+		g.cultivatedField(s)
+		rows, rowCount := fieldRenderOrder(&g.state)
+		for _, i := range rows[:rowCount] {
 			pp := g.state.PlotPos(i)
 			p := g.camera.Screen(world.Vec{X: pp.X, Y: pp.Y})
 			x, y := p.X, p.Y
@@ -371,9 +372,6 @@ func (g *Game) render(s *ebiten.Image) {
 					plotCues(s, a, x, y, z)
 				}
 				continue
-			}
-			if !g.plantedSoil(s, x, y, z) {
-				fill(s, x-7*z, y-5*z, 14*z, 11*z, wood)
 			}
 			if !g.highContrast && g.plants.Draw(s, a.Crop, a.Growth, a.Growth >= 1, x, y, z) {
 				if !g.photo.clean {

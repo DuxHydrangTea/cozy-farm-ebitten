@@ -260,7 +260,7 @@ func (g *Game) setupWeather(scene string) error {
 		if scene == "weather-lanterns" {
 			g.state.Clock = 550
 		}
-		g.state.Player = world.FountainPos
+		g.state.Player = townWeatherFoot()
 	default:
 		return fmt.Errorf("unknown world weather scene: %s", scene)
 	}

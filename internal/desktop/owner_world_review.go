@@ -19,7 +19,8 @@ func ownerM9Scene(n string, s *farm.State, m *OwnerView) bool {
 		m.CameraX, m.CameraY, m.Zoom = s.Player.X, s.Player.Y, 1.8
 		m.Note = "Ordinary game calendar weather, not a Photo Studio filter. Fixed farmhouse camera; season and clock follow the source. No player save opened."
 		if n == "weather-lanterns" || n == "weather-town-clear" {
-			s.Area, s.Player = farm.Town, world.FountainPos
+			s.Area, s.Player = farm.Town, world.FountainPos.Add(world.Vec{Y:60})
+			m.CameraX,m.CameraY=world.FountainPos.X,world.FountainPos.Y
 			m.Note = "Ordinary Town at central fountain and lamps; compare the same view by day and after dark. Original local lantern sheet loaded."
 		}
 		return true
@@ -83,7 +84,7 @@ func (g *Game) prepareM9Review(m *OwnerView) error {
 		if e := g.setupWeather(m.Scene); e != nil {
 			return e
 		}
-		g.camera = g.fit(true, g.state.Player.X, g.state.Player.Y)
+		g.camera = g.qaWorldCamera(m.Scene)
 		m.CameraX, m.CameraY, m.Zoom = g.camera.Target.X, g.camera.Target.Y, g.camera.Zoom
 	} else if m.Scene == "market-outlook" || m.Scene == "land-plan" {
 		if e := g.setupInsightSmoke(m.Scene); e != nil {

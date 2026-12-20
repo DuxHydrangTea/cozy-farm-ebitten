@@ -85,7 +85,12 @@ func (g *Game) setupSmoke(scene string) error {
 	if g.referenceSmoke(scene) {
 		return nil
 	}
+	if g.landscapeSmoke(scene) {
+		return nil
+	}
 	switch scene {
+	case "courier-breakfast", "courier-specialty":
+		return g.setupParcelSmoke(scene)
 	case "profile", "profile-picker":
 		return g.setupProfileSmoke(scene)
 	case "focus", "focus-next", "focus-stale":
@@ -142,7 +147,7 @@ func (g *Game) setupSmoke(scene string) error {
 		g.highContrast = scene == "town-art-hc"
 		g.state.Area = farm.Town
 		g.state.Clock = 140
-		g.state.Player = world.FountainPos
+		g.state.Player = townWeatherFoot()
 		g.overview = true
 		return nil
 	case "pens", "pond":

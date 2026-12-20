@@ -8,7 +8,9 @@ import (
 	"cozyfarm.local/golang/internal/animalart"
 	"cozyfarm.local/golang/internal/cropart"
 	"cozyfarm.local/golang/internal/farm"
+	"cozyfarm.local/golang/internal/fieldart"
 	"cozyfarm.local/golang/internal/itemart"
+	"cozyfarm.local/golang/internal/meadow"
 	"cozyfarm.local/golang/internal/penart"
 	"cozyfarm.local/golang/internal/structureart"
 	"cozyfarm.local/golang/internal/terrainart"
@@ -26,6 +28,7 @@ import (
 )
 
 type OwnerView struct {
+	Landscape                     LandscapeDrawStats
 	Scene                         string
 	Day                           int
 	Clock, CameraX, CameraY, Zoom float64
@@ -58,7 +61,7 @@ func ownerScene(scene string) (farm.State, OwnerView, error) {
 		r.Note = "Generated cow pasture at real pen: two cows, sheep shelter edge, state-specific empty trough and nearby duck pond."
 	case "town-stalls":
 		g.Area = farm.Town
-		g.Player = world.FountainPos
+		g.Player = townWeatherFoot()
 		r.CameraX, r.CameraY, r.Zoom = 795, 455, 1.17
 		r.Note = "Generated Town, fountain and five merchant stalls; no actual farm progress or profile read."
 	case "farm-terrain":
@@ -91,7 +94,7 @@ func ownerScene(scene string) (farm.State, OwnerView, error) {
 		r.CameraX, r.CameraY, r.Zoom = 795, 455, 1.65
 		r.Note = "Synthetic accepted Mira favor at her actual scheduled Town location. The game selects her dynamic map pin; no actual profile or order is touched."
 	case "town-errand":
-		g.Area, g.Player = farm.Town, world.FountainPos
+		g.Area, g.Player = farm.Town, townWeatherFoot()
 		g.Day, g.Clock, r.Day, r.Clock = 4, farm.Dusk-9, 4, farm.Dusk-9
 		r.CameraX, r.CameraY, r.Zoom = 795, 455, 1.17
 		r.Note = "Generated Town notebook at the central fountain, shortly before dusk. Proposed itinerary only; no travel, purchase or save."
@@ -132,7 +135,7 @@ func (r *reviewDisplay) Draw(screen *ebiten.Image) {
 	}
 	// Verify that the native renderer actually used the supplied ground layers.
 	a := r.g.terrain.Drawn()
-	if a.Grass == 0 || a.Paths == 0 {
+	if a.Grass == 0 || (a.Paths == 0 && r.g.terrainRoles.Paths == 0) {
 		r.err = errors.New("native scene did not draw the real local terrain")
 		return
 	}
@@ -192,6 +195,17 @@ func OwnerReview(scene string) (*image.RGBA, OwnerView, error) {
 	if g.air.cloud == nil || g.air.lantern == nil {
 		return nil, m, errors.New("incomplete local cloud or lantern art")
 	}
+	g.roadArt = loadGroundM11(root)
+	defer g.roadArt.close()
+	g.meadow = meadow.Load(root)
+	defer g.meadow.Close()
+	g.fieldArt = fieldart.Load(root)
+	defer g.fieldArt.Close()
+	defer func() {
+		if g.fieldEmpty != nil {
+			g.fieldEmpty.Deallocate()
+		}
+	}()
 	g.terrain = terrainart.Load(root)
 	defer g.terrain.Close()
 	defer g.livestock.Close()
@@ -217,6 +231,7 @@ func OwnerReview(scene string) (*image.RGBA, OwnerView, error) {
 	if r.frame == nil {
 		return nil, m, errors.New("no native frame rendered")
 	}
+	m.Landscape = g.landscape
 	return r.frame, m, nil
 }
 

@@ -15,7 +15,9 @@ import (
 	"cozyfarm.local/golang/internal/bag"
 	"cozyfarm.local/golang/internal/cropart"
 	"cozyfarm.local/golang/internal/farm"
+	"cozyfarm.local/golang/internal/fieldart"
 	"cozyfarm.local/golang/internal/itemart"
+	"cozyfarm.local/golang/internal/meadow"
 	"cozyfarm.local/golang/internal/penart"
 	"cozyfarm.local/golang/internal/save"
 	"cozyfarm.local/golang/internal/structureart"
@@ -82,7 +84,14 @@ const (
 	profilePanel
 )
 
+type LandscapeDrawStats struct{ MeadowStamps, RoadPasses, CultivatedPasses, TexturedPens, Basins, VisibleJets int }
 type Game struct {
+	landscape                                         LandscapeDrawStats
+	roadArt                                           groundM11Art
+	meadow                                            *meadow.Art
+	fieldArt                                          *fieldart.Art
+	fieldEmpty                                        *ebiten.Image
+	fieldEmptyTried                                   bool
 	profile                                           profileView
 	focus                                             focusPane
 	reader                                            referenceView
@@ -228,6 +237,12 @@ func Run(o Options) error {
 	defer g.treeImages.Close()
 	g.itemImages, _ = itemart.Load(o.Assets)
 	defer g.itemImages.Close()
+	g.roadArt = loadGroundM11(o.Assets)
+	defer g.roadArt.close()
+	g.meadow = meadow.Load(o.Assets)
+	defer g.meadow.Close()
+	g.fieldArt = fieldart.Load(o.Assets)
+	defer g.fieldArt.Close()
 	g.terrain = terrainart.Load(o.Assets)
 	defer g.terrain.Close()
 	g.air = loadAmbient(o.Assets)
@@ -241,6 +256,9 @@ func Run(o Options) error {
 		}
 		if g.photo.frame != nil {
 			g.photo.frame.Deallocate()
+		}
+		if g.fieldEmpty != nil {
+			g.fieldEmpty.Deallocate()
 		}
 		if g.plantTile != nil {
 			g.plantTile.Deallocate()
@@ -400,6 +418,7 @@ func (g *Game) farmPointerInReach(t farm.Target) bool {
 }
 
 type input struct {
+	parcelMix                                                                        bool
 	openProfile                                                                      bool
 	profileText                                                                      string
 	focus                                                                            focusKeys
@@ -461,6 +480,7 @@ func (g *Game) poll() input {
 	i.marketFilter = just(ebiten.KeyF)
 	i.marketBuyback = just(ebiten.KeyBackspace)
 	i.transplant = just(ebiten.KeyG)
+	i.parcelMix = just(ebiten.KeyT)
 	i.openJournal, i.journalSummary, i.journalFilter, i.journalNeighbor = just(ebiten.KeyL), just(ebiten.KeyT), just(ebiten.KeyTab), just(ebiten.KeyR)
 	i.openPractice = just(ebiten.KeyP)
 	i.openInsight = just(ebiten.KeyTab)
@@ -651,6 +671,11 @@ func (g *Game) poll() input {
 		}
 		i.marketBuyback = i.marketBuyback || p(ebiten.StandardGamepadButtonLeftStick)
 		i.transplant = i.transplant || p(ebiten.StandardGamepadButtonFrontBottomLeft)
+		parcelMixPressed := p(ebiten.StandardGamepadButtonLeftStick)
+		i.parcelMix = i.parcelMix || parcelMixPressed
+		if g.menu == courier && parcelMixPressed {
+			g.activePad = true
+		}
 		i.openJournal = i.openJournal || (lb && p(ebiten.StandardGamepadButtonCenterLeft))
 		i.journalSummary = i.journalSummary || next
 		i.journalFilter = i.journalFilter || previous
@@ -1104,7 +1129,7 @@ func (g *Game) prepareSmokeFrame() error {
 	if e := g.setupSmoke(g.opt.SmokeScene); e != nil {
 		return e
 	}
-	g.camera = g.fit(true, g.state.Player.X, g.state.Player.Y)
+	g.camera = g.qaWorldCamera(g.opt.SmokeScene)
 	g.smokeReady = true
 	g.smokeW, g.smokeH, g.smokeSurfaceW, g.smokeSurfaceH = g.w, g.h, g.surfaceW, g.surfaceH
 	return nil
