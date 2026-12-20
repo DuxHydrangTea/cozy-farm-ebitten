@@ -6,3 +6,5 @@ dist/
 .local/
 cozy-save*.json*
 Go-cache/
+
+/assets/
