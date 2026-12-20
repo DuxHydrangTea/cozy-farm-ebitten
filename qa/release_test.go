@@ -244,6 +244,33 @@ func TestReleaseBinary(t *testing.T) {
 				if s := im.Bounds().Size(); s.X != q.wantW || s.Y != 600 {
 					t.Fatalf("%s/%s invalid logical viewport %v (%dx600 expected)", q.scene, lang, s, q.wantW)
 				}
+				if q.scene == "favor" {
+					// This is an active world-space follow, not a centered menu. Do not let the
+					// always localized corners satisfy the banner test. The gold diamond must be
+					// anchored over the actual Mira rather than an arbitrary HUD highlight.
+					n := 0
+					for y := 249; y < 272; y++ {
+						for x := 467; x < 493; x++ {
+							r, g, b, a := im.At(x, y).RGBA()
+							if r>>8 == 249 && g>>8 == 204 && b>>8 == 92 && a>>8 == 255 {
+								n++
+							}
+						}
+					}
+					if n < 45 {
+						t.Fatalf("%s tracking pin missing over Mira (%d gold pixels)", lang, n)
+					}
+					if lang == "en" {
+						m8frames["favor/en"] = im
+					} else {
+						delta := m8diff(m8frames["favor/en"], im, image.Rect(227, 65, 641, 89))
+						if delta < 150 {
+							t.Fatalf("tracked favor has no localized description in its dedicated banner: %d", delta)
+						}
+						t.Logf("bilingual favor deficit banner %d pixels differ; %d gold actor marker pixels", delta, n)
+					}
+					continue
+				}
 				if q.scene == "compost" || q.scene == "errands" {
 					m8frames[q.scene+"/"+lang] = im
 				}
