@@ -238,6 +238,13 @@ func (s Store) write(v Snapshot, newOnly bool, observed *Revision) error {
 	if e != nil && !errors.Is(e, os.ErrNotExist) {
 		return fmt.Errorf("%w: %w", ErrProtected, e)
 	}
+	// A missing primary beside an existing backup is a recovery case, not a fresh farm.
+	// Check again under the lease to cover backup changes after startup.
+	if errors.Is(e, os.ErrNotExist) {
+		if _, backupErr := r.Lstat(progressFile + ".bak"); !errors.Is(backupErr, os.ErrNotExist) {
+			return fmt.Errorf("%w: progress missing but backup may exist; inspect recovery first", ErrProtected)
+		}
+	}
 	if observed != nil && *observed != s.revision(old) {
 		return fmt.Errorf("%w: progress changed since it was read; reload to continue", ErrProtected)
 	}

@@ -189,7 +189,11 @@ func TestReleaseBinary(t *testing.T) {
 	if m5 {
 		runSyntheticLivestock(t, scratch, run)
 	}
-	if town || care || m4 || m5 {
+	m6 := os.Getenv("COZY_GO_QA_HEALTH") == "1"
+	if m6 {
+		runSyntheticTerrain(t, scratch, run)
+	}
+	if town || care || m4 || m5 || m6 {
 		run(false, "unknown smoke scene", "--smoke", "--smoke-scene", "nowhere")
 		run(false, "provide both", "--smoke", "--width", "1280")
 		run(false, "require --smoke", "--demo", "--smoke-scene", "seeds")
@@ -209,6 +213,9 @@ func TestReleaseBinary(t *testing.T) {
 		}
 		if m5 {
 			samples = append(samples, sizeCase{"inventory", "960", "600", 960}, sizeCase{"bag", "840", "600", 840}, sizeCase{"calendar", "1280", "720", 1067}, sizeCase{"draft", "840", "600", 840}, sizeCase{"prep", "960", "600", 960}, sizeCase{"pickup", "840", "600", 840})
+		}
+		if m6 {
+			samples = append(samples, sizeCase{"prefs", "840", "600", 840}, sizeCase{"contrast", "960", "600", 960}, sizeCase{"health", "960", "600", 960}, sizeCase{"health-review", "840", "600", 840}, sizeCase{"rehome", "840", "600", 840}, sizeCase{"terrain", "960", "600", 960})
 		}
 		unarmedSteps := map[string]image.Image{}
 		for _, q := range samples {
@@ -255,7 +262,7 @@ func TestReleaseBinary(t *testing.T) {
 					}
 					t.Logf("%s armed pickup vs ordinary Prep: %d centered pixels", lang, changed)
 				}
-				if q.scene == "herd" || q.scene == "crops" {
+				if q.scene == "herd" || q.scene == "crops" || q.scene == "terrain" || q.scene == "contrast" {
 					// World scenes: confirm more than the corner HUD changes from an ordinary farm.
 					ref := frames[lang]
 					diff := 0

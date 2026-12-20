@@ -3,6 +3,7 @@ package activities
 import f "cozyfarm.local/golang/internal/farm"
 
 type Collection struct {
+	revision                                                        uint64
 	Status                                                          Status
 	Species, Product, Ready, Fit, Left, ProductRoom, FertilizerRoom int
 	slots                                                           [20]int
@@ -36,6 +37,7 @@ func CollectQuote(g *f.State, b int) (q Collection) {
 		return
 	}
 	q.day, q.level, q.player, q.clock = g.Day, g.Level, g.Player, g.Clock
+	q.revision = g.RosterRevision
 	q.ProductRoom = f.InventoryLimit - a
 	q.FertilizerRoom = f.InventoryLimit - z
 	for i, animal := range g.Animals {

@@ -38,6 +38,7 @@ func (g *State) AddAnimal(b int) bool {
 		return false
 	}
 	g.Animals[empty] = Animal{Kind: b}
+	g.RosterRevision++
 	return true
 }
 func Favorite(b, item int) bool {

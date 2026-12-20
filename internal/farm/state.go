@@ -78,7 +78,8 @@ type Animal struct {
 	Feed, Progress float64
 }
 type State struct {
-	ToolPin                 int // Session-only satchel selection; never serialized.
+	RosterRevision          uint64 // Session identity for exact animal reviews; not persisted.
+	ToolPin                 int    // Session-only satchel selection; never serialized.
 	Quests                  quests.Book
 	MarketSupplyDay         int
 	Day, Level, Coins, Slot int

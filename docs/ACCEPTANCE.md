@@ -64,3 +64,7 @@
 ## M5 update over the M4 baseline
 
 Inventory, Bag_Search, Calendar, Field_Draft and Field_Prep above move from Missing to **Partial with an ordinary in-game route**. Chest now includes R22 reviewed multi-line pickup; animal rendering adds five source-mapped species; Go progress refuses stale writes. Quantified native and source-based evidence lives in [QA](../qa/README.md). No other Missing row is promoted by this update.
+
+## M6 update over the M4 baseline
+
+Options and Save_Health move from Missing to **Partial with reachable controls and actual disk guards**. Animal_Care gains reviewed R21 rehoming for one eligible named slot, with ready/fed/changed protection. Four seasons of grass, path, bare/planted soil and N/E/S/W rail atlas now render from optional local tiles at original 16px coordinates. Normal-scene synthetic draw checks cover five visible roles; private checks never export the actual commercial tile images. Accessibility still needs complete game-wide verification. Optional unsupported cosmetic clutter may be left out only if it does not affect navigation, item IDs, recipes, economy, quests, collision, visual input cues, progression or original-save compatibility. No functional object is removed as a substitute for its artwork.

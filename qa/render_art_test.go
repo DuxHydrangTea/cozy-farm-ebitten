@@ -171,3 +171,62 @@ func runSyntheticLivestock(t *testing.T, scratch string, run func(bool, string, 
 		t.Logf("native synthetic species %d: %d distinct actors, %d calibration pixels", i, blobs, counts)
 	}
 }
+
+// Prove all five terrain layers reach the final real game frame. Use only locally
+// generated, flat calibration tiles; no commercial images are read or sampled.
+func runSyntheticTerrain(t *testing.T, scratch string, run func(bool, string, ...string) string) {
+	t.Helper()
+	root := filepath.Join(scratch, "generated-plain-ground-tiles")
+	paths := []string{"Tiles/Grass/Grass_1_Middle.png", "Tiles/Grass/Path_Middle.png", "Tiles/FarmLand/FarmLand_Tile_Squared_01.png", "Tiles/FarmLand/FarmLand_Tile_Squared_02.png", "Outdoor decoration/Fences.png"}
+	colors := []color.RGBA{{15, 173, 231, 255}, {229, 22, 143, 255}, {244, 110, 18, 255}, {188, 25, 242, 255}, {31, 245, 149, 255}}
+	for i, p := range paths {
+		name := filepath.Join(root, filepath.FromSlash(p))
+		if e := os.MkdirAll(filepath.Dir(name), 0700); e != nil {
+			t.Fatal(e)
+		}
+		n := 16
+		if i == 4 {
+			n = 64
+		}
+		im := image.NewPaletted(image.Rect(0, 0, n, n), color.Palette{colors[i]})
+		file, e := os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if e := png.Encode(file, im); e != nil {
+			file.Close()
+			t.Fatal(e)
+		}
+		if e := file.Close(); e != nil {
+			t.Fatal(e)
+		}
+	}
+	p := filepath.Join(scratch, "generated-terrain-five-layers.png")
+	run(true, "", "--smoke", "--smoke-scene", "terrain", "--assets", root, "--capture", p)
+	file, e := os.Open(p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer file.Close()
+	im, e := png.Decode(file)
+	if e != nil {
+		t.Fatal(e)
+	}
+	counts := [5]int{}
+	for y := 70; y < 485; y++ {
+		for x := 0; x < im.Bounds().Dx(); x++ {
+			c := color.RGBAModel.Convert(im.At(x, y)).(color.RGBA)
+			for i, m := range colors {
+				if c == m {
+					counts[i]++
+				}
+			}
+		}
+	}
+	for i, n := range counts {
+		if n < 35 {
+			t.Fatalf("terrain role %d missing from world view: %v", i, counts)
+		}
+	}
+	t.Logf("actual native terrain calibration pixels grass/path/empty/plant/fence=%v", counts)
+}

@@ -140,17 +140,22 @@ func (g *Game) sign(s *ebiten.Image, x, y float64, title string) {
 func (g *Game) backdrop(area int) *ebiten.Image {
 	s := ebiten.NewImage(world.WorldW, world.WorldH)
 	s.Fill(grass)
-	// All scenery is drawn procedurally. No vendor image is included in the Go binary.
-	for i := 0; i < 2450; i++ {
-		a, b := groundNoise(i*2), groundNoise(i*2+1)
-		x, y := float64(a%world.WorldW), float64(b%world.WorldH)
-		fill(s, x, y, 2, 2, leaf)
-		if i%4 == 0 {
-			fill(s, x+3, y-2, 1, 4, leaf)
-		}
-		if i%15 == 0 {
-			dot(s, x, y-3, 1.5, cream)
-			fill(s, x+2, y-2, 1, 2, maize)
+	// Optional art is read only from the chosen local install and never embedded.
+	grassReady := !g.highContrast && g.terrain != nil && g.terrain.Grass(s, farm.Season(g.state.Day), s.Bounds())
+	if grassReady {
+		g.terrainRoles.Grass++
+	} else {
+		for i := 0; i < 2450; i++ {
+			a, b := groundNoise(i*2), groundNoise(i*2+1)
+			x, y := float64(a%world.WorldW), float64(b%world.WorldH)
+			fill(s, x, y, 2, 2, leaf)
+			if i%4 == 0 {
+				fill(s, x+3, y-2, 1, 4, leaf)
+			}
+			if i%15 == 0 {
+				dot(s, x, y-3, 1.5, cream)
+				fill(s, x+2, y-2, 1, 2, maize)
+			}
 		}
 	}
 	for i := 0; i < 32; i++ {
@@ -160,14 +165,18 @@ func (g *Game) backdrop(area int) *ebiten.Image {
 	}
 	if area == 0 {
 		for _, a := range [][4]float64{{127, 363, 1380, 53}, {211, 296, 78, 107}, {1359, 378, 106, 231}, {267, 394, 52, 420}, {289, 744, 1090, 59}, {930, 409, 48, 346}, {1369, 478, 139, 65}} {
-			path(s, a[0], a[1], a[2], a[3])
+			g.terrainPath(s, a[0], a[1], a[2], a[3])
 		}
 		for k := 1; k <= 4; k++ {
 			p := world.PenPos(k)
-			path(s, p.X-16, p.Y+28, 32, 202)
+			g.terrainPath(s, p.X-16, p.Y+28, 32, 202)
 		}
 		for r := world.FieldTop; r < world.FieldSouth; r++ {
 			for c := world.FieldLeft; c < world.FieldEast; c++ {
+				if !g.highContrast && g.terrain != nil && g.terrain.Soil(s, c*16, r*16, false) {
+					g.terrainRoles.Soils++
+					continue
+				}
 				x, y := float64(c*16), float64(r*16)
 				fill(s, x, y, 16, 16, rgb{161, 130, 88, 255})
 				fill(s, x+1, y+1, 14, 14, rgb{183, 148, 99, 255})
@@ -182,6 +191,10 @@ func (g *Game) backdrop(area int) *ebiten.Image {
 				}
 				x, y := float64(c*16+8), float64(r*16+8)
 				mask := world.RailMask(c, r)
+				if !g.highContrast && g.terrain != nil && g.terrain.Fence(s, c*16, r*16, mask) {
+					g.terrainRoles.Fences++
+					continue
+				}
 				if mask&1 != 0 {
 					fill(s, x-1, y-9, 3, 9, wood)
 				}
@@ -231,17 +244,22 @@ func (g *Game) backdrop(area int) *ebiten.Image {
 			fill(s, pHive.X-14, pHive.Y-22-float64(row*6), 28, 5, gold)
 		}
 		dot(s, pHive.X, pHive.Y-17, 3, ink)
-		g.sign(s, pHive.X, pHive.Y+10, g.tr("APIARY", "TRẠI ONG"))
-		if !g.buildings.Draw(s, structureart.House, world.BedPos.X, world.BedPos.Y, 1, false) {
+		g.sign(s, pHive.X, pHive.Y+5, g.tr("APIARY", "TRẠI ONG"))
+		if !g.buildings.Draw(s, structureart.House, world.BedPos.X, world.BedPos.Y, 1, g.highContrast) {
 			cottage(s, world.BedPos.X, world.BedPos.Y, clay, false)
 		}
-		g.sign(s, world.BedPos.X, world.BedPos.Y+8, g.tr("FARMHOUSE", "NHÀ NÔNG"))
-		if !g.buildings.Draw(s, structureart.Workshop, world.ProcessPos.X, world.ProcessPos.Y, 1, false) {
+		g.sign(s, world.BedPos.X, world.BedPos.Y+5, g.tr("FARMHOUSE", "NHÀ NÔNG"))
+		nativeWorkshop := g.buildings.Draw(s, structureart.Workshop, world.ProcessPos.X, world.ProcessPos.Y, 1, g.highContrast)
+		if !nativeWorkshop {
 			cottage(s, world.ProcessPos.X, world.ProcessPos.Y, wood, false)
 		}
-		g.sign(s, world.ProcessPos.X, world.ProcessPos.Y+8, g.tr("WORKSHOP", "XƯỞNG"))
+		workSignY := world.ProcessPos.Y + 8
+		if nativeWorkshop {
+			workSignY = world.ProcessPos.Y - 146
+		}
+		g.sign(s, world.ProcessPos.X, workSignY, g.tr("WORKSHOP", "XƯỞNG"))
 		x, y := world.ChestPos.X, world.ChestPos.Y
-		if !g.buildings.Draw(s, structureart.Chest, x, y, 1, false) {
+		if !g.buildings.Draw(s, structureart.Chest, x, y, 1, g.highContrast) {
 			fill(s, x-9, y-8, 18, 10, wood)
 			fill(s, x-8, y-10, 16, 4, gold)
 			fill(s, x-2, y-5, 4, 3, cream)
@@ -249,9 +267,9 @@ func (g *Game) backdrop(area int) *ebiten.Image {
 		g.sign(s, world.GateFarm.X, world.GateFarm.Y, g.tr("TOWN  >", "PHỐ  >"))
 	} else {
 		for _, p := range world.Stalls {
-			path(s, p.X-28, min(503, p.Y-17), 56, math.Abs(p.Y-493)+25)
+			g.terrainPath(s, p.X-28, min(503, p.Y-17), 56, math.Abs(p.Y-493)+25)
 		}
-		path(s, 106, 463, 1394, 95)
+		g.terrainPath(s, 106, 463, 1394, 95)
 		for j := 0; j < 4; j++ {
 			for i := 0; i < 36; i++ {
 				fill(s, 119+float64(i*37+j%2*12), 477+float64(j*19), 31, 14, rgb{222, 196, 148, 255})
@@ -281,10 +299,7 @@ func abs(v int) int {
 }
 func (g *Game) render(s *ebiten.Image) {
 	// Locale-dependent sign art is part of the cache key.
-	bk := g.state.Area * 2
-	if g.vi {
-		bk++
-	}
+	bk := g.terrainBackdropKey()
 	if g.bg == nil || g.bgArea != bk {
 		if g.bg != nil {
 			g.bg.Deallocate()
@@ -312,8 +327,10 @@ func (g *Game) render(s *ebiten.Image) {
 				plotCues(s, a, x, y, z)
 				continue
 			}
-			fill(s, x-7*z, y-5*z, 14*z, 11*z, wood)
-			if g.plants.Draw(s, a.Crop, a.Growth, a.Growth >= 1, x, y, z) {
+			if !g.plantedSoil(s, x, y, z) {
+				fill(s, x-7*z, y-5*z, 14*z, 11*z, wood)
+			}
+			if !g.highContrast && g.plants.Draw(s, a.Crop, a.Growth, a.Growth >= 1, x, y, z) {
 				plotCues(s, a, x, y, z)
 				continue
 			}
@@ -350,11 +367,15 @@ func (g *Game) render(s *ebiten.Image) {
 	// Drawable actor uses a foot anchor: collision and camera positions remain independent.
 	draw := func(dx, dy, w, h float64, c rgb) { fill(s, x+dx*z, y+dy*z, w*z, h*z, c) }
 	bob := 0.
-	if g.state.Walking && g.ticks/7%2 == 1 {
+	if !g.reduced && g.state.Walking && g.ticks/7%2 == 1 {
 		bob = 1
 	}
 	draw(-7, -1, 14, 3, moss)
-	g.playerArtDrawn = g.sprites.DrawPlayer(s, x, y, z, g.state.Facing, g.state.Walking, float64(g.ticks)/60)
+	at := float64(g.ticks) / 60
+	if g.reduced {
+		at = 0
+	}
+	g.playerArtDrawn = !g.highContrast && g.sprites.DrawPlayer(s, x, y, z, g.state.Facing, g.state.Walking && !g.reduced, at)
 	if !g.playerArtDrawn {
 		draw(-5, -7+bob, 4, 7-bob, ink)
 		draw(1, -7, 4, 7-bob, ink)
@@ -374,9 +395,19 @@ func (g *Game) render(s *ebiten.Image) {
 	if g.state.Clock >= 480 {
 		fill(s, 0, 0, float64(g.w), float64(g.h), rgb{30, 40, 65, 77})
 	}
+	g.contrastCues(s)
 	g.hud(s)
+	g.diagnosticsDraw(s)
 	switch g.menu {
 	case playing:
+	case paused:
+		g.pauseDraw(s)
+	case preferences:
+		g.prefsDraw(s)
+	case healthPanel:
+		g.healthDraw(s)
+	case rehomePanel:
+		g.rehomeDraw(s)
 	case planning:
 		g.planDraw(s)
 	case bagPanel:

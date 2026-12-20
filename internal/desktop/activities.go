@@ -55,6 +55,7 @@ const (
 	actNext
 	actConfirm
 	actPrep
+	actRehome
 )
 
 func (g *Game) actRect(hit int) box {
@@ -74,6 +75,8 @@ func (g *Game) actRect(hit int) box {
 		return box{x + 183, y + 61, 136, 32}
 	case actSource:
 		return box{x + 22, y + 327, 143, 29}
+	case actRehome:
+		return box{x + 337, y + 321, 327, 35}
 	case actPrep:
 		return box{x + 169, y + 327, 150, 29}
 	case actDo:
@@ -107,6 +110,9 @@ func (g *Game) actNormalize(n int) {
 }
 func (g *Game) actHit(i input, rows []int) int {
 	keys := []int{actBack, actDo}
+	if g.menu == care {
+		keys = append(keys, actRehome)
+	}
 	if g.menu == chest {
 		keys = append(keys, actDirection, actAmount, actFilter, actSource, actPrep)
 		if len(rows) > actVisible {
@@ -150,6 +156,14 @@ func (g *Game) actPaint(rows []int) {
 func (g *Game) actReset() { g.activityClear(); g.activities.result = ""; g.pressedButton = 0 }
 func (g *Game) activityInput(i input) error {
 	v := &g.activities
+	if g.menu == care && i.openRehome {
+		if !i.collect && !i.ok && !i.interact && !i.confirm && !i.click && !i.mouseHold && !i.up && !i.down && i.roll == 0 {
+			sp := g.activities.species
+			g.actReset()
+			g.openRehome(sp)
+		}
+		return nil
+	}
 	if i.back || i.pause || (g.menu == chest && i.openChest) || (g.menu == care && i.openCare) {
 		g.activityClear()
 		g.enter(playing)
@@ -189,6 +203,12 @@ func (g *Game) activityInput(i input) error {
 			g.actReset()
 			g.planOpenPrepFromChest()
 		}
+		return nil
+	}
+	if g.menu == care && hit == actRehome {
+		sp := g.activities.species
+		g.actReset()
+		g.openRehome(sp)
 		return nil
 	}
 	if hit == actBack {
@@ -422,6 +442,11 @@ func (g *Game) drawActivity(s *ebiten.Image) {
 			g.fitLabel(s, x+337, y+147, 327, fmt.Sprintf(g.tr("Room · %s: %d    Fertilizer: %d", "Chỗ · %s: %d    Phân bón: %d"), g.item(q.Product), q.ProductRoom, q.FertilizerRoom), 14, wood)
 		}
 		g.fitLabel(s, x+337, y+191, 327, g.actStatus(q.Status), 15, deep)
+		lbl := g.tr("H: rehome animals", "H: chuyển vật nuôi")
+		if g.activePad {
+			lbl = g.tr("RT+Y: rehome animals", "RT+Y: chuyển vật nuôi")
+		}
+		btn(actRehome, lbl, false)
 		if q.Status == activities.Ready {
 			btn(actDo, fmt.Sprintf(g.tr("Pick up %d • leave %d ready", "Thu %d • để lại %d"), q.Fit, q.Left), true)
 		}

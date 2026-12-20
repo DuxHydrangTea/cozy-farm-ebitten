@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"cozyfarm.local/golang/internal/desktop"
-	"cozyfarm.local/golang/internal/farm"
 	"cozyfarm.local/golang/internal/save"
 )
 
@@ -32,11 +31,13 @@ func run(args []string, out, errOut io.Writer) error {
 	f.SetOutput(errOut)
 	demo := f.Bool("demo", false, "start a disposable farm; saving is disabled (default)")
 	play := f.Bool("play", false, "play/resume using only the separate Go profile")
+	recovery := f.Bool("recovery", false, "open a guarded review of the separate Go profile/backup; no automatic restore or gameplay")
 	lang := f.String("lang", "en", "display language: en or vi")
 	smoke := f.Bool("smoke", false, "render a short deterministic native Demo and exit")
 	localArt := f.Bool("check-local-art", false, "verify all local actor sheets in one unsaved offscreen native frame; writes no image")
+	localTerrain := f.Bool("check-local-terrain", false, "load four seasonal local grass tiles, a path, soils and the fence, then verify map layer drawing without a capture or save")
 	assets := f.String("assets", "", "optional local art root; interactive launch defaults to assets next to the Go executable")
-	scene := f.String("smoke-scene", "", "native synthetic scene: farm, seeds, market, mira, chest, pen, quest, crops, herd, pair, courier, inventory, bag, calendar, draft, prep or pickup")
+	scene := f.String("smoke-scene", "", "native synthetic scene: farm, seeds, market, mira, chest, pen, quest, crops, herd, pair, courier, inventory, bag, calendar, draft, prep, pickup, prefs, contrast, health, health-review, rehome or terrain")
 	width := f.Int("width", 0, "smoke-only window width, 840..1920; pass with --height")
 	height := f.Int("height", 0, "smoke-only window height, 480..1080; pass with --width")
 	capture := f.String("capture", "", "optional new PNG under the system temp directory (requires --smoke)")
@@ -59,7 +60,7 @@ func run(args []string, out, errOut io.Writer) error {
 		return errors.New("unexpected positional argument; use --help")
 	}
 	modes := 0
-	for _, active := range []bool{*demo, *play, *smoke, *localArt, *check != "", *importFile != "", *self, *version} {
+	for _, active := range []bool{*demo, *play, *recovery, *smoke, *localArt, *localTerrain, *check != "", *importFile != "", *self, *version} {
 		if active {
 			modes++
 		}
@@ -70,8 +71,8 @@ func run(args []string, out, errOut io.Writer) error {
 	if *lang != "en" && *lang != "vi" {
 		return errors.New("--lang must be en or vi")
 	}
-	if *root != "" && !*play && *importFile == "" {
-		return errors.New("--data-root is only valid with --play or --import-save")
+	if *root != "" && !*play && !*recovery && *importFile == "" {
+		return errors.New("--data-root is only valid with --play, --recovery or --import-save")
 	}
 	if *scene != "" || *width != 0 || *height != 0 {
 		if !*smoke {
@@ -96,6 +97,20 @@ func run(args []string, out, errOut io.Writer) error {
 	}
 	if *assets != "" && (*version || *self || *check != "" || *importFile != "") {
 		return errors.New("--assets is valid only for a graphical run")
+	}
+	if *localTerrain {
+		if *assets != "" {
+			return errors.New("--check-local-terrain checks only assets next to this Go executable")
+		}
+		dir, e := artDirectory("", false)
+		if e != nil {
+			return e
+		}
+		e = desktop.Run(desktop.Options{Demo: true, Smoke: true, SmokeScene: "terrain", RequireLocalTerrain: true, Assets: dir, Vietnamese: *lang == "vi"})
+		if e == nil {
+			fmt.Fprintln(out, "PASS: local seasonal grass (4), path (1), soils (2) and fence atlas (1) present; real grass, path, soil and rail layers drawn on the native map; no image or save written.")
+		}
+		return e
 	}
 	if *localArt {
 		if *assets != "" {
@@ -149,47 +164,21 @@ func run(args []string, out, errOut io.Writer) error {
 	if err != nil {
 		return err
 	}
-	opts := desktop.Options{Assets: artRoot, Demo: !*play, Smoke: *smoke, Vietnamese: *lang == "vi", CapturePath: *capture, SmokeScene: *scene, Width: *width, Height: *height}
-	if *play {
-		store, err := save.OpenStore(*root)
-		if err != nil {
-			return err
+	opts := desktop.Options{Assets: artRoot, Demo: !*play && !*recovery, Smoke: *smoke, Vietnamese: *lang == "vi", CapturePath: *capture, SmokeScene: *scene, Width: *width, Height: *height}
+	if *play || *recovery {
+		store, e := save.OpenStore(*root)
+		if e != nil {
+			return e
 		}
-		var baseline *save.Snapshot
-		var observed save.Revision
-		load := func() (farm.State, error) {
-			v, rev, err := store.Observe()
-			if err != nil {
-				// At initial launch, only an explicitly observed missing profile may
-				// be created. A failed reload never discards an existing baseline.
-				if baseline == nil && errors.Is(err, os.ErrNotExist) {
-					observed = rev
-				}
-				return farm.State{}, err
+		requestedLang := false
+		f.Visit(func(chosen *flag.Flag) {
+			if chosen.Name == "lang" {
+				requestedLang = true
 			}
-			s, err := v.Farm()
-			if err == nil {
-				baseline = &v
-				observed = rev
-			}
-			return s, err
+		})
+		if e = configureProfile(&opts, store, *recovery, requestedLang); e != nil {
+			return e
 		}
-		if s, err := load(); err == nil {
-			opts.Initial = &s
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("existing Go profile not loaded; refusing to replace it: %w", err)
-		}
-		opts.Save = func(s farm.State) error {
-			v, err := save.FromFarm(s, baseline)
-			if err != nil {
-				return err
-			}
-			if err = store.SaveObserved(v, &observed); err == nil {
-				baseline = &v
-			}
-			return err
-		}
-		opts.Load = load
 	}
 	return desktop.Run(opts)
 }
@@ -255,7 +244,7 @@ func artDirectory(requested string, smoke bool) (string, error) {
 
 func knownSmokeScene(scene string) bool {
 	switch scene {
-	case "", "farm", "seeds", "market", "mira", "chest", "pen", "quest", "crops", "herd", "pair", "courier", "inventory", "bag", "calendar", "draft", "prep", "pickup":
+	case "", "farm", "seeds", "market", "mira", "chest", "pen", "quest", "crops", "herd", "pair", "courier", "inventory", "bag", "calendar", "draft", "prep", "pickup", "prefs", "contrast", "health", "health-review", "rehome", "terrain":
 		return true
 	}
 	return false

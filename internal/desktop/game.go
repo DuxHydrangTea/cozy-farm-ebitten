@@ -15,7 +15,9 @@ import (
 	"cozyfarm.local/golang/internal/bag"
 	"cozyfarm.local/golang/internal/cropart"
 	"cozyfarm.local/golang/internal/farm"
+	"cozyfarm.local/golang/internal/save"
 	"cozyfarm.local/golang/internal/structureart"
+	"cozyfarm.local/golang/internal/terrainart"
 	"cozyfarm.local/golang/internal/world"
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
@@ -24,15 +26,21 @@ import (
 )
 
 type Options struct {
-	Demo, Vietnamese, Smoke bool
-	Initial                 *farm.State
-	Save                    func(farm.State) error
-	Load                    func() (farm.State, error)
-	CapturePath             string
-	RequireLocalArt         bool
-	Assets                  string
-	SmokeScene              string
-	Width, Height           int
+	InitialPrefs                *save.Preferences
+	SavePrefs                   func(save.Preferences) error
+	PrefsProtected, StartHealth bool
+	InspectHealth               func() (save.BackupReview, error)
+	RestoreBackup               func(save.BackupReview) (farm.State, string, error)
+	Demo, Vietnamese, Smoke     bool
+	Initial                     *farm.State
+	Save                        func(farm.State) error
+	Load                        func() (farm.State, error)
+	CapturePath                 string
+	RequireLocalTerrain         bool
+	RequireLocalArt             bool
+	Assets                      string
+	SmokeScene                  string
+	Width, Height               int
 }
 type panel byte
 
@@ -50,43 +58,55 @@ const (
 	courier
 	planning
 	bagPanel
+	preferences
+	healthPanel
+	rehomePanel
 )
 
 type Game struct {
-	opt                                          Options
-	questsView                                   questView
-	planning                                     plannerView
-	bag                                          bagView
-	commerce                                     commerceView
-	livestock                                    *animalart.Art
-	plants                                       *cropart.Art
-	buildings                                    *structureart.Art
-	activities                                   activityView
-	sprites                                      *actors.Sprites
-	playerArtDrawn                               bool
-	market                                       shopView
-	neighborIndex                                int
-	lastNPC                                      [2]world.Vec
-	lastNPCValid                                 bool
-	pressedButton                                int
-	state                                        farm.State
-	camera                                       world.Camera
-	surfaceW, surfaceH                           int
-	w, h, ticks                                  int
-	menu                                         panel
-	safeChoice                                   bool
-	notice                                       string
-	ttl                                          int
-	overview, activePad, vi                      bool
-	padIDs                                       []ebiten.GamepadID
-	requireNeutral                               bool
-	font                                         *text.GoTextFaceSource
-	stage, bg                                    *ebiten.Image
-	bgArea                                       int
-	smokeReady                                   bool
-	smokeW, smokeH, smokeSurfaceW, smokeSurfaceH int
-	captureDone                                  bool
-	err                                          error
+	terrainRoles                                      terrainart.Report
+	terrain                                           *terrainart.Art
+	plantTile                                         *ebiten.Image
+	plantTileChecked                                  bool
+	prefsUI                                           prefsView
+	pauseUI                                           pauseView
+	health                                            healthView
+	rehome                                            rehomeView
+	reduced, highContrast, diagnostics, helpFromPause bool
+	opt                                               Options
+	questsView                                        questView
+	planning                                          plannerView
+	bag                                               bagView
+	commerce                                          commerceView
+	livestock                                         *animalart.Art
+	plants                                            *cropart.Art
+	buildings                                         *structureart.Art
+	activities                                        activityView
+	sprites                                           *actors.Sprites
+	playerArtDrawn                                    bool
+	market                                            shopView
+	neighborIndex                                     int
+	lastNPC                                           [2]world.Vec
+	lastNPCValid                                      bool
+	pressedButton                                     int
+	state                                             farm.State
+	camera                                            world.Camera
+	surfaceW, surfaceH                                int
+	w, h, ticks                                       int
+	menu                                              panel
+	safeChoice                                        bool
+	notice                                            string
+	ttl                                               int
+	overview, activePad, vi                           bool
+	padIDs                                            []ebiten.GamepadID
+	requireNeutral                                    bool
+	font                                              *text.GoTextFaceSource
+	stage, bg                                         *ebiten.Image
+	bgArea                                            int
+	smokeReady                                        bool
+	smokeW, smokeH, smokeSurfaceW, smokeSurfaceH      int
+	captureDone                                       bool
+	err                                               error
 }
 
 func Run(o Options) error {
@@ -97,7 +117,15 @@ func Run(o Options) error {
 	if o.Smoke {
 		o.Demo = true
 	}
+	if o.StartHealth {
+		o.Save = nil
+		o.Load = nil
+	}
 	if o.Demo {
+		o.InitialPrefs = nil
+		o.SavePrefs = nil
+		o.InspectHealth = nil
+		o.RestoreBackup = nil
 		o.Save = nil
 		o.Load = nil
 	}
@@ -113,6 +141,19 @@ func Run(o Options) error {
 		return e
 	}
 	g := &Game{opt: o, state: s, w: 960, h: 600, vi: o.Vietnamese, font: face, bgArea: -1, requireNeutral: true}
+	g.initializePrefs()
+	if o.StartHealth {
+		g.healthOpen()
+	}
+	if o.RequireLocalTerrain {
+		if !o.Smoke || o.CapturePath != "" || o.Assets == "" || o.SmokeScene != "terrain" {
+			return fmt.Errorf("local terrain check requires the no-capture terrain smoke scene")
+		}
+		r := terrainart.Inspect(o.Assets)
+		if r.Grass != 4 || r.Paths != 1 || r.Soils != 2 || r.Fences != 1 {
+			return fmt.Errorf("expected terrain collections 4/1/2/1, got %d/%d/%d/%d", r.Grass, r.Paths, r.Soils, r.Fences)
+		}
+	}
 	if o.RequireLocalArt && (!o.Smoke || o.CapturePath != "" || o.Assets == "") {
 		return fmt.Errorf("local art check needs private art, smoke and no capture")
 	}
@@ -129,6 +170,13 @@ func Run(o Options) error {
 	defer g.livestock.Close()
 	g.buildings, _ = structureart.Load(o.Assets)
 	defer g.buildings.Close()
+	g.terrain = terrainart.Load(o.Assets)
+	defer g.terrain.Close()
+	defer func() {
+		if g.plantTile != nil {
+			g.plantTile.Deallocate()
+		}
+	}()
 	g.camera = g.fit(true, g.state.Player.X, g.state.Player.Y)
 	ebiten.SetWindowTitle("Cozy Farm Golang")
 	ww, wh := 960, 600
@@ -164,6 +212,9 @@ func (g *Game) Layout(w, h int) (int, int) {
 		g.commerceClear()
 		g.planClear()
 		g.bagClear()
+		g.healthClear()
+		g.rehomeClear()
+		g.pauseClear()
 	}
 	g.surfaceW, g.surfaceH = w, h
 	g.w, g.h = lw, 600
@@ -226,6 +277,7 @@ func (g *Game) action(kind string, index int, point bool, bulk bool) {
 }
 
 type input struct {
+	openPrefs, openHealth, openRehome, toggleMotion, toggleDiagnostics           bool
 	openCalendar, openPrep, openBag, find, erase, planPrev, planNext             bool
 	clearFind, bagHome, bagEnd, bagPagePrev, bagPageNext, bagLeft, bagRight      bool
 	query                                                                        []rune
@@ -299,7 +351,12 @@ func (g *Game) poll() input {
 	} else if wheel < 0 {
 		i.roll = 1
 	}
-	i.z = just(ebiten.KeyZ) || just(ebiten.KeyF4)
+	i.z = just(ebiten.KeyZ)
+	i.openPrefs = just(ebiten.KeyF4)
+	i.openHealth = just(ebiten.KeyF12)
+	i.openRehome = just(ebiten.KeyH)
+	i.toggleMotion = just(ebiten.KeyF7)
+	i.toggleDiagnostics = just(ebiten.KeyF3) && !held(ebiten.KeyControl)
 	i.lang = just(ebiten.KeyF2)
 	i.guide = just(ebiten.KeyF1)
 	i.save = just(ebiten.KeyF5)
@@ -335,6 +392,7 @@ func (g *Game) poll() input {
 		i.down = i.down || p(ebiten.StandardGamepadButtonLeftBottom)
 		i.batchEdge = i.batchEdge || p(ebiten.StandardGamepadButtonRightTop)
 		i.openChest = i.openChest || (h(ebiten.StandardGamepadButtonFrontTopLeft) && b)
+		i.openRehome = i.openRehome || (h(ebiten.StandardGamepadButtonFrontBottomRight) && p(ebiten.StandardGamepadButtonRightTop))
 		i.openCare = i.openCare || (h(ebiten.StandardGamepadButtonFrontTopRight) && p(ebiten.StandardGamepadButtonRightTop))
 		i.openBag = i.openBag || (!h(ebiten.StandardGamepadButtonFrontTopRight) && p(ebiten.StandardGamepadButtonRightTop))
 		i.openCalendar = i.openCalendar || p(ebiten.StandardGamepadButtonCenterLeft)
@@ -393,6 +451,9 @@ func (g *Game) Update() error {
 		g.commerceClear()
 		g.planClear()
 		g.bagClear()
+		g.healthClear()
+		g.rehomeClear()
+		g.pauseClear()
 		return nil
 	}
 	i := g.poll()
@@ -416,6 +477,9 @@ func (g *Game) step(i input) error {
 		g.commerceClear()
 		g.planClear()
 		g.bagClear()
+		g.healthClear()
+		g.rehomeClear()
+		g.pauseClear()
 		return nil
 	}
 	// An unsupported save/load chord inside a modal never confirms another action.
@@ -427,7 +491,40 @@ func (g *Game) step(i input) error {
 		g.commerceClear()
 		g.planClear()
 		g.bagClear()
+		g.healthClear()
+		g.rehomeClear()
+		g.pauseClear()
 		return nil
+	}
+	if g.menu == healthPanel {
+		return g.healthInput(i)
+	}
+	if g.menu == rehomePanel {
+		return g.rehomeInput(i)
+	}
+	if g.menu == preferences {
+		return g.prefsInput(i)
+	}
+	if g.menu == playing || g.menu == paused {
+		if i.openPrefs {
+			g.openPrefs()
+			return nil
+		}
+		if i.openHealth {
+			g.healthOpen()
+			return nil
+		}
+		if i.toggleMotion {
+			g.reduced = !g.reduced
+			return nil
+		}
+		if i.toggleDiagnostics {
+			g.diagnostics = !g.diagnostics
+			return nil
+		}
+	}
+	if g.menu == paused {
+		return g.pauseInput(i)
 	}
 	if g.menu == planning {
 		return g.planInput(i)
@@ -449,6 +546,11 @@ func (g *Game) step(i input) error {
 	}
 	if g.menu != playing {
 		if i.back || i.pause {
+			if g.menu == help && g.helpFromPause {
+				g.helpFromPause = false
+				g.enter(paused)
+				return nil
+			}
 			g.menu = playing
 			return nil
 		}
@@ -473,6 +575,11 @@ func (g *Game) step(i input) error {
 		if i.ok || (g.menu == help && i.guide) {
 			p := g.menu
 			g.menu = playing
+			if p == help && g.helpFromPause {
+				g.helpFromPause = false
+				g.enter(paused)
+				return nil
+			}
 			if g.safeChoice || p == help {
 				return nil
 			}
@@ -494,10 +601,7 @@ func (g *Game) step(i input) error {
 					if e != nil {
 						g.note(fmt.Sprintf("%s: %v", g.tr("Load failed", "Tải thất bại"), e))
 					} else {
-						g.state = s
-						g.planning = plannerView{}
-						g.bag = bagView{}
-						g.camera = g.fit(true, s.Player.X, s.Player.Y)
+						g.replaceProgress(s)
 						g.note(g.tr("Go profile loaded.", "Đã tải hồ sơ Go."))
 					}
 				}
@@ -506,7 +610,7 @@ func (g *Game) step(i input) error {
 		return nil
 	}
 	if i.back || i.pause {
-		g.enter(paused)
+		g.openPause()
 		return nil
 	}
 	if i.guide {
@@ -651,6 +755,13 @@ func (g *Game) Draw(screen *ebiten.Image) {
 	if g.opt.Smoke {
 		screen.DrawImage(dst, nil)
 		if g.ticks >= 2 && !g.captureDone && g.err == nil {
+			if g.opt.RequireLocalTerrain {
+				r := g.terrainRoles
+				if r.Grass == 0 || r.Paths == 0 || r.Soils == 0 || r.Fences == 0 {
+					g.err = fmt.Errorf("no successful terrain draw: grass=%d paths=%d soil=%d fence=%d", r.Grass, r.Paths, r.Soils, r.Fences)
+					return
+				}
+			}
 			if g.opt.RequireLocalArt && !g.playerArtDrawn {
 				g.err = fmt.Errorf("local player sprite did not draw")
 				return

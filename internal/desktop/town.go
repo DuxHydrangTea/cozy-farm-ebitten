@@ -92,10 +92,23 @@ func (g *Game) setupSmoke(scene string) error {
 			g.state.Inv[farm.Wheat] = 4
 		}
 		g.state.Player = world.Stalls[n]
+	case "prefs", "contrast":
+		return g.setupPrefsSmoke(scene == "contrast")
+	case "health", "health-review":
+		return g.setupHealthSmoke(scene)
+	case "rehome":
+		return g.setupRehomeSmoke()
 	case "calendar", "draft", "prep", "pickup":
 		return g.setupPlanningSmoke(scene)
 	case "bag", "inventory":
 		return g.setupBagSmoke(scene)
+	case "terrain":
+		g.state.Clock = 140
+		g.state.Level = 2
+		g.state.Player = g.state.PlotPos(1)
+		g.state.Player.Y += 13
+		g.state.Plots[1] = farm.Plot{Crop: farm.CropWheat, Growth: .4, Fertilized: true}
+		return nil
 	case "herd":
 		g.state.Clock = 140
 		g.state.Level = 4
@@ -473,7 +486,11 @@ func (g *Game) drawNPCs(s *ebiten.Image) {
 			continue
 		}
 		fill(s, p.X-6*z, p.Y-z, 12*z, 3*z, moss)
-		if !g.sprites.DrawNPC(s, n+2, p.X, p.Y, z, "south", false, actors.MerchantColumn(g.state.Clock, n)) {
+		col := actors.MerchantColumn(g.state.Clock, n)
+		if g.reduced {
+			col = 0
+		}
+		if g.highContrast || !g.sprites.DrawNPC(s, n+2, p.X, p.Y, z, "south", false, col) {
 			fill(s, p.X-4*z, p.Y-8*z, 8*z, 8*z, ink)
 			fill(s, p.X-5*z, p.Y-14*z, 10*z, 8*z, []rgb{leaf, clay, water, deep, gold}[n])
 			fill(s, p.X-4*z, p.Y-20*z, 8*z, 7*z, track)
@@ -487,6 +504,10 @@ func (g *Game) drawNPCs(s *ebiten.Image) {
 		p := g.camera.Screen(wp)
 		z := g.camera.Zoom
 		pose := town.PoseAt(g.state.Day, g.state.Clock, n, g.state.Player, g.menu == neighbor && g.neighborIndex == n, g.menu != playing)
+		if g.reduced {
+			pose.Column = 0
+			pose.Moving = false
+		}
 		x, y := p.X, p.Y
 		if x < -36 || x > float64(g.w)+36 || y < 0 || y > float64(g.h)+45 {
 			continue
@@ -501,7 +522,7 @@ func (g *Game) drawNPCs(s *ebiten.Image) {
 			shift = 1
 		}
 		R(-6, -1, 12, 3, moss)
-		if !g.sprites.DrawNPC(s, n, x, y, z, pose.Facing, pose.Moving, pose.Column) {
+		if g.highContrast || !g.sprites.DrawNPC(s, n, x, y, z, pose.Facing, pose.Moving, pose.Column) {
 			R(-4, -6+shift, 3, 6, ink)
 			R(1, -6, 3, 6, wood)
 			R(-5, -14+shift, 10, 8, coat)
