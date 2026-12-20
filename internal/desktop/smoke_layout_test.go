@@ -16,6 +16,12 @@ func TestPickupSmokeArmsOnlyOnFinalViewport(t *testing.T) {
 		if e := g.prepareSmokeFrame(); e != nil {
 			t.Fatal(e)
 		}
+		// Like native Draw: a staged smoke scene is reviewed at its first real paint.
+		beforePaint := g.state
+		g.planPaint()
+		if g.state != beforePaint {
+			t.Fatal("painting an offer must not move stock or mutate farm")
+		}
 		if g.planning.review.Quote().Status != planner.PickupReady || g.planning.review.Quote().Total != 5 {
 			t.Fatal("missing visible review after layout", g.planning.review.Quote())
 		}
