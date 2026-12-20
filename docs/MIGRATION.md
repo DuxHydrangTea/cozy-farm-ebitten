@@ -1,0 +1,18 @@
+# Migration status and reference baseline
+
+This project ports behavior, not a mechanical translation of every Odin file. No Odin program, DLL or embedded old executable is required to run the Go game.
+
+**Reference for this migration:** Windows working checkout under sibling `cozy-farm`; local Git HEAD `3e9e73ad045684020a298297af2013cc4f096902`. GitHub `origin/main` verified as `d496b901e412a529a286a10bf687425c401c4342` (round 25). The active local source also includes owner changes not represented in that commit; the migration follows the working terrain, current camera/field grid and V7 moved-plot save schema where applicable. The check used read-only source and generated data, not the real save, backup, or proprietary art. There were 207 dirty/untracked status entries at the start; the original checkout was not edited.
+
+| System | First playable slice | Still not a full port |
+| --- | --- | --- |
+| Farm / clock | Day 1, six wheat seeds; daylight, weather, growth, fertilizer, harvesting, slot limits, pen timing, sleep and terminal day. | Full Almanac, advanced management and planner panels. |
+| World | Farm/Town geometry, active and moved plot cells, gates, collision, camera, overview. | Original sprite packs, full authored scenery and all idle animation. |
+| Desktop | Native Ebitengine Windows window, procedural render, HUD, keyboard, mouse, controller mapping, help/pause/sleep; bilingual shell. | Exact pixel parity and full localization of every domain message. |
+| Persistence | V1–V7 Odin read/import; Go-only store, explicit saves, create-only import, previous Go save backup. Retains unported quest records and market supply during load/save. | No writes to Odin saves. No automatic search for old progress or settings. |
+| Town / economy | Farm → town and back; subsequent milestones add interactive counters. | Apply only those counter, story and economy paths actually exposed by the UI. |
+| Other screens | No promise of one-to-one equivalence. | Practice, preferences/rebinding, festival, Photo Studio, detailed NPC orders, route planning and late-game features need port and individual acceptance proofs. |
+
+**Evidence.** `qa/testdata/day_one_odin.tsv` is output from an actual compiled Odin reference, with source repro in `qa/odinoracle`. Go acceptance compares the same checkpoints. Unit tests for timing, resource changes, targeting, and save codecs do not establish pixel equality, device/DPI certification, or a complete-game port. The runnable build remains side-by-side; do not switch or replace the original unless the owner requests it.
+
+**Structure:** `cmd/cozyfarm` launch and safe flags; `internal/farm` pure deterministic progression; `internal/world` geometry; `internal/save` compatibility + segregated storage; `internal/desktop` Ebitengine adapter, input and rendering; `qa` cross-engine acceptance fixtures. New features should add source-matched tests, observable UI/CLI paths, and a native smoke before being marked ported.

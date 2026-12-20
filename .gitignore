@@ -1,0 +1,8 @@
+bin/
+dist/
+*.exe
+*.pdb
+.qa/
+.local/
+cozy-save*.json*
+Go-cache/

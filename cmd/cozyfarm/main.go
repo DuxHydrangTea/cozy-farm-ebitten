@@ -1,0 +1,186 @@
+// Command cozyfarm starts the parallel Go port. It never discovers Odin saves.
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"cozyfarm.local/golang/internal/desktop"
+	"cozyfarm.local/golang/internal/farm"
+	"cozyfarm.local/golang/internal/save"
+)
+
+const title = "Cozy Farm Golang"
+
+func main() {
+	if err := run(os.Args[1:], os.Stdout, os.Stderr); err != nil {
+		log.New(os.Stderr, "Cozy Farm Golang: ", 0).Println(err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string, out, errOut io.Writer) error {
+	f := flag.NewFlagSet("cozy_farm", flag.ContinueOnError)
+	f.SetOutput(errOut)
+	demo := f.Bool("demo", false, "start a disposable farm; saving is disabled (default)")
+	play := f.Bool("play", false, "play/resume using only the separate Go profile")
+	lang := f.String("lang", "en", "display language: en or vi")
+	smoke := f.Bool("smoke", false, "render a short deterministic native Demo and exit")
+	capture := f.String("capture", "", "optional new PNG under the system temp directory (requires --smoke)")
+	check := f.String("check-save", "", "parse only the named Odin save; report summary without writing")
+	importFile := f.String("import-save", "", "import an explicitly chosen Odin save into a NEW Go profile; never overwrites")
+	root := f.String("data-root", "", "absolute existing parent of the private Go profile (default: user config)")
+	self := f.Bool("self-test", false, "test one farm day and a save/reload in a new temporary profile")
+	version := f.Bool("version", false, "print the build identity and exit")
+	f.Usage = func() {
+		fmt.Fprintf(errOut, "%s\nDouble-click starts Demo. Pass --play to keep progress in the Go profile.\n", title)
+		f.PrintDefaults()
+	}
+	if err := f.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if f.NArg() != 0 {
+		return errors.New("unexpected positional argument; use --help")
+	}
+	modes := 0
+	for _, active := range []bool{*demo, *play, *smoke, *check != "", *importFile != "", *self, *version} {
+		if active {
+			modes++
+		}
+	}
+	if modes > 1 {
+		return errors.New("choose only one launch mode")
+	}
+	if *lang != "en" && *lang != "vi" {
+		return errors.New("--lang must be en or vi")
+	}
+	if *root != "" && !*play && *importFile == "" {
+		return errors.New("--data-root is only valid with --play or --import-save")
+	}
+	if *capture != "" {
+		if !*smoke {
+			return errors.New("--capture requires --smoke")
+		}
+		clean, err := captureTarget(*capture)
+		if err != nil {
+			return err
+		}
+		*capture = clean
+	}
+	if *version {
+		fmt.Fprintln(out, title, "| Go / Ebitengine | Odin gameplay reference R25")
+		return nil
+	}
+	if *self {
+		return selfTest(out)
+	}
+	if *check != "" || *importFile != "" {
+		path := *check
+		if path == "" {
+			path = *importFile
+		}
+		snap, err := save.ImportOdin(path)
+		if err != nil {
+			return err
+		}
+		st, err := snap.Farm()
+		if err != nil {
+			return err
+		}
+		if *check != "" {
+			fmt.Fprintf(out, "Odin V%d accepted: day=%d level=%d coins=%d (read-only)\n", snap.SourceVersion, st.Day, st.Level, st.Coins)
+			return nil
+		}
+		store, err := save.OpenStore(*root)
+		if err != nil {
+			return err
+		}
+		if err = store.SaveNew(snap); err != nil {
+			return fmt.Errorf("import refused: %w", err)
+		}
+		fmt.Fprintf(out, "Imported day %d into the new Go profile: %s\nOriginal save was read only.\n", st.Day, store.Path())
+		return nil
+	}
+	opts := desktop.Options{Demo: !*play, Smoke: *smoke, Vietnamese: *lang == "vi", CapturePath: *capture}
+	if *play {
+		store, err := save.OpenStore(*root)
+		if err != nil {
+			return err
+		}
+		var baseline *save.Snapshot
+		load := func() (farm.State, error) {
+			v, err := store.Load()
+			if err != nil {
+				return farm.State{}, err
+			}
+			s, err := v.Farm()
+			if err == nil {
+				baseline = &v
+			}
+			return s, err
+		}
+		var loadedExisting bool
+		if s, err := load(); err == nil {
+			opts.Initial = &s
+			loadedExisting = true
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("existing Go profile not loaded; refusing to replace it: %w", err)
+		}
+		opts.Save = func(s farm.State) error {
+			v, err := save.FromFarm(s, baseline)
+			if err != nil {
+				return err
+			}
+			if loadedExisting {
+				err = store.Save(v)
+			} else {
+				err = store.SaveNew(v)
+			}
+			if err == nil {
+				baseline = &v
+				loadedExisting = true
+			}
+			return err
+		}
+		opts.Load = func() (farm.State, error) {
+			s, e := load()
+			if e == nil {
+				loadedExisting = true
+			}
+			return s, e
+		}
+	}
+	return desktop.Run(opts)
+}
+
+func captureTarget(path string) (string, error) {
+	if !filepath.IsAbs(path) || !strings.EqualFold(filepath.Ext(path), ".png") {
+		return "", errors.New("capture must be an absolute .png filename below the system temp directory")
+	}
+	dir, err := filepath.EvalSymlinks(filepath.Dir(path))
+	if err != nil {
+		return "", err
+	}
+	temp, err := filepath.EvalSymlinks(os.TempDir())
+	if err != nil {
+		return "", err
+	}
+	rel, err := filepath.Rel(temp, dir)
+	if err != nil || filepath.IsAbs(rel) || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || rel == "." {
+		return "", errors.New("capture requires an existing subdirectory of TEMP")
+	}
+	dst := filepath.Join(dir, filepath.Base(path))
+	if _, err = os.Lstat(dst); !errors.Is(err, os.ErrNotExist) {
+		return "", errors.New("capture destination already exists or is inaccessible")
+	}
+	return dst, nil
+}

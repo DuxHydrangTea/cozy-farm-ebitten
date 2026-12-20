@@ -1,0 +1,363 @@
+{
+  "version": 1,
+  "farm": {
+    "day": 3,
+    "level": 2,
+    "coins": 303,
+    "slot": 5,
+    "clock": 512.00000000,
+    "player": [
+      438.00000000,
+      493.00000000
+    ],
+    "area": 1,
+    "inv": {
+      "None": 0,
+      "Wheat_Seed": 5,
+      "Berry_Seed": 0,
+      "Melon_Seed": 0,
+      "Pumpkin_Seed": 0,
+      "Wheat": 0,
+      "Berry": 0,
+      "Melon": 0,
+      "Pumpkin": 0,
+      "Egg": 11,
+      "Milk": 0,
+      "Wool": 0,
+      "Duck_Egg": 0,
+      "Honey": 0,
+      "Fertilizer": 0,
+      "Bread": 0,
+      "Cheese": 0,
+      "Wool_Cake": 0
+    },
+    "plots": [
+      {
+        "crop": 1,
+        "growth": 0.53571427,
+        "fertilized": false
+      },
+      {
+        "crop": 0,
+        "growth": 0.00000000,
+        "fertilized": false
+      },
+      {
+        "crop": 0,
+        "growth": 0.00000000,
+        "fertilized": false
+      },
+      {
+        "crop": 0,
+        "growth": 0.00000000,
+        "fertilized": false
+      },
+      {
+        "crop": 0,
+        "growth": 0.00000000,
+        "fertilized": false
+      },
+      {
+        "crop": 0,
+        "growth": 0.00000000,
+        "fertilized": false
+      },
+      {
+        "crop": 0,
+        "growth": 0.00000000,
+        "fertilized": false
+      },
+      {
+        "crop": 0,
+        "growth": 0.00000000,
+        "fertilized": false
+      },
+      {
+        "crop": 0,
+        "growth": 0.00000000,
+        "fertilized": false
+      },
+      {
+        "crop": 0,
+        "growth": 0.00000000,
+        "fertilized": false
+      },
+      {
+        "crop": 0,
+        "growth": 0.00000000,
+        "fertilized": false
+      },
+      {
+        "crop": 0,
+        "growth": 0.00000000,
+        "fertilized": false
+      },
+      {
+        "crop": 0,
+        "growth": 0.00000000,
+        "fertilized": false
+      },
+      {
+        "crop": 0,
+        "growth": 0.00000000,
+        "fertilized": false
+      },
+      {
+        "crop": 0,
+        "growth": 0.00000000,
+        "fertilized": false
+      },
+      {
+        "crop": 0,
+        "growth": 0.00000000,
+        "fertilized": false
+      },
+      {
+        "crop": 0,
+        "growth": 0.00000000,
+        "fertilized": false
+      },
+      {
+        "crop": 0,
+        "growth": 0.00000000,
+        "fertilized": false
+      },
+      {
+        "crop": 0,
+        "growth": 0.00000000,
+        "fertilized": false
+      },
+      {
+        "crop": 0,
+        "growth": 0.00000000,
+        "fertilized": false
+      },
+      {
+        "crop": 0,
+        "growth": 0.00000000,
+        "fertilized": false
+      },
+      {
+        "crop": 0,
+        "growth": 0.00000000,
+        "fertilized": false
+      },
+      {
+        "crop": 0,
+        "growth": 0.00000000,
+        "fertilized": false
+      },
+      {
+        "crop": 0,
+        "growth": 0.00000000,
+        "fertilized": false
+      },
+      {
+        "crop": 0,
+        "growth": 0.00000000,
+        "fertilized": false
+      },
+      {
+        "crop": 0,
+        "growth": 0.00000000,
+        "fertilized": false
+      },
+      {
+        "crop": 0,
+        "growth": 0.00000000,
+        "fertilized": false
+      },
+      {
+        "crop": 0,
+        "growth": 0.00000000,
+        "fertilized": false
+      },
+      {
+        "crop": 0,
+        "growth": 0.00000000,
+        "fertilized": false
+      },
+      {
+        "crop": 0,
+        "growth": 0.00000000,
+        "fertilized": false
+      },
+      {
+        "crop": 0,
+        "growth": 0.00000000,
+        "fertilized": false
+      },
+      {
+        "crop": 0,
+        "growth": 0.00000000,
+        "fertilized": false
+      },
+      {
+        "crop": 0,
+        "growth": 0.00000000,
+        "fertilized": false
+      },
+      {
+        "crop": 0,
+        "growth": 0.00000000,
+        "fertilized": false
+      },
+      {
+        "crop": 0,
+        "growth": 0.00000000,
+        "fertilized": false
+      },
+      {
+        "crop": 0,
+        "growth": 0.00000000,
+        "fertilized": false
+      }
+    ],
+    "animals": [
+      {
+        "kind": 1,
+        "feed": 0.00000000,
+        "progress": 0.00000000
+      },
+      {
+        "kind": 0,
+        "feed": 0.00000000,
+        "progress": 0.00000000
+      },
+      {
+        "kind": 0,
+        "feed": 0.00000000,
+        "progress": 0.00000000
+      },
+      {
+        "kind": 0,
+        "feed": 0.00000000,
+        "progress": 0.00000000
+      },
+      {
+        "kind": 0,
+        "feed": 0.00000000,
+        "progress": 0.00000000
+      },
+      {
+        "kind": 0,
+        "feed": 0.00000000,
+        "progress": 0.00000000
+      },
+      {
+        "kind": 0,
+        "feed": 0.00000000,
+        "progress": 0.00000000
+      },
+      {
+        "kind": 0,
+        "feed": 0.00000000,
+        "progress": 0.00000000
+      },
+      {
+        "kind": 0,
+        "feed": 0.00000000,
+        "progress": 0.00000000
+      },
+      {
+        "kind": 0,
+        "feed": 0.00000000,
+        "progress": 0.00000000
+      },
+      {
+        "kind": 0,
+        "feed": 0.00000000,
+        "progress": 0.00000000
+      },
+      {
+        "kind": 0,
+        "feed": 0.00000000,
+        "progress": 0.00000000
+      },
+      {
+        "kind": 0,
+        "feed": 0.00000000,
+        "progress": 0.00000000
+      },
+      {
+        "kind": 0,
+        "feed": 0.00000000,
+        "progress": 0.00000000
+      },
+      {
+        "kind": 0,
+        "feed": 0.00000000,
+        "progress": 0.00000000
+      },
+      {
+        "kind": 0,
+        "feed": 0.00000000,
+        "progress": 0.00000000
+      },
+      {
+        "kind": 0,
+        "feed": 0.00000000,
+        "progress": 0.00000000
+      },
+      {
+        "kind": 0,
+        "feed": 0.00000000,
+        "progress": 0.00000000
+      },
+      {
+        "kind": 0,
+        "feed": 0.00000000,
+        "progress": 0.00000000
+      },
+      {
+        "kind": 0,
+        "feed": 0.00000000,
+        "progress": 0.00000000
+      }
+    ],
+    "quests": {
+      "records": [
+        [
+          {
+            "status": 1,
+            "item": 5,
+            "qty": 2,
+            "reward": 30,
+            "offer_day": 1,
+            "deadline": 0,
+            "closed_day": 0
+          },
+          {
+            "status": 1,
+            "item": 6,
+            "qty": 3,
+            "reward": 81,
+            "offer_day": 1,
+            "deadline": 0,
+            "closed_day": 0
+          }
+        ],
+        [
+          {
+            "status": 1,
+            "item": 9,
+            "qty": 4,
+            "reward": 120,
+            "offer_day": 1,
+            "deadline": 0,
+            "closed_day": 0
+          },
+          {
+            "status": 1,
+            "item": 9,
+            "qty": 5,
+            "reward": 150,
+            "offer_day": 1,
+            "deadline": 0,
+            "closed_day": 0
+          }
+        ]
+      ]
+    }
+  }
+}

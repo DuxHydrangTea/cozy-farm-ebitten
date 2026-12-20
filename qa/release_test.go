@@ -1,0 +1,194 @@
+package qa_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"image"
+	"image/png"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+)
+
+func fileHash(t *testing.T, path string) string {
+	t.Helper()
+	b, e := os.ReadFile(path)
+	if e != nil {
+		t.Fatal(e)
+	}
+	h := sha256.Sum256(b)
+	return hex.EncodeToString(h[:])
+}
+
+func TestReleaseBinary(t *testing.T) {
+	raw := os.Getenv("COZY_GO_QA_EXE")
+	if raw == "" {
+		t.Skip("set COZY_GO_QA_EXE to the built Windows executable")
+	}
+	exe, e := filepath.Abs(raw)
+	if e != nil {
+		t.Fatal(e)
+	}
+	before := fileHash(t, exe)
+	scratch := t.TempDir()
+	if os.Getenv("COZY_GO_QA_KEEP") == "1" {
+		scratch, e = os.MkdirTemp("", "cozy-go-qa-kept-")
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	t.Logf("EXE sha256=%s; scratch=%s", before, scratch)
+	cwd := filepath.Join(scratch, "launch")
+	appdata := filepath.Join(scratch, "config")
+	root := filepath.Join(scratch, "go-profile")
+	for _, d := range []string{cwd, appdata, root} {
+		if err := os.Mkdir(d, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(success bool, must string, args ...string) string {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		c := exec.CommandContext(ctx, exe, args...)
+		c.Dir = cwd
+		c.Env = append(os.Environ(), "APPDATA="+appdata, "LOCALAPPDATA="+appdata, "HOME="+appdata)
+		b, e := c.CombinedOutput()
+		if ctx.Err() != nil {
+			t.Fatalf("%v timed out: %s", args, b)
+		}
+		if (e == nil) != success || !strings.Contains(string(b), must) {
+			t.Fatalf("%q success=%v err=%v / output missing %q: %s", args, success, e, must, b)
+		}
+		return string(b)
+	}
+	run(true, "Go / Ebitengine", "--version")
+	run(true, "", "--self-test")
+	run(false, "", "--play", "--demo")
+	run(false, "", "--lang", "xyz")
+	run(false, "", "--smoke", "--capture", filepath.Join(scratch, "no_parent", "no.png"))
+	names := []string{"synthetic-odin-v6.json", "synthetic-odin-v7.json"}
+	for _, name := range names {
+		input, e := filepath.Abs(filepath.Join("testdata", name))
+		if e != nil {
+			t.Fatal(e)
+		}
+		has := fileHash(t, input)
+		run(true, "day=2 level=0 coins=37", "--check-save", input)
+		if got := fileHash(t, input); got != has {
+			t.Fatal("read-only validation changed synthetic input")
+		}
+	}
+	bad := filepath.Join(scratch, "unsupported.json")
+	if e := os.WriteFile(bad, []byte(`{"version":999,"farm":{}}`), 0600); e != nil {
+		t.Fatal(e)
+	}
+	run(false, "", "--check-save", bad)
+	src, e := filepath.Abs(filepath.Join("testdata", names[1]))
+	if e != nil {
+		t.Fatal(e)
+	}
+	run(true, "", "--import-save", src, "--data-root", root)
+	files := map[string]string{}
+	e = filepath.Walk(root, func(p string, i os.FileInfo, e error) error {
+		if e != nil {
+			return e
+		}
+		if !i.IsDir() {
+			files[p] = fileHash(t, p)
+		}
+		return nil
+	})
+	if e != nil || len(files) == 0 {
+		t.Fatalf("missing profile file: %v", e)
+	}
+	run(false, "", "--import-save", src, "--data-root", root)
+	for p, sum := range files {
+		if fileHash(t, p) != sum {
+			t.Fatalf("re-import modified existing profile %s", p)
+		}
+	}
+	if got, e := os.ReadDir(cwd); e != nil || len(got) != 0 {
+		t.Fatalf("fixture writes to initial launch CWD: %v %v", got, e)
+	}
+	if got, e := os.ReadDir(appdata); e != nil || len(got) != 0 {
+		t.Fatalf("fixture wrote to default user config despite private --data-root: %v %v", got, e)
+	}
+	frames := map[string]image.Image{}
+	hashes := map[string]string{}
+	for _, lang := range []string{"en", "vi"} {
+		dest := filepath.Join(scratch, "game-"+lang+".png")
+		run(true, "", "--smoke", "--lang", lang, "--capture", dest)
+		data, e := os.ReadFile(dest)
+		if e != nil {
+			t.Fatal(e)
+		}
+		im, e := png.Decode(bytes.NewReader(data))
+		if e != nil {
+			t.Fatal(e)
+		}
+		sizes := im.Bounds().Size()
+		if sizes.X < 800 || sizes.Y < 450 {
+			t.Fatalf("implausible dimensions %v", sizes)
+		}
+		opaque := 0
+		colors := map[uint32]bool{}
+		for y := 12; y < sizes.Y; y += 13 {
+			for x := 12; x < sizes.X; x += 13 {
+				r, g, b, a := im.At(x, y).RGBA()
+				if a > 0 {
+					opaque++
+				}
+				colors[(r>>8)<<16|(g>>8)<<8|(b>>8)] = true
+			}
+		}
+		if opaque < 100 || len(colors) < 10 {
+			t.Fatalf("blank/sparse frame: %d colors, %d opaque samples", len(colors), opaque)
+		}
+		frames[lang] = im
+		hashes[lang] = fileHash(t, dest)
+		t.Logf("%s render %dx%d %d sampled colors", lang, sizes.X, sizes.Y, len(colors))
+		run(false, "already exists", "--smoke", "--lang", lang, "--capture", dest)
+		if fileHash(t, dest) != hashes[lang] {
+			t.Fatal("pre-existing capture truncated")
+		}
+	}
+	if frames["en"].Bounds() != frames["vi"].Bounds() || hashes["en"] == hashes["vi"] {
+		t.Fatal("expected distinct localized captures at same size")
+	}
+	// Compare actual pixels, not merely PNG metadata or incidental compression differences.
+	b := frames["en"].Bounds()
+	different := 0
+	for y := 0; y < b.Dy(); y++ {
+		for x := 0; x < b.Dx(); x++ {
+			a := frames["en"].At(x, y)
+			v := frames["vi"].At(x, y)
+			ar, ag, ab, aa := a.RGBA()
+			vr, vg, vb, va := v.RGBA()
+			if ar != vr || ag != vg || ab != vb || aa != va {
+				different++
+			}
+		}
+	}
+	if different < 100 {
+		t.Fatalf("only %d differing pixels between EN and VI", different)
+	}
+	t.Logf("EN/VI distinct pixels=%d", different)
+	if got, e := os.ReadDir(cwd); e != nil || len(got) != 0 {
+		ns := []string{}
+		for _, f := range got {
+			ns = append(ns, f.Name())
+		}
+		sort.Strings(ns)
+		t.Fatalf("unexpected working-directory output: %v %v", ns, e)
+	}
+	if end := fileHash(t, exe); before != end {
+		t.Fatal("executable changed during QA")
+	}
+}

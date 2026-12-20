@@ -1,0 +1,430 @@
+// Package desktop presents the Go farm simulation; it never locates Odin saves.
+package desktop
+
+import (
+	"bytes"
+	"fmt"
+	"image"
+	"image/png"
+	"math"
+	"os"
+	"path/filepath"
+
+	"cozyfarm.local/golang/internal/farm"
+	"cozyfarm.local/golang/internal/world"
+	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/inpututil"
+	"github.com/hajimehoshi/ebiten/v2/text/v2"
+	"golang.org/x/image/font/gofont/goregular"
+)
+
+type Options struct {
+	Demo, Vietnamese, Smoke bool
+	Initial                 *farm.State
+	Save                    func(farm.State) error
+	Load                    func() (farm.State, error)
+	CapturePath             string
+}
+type panel byte
+
+const (
+	playing panel = iota
+	paused
+	sleep
+	help
+	restore
+)
+
+type Game struct {
+	opt                     Options
+	state                   farm.State
+	camera                  world.Camera
+	w, h, ticks             int
+	menu                    panel
+	safeChoice              bool
+	notice                  string
+	ttl                     int
+	overview, activePad, vi bool
+	padIDs                  []ebiten.GamepadID
+	requireNeutral          bool
+	font                    *text.GoTextFaceSource
+	stage, bg               *ebiten.Image
+	bgArea                  int
+	captureDone             bool
+	err                     error
+}
+
+func Run(o Options) error {
+	s := farm.New()
+	if !o.Demo && !o.Smoke && o.Initial != nil {
+		s = *o.Initial
+	}
+	if o.Smoke {
+		o.Demo = true
+	}
+	if o.Demo {
+		o.Save = nil
+		o.Load = nil
+	}
+	fbytes := goregular.TTF
+	// Prefer the system UI font when available for complete Vietnamese coverage.
+	if dir := os.Getenv("WINDIR"); dir != "" {
+		if data, e := os.ReadFile(filepath.Join(dir, "Fonts", "segoeui.ttf")); e == nil {
+			fbytes = data
+		}
+	}
+	face, e := text.NewGoTextFaceSource(bytes.NewReader(fbytes))
+	if e != nil {
+		return e
+	}
+	g := &Game{opt: o, state: s, w: 960, h: 600, vi: o.Vietnamese, font: face, bgArea: -1, requireNeutral: true}
+	g.camera = g.fit(true, g.state.Player.X, g.state.Player.Y)
+	ebiten.SetWindowTitle("Cozy Farm Golang")
+	ebiten.SetWindowSize(960, 600)
+	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
+	ebiten.SetTPS(60)
+	ebiten.SetRunnableOnUnfocused(true)
+	if o.Smoke {
+		ebiten.SetWindowPosition(-18000, -18000)
+	}
+	return ebiten.RunGameWithOptions(g, &ebiten.RunGameOptions{InitUnfocused: o.Smoke, SkipTaskbar: o.Smoke})
+}
+func (g *Game) Layout(w, h int) (int, int) {
+	lw := 960
+	if w > 0 && h > 0 {
+		lw = int(math.Round(600 * float64(w) / float64(h)))
+		if lw < 840 {
+			lw = 840
+		}
+		if lw > 1440 {
+			lw = 1440
+		}
+	}
+	if lw != g.w {
+		g.requireNeutral = true
+	}
+	g.w, g.h = lw, 600
+	return lw, 600
+}
+func (g *Game) fit(cut bool, px, py float64) world.Camera {
+	curr := world.Vec{X: g.state.Player.X, Y: g.state.Player.Y}
+	return world.FitCamera(g.camera.Target, world.Vec{X: px, Y: py}, curr, 1.0/60, float64(g.w), float64(g.h), float64(g.w), float64(g.h), g.overview, cut)
+}
+func (g *Game) tr(en, vi string) string {
+	if g.vi {
+		return vi
+	}
+	return en
+}
+func (g *Game) note(msg string) {
+	if msg != "" {
+		g.notice = msg
+		g.ttl = 220
+	}
+}
+func just(k ebiten.Key) bool { return inpututil.IsKeyJustPressed(k) }
+func held(k ebiten.Key) bool { return ebiten.IsKeyPressed(k) }
+func (g *Game) save() {
+	if g.opt.Save == nil {
+		g.note(g.tr("Demo never writes progress.", "Demo không ghi tiến trình."))
+		return
+	}
+	if e := g.opt.Save(g.state); e != nil {
+		g.note(fmt.Sprintf("%s: %v", g.tr("Save failed", "Lưu thất bại"), e))
+		return
+	}
+	g.note(g.tr("Saved to your separate Go profile.", "Đã lưu vào hồ sơ Go riêng."))
+}
+func (g *Game) enter(p panel) { g.menu = p; g.safeChoice = true }
+func (g *Game) action(kind string, index int, point bool, bulk bool) {
+	switch kind {
+	case "bed":
+		if g.state.Clock >= 480 {
+			g.enter(sleep)
+		} else {
+			g.note(g.tr("Rest at the farmhouse after dusk.", "Hãy về nhà nghỉ sau hoàng hôn."))
+		}
+		return
+	case "plot":
+		if point {
+			p := g.state.PlotPos(index)
+			if math.Hypot(p.X-g.state.Player.X, p.Y-g.state.Player.Y) > 24 {
+				g.note(g.tr("Stand closer to that plot.", "Hãy đứng gần ô đất hơn."))
+				return
+			}
+		}
+		g.note(g.state.FieldWork(index, g.state.SelectedItem(), bulk))
+		return
+	}
+	g.note(g.state.Interact(bulk))
+}
+
+type input struct {
+	mx, my                                                                       int
+	click, mouseHold, ok, back, nav, confirm, interact, padHeld, bulk, run, slow bool
+	dx, dy                                                                       float64
+	slot, roll                                                                   int
+	z, lang, guide, pause, save, load                                            bool
+}
+
+func (g *Game) poll() input {
+	i := input{slot: -1}
+	i.mx, i.my = ebiten.CursorPosition()
+	i.click = inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft)
+	i.mouseHold = ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft)
+	i.ok = just(ebiten.KeyEnter) || just(ebiten.KeySpace)
+	i.confirm = held(ebiten.KeyEnter) || held(ebiten.KeySpace) || held(ebiten.KeyE)
+	i.back = just(ebiten.KeyEscape)
+	i.nav = just(ebiten.KeyTab) || just(ebiten.KeyArrowLeft) || just(ebiten.KeyArrowRight)
+	i.interact = just(ebiten.KeyE)
+	i.bulk = held(ebiten.KeyShift)
+	i.run = i.bulk
+	i.slow = held(ebiten.KeyAlt)
+	key := func(b bool) float64 {
+		if b {
+			return 1
+		}
+		return 0
+	}
+	i.dx = key(held(ebiten.KeyD) || held(ebiten.KeyArrowRight)) - key(held(ebiten.KeyA) || held(ebiten.KeyArrowLeft))
+	i.dy = key(held(ebiten.KeyS) || held(ebiten.KeyArrowDown)) - key(held(ebiten.KeyW) || held(ebiten.KeyArrowUp))
+	keys := [...]ebiten.Key{ebiten.KeyDigit1, ebiten.KeyDigit2, ebiten.KeyDigit3, ebiten.KeyDigit4, ebiten.KeyDigit5, ebiten.KeyDigit6, ebiten.KeyDigit7, ebiten.KeyDigit8, ebiten.KeyDigit9}
+	for n, k := range keys {
+		if just(k) {
+			i.slot = n
+		}
+	}
+	_, wheel := ebiten.Wheel()
+	if wheel > 0 {
+		i.roll = -1
+	} else if wheel < 0 {
+		i.roll = 1
+	}
+	i.z = just(ebiten.KeyZ) || just(ebiten.KeyF4)
+	i.lang = just(ebiten.KeyF2)
+	i.guide = just(ebiten.KeyF1)
+	i.save = just(ebiten.KeyF5)
+	i.load = just(ebiten.KeyF9)
+	if i.interact || i.click || i.dx != 0 || i.dy != 0 || i.ok || i.back || i.slot >= 0 || i.roll != 0 {
+		g.activePad = false
+	}
+	g.padIDs = ebiten.AppendGamepadIDs(g.padIDs[:0])
+	for _, id := range g.padIDs {
+		if !ebiten.IsStandardGamepadLayoutAvailable(id) {
+			continue
+		}
+		p := func(b ebiten.StandardGamepadButton) bool { return inpututil.IsStandardGamepadButtonJustPressed(id, b) }
+		h := func(b ebiten.StandardGamepadButton) bool { return ebiten.IsStandardGamepadButtonPressed(id, b) }
+		a, b, menu := p(ebiten.StandardGamepadButtonRightBottom), p(ebiten.StandardGamepadButtonRightRight), p(ebiten.StandardGamepadButtonCenterRight)
+		previous, next := p(ebiten.StandardGamepadButtonFrontTopLeft), p(ebiten.StandardGamepadButtonFrontTopRight)
+		left := ebiten.StandardGamepadAxisValue(id, ebiten.StandardGamepadAxisLeftStickHorizontal)
+		top := ebiten.StandardGamepadAxisValue(id, ebiten.StandardGamepadAxisLeftStickVertical)
+		if math.Hypot(left, top) < .20 {
+			left, top = 0, 0
+		}
+		if left == 0 && top == 0 {
+			left = key(h(ebiten.StandardGamepadButtonLeftRight)) - key(h(ebiten.StandardGamepadButtonLeftLeft))
+			top = key(h(ebiten.StandardGamepadButtonLeftBottom)) - key(h(ebiten.StandardGamepadButtonLeftTop))
+		}
+		if i.dx == 0 && i.dy == 0 {
+			i.dx, i.dy = left, top
+		}
+		if a || b || menu || left != 0 || top != 0 || previous || next {
+			g.activePad = true
+		}
+		i.ok = i.ok || a
+		i.interact = i.interact || a
+		i.back = i.back || b
+		i.pause = menu
+		i.padHeld = h(ebiten.StandardGamepadButtonRightBottom) || h(ebiten.StandardGamepadButtonRightRight) || h(ebiten.StandardGamepadButtonCenterRight)
+		i.nav = i.nav || p(ebiten.StandardGamepadButtonLeftLeft) || p(ebiten.StandardGamepadButtonLeftRight)
+		if previous != next {
+			if previous {
+				i.roll = -1
+			} else {
+				i.roll = 1
+			}
+		}
+		i.bulk = i.bulk || h(ebiten.StandardGamepadButtonFrontBottomRight)
+		i.run = i.run || h(ebiten.StandardGamepadButtonLeftStick)
+		break
+	}
+	return i
+}
+func (g *Game) Update() error {
+	if g.err != nil {
+		return g.err
+	}
+	if g.captureDone {
+		return ebiten.Termination
+	}
+	g.ticks++
+	if g.opt.Smoke {
+		return nil
+	}
+	if !ebiten.IsFocused() {
+		g.requireNeutral = true
+		return nil
+	}
+	i := g.poll()
+	if g.requireNeutral {
+		if !i.confirm && !i.padHeld && !i.mouseHold && !held(ebiten.KeyEscape) && !held(ebiten.KeyF5) && !held(ebiten.KeyF9) {
+			g.requireNeutral = false
+		}
+		return nil
+	}
+	return g.step(i)
+}
+func (g *Game) step(i input) error {
+	if g.ttl > 0 {
+		g.ttl--
+	}
+	if i.lang {
+		g.vi = !g.vi
+		return nil
+	}
+	if g.menu != playing {
+		if i.back || i.pause {
+			g.menu = playing
+			return nil
+		}
+		if i.nav {
+			g.safeChoice = !g.safeChoice
+			return nil
+		}
+		if i.click {
+			a, b := modalButtons(g.w)
+			if a.contains(i.mx, i.my) {
+				g.safeChoice = true
+				i.ok = true
+			} else if b.contains(i.mx, i.my) {
+				g.safeChoice = false
+				i.ok = true
+			} else {
+				return nil
+			}
+		}
+		if i.ok || (g.menu == help && i.guide) {
+			p := g.menu
+			g.menu = playing
+			if g.safeChoice || p == help {
+				return nil
+			}
+			switch p {
+			case paused:
+				return ebiten.Termination
+			case sleep:
+				if g.state.Sleep() {
+					g.note(g.tr("Good morning!", "Chào ngày mới!"))
+					if g.opt.Save != nil {
+						g.save()
+					}
+				} else {
+					g.note(g.tr("Cannot advance another day.", "Không thể sang ngày mới."))
+				}
+			case restore:
+				if g.opt.Load != nil {
+					s, e := g.opt.Load()
+					if e != nil {
+						g.note(fmt.Sprintf("%s: %v", g.tr("Load failed", "Tải thất bại"), e))
+					} else {
+						g.state = s
+						g.camera = g.fit(true, s.Player.X, s.Player.Y)
+						g.note(g.tr("Go profile loaded.", "Đã tải hồ sơ Go."))
+					}
+				}
+			}
+		}
+		return nil
+	}
+	if i.back || i.pause {
+		g.enter(paused)
+		return nil
+	}
+	if i.guide {
+		g.enter(help)
+		return nil
+	}
+	if i.save {
+		g.save()
+		return nil
+	}
+	if i.load {
+		if g.opt.Load == nil {
+			g.note(g.tr("Demo has no save to load.", "Demo không có bản lưu để tải."))
+		} else {
+			g.enter(restore)
+		}
+		return nil
+	}
+	if i.z {
+		g.overview = !g.overview
+		g.camera = g.fit(true, g.state.Player.X, g.state.Player.Y)
+		return nil
+	}
+	old := g.state.Player
+	area := g.state.Area
+	g.state.Step(1.0 / 60)
+	g.state.Move(i.dx, i.dy, 1.0/60, i.run, i.slow)
+	if i.slot >= 0 {
+		g.state.Slot = i.slot
+		return nil
+	}
+	if i.roll != 0 {
+		g.state.Slot = (g.state.Slot + i.roll + 9) % 9
+		return nil
+	}
+	if i.click {
+		if slot := hitSlot(g.w, g.h, i.mx, i.my); slot >= 0 {
+			g.state.Slot = slot
+			return nil
+		}
+		if i.my >= g.h-114 || i.my < 74 {
+			return nil
+		}
+		p := g.camera.World(world.Vec{X: float64(i.mx), Y: float64(i.my)})
+		t := g.state.TargetAt(farm.Vec{X: p.X, Y: p.Y}, true)
+		near := g.state.Target()
+		if t.Kind == "plot" || (t.Kind != "none" && t.Kind == near.Kind && t.Index == near.Index) {
+			g.action(t.Kind, t.Index, true, i.bulk)
+		}
+	} else if i.interact {
+		t := g.state.Target()
+		g.action(t.Kind, t.Index, false, i.bulk)
+	}
+	g.camera = g.fit(g.state.Area != area, old.X, old.Y)
+	return nil
+}
+func (g *Game) Draw(screen *ebiten.Image) {
+	dst := screen
+	if g.opt.Smoke {
+		if g.stage == nil || g.stage.Bounds() != screen.Bounds() {
+			g.stage = ebiten.NewImageWithOptions(screen.Bounds(), nil)
+		}
+		dst = g.stage
+	}
+	g.render(dst)
+	if g.opt.Smoke {
+		screen.DrawImage(dst, nil)
+		if g.ticks >= 2 && !g.captureDone && g.err == nil {
+			if g.opt.CapturePath != "" {
+				b := dst.Bounds()
+				im := image.NewRGBA(b)
+				dst.ReadPixels(im.Pix)
+				f, e := os.OpenFile(g.opt.CapturePath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+				if e == nil {
+					e = png.Encode(f, im)
+					ce := f.Close()
+					if e == nil {
+						e = ce
+					}
+				}
+				if e != nil {
+					g.err = e
+					return
+				}
+			}
+			g.captureDone = true
+		}
+	}
+}
