@@ -2,10 +2,21 @@
 
 A **parallel** Windows port of Cozy Hollow Farm to Go and Ebitengine. This is a playable migration in progress, **not a replacement** for the full Odin/raylib game. This directory has its own local Git history. The source lives in [cozy-farm-ebitten](https://github.com/DuxHydrangTea/cozy-farm-ebitten). Executables and progress files stay local.
 
-## Chơi thử trên Windows
+## Nông trại bên suối • Màn chính trên Windows
 
-- Nhấp đúp **cozy_farm.exe** để mở một nông trại Demo. Demo không đọc hoặc ghi tiến độ. Nhấn **F2** để đổi Anh/Việt.
-- Muốn chơi và lưu riêng: chạy **play-vi.cmd** hoặc `./cozy_farm.exe --play --lang vi` từ PowerShell. Tiến độ riêng được lưu trong `%APPDATA%\CozyFarmGolang\go-progress-v1.json`, không phải file của bản Odin. F5 lưu, F9 hỏi trước khi tải lại.
+Nhấp đúp **cozy_farm.exe** hoặc **play-vi.cmd**. Bản đồ 200 × 128 ô dùng bộ PNG của bản Go trong thư mục assets cạnh EXE. Khi thiếu hình cần thiết, màn mới báo lỗi. Không đưa assets vào Git.
+
+- **F1** mở hướng dẫn. Dùng WASD để đi và Shift để chạy. Chọn công cụ **1–5** rồi dùng Space hoặc chuột trái. Nhấn **E** ở cửa để tương tác.
+- **B** xây dựng, **Z/X** chọn mẫu, **P** mua, **C** chế tạo, **M** di dời, **R** thu hồi. Dùng **Esc** để hủy.
+- **F5** lưu, tự lưu mỗi phút và khi đóng cửa sổ. Hồ sơ riêng nằm ở `%APPDATA%\CozyFarmGolang\river-v1.json`. Xem [hướng dẫn và kiểm thử màn mới](docs/river.md).
+- **--river** và **--play** mở màn mới. **--demo --lang vi** mở Demo cổ điển. Lệnh có tên hồ sơ cũ hoặc thư mục dữ liệu chỉ dành cho tương thích với bản cũ.
+
+## Demo cổ điển và công cụ tương thích
+
+Các hướng dẫn còn lại bên dưới mô tả màn cũ.
+
+- Chạy `./cozy_farm.exe --demo` để mở một nông trại Demo. Demo không đọc hoặc ghi tiến độ. Nhấn **F2** để đổi Anh/Việt.
+- Với các hồ sơ cũ được chỉ định rõ bằng tham số `--farm` hoặc `--data-root`, bản cổ điển vẫn hỗ trợ đọc và lưu riêng. Tiến độ riêng được lưu trong `%APPDATA%\CozyFarmGolang\go-progress-v1.json`, không phải file của bản Odin. F5 lưu, F9 hỏi trước khi tải lại.
 - Di chuyển bằng WASD hoặc phím mũi tên; Shift để chạy. Chọn **2** (hạt lúa mì), đến sát ô đất trống và bấm **E** để gieo. Khi cây chín, chọn **1** (tay không), bấm **E** để thu. Đến nhà sau hoàng hôn để ngủ và chuyển ngày. Đi qua cổng phía đông để đến thị trấn.
 - F1 xem phím điều khiển, Z đổi góc nhìn, Esc tạm dừng. Tay cầm hỗ trợ bố cục chuẩn: cần trái di chuyển, A tương tác, LB/RB đổi ô.
 - Bản Go nạp hoạt ảnh người chơi và bảy NPC từ thư mục assets cạnh cozy_farm.exe. Khi thiếu bộ hình, game tự vẽ nhân vật thay thế. PNG thương mại chỉ ở máy có quyền sử dụng, không kèm trong Git. Game không tìm hoặc sửa asset, cấu hình hay tiến độ của bản Odin.

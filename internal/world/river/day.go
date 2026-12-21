@@ -1,9 +1,10 @@
 package river
 
 import (
-	"cozyfarm.local/golang/internal/world"
 	"math"
 	"slices"
+
+	"cozyfarm.local/golang/internal/world"
 )
 
 type Plot struct {
@@ -19,17 +20,25 @@ var duration = [...]int{300, 100, 75, 50, 65, 100}
 func (s *State) Capacity() int { return 20 * (1 + s.Level) }
 func (s *State) Hour() float64 { return float64(s.Minutes%Day) / 60 }
 func (s *State) Rain() float64 {
-	if s.Phase < 2 || s.Phase > 4 {
-		return 0
-	}
 	peak := [6]float64{0, 0, .38, 1, .23, 0}
-	return peak[s.Phase] + (peak[(s.Phase+1)%6]-peak[s.Phase])*max(0, 1-float64(s.Remaining)/30)
+	return peak[s.Phase] + (peak[s.nextPhase()]-peak[s.Phase])*max(0, 1-float64(s.Remaining)/30)
 }
 func (s *State) Clouds() float64 {
 	peak := [6]float64{0, .55, .8, 1, .75, .38}
-	return peak[s.Phase] + (peak[(s.Phase+1)%6]-peak[s.Phase])*max(0, 1-float64(s.Remaining)/45)
+	return peak[s.Phase] + (peak[s.nextPhase()]-peak[s.Phase])*max(0, 1-float64(s.Remaining)/45)
 }
 func GrowthRate(m float64) float64 { return .25 + .75*min(1, max(0, m/60)) }
+func (s *State) nextPhase() int {
+	next := (s.Phase + 1) % 6
+	n := Hash(int(s.Seed))
+	if next == 2 && n%3 == 0 {
+		return 5
+	}
+	if next == 3 && n%2 == 0 {
+		return 4
+	}
+	return next
+}
 func (s *State) Advance(minutes int) {
 	for range minutes {
 		// A dry, clear 24-hour cycle averages exactly 40 points of evaporation.
@@ -45,14 +54,8 @@ func (s *State) Advance(minutes int) {
 		s.Minutes++
 		s.Remaining--
 		if s.Remaining == 0 {
+			s.Phase = s.nextPhase()
 			s.Seed = Hash(int(s.Seed))
-			s.Phase = (s.Phase + 1) % 6
-			if s.Phase == 2 && s.Seed%3 == 0 {
-				s.Phase = 5
-			}
-			if s.Phase == 3 && s.Seed%2 == 0 {
-				s.Phase = 4
-			}
 			s.Remaining = duration[s.Phase] + int(s.Seed%uint32(duration[s.Phase]))
 		}
 		if s.Minutes%60 == 0 {
@@ -244,19 +247,38 @@ func (s *State) Upgrade() string {
 	s.Can = s.Capacity()
 	return "Đã nâng cấp bình"
 }
+
+// Nearby uses the closest usable entrance, preferring an explicitly aimed building.
+func (s *State) Nearby(target Cell) int {
+	best, distance := -1, 25.0*25
+	for i, o := range s.Objects {
+		if !o.Kind.Interactive() {
+			continue
+		}
+		d := world.Dist2(o.Door().Center(), s.Player)
+		if d <= 25*25 && o.Covers(target) {
+			return i
+		}
+		if d <= distance {
+			best, distance = i, d
+		}
+	}
+	return best
+}
 func (s *State) Interact(p Cell) string {
-	if p.Valid() && Land(p) == Water {
+	if p.Valid() && Land(p) == Water && world.Dist2(p.Center(), s.Player) <= 76*76 {
 		s.Can = s.Capacity()
 		return "Đã châm đầy bình"
 	}
-	for i := range s.Objects {
+	if i := s.Nearby(p); i >= 0 {
 		o := &s.Objects[i]
-		if !o.Kind.Interactive() || world.Dist2(o.Door().Center(), s.Player) > 25*25 {
-			continue
-		}
 		switch o.Kind {
 		case House:
-			s.Advance(Day + 360 - s.Minutes%Day)
+			wait := (Day + 360 - s.Minutes%Day) % Day
+			if wait == 0 {
+				wait = Day
+			}
+			s.Advance(wait)
 			s.Player = o.Door().Center()
 			return "Chào buổi sáng"
 		case Well:
@@ -291,7 +313,7 @@ func (s *State) Interact(p Cell) string {
 			s.NextAnimal++
 			o.Herd = append(o.Herd, Animal{ID: s.NextAnimal})
 			return "Đã thêm vật nuôi"
-		case Mill, Glass:
+		case Mill, Glass, Windmill:
 			if o.Stored > 0 {
 				s.Coins += o.Stored * 4
 				o.Stored = 0

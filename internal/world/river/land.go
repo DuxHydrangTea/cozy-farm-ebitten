@@ -36,21 +36,31 @@ const (
 	Water
 	Bridge
 	Falls
+	Dock
 )
 
 func Land(p Cell) Terrain {
 	r, c := p.Row, p.Col
 	stream := 174 + int(5*math.Sin(float64(r)*.096))
+	if r <= 6 {
+		stream = 174
+	}
+	if r >= 53 && r <= 59 {
+		stream = 170
+	}
 	if r < 5 && c >= 173 && c <= 175 {
 		return Falls
 	}
-	if r >= 55 && r <= 57 && c >= 161 && c <= 182 {
+	if r >= 55 && r <= 57 && c >= 168 && c <= 172 {
 		return Bridge
+	}
+	if r >= 94 && r <= 95 && c >= 142 && c <= 147 {
+		return Dock
 	}
 	if (r <= 96 && abs(c-stream) <= 2) || sq(c-163)*225+sq(r-95)*400 <= 90000 {
 		return Water
 	}
-	if (r >= 55 && r <= 57 && c >= 38 && c <= 189) || (abs(c-92) <= 1 && r >= 49) || (r == 52 && c >= 85 && c <= 100) || (c == 85 || c == 100) && r >= 52 && r <= 56 {
+	if (r >= 55 && r <= 57 && c >= 38 && c <= 189) || (abs(c-92) <= 1 && r >= 49) || (r >= 52 && r <= 53 && c >= 85 && c <= 100) || ((c >= 85 && c <= 86) || (c >= 99 && c <= 100)) && r >= 52 && r <= 56 {
 		return Road
 	}
 	return Grass
@@ -68,6 +78,7 @@ const (
 	Coop
 	Glass
 	Mill
+	Windmill
 	Stall
 	Fence
 	Gate
@@ -89,7 +100,7 @@ type Spec struct {
 }
 
 var Catalog = [Count]Spec{
-	{"Nhà", 5, 3, 0}, {"Kho", 5, 3, 0}, {"Giếng", 1, 1, 0}, {"Chuồng bò", 9, 8, 90}, {"Chuồng gà", 7, 6, 60}, {"Nhà kính", 5, 4, 80}, {"Xưởng", 9, 4, 75}, {"Quầy hàng", 5, 2, 50},
+	{"Nhà", 5, 3, 0}, {"Kho", 5, 3, 0}, {"Giếng", 1, 1, 0}, {"Chuồng bò", 9, 8, 90}, {"Chuồng gà", 7, 6, 60}, {"Nhà kính", 5, 4, 80}, {"Xưởng", 9, 4, 75}, {"Cối xay", 3, 3, 65}, {"Quầy hàng", 5, 2, 50},
 	{"Hàng rào", 1, 1, 2}, {"Cổng", 1, 1, 4}, {"Lối đi", 1, 1, 1}, {"Hoa", 1, 1, 2}, {"Ghế", 2, 1, 6}, {"Đèn", 1, 1, 8}, {"Sồi", 1, 1, 0}, {"Bạch dương", 1, 1, 0}, {"Thông", 1, 1, 0}, {"Đá", 1, 1, 0}, {"Cỏ dại", 1, 1, 0},
 }
 
@@ -145,7 +156,7 @@ type State struct {
 }
 
 func New() *State {
-	s := &State{Version: 1, Player: At(53, 92).Center(), Fields: map[int]Plot{}, Coins: 100, Wood: 12, Can: 20, Minutes: 360, Seed: 123456, Remaining: 300}
+	s := &State{Version: 1, Player: At(54, 92).Center(), Fields: map[int]Plot{}, Coins: 100, Wood: 12, Can: 20, Minutes: 360, Seed: 123456, Remaining: 300}
 	s.Stock[Fence] = 14
 	s.Stock[Path] = 12
 	s.Stock[Bloom] = 6
@@ -162,7 +173,7 @@ func New() *State {
 			s.Fields[At(r, c).ID()] = Plot{Moist: 80}
 		}
 	}
-	for _, p := range []Cell{{50, 82}, {47, 87}, {47, 97}, {48, 104}, {53, 78}, {54, 108}, {63, 103}, {64, 84}, {58, 80}, {49, 80}} {
+	for _, p := range []Cell{{50, 82}, {47, 87}, {47, 97}, {48, 104}, {53, 78}, {54, 108}, {63, 103}, {64, 84}, {60, 80}, {49, 80}} {
 		add(Oak, p.Row, p.Col)
 	}
 	for _, p := range []Cell{{51, 89}, {51, 95}, {54, 83}, {54, 101}, {59, 93}, {59, 99}} {
@@ -276,11 +287,11 @@ func (s *State) Place(o Object, moving int, commit bool) string {
 	} else if s.Stock[o.Kind] <= 0 {
 		return "Hết vật phẩm"
 	}
-	if !o.OffsetOK() || !o.Foot.Valid() || o.Foot.Row < height(o.Kind) {
+	if !o.OffsetOK() || !o.Foot.Valid() || o.Foot.Row < height(o.Kind) || o.Foot.Row == Rows-1 && o.SubRow > 0 || o.Foot.Col == Cols-1 && o.SubCol > 0 {
 		return "Ngoài bản đồ"
 	}
 	for p := range o.Cells {
-		if !p.Valid() || Land(p) == Water || Land(p) == Falls || Land(p) == Bridge {
+		if !p.Valid() || Land(p) >= Water {
 			return "Địa hình không hợp lệ"
 		}
 		if i := s.Index(p); i >= 0 && i != moving {
@@ -327,7 +338,7 @@ func (s *State) Place(o Object, moving int, commit bool) string {
 }
 func height(k Kind) int {
 	if k.Interactive() {
-		return max(Catalog[k].Depth-1, [8]int{7, 6, 2, 10, 8, 7, 7, 4}[k])
+		return max(Catalog[k].Depth-1, [9]int{7, 6, 2, 10, 8, 7, 7, 7, 4}[k])
 	}
 	return 0
 }
@@ -360,6 +371,9 @@ func (s *State) Remove(i int) bool {
 }
 func (s *State) Validate() error {
 	bad := fmt.Errorf("dữ liệu nông trại không hợp lệ")
+	if len(s.Objects) < 3 || s.Objects[0].Kind != House || s.Objects[1].Kind != Shed || s.Objects[2].Kind != Well {
+		return bad
+	}
 	if s.Version != 1 || s.Fields == nil || s.Minutes < 0 || s.Level < 0 || s.Level > 4 || s.Can < 0 || s.Can > s.Capacity() || s.Phase < 0 || s.Phase > 5 || s.Remaining <= 0 || len(s.Objects) > Size {
 		return bad
 	}

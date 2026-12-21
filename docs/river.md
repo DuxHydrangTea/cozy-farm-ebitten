@@ -4,3 +4,23 @@
 
 - Logic và lưu trữ — đọc lại Level Design, Input Systems và Ebitengine Game. Kiểm tra lối đến cửa với cùng lưới va chạm, tách cập nhật thế giới khỏi thao tác và hiển thị. Test thay đổi độ ẩm, ưu tiên ô gần, chặn cửa, chuyển đàn và mở lại dữ liệu tổng hợp.
 - Thư mục nguồn hướng dẫn gồm skills/disciplines/level-design, skills/disciplines/input-systems và skills/ebitengine/ebitengine-game. Không kèm mã nguồn hay hình ảnh từ tài liệu ngoài.
+
+- Màn Windows — đọc lại Ebitengine Game, Level Design và Input Systems tại cùng phiên bản ghim. Kiểm tra tách Update/Draw, khung sprite, đường vòng qua cổng, góc camera, nhấn/giữ/nhả và hủy không tiêu nước. Đã xem khung hình thực của sân nhà, vùng xem trước và cầu gỗ khi mưa. Kiểm thử đầu vào bằng kịch bản, chưa thử tay cầm vật lý.
+
+## Bắt đầu
+
+Mở cozy_farm.exe khi có thư mục assets hợp lệ cạnh EXE. Màn mới dùng tiếng Việt. Bản Go cũ vẫn có thể mở bằng --demo --lang vi. Dữ liệu mới lưu riêng trong %APPDATA%\CozyFarmGolang\river-v1.json và không nhập dữ liệu cũ. F5 lưu ngay. Khi đóng cửa sổ hoặc mỗi phút thực, game lưu trạng thái đã xác nhận.
+
+Từ sân nhà, đi xuống và sang phải đến 15 ô đất. Chọn 2, nhấn Space hoặc nhấp chuột để gieo. Chọn 3 để tưới, giữ nút để mở rộng nếu đã nâng bình. Mỗi ô chưa đầy tốn một đơn vị. Khi gần cạn, các ô gần người chơi được ưu tiên. E tại giếng hoặc hướng về nước để châm. U nâng cấp. Chọn 4 để gặt và bán. Dùng 5 dọn cây, đá, cỏ hoặc luống trống rồi dùng 1 để cuốc. Tại cửa nhà, E ngủ đến 6 giờ sáng. Thời gian vẫn chạy khi xây dựng.
+
+B mở kho. Cuộn hoặc Z/X chọn mẫu. P mua, C chế tạo. Di chuyển gần vị trí mong muốn và bấm Space hoặc chuột trái để đặt. Ô vàng đánh dấu lối vào. M chọn vật thể để dời rồi đi đến chỗ mới. Esc hoặc chuột phải hủy, R thu hồi đồ trang trí. Dùng E tại cửa chuồng để mua con hoặc nhận tiền bán sản phẩm, ở kho để cất / lấy vật liệu. E tại quầy bán vật liệu. E ở xưởng, nhà kính hay cối xay để bắt đầu mẻ và quay lại bán sản phẩm.
+
+Tay cầm chuẩn dùng cần trái để đi, A dùng công cụ, B hủy, X tương tác, Y xây dựng, LB/RB chuyển mục, View nâng bình. Trong kho dùng phím hướng lên để di dời, xuống để thu hồi, trái để chế tạo, phải để mua.
+
+## Thông số thử nghiệm
+
+Khởi đầu với 100 xu và 12 đơn vị vật liệu chung. Hiện chỉ gieo lúa, không giới hạn hạt. Lúa cần 3 ngày đủ ẩm. Mỗi ô gặt được 6 xu, lần gặt thứ ba tặng đèn và mở mẫu. Bình bắt đầu với 20 đơn vị, mỗi cấp thêm 20, tối đa 5 cấp. Vùng tưới lần lượt là 1×1, 1×3, 3×3, 3×5 và 5×5. Dùng một đơn vị vật liệu chung cho chế tạo. Các mẻ sản xuất dùng chung thời gian 6 giờ. Chuồng chứa tối đa 4 bò hoặc 4 gà. Vịt ở ao là cảnh vật. Khách đi từ nhà tới giếng theo thời gian và trú mưa, chưa có hội thoại. Màu viền, nền giao diện và chữ được vẽ bằng Ebitengine. Cảnh, nhân vật và vật thể lấy từ PNG cục bộ.
+
+## Kiểm tra
+
+Chạy go test -count=1 ./... rồi build.ps1. Trong thư mục tạm riêng, chạy EXE với --river-check --assets và đường dẫn tuyệt đối đến assets của bản Go. Chế độ này tạo hồ sơ tạm mới và tự thoát. Chạy thêm --self-test, --smoke --smoke-scene farm và --smoke --smoke-scene town-art. Không chạy hồ sơ thật khi kiểm thử.

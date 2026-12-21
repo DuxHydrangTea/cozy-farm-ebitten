@@ -27,14 +27,17 @@ func main() {
 }
 
 func run(args []string, out, errOut io.Writer) error {
+	if len(args) == 0 || args[0] == "--river" || args[0] == "--river-check" {
+		return runRiver(args, errOut)
+	}
 	if len(args) > 0 && args[0] == "--review-local-scene" {
 		return ownerReview(args[1:], out)
 	}
 	f := flag.NewFlagSet("cozy_farm", flag.ContinueOnError)
 	f.SetOutput(errOut)
-	demo := f.Bool("demo", false, "start a disposable farm; saving is disabled (default)")
+	demo := f.Bool("demo", false, "start a disposable farm; saving is disabled")
 	practice := f.Bool("practice", false, "open the practice academy in a fresh disposable Demo; only --lang may be combined")
-	play := f.Bool("play", false, "play/resume using only the separate Go profile")
+	play := f.Bool("play", false, "play riverside farm; --farm or --data-root targets classic profiles")
 	recovery := f.Bool("recovery", false, "open a guarded review of the separate Go profile/backup; no automatic restore or gameplay")
 	lang := f.String("lang", "en", "display language: en or vi")
 	smoke := f.Bool("smoke", false, "render a short deterministic native Demo and exit")
@@ -53,7 +56,7 @@ func run(args []string, out, errOut io.Writer) error {
 	self := f.Bool("self-test", false, "test one farm day and a save/reload in a new temporary profile")
 	version := f.Bool("version", false, "print the build identity and exit")
 	f.Usage = func() {
-		fmt.Fprintf(errOut, "%s\nDouble-click starts Demo. Pass --play to keep progress in the Go profile.\n", title)
+		fmt.Fprintf(errOut, "%s\nDouble-click or --river: riverside farm. --demo: classic demo. --river-check: temporary native test.\n", title)
 		f.PrintDefaults()
 	}
 	if err := f.Parse(args); err != nil {
@@ -202,6 +205,9 @@ func run(args []string, out, errOut io.Writer) error {
 		}
 		fmt.Fprintf(out, "Imported day %d into the new Go profile: %s\nOriginal save was read only.\n", st.Day, store.Path())
 		return nil
+	}
+	if *play && *farmName == "" && *root == "" {
+		return runRiver([]string{"--river", "--assets", *assets}, errOut)
 	}
 	artRoot, err := artDirectory(*assets, *smoke)
 	if err != nil {
