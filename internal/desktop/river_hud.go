@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"slices"
 
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
@@ -21,6 +22,7 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 		if o.Foot.Valid() {
 			v := o.Anchor()
 			var op e.DrawImageOptions
+			op.Filter = e.FilterNearest
 			op.GeoM.Scale(2, 2)
 			op.ColorScale.ScaleAlpha(.6)
 			// Render the preview at native resolution in a bounded reusable image.
@@ -67,8 +69,9 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 			category = "LỐI & RÀO"
 		}
 		ui.label(dst, 40, 125, "KHO   /   "+category, 19, maize)
-		for k := r.Barn; k < r.Oak; k++ {
-			y := float64(160 + (k-r.Barn)*26)
+		start := max(0, min(len(r.Buildable)-12, slices.Index(r.Buildable, g.kind)-6))
+		for row, k := range r.Buildable[start : start+12] {
+			y := float64(160 + row*26)
 			if k == g.kind {
 				fill(dst, 33, y-2, 243, 27, trackDark)
 			}
@@ -95,7 +98,11 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 			ui.label(dst, x+2, 637, fmt.Sprintf("%d   %s", i+1, name), 18, cream)
 		}
 		ui.label(dst, 857, 637, "B   Xây dựng", 18, maize)
-		ui.label(dst, 277, 670, "Space   Dùng     E   Tương tác     U   Nâng bình (25 xu)     F5   Lưu     F1   Trợ giúp", 16, cream)
+		saveText := "F5   Lưu"
+		if g.path == "" {
+			saveText = "Xem thử • Không lưu"
+		}
+		ui.fitLabel(dst, 277, 670, 727, "Space   Dùng     E   Tương tác     U   Nâng bình (25 xu)     "+saveText+"     F1   Trợ giúp", 16, cream)
 	}
 	msg := ""
 	if f, ok := s.Fields[g.aim.ID()]; ok && g.aim.Valid() {
@@ -144,6 +151,9 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 			"E ở cối xay / xưởng / nhà kính để dùng 2 vật liệu, quay lại sau 6 giờ để bán thành phẩm.",
 			"Tay cầm: cần trái đi, A dùng, B hủy, X tương tác, Y xây, LB/RB chọn, View nâng bình.",
 			"D-pad: ↑ di dời    ↓ thu hồi    ← chế tạo    → mua. Tự lưu mỗi phút và khi đóng.",
+		}
+		if g.path == "" {
+			lines[len(lines)-1] = "D-pad: ↑ di dời    ↓ thu hồi    ← chế tạo    → mua. Bản xem thử không lưu."
 		}
 		for i, line := range lines {
 			ui.fitLabel(dst, 246, 163+float64(i*33), 790, line, 17, cream)

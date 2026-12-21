@@ -27,6 +27,9 @@ func runRiver(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if len(args) > 0 && args[0] == "--river-preview" {
+		return desktop.RunRiver(root, "", false)
+	}
 	var dir string
 	if check {
 		dir, err = os.MkdirTemp("", "river-probe-")

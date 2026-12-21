@@ -27,7 +27,7 @@ func main() {
 }
 
 func run(args []string, out, errOut io.Writer) error {
-	if len(args) == 0 || args[0] == "--river" || args[0] == "--river-check" {
+	if len(args) == 0 || args[0] == "--river" || args[0] == "--river-check" || args[0] == "--river-preview" {
 		return runRiver(args, errOut)
 	}
 	if len(args) > 0 && args[0] == "--review-local-scene" {
@@ -56,7 +56,7 @@ func run(args []string, out, errOut io.Writer) error {
 	self := f.Bool("self-test", false, "test one farm day and a save/reload in a new temporary profile")
 	version := f.Bool("version", false, "print the build identity and exit")
 	f.Usage = func() {
-		fmt.Fprintf(errOut, "%s\nDouble-click or --river: riverside farm. --demo: classic demo. --river-check: temporary native test.\n", title)
+		fmt.Fprintf(errOut, "%s\nDouble-click or --river: riverside farm. --demo: classic demo. --river-preview: fresh unsaved landscape. --river-check: temporary native test.\n", title)
 		f.PrintDefaults()
 	}
 	if err := f.Parse(args); err != nil {

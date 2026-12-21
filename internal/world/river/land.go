@@ -60,7 +60,10 @@ func Land(p Cell) Terrain {
 	if (r <= 96 && abs(c-stream) <= 2) || sq(c-163)*225+sq(r-95)*400 <= 90000 {
 		return Water
 	}
-	if (r >= 55 && r <= 57 && c >= 38 && c <= 189) || (abs(c-92) <= 1 && r >= 49) || (r >= 52 && r <= 53 && c >= 85 && c <= 100) || ((c >= 85 && c <= 86) || (c >= 99 && c <= 100)) && r >= 52 && r <= 56 {
+	if p.Valid() && trails[p.ID()] {
+		return Road
+	}
+	if (r >= 55 && r <= 57 && c >= 38 && c <= 189) || (abs(c-92) <= 1 && r >= 50) || (r >= 52 && r <= 53 && c >= 85 && c <= 100) || ((c >= 85 && c <= 86) || (c >= 99 && c <= 100)) && r >= 52 && r <= 56 {
 		return Road
 	}
 	return Grass
@@ -91,6 +94,12 @@ const (
 	Spruce
 	Rock
 	Weed
+	Barrel
+	Planter
+	Hay
+	Scarecrow
+	Sign
+	Picnic
 	Count
 )
 
@@ -102,12 +111,13 @@ type Spec struct {
 var Catalog = [Count]Spec{
 	{"Nhà", 5, 3, 0}, {"Kho", 5, 3, 0}, {"Giếng", 1, 1, 0}, {"Chuồng bò", 9, 8, 90}, {"Chuồng gà", 7, 6, 60}, {"Nhà kính", 5, 4, 80}, {"Xưởng", 9, 4, 75}, {"Cối xay", 3, 3, 65}, {"Quầy hàng", 5, 2, 50},
 	{"Hàng rào", 1, 1, 2}, {"Cổng", 1, 1, 4}, {"Lối đi", 1, 1, 1}, {"Hoa", 1, 1, 2}, {"Ghế", 2, 1, 6}, {"Đèn", 1, 1, 8}, {"Sồi", 1, 1, 0}, {"Bạch dương", 1, 1, 0}, {"Thông", 1, 1, 0}, {"Đá", 1, 1, 0}, {"Cỏ dại", 1, 1, 0},
+	{"Thùng gỗ", 1, 1, 5}, {"Chậu hoa", 1, 1, 4}, {"Rơm", 1, 1, 2}, {"Bù nhìn", 1, 1, 8}, {"Biển chỉ đường", 1, 1, 5}, {"Thảm picnic", 3, 3, 8},
 }
 
 func (k Kind) Interactive() bool { return k <= Stall }
-func (k Kind) Decor() bool       { return k >= Bloom && k <= Lamp }
+func (k Kind) Decor() bool       { return k >= Bloom && k <= Lamp || k >= Barrel }
 func (k Kind) Pen() bool         { return k == Barn || k == Coop }
-func (k Kind) Natural() bool     { return k >= Oak }
+func (k Kind) Natural() bool     { return k >= Oak && k <= Weed }
 
 type Animal struct{ ID, Goods int }
 type Object struct {
@@ -140,7 +150,7 @@ func (o Object) Cells(yield func(Cell) bool) {
 	}
 }
 func (o Object) Solid() bool {
-	return o.Kind != Gate && o.Kind != Path && o.Kind != Bloom && o.Kind != Weed
+	return o.Kind != Picnic && o.Kind != Gate && o.Kind != Path && o.Kind != Bloom && o.Kind != Weed
 }
 
 type State struct {
@@ -173,13 +183,14 @@ func New() *State {
 			s.Fields[At(r, c).ID()] = Plot{Moist: 80}
 		}
 	}
-	for _, p := range []Cell{{50, 82}, {47, 87}, {47, 97}, {48, 104}, {53, 78}, {54, 108}, {63, 103}, {64, 84}, {60, 80}, {49, 80}} {
+	for _, p := range []Cell{{49, 81}, {46, 86}, {45, 97}, {47, 105}, {52, 77}, {53, 108}, {64, 104}, {65, 80}, {60, 80}} {
 		add(Oak, p.Row, p.Col)
 	}
-	for _, p := range []Cell{{51, 89}, {51, 95}, {54, 83}, {54, 101}, {59, 93}, {59, 99}} {
+	for _, p := range []Cell{{51, 89}, {51, 95}, {54, 83}, {54, 101}, {59, 90}, {59, 101}} {
 		add(Lamp, p.Row, p.Col)
 	}
 	add(Bench, 51, 97)
+	s.dressYard(add)
 	// Sparse clearings between irregular groves. Keep the main yard open.
 	for i := 0; i < Size; i++ {
 		p := From(i)
@@ -188,12 +199,30 @@ func New() *State {
 			continue
 		}
 		n := int(Hash(i))
-		density := 3
+		density := 5
 		if r < 5 || r > 122 || c < 5 || c > 194 || math.Sin(float64(c)*.14)+math.Cos(float64(r)*.19) > 1.15 {
-			density = 22
+			density = 31
 		}
 		if n%100 < density {
-			add(Oak+Kind(n/100%5), r, c)
+			kind := Oak + Kind(n/100%3)
+			if n/10000%4 != 0 {
+				switch {
+				case c < 75 && r < 55:
+					kind = Oak
+				case c >= 145 && r < 70:
+					kind = Spruce
+				case r > 80 && c < 90:
+					kind = Birch
+				}
+			}
+			if n/1000%10 == 0 {
+				kind = Rock
+			} else if n/1000%10 == 1 {
+				kind = Weed
+			}
+			if s.clearSite(p, kind) {
+				add(kind, r, c)
+			}
 		}
 	}
 	return s
@@ -274,7 +303,7 @@ func (s *State) Routes() string {
 
 // Place temporarily changes only the spatial index and restores it for previews or failures.
 func (s *State) Place(o Object, moving int, commit bool) string {
-	if o.Kind < 0 || o.Kind >= Oak || moving < -1 || moving >= len(s.Objects) {
+	if o.Kind < 0 || o.Kind >= Count || o.Kind.Natural() || moving < -1 || moving >= len(s.Objects) {
 		return "Không hợp lệ"
 	}
 	if moving >= 0 {

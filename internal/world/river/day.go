@@ -213,7 +213,7 @@ func (s *State) Use(t Tool, p, dir Cell, level int) int {
 	return n
 }
 func (s *State) Acquire(k Kind, craft bool) string {
-	if k < Barn || k >= Oak {
+	if k < Barn || k >= Count || k.Natural() {
 		return "Không có mẫu"
 	}
 	if k == Lamp && s.Harvest < 3 {

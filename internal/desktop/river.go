@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"cozyfarm.local/golang/internal/actors"
 	"cozyfarm.local/golang/internal/animalart"
@@ -41,9 +42,15 @@ type riverGame struct {
 }
 
 func RunRiver(root, path string, check bool) error {
-	s, err := save.OpenRiver(path)
-	if err != nil {
-		return err
+	var s *r.State
+	if path == "" {
+		s = r.New()
+	} else {
+		var err error
+		s, err = save.OpenRiver(path)
+		if err != nil {
+			return err
+		}
 	}
 	font := goregular.TTF
 	if f, err := os.ReadFile(filepath.Join(os.Getenv("WINDIR"), "Fonts", "segoeui.ttf")); err == nil {
@@ -58,7 +65,11 @@ func RunRiver(root, path string, check bool) error {
 	if err = g.loadRiver(root); err != nil {
 		return err
 	}
-	e.SetWindowTitle("Cozy Farm   •   Nông trại bên suối")
+	title := "Cozy Farm   •   Nông trại bên suối"
+	if path == "" {
+		title += "   •   Xem thử, không lưu"
+	}
+	e.SetWindowTitle(title)
 	e.SetWindowSize(1280, 720)
 	e.SetWindowResizingMode(e.WindowResizingModeEnabled)
 	e.SetWindowClosingHandled(true)
@@ -163,7 +174,14 @@ func (g *riverGame) Update() error {
 		return g.probe()
 	}
 	tap := inpututil.IsKeyJustPressed
-	if e.IsWindowBeingClosed() || tap(e.KeyF5) || g.frame%3600 == 0 {
+	if g.path == "" {
+		if e.IsWindowBeingClosed() {
+			return e.Termination
+		}
+		if tap(e.KeyF5) {
+			g.say("Bản xem thử không lưu tiến độ")
+		}
+	} else if e.IsWindowBeingClosed() || tap(e.KeyF5) || g.frame%3600 == 0 {
 		if err := save.SaveRiver(g.path, g.s); err != nil {
 			g.say("Lỗi lưu: " + err.Error())
 		} else if e.IsWindowBeingClosed() {
@@ -214,7 +232,9 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 	}
 	if g.held == 0 && g.moving < 0 {
 		if g.build {
-			g.kind = r.Barn + (g.kind-r.Barn+r.Kind(in.cycle)+(r.Oak-r.Barn))%(r.Oak-r.Barn)
+			idx := slices.Index(r.Buildable, g.kind)
+			n := len(r.Buildable)
+			g.kind = r.Buildable[(idx+in.cycle+n)%n]
 		} else {
 			g.tool = (g.tool + r.Tool(in.cycle) + 5) % 5
 			if in.number > 0 {
