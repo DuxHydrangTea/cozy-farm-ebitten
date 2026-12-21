@@ -21,6 +21,8 @@ import (
 )
 
 type riverGame struct {
+	hoveredHUD, pressedHUD, armedHUD            int
+	mouseWorld                                  bool
 	stride, idle                                float64
 	route                                       []r.Cell
 	ui                                          *Game
@@ -73,7 +75,7 @@ func RunRiver(root, path string, check bool) error {
 	e.SetWindowSize(1280, 720)
 	e.SetWindowResizingMode(e.WindowResizingModeEnabled)
 	e.SetWindowClosingHandled(true)
-	g.say("F1   Hướng dẫn chơi     •     Ruộng ở bên phải, phía dưới sân nhà")
+	g.say("Chọn công cụ rồi nhấp vào ô đất gần bạn để làm vườn")
 	return e.RunGame(g)
 }
 func (g *riverGame) Layout(int, int) (int, int) { return 1280, 720 }
@@ -127,7 +129,7 @@ func riverControls() riverInput {
 		return -1
 	}
 	x := riverInput{dx: axis(key(e.KeyD) || key(e.KeyArrowRight), key(e.KeyA) || key(e.KeyArrowLeft)), dy: axis(key(e.KeyS) || key(e.KeyArrowDown), key(e.KeyW) || key(e.KeyArrowUp)),
-		use: tap(e.KeySpace) || inpututil.IsMouseButtonJustPressed(e.MouseButtonLeft), down: key(e.KeySpace) || e.IsMouseButtonPressed(e.MouseButtonLeft),
+		use: tap(e.KeySpace), down: key(e.KeySpace),
 		cancel: tap(e.KeyEscape) || inpututil.IsMouseButtonJustPressed(e.MouseButtonRight), act: tap(e.KeyE), build: tap(e.KeyB), buy: tap(e.KeyP), craft: tap(e.KeyC), move: tap(e.KeyM), remove: tap(e.KeyR), upgrade: tap(e.KeyU)}
 	for i, k := range []e.Key{e.Key1, e.Key2, e.Key3, e.Key4, e.Key5} {
 		if tap(k) {
@@ -174,27 +176,35 @@ func (g *riverGame) Update() error {
 		return g.probe()
 	}
 	tap := inpututil.IsKeyJustPressed
+	in := riverControls()
+	mx, my := e.CursorPosition()
+	left := e.MouseButtonLeft
+	over, cmd := g.routeMouse(&in, mx, my, inpututil.IsMouseButtonJustPressed(left), e.IsMouseButtonPressed(left), inpututil.IsMouseButtonJustReleased(left))
+	saveNow := tap(e.KeyF5) || cmd == rhSave
 	if g.path == "" {
 		if e.IsWindowBeingClosed() {
 			return e.Termination
 		}
-		if tap(e.KeyF5) {
+		if saveNow {
 			g.say("Bản xem thử không lưu tiến độ")
 		}
-	} else if e.IsWindowBeingClosed() || tap(e.KeyF5) || g.frame%3600 == 0 {
+	} else if e.IsWindowBeingClosed() || saveNow || g.frame%3600 == 0 {
 		if err := save.SaveRiver(g.path, g.s); err != nil {
 			g.say("Lỗi lưu: " + err.Error())
 		} else if e.IsWindowBeingClosed() {
 			return e.Termination
-		} else if tap(e.KeyF5) {
+		} else if saveNow {
 			g.say("Đã lưu nông trại")
 		}
 	}
-	if tap(e.KeyF1) {
+	if tap(e.KeyF1) || cmd == rhHelp {
 		g.help = !g.help
+		g.mouseWorld = false
+		g.pressedHUD = 0
+		g.armedHUD = 0
 		g.held = 0
 	}
-	in := riverControls()
+	g.hoveredHUD = g.hitHUD(mx, my)
 	if g.help {
 		g.animateStep(g.s.Player)
 		if in.cancel {
@@ -202,8 +212,9 @@ func (g *riverGame) Update() error {
 		}
 		return nil
 	}
-	mx, my := e.CursorPosition()
-	if mx != g.mouseX || my != g.mouseY || inpututil.IsMouseButtonJustPressed(e.MouseButtonLeft) {
+	if over {
+		g.pointer = false
+	} else if mx != g.mouseX || my != g.mouseY || inpututil.IsMouseButtonJustPressed(e.MouseButtonLeft) {
 		g.pointer = true
 	}
 	g.mouseX, g.mouseY = mx, my
@@ -213,6 +224,9 @@ func (g *riverGame) Update() error {
 	return g.stepRiver(in, mx, my, e.IsKeyPressed(e.KeyShift))
 }
 func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
+	if in.cancel || in.build || in.cycle != 0 {
+		g.armedHUD = 0
+	}
 	if in.cancel {
 		g.animateStep(g.s.Player)
 		switch {

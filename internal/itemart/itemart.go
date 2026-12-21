@@ -83,10 +83,20 @@ func (a *Art) Close() {
 	*a = Art{}
 }
 func (a *Art) Draw(dst *ebiten.Image, item int, x, y float64, hc bool) bool {
+	return a.drawScaled(dst, item, x, y, hc, 1)
+}
+
+// DrawSlot keeps the original pixel grid at twice the native icon size.
+func (a *Art) DrawSlot(dst *ebiten.Image, item int, x, y float64, hc bool) bool {
+	return a.drawScaled(dst, item, x, y, hc, 2)
+}
+
+func (a *Art) drawScaled(dst *ebiten.Image, item int, x, y float64, hc bool, scale float64) bool {
 	if a == nil || hc || dst == nil || item <= farm.Hands || item >= len(a.frames) || a.frames[item] == nil || math.IsNaN(x) || math.IsNaN(y) || math.IsInf(x, 0) || math.IsInf(y, 0) {
 		return false
 	}
 	op := ebiten.DrawImageOptions{Filter: ebiten.FilterNearest}
+	op.GeoM.Scale(scale, scale)
 	op.GeoM.Translate(math.Trunc(x), math.Trunc(y))
 	dst.DrawImage(a.frames[item], &op)
 	return true

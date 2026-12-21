@@ -31,25 +31,21 @@ func (g *Game) systemChips(s *ebiten.Image) {
 		return
 	}
 	for _, id := range []int{bagChip, calendarChip, mapChip} {
-		b := g.systemChipBox(id)
-		txt := g.tr("I: inventory", "I: túi đồ")
+		label, key := g.tr("Inventory", "Túi đồ"), "I"
+		if id == mapChip {
+			label, key = g.tr("Map", "Bản đồ"), "M"
+		}
 		if id == calendarChip {
-			txt = g.tr("C: calendar", "C: lịch mùa vụ")
+			label, key = g.tr("Calendar", "Lịch mùa"), "C"
 		}
 		if g.activePad {
-			if id == bagChip {
-				txt = g.tr("Y: inventory", "Y: túi đồ")
-			} else {
-				txt = g.tr("View: calendar", "View: lịch")
-			}
+			key = map[int]string{bagChip: "Y", mapChip: "X", calendarChip: "View"}[id]
 		}
-		if id == mapChip {
-			txt = g.tr("M: map", "M: bản đồ")
-			if g.activePad {
-				txt = g.tr("X: map", "X: bản đồ")
-			}
-		}
-		fill(s, float64(b.x), float64(b.y), float64(b.w), float64(b.h), trackDark)
-		g.fitLabel(s, float64(b.x+7), float64(b.y+5), float64(b.w-14), txt, 13, deep)
+		g.dockButton(s, g.systemChipBox(id), id, label, key)
 	}
+	key := "Esc"
+	if g.activePad {
+		key = "B"
+	}
+	g.dockButton(s, g.pauseBox(), dockPause, g.tr("Pause", "Tạm dừng"), key)
 }

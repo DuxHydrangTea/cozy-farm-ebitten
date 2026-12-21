@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"fmt"
-	"slices"
 
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
@@ -53,13 +52,7 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 			tile(q.Cell, c)
 		}
 	}
-	panel(22, 20, 306, 70)
-	ui.label(dst, 40, 27, fmt.Sprintf("NGÀY  %02d      %02d:%02d", s.Minutes/r.Day+1, s.Minutes%r.Day/60, s.Minutes%60), 23, cream)
-	ui.label(dst, 40, 59, fmt.Sprintf("%s    /    %d xu    /    %d vật liệu", r.Weather[s.Phase], s.Coins, s.Wood), 16, maize)
-	panel(972, 20, 285, 70)
-	ui.label(dst, 991, 28, fmt.Sprintf("Bình  %d / %d      •      Cấp %d", s.Can, s.Capacity(), s.Level+1), 19, cream)
-	fill(dst, 991, 63, 246, 7, deep)
-	fill(dst, 991, 63, 246*float64(s.Can)/float64(s.Capacity()), 7, mint)
+	g.riverStatus(dst)
 	if g.build {
 		panel(22, 112, 267, 419)
 		category := "TRANG TRÍ"
@@ -69,40 +62,21 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 			category = "LỐI & RÀO"
 		}
 		ui.label(dst, 40, 125, "KHO   /   "+category, 19, maize)
-		start := max(0, min(len(r.Buildable)-12, slices.Index(r.Buildable, g.kind)-6))
+		start := g.catalogStart()
 		for row, k := range r.Buildable[start : start+12] {
 			y := float64(160 + row*26)
-			if k == g.kind {
+			if k == g.kind || g.hoverHUD() == rhRow+row {
 				fill(dst, 33, y-2, 243, 27, trackDark)
 			}
 			ui.label(dst, 44, y, r.Catalog[k].Name, 17, cream)
 			ui.label(dst, 238, y, fmt.Sprint(s.Stock[k]), 16, cream)
 		}
 		cost := r.Catalog[g.kind].Cost
-		ui.label(dst, 40, 476, fmt.Sprintf("P  Mua %d xu   •   C  Tạo %d", cost, (cost+1)/2), 16, maize)
-		ui.label(dst, 40, 500, "Z / X   hoặc cuộn để chọn", 15, cream)
-		panel(180, 631, 920, 66)
-		status := g.problem
-		if status == "" {
-			status = "Có thể đặt"
-		}
-		ui.fitLabel(dst, 205, 636, 865, r.Catalog[g.preview.Kind].Name+"    /    "+status, 20, maize)
-		ui.label(dst, 205, 665, "Space   Đặt       M   Di dời       R   Thu hồi       B   Đóng kho       Esc   Hủy       F1   Trợ giúp", 17, cream)
-	} else {
-		panel(253, 628, 774, 72)
-		for i, name := range r.Tools {
-			x := float64(272 + i*115)
-			if i == int(g.tool) {
-				fill(dst, x-4, 636, 109, 29, trackDark)
-			}
-			ui.label(dst, x+2, 637, fmt.Sprintf("%d   %s", i+1, name), 18, cream)
-		}
-		ui.label(dst, 857, 637, "B   Xây dựng", 18, maize)
-		saveText := "F5   Lưu"
-		if g.path == "" {
-			saveText = "Xem thử • Không lưu"
-		}
-		ui.fitLabel(dst, 277, 670, 727, "Space   Dùng     E   Tương tác     U   Nâng bình (25 xu)     "+saveText+"     F1   Trợ giúp", 16, cream)
+		ui.fitLabel(dst, 40, 478, 233, fmt.Sprintf("Mua %d xu  •  Tạo %d vật liệu", cost, (cost+1)/2), 15, maize)
+		ui.label(dst, 40, 503, "Cuộn để xem thêm", 15, cream)
+	}
+	if !g.help {
+		g.riverDock(dst)
 	}
 	msg := ""
 	if f, ok := s.Fields[g.aim.ID()]; ok && g.aim.Valid() {
@@ -158,6 +132,7 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 		for i, line := range lines {
 			ui.fitLabel(dst, 246, 163+float64(i*33), 790, line, 17, cream)
 		}
-		ui.label(dst, 246, 581, "F1   Trở về      •      Thời gian vẫn trôi khi mở bảng này", 17, maize)
+		ui.label(dst, 246, 581, "Thời gian vẫn trôi khi mở bảng này", 17, maize)
+		g.riverButton(dst, riverBack)
 	}
 }

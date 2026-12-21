@@ -136,6 +136,9 @@ type Game struct {
 	neighborIndex                                     int
 	lastNPC                                           [2]world.Vec
 	lastNPCValid                                      bool
+	dockPressTarget                                   farm.Target
+	dockPressAction                                   int
+	dockX, dockY                                      int
 	pressedButton                                     int
 	state                                             farm.State
 	camera                                            world.Camera
@@ -747,6 +750,7 @@ func (g *Game) Update() error {
 	return g.step(i)
 }
 func (g *Game) step(i input) error {
+	g.dockX, g.dockY = i.mx, i.my
 	stamp := g.journalBefore()
 	defer g.journalAfter(stamp)
 	if g.opt.Demo && !g.opt.StartHealth {
@@ -999,6 +1003,9 @@ func (g *Game) step(i input) error {
 	}
 	if i.openPantry || i.openCompost {
 		g.pantryOpen(i.openCompost)
+		return nil
+	}
+	if g.dockInput(&i) {
 		return nil
 	}
 	if i.openMap || i.openChores {

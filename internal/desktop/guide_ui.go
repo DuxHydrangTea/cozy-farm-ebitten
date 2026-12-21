@@ -112,14 +112,11 @@ func (g *Game) referenceHUD(s *ebiten.Image) {
 	if g.menu != playing {
 		return
 	}
-	b := g.refWorldBox()
-	x, y := float64(b.x), float64(b.y)
-	fill(s, x, y, float64(b.w), float64(b.h), trackDark)
-	title := g.tr("F1: Field guide", "F1: Hướng dẫn")
+	key := "F1"
 	if g.activePad {
-		title = g.tr("Guide / controls", "Hướng dẫn / phím")
+		key = ""
 	}
-	g.fitLabel(s, x+7, y+3, float64(b.w-14), title, 13, deep)
+	g.dockButton(s, g.refWorldBox(), refWorld, g.tr("Guide", "Hướng dẫn"), key)
 }
 func (g *Game) refFrame() box { w := min(g.w-34, 1000); return box{(g.w - w) / 2, 44, w, 512} }
 func (g *Game) refTabs() int {

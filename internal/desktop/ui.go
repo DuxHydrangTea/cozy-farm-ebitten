@@ -102,7 +102,7 @@ func (g *Game) actionPrompt() string {
 		return key + g.tr("   Talk to ", "   Trò chuyện với ") + town.Name(t.Index)
 	}
 	if g.state.Area == 0 && g.state.Day == 1 && g.state.Inv[1] > 0 {
-		return g.tr("First planting: head to the tilled field and select wheat seeds (2).", "Vụ đầu: đi tới ruộng đất nâu, chọn hạt lúa mì (2).")
+		return g.tr("Go to the field and select wheat seeds.", "Đến ruộng và chọn hạt lúa mì.")
 	}
 	if g.state.Area != 0 {
 		return g.tr("Follow the main road west to return to the farm.", "Đi theo đường chính về phía tây để trở lại nông trại.")
@@ -133,20 +133,7 @@ func (g *Game) hud(s *ebiten.Image) {
 	if g.overview {
 		g.center(s, w/2, 19, g.tr("OVERVIEW   [Z]", "TOÀN CẢNH   [Z]"), 13, deep)
 	}
-	fill(s, 0, h-110, w, 110, rgb{41, 57, 45, 248})
-	fill(s, 0, h-110, w, 2, mint)
-	x := w/2 - 250.
-	if g.ttl > 0 {
-		g.fitLabel(s, x, h-104, 504, g.notice, 16, maize)
-	} else {
-		g.fitLabel(s, x, h-104, 504, g.actionPrompt(), 16, white)
-	}
-	selected := g.state.SelectedItem()
-	count := ""
-	if selected > 0 && selected < len(g.state.Inv) {
-		count = fmt.Sprintf("   ×%d", g.state.Inv[selected])
-	}
-	g.label(s, x, h-80, g.item(selected)+count, 12, mint)
+	g.drawDock(s, h)
 	g.referenceHUD(s)
 	if g.menu == playing {
 		g.favorHUD(s)
@@ -156,40 +143,18 @@ func (g *Game) hud(s *ebiten.Image) {
 	}
 	g.systemChips(s)
 	if h := g.activityChip(); h != 0 {
-		b := g.chipRect()
-		fill(s, float64(b.x), float64(b.y), float64(b.w), float64(b.h), trackDark)
-		lbl := g.tr("B: chest", "B: rương")
-		if h == 81 && g.activePad {
-			lbl = g.tr("LB+B: chest", "LB+B: rương")
-		}
+		label, key := g.tr("Chest", "Rương"), "B"
 		if h == 82 {
-			lbl = g.tr("Y: animal care", "Y: vật nuôi")
-			if g.activePad {
-				lbl = g.tr("RB+Y: animal care", "RB+Y: vật nuôi")
+			label, key = g.tr("Animal care", "Vật nuôi"), "Y"
+		}
+		if g.activePad {
+			if h == 81 {
+				key = "LB+B"
+			} else {
+				key = "RB+Y"
 			}
 		}
-		g.fitLabel(s, float64(b.x+6), float64(b.y+4), float64(b.w-12), lbl, 13, deep)
-	}
-	for n, b := range slots(g.w, g.h) {
-		x, y := float64(b.x), float64(b.y)
-		selected := g.state.Slot == n
-		c := line
-		if selected {
-			c = maize
-		}
-		fill(s, x, y, float64(b.w), float64(b.h), c)
-		fill(s, x+2, y+2, float64(b.w-4), float64(b.h-4), deep)
-		copy := g.state
-		copy.Slot = n
-		copy.ToolPin = 0
-		item := copy.SelectedItem()
-		g.label(s, x+4, y+1, fmt.Sprint(n+1), 11, cream)
-		if !g.countWorld(worldItem, g.itemImages.Draw(s, item, x+20, y+14, g.highContrast)) {
-			icon(s, x+28, y+22, item)
-		}
-		if item > 0 && item < len(g.state.Inv) {
-			g.label(s, x+4, y+30, fmt.Sprintf("×%d", g.state.Inv[item]), 10, mint)
-		}
+		g.dockButton(s, g.chipRect(), h, label, key)
 	}
 }
 func icon(s *ebiten.Image, x, y float64, id int) {

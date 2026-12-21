@@ -437,13 +437,11 @@ func (g *Game) practiceHUD(dst *ebiten.Image) {
 		return
 	}
 	b := academyChip(g.w)
-	label := g.tr("P: Practice", "P: Bài tập")
+	key := "P"
 	if g.activePad {
-		label = g.tr("RB+A: Practice", "RB+A: Bài tập")
+		key = "RB+A"
 	}
-	fill(dst, float64(b.x), float64(b.y), float64(b.w), float64(b.h), deep)
-	border(dst, float64(b.x), float64(b.y), float64(b.w), float64(b.h), 1, gold)
-	g.center(dst, float64(b.x+b.w/2), float64(b.y+6), label, 15, cream)
+	g.dockButton(dst, b, academyOffer, g.tr("Practice", "Bài tập"), key)
 	if !g.practice.active {
 		return
 	}
