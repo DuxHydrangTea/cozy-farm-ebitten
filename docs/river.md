@@ -24,3 +24,7 @@ Khởi đầu với 100 xu và 12 đơn vị vật liệu chung. Hiện chỉ gi
 ## Kiểm tra
 
 Chạy go test -count=1 ./... rồi build.ps1. Trong thư mục tạm riêng, chạy EXE với --river-check --assets và đường dẫn tuyệt đối đến assets của bản Go. Chế độ này tạo hồ sơ tạm mới và tự thoát. Chạy thêm --self-test, --smoke --smoke-scene farm và --smoke --smoke-scene town-art. Không chạy hồ sơ thật khi kiểm thử.
+
+## Chuyển động nhân vật
+
+Đọc lại Ebitengine Game, Camera Systems và Input Systems tại phiên bản ghim trên. Dùng cùng tọa độ pixel đã làm tròn cho chân nhân vật và camera. Kiểm tra đi thẳng, chéo, chạy, đổi tư thế sau va chạm và nhịp bước theo quãng đường. Kịch bản EXE đi 24 nhịp qua cầu trong môi trường tạm, không dùng tay cầm vật lý.

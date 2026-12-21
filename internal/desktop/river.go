@@ -20,6 +20,7 @@ import (
 )
 
 type riverGame struct {
+	stride, idle                                float64
 	route                                       []r.Cell
 	ui                                          *Game
 	s                                           *r.State
@@ -66,8 +67,34 @@ func RunRiver(root, path string, check bool) error {
 }
 func (g *riverGame) Layout(int, int) (int, int) { return 1280, 720 }
 func (g *riverGame) say(msg string)             { g.msg = msg; g.notice = 195 }
+
+// Round once in world space. The camera and the player's feet must agree
+// even when the simulation moves by a fractional pixel each tick.
+func (g *riverGame) playerPixel() (int, int) {
+	return int(math.Round(g.s.Player.X)), int(math.Round(g.s.Player.Y))
+}
 func (g *riverGame) origin() (int, int) {
-	return max(0, min(r.Cols*16-640, int(g.s.Player.X)-320)), max(0, min(r.Rows*16-360, int(g.s.Player.Y)-180))
+	x, y := g.playerPixel()
+	return max(0, min(r.Cols*16-640, x-320)), max(0, min(r.Rows*16-360, y-180))
+}
+func (g *riverGame) animateStep(before world.Vec) {
+	distance := math.Sqrt(world.Dist2(before, g.s.Player))
+	g.walk = distance > 0
+	if !g.walk {
+		g.stride = 0
+		g.idle = math.Mod(g.idle+1.0/60, 2)
+		return
+	}
+	g.idle = 0
+	// Six frames per cycle, six ticks per frame at regular walking speed.
+	g.stride = math.Mod(g.stride+distance, 63)
+}
+func (g *riverGame) playerTime() float64 {
+	if !g.walk {
+		return g.idle
+	}
+	// Start on the ground-contact pose, frame 2. DrawPlayer samples at 9 fps.
+	return (2 + g.stride/10.5) / 9
 }
 
 type riverInput struct {
@@ -151,6 +178,7 @@ func (g *riverGame) Update() error {
 	}
 	in := riverControls()
 	if g.help {
+		g.animateStep(g.s.Player)
 		if in.cancel {
 			g.help = false
 		}
@@ -168,6 +196,7 @@ func (g *riverGame) Update() error {
 }
 func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 	if in.cancel {
+		g.animateStep(g.s.Player)
 		switch {
 		case g.held > 0:
 			g.held = 0
@@ -196,8 +225,8 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 	if in.upgrade && g.held == 0 {
 		g.say(g.s.Upgrade())
 	}
-	g.walk = in.dx != 0 || in.dy != 0
-	if g.walk {
+	before := g.s.Player
+	if in.dx != 0 || in.dy != 0 {
 		speed := 1.75
 		if run {
 			speed = 2.9
@@ -209,6 +238,7 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 		g.s.Move(in.dx*scale, in.dy*scale)
 		g.dir = riverDirection(in.dx, in.dy)
 	}
+	g.animateStep(before)
 	p := r.Locate(g.s.Player)
 	g.aim = p.Add(g.dir.Row, g.dir.Col)
 	subR, subC := 0, 0
@@ -327,6 +357,7 @@ func (g *riverGame) probe() error {
 		g.tool = r.Pour
 		g.held = 12
 	case 6:
+		g.held = 0
 		if g.s.Use(g.tool, g.aim, g.dir, 0) != 1 {
 			return fmt.Errorf("watering")
 		}
@@ -340,7 +371,13 @@ func (g *riverGame) probe() error {
 	case 10:
 		g.s.Player = r.At(56, 170).Center()
 		g.help = true
-	case 12:
+	case 11:
+		g.help = false
+		g.s.Player = r.At(56, 170).Center()
+	case 36:
+		if !g.walk || g.s.Player.X != r.At(56, 170).Center().X+42 {
+			return fmt.Errorf("walking across bridge")
+		}
 		if err := save.SaveRiver(g.path, g.s); err != nil {
 			return err
 		}
@@ -351,8 +388,12 @@ func (g *riverGame) probe() error {
 		if loaded.Can != 19 || loaded.Index(r.At(55, 92)) < 0 {
 			return fmt.Errorf("river save mismatch")
 		}
-		fmt.Println("PASS: River native draw, fence, watering, rain, bridge, help, save/reopen")
+		fmt.Println("PASS: River native draw, fence, watering, rain, bridge walk, help, save/reopen")
 		return e.Termination
+	default:
+		if g.frame >= 12 {
+			return g.stepRiver(riverInput{dx: 1}, 0, 0, false)
+		}
 	}
 	return nil
 }

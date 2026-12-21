@@ -54,3 +54,41 @@ func TestRiverActions(t *testing.T) {
 		}
 	}
 }
+
+func TestRiverPlayerPixelAndGait(t *testing.T) {
+	for _, in := range []riverInput{{dx: 1}, {dx: -1}, {dy: 1}, {dy: -1}, {dx: 1, dy: 1}} {
+		for _, run := range []bool{false, true} {
+			s := r.New()
+			g := riverGame{s: s, moving: -1}
+			s.Player = r.At(72, 92).Center()
+			for n := 0; n < 24; n++ {
+				g.stepRiver(in, 0, 0, run)
+				x, y := g.playerPixel()
+				ox, oy := g.origin()
+				if x-ox != 320 || y-oy != 180 {
+					t.Fatalf("foot drift at tick %d: %d %d", n, x-ox, y-oy)
+				}
+			}
+		}
+	}
+	s := r.New()
+	g := riverGame{s: s, moving: -1}
+	// The path runs straight south, with no obstacles.
+	for n := 1; n <= 72; n++ {
+		g.stepRiver(riverInput{dy: 1}, 0, 0, false)
+		if !g.walk || int(g.playerTime()*9)%6 != (2+n/6)%6 {
+			t.Fatalf("tick %d time %f", n, g.playerTime())
+		}
+	}
+	s.Player = s.Objects[0].Door().Center()
+	for range 8 {
+		g.stepRiver(riverInput{dy: -1}, 0, 0, false)
+	}
+	if g.walk || g.stride != 0 {
+		t.Fatal("walking against a wall")
+	}
+	g.stepRiver(riverInput{dy: 1}, 0, 0, false)
+	if !g.walk || int(g.playerTime()*9) != 2 {
+		t.Fatal("first contact pose")
+	}
+}

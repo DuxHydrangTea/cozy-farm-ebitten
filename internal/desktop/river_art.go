@@ -219,7 +219,8 @@ func (g *riverGame) Draw(screen *e.Image) {
 		g.animals.Draw(g.view, farm.Duck, p.X-float64(ox)+16*math.Sin(t+float64(j)), p.Y-float64(oy), 1, t, j, true, 0, false)
 	}
 	type layer struct{ y, index int }
-	layers := []layer{{int(g.s.Player.Y), -1}}
+	px, py := g.playerPixel()
+	layers := []layer{{py, -1}}
 	for i, o := range g.s.Objects {
 		v := o.Anchor()
 		x, y := int(v.X)-ox, int(v.Y)-oy
@@ -250,7 +251,7 @@ func (g *riverGame) Draw(screen *e.Image) {
 			} else if g.dir.Col < 0 {
 				face = farm.West
 			}
-			g.actors.DrawPlayer(g.view, g.s.Player.X-float64(ox), g.s.Player.Y-float64(oy), 1, face, g.walk, float64(g.frame)/60)
+			g.actors.DrawPlayer(g.view, float64(px-ox), float64(py-oy), 1, face, g.walk, g.playerTime())
 		default:
 			o := g.s.Objects[z.index]
 			alpha := float32(1)
