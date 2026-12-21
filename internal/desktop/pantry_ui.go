@@ -11,6 +11,7 @@ import (
 
 type artisanView struct {
 	origin                    panel
+	withdraw                  pantryWithdrawView
 	compost, scraps, bulk     bool
 	index, count, blend, dish int
 	painted, pressReady       bool
@@ -33,6 +34,7 @@ const (
 func (g *Game) pantryClear() {
 	v := &g.artisan
 	v.painted, v.pressReady = false, false
+	g.pantryWithdrawClear()
 	if g.pressedButton >= artisanBackHit && g.pressedButton < artisanRowHit+pantry.RecipeCount {
 		g.pressedButton = 0
 	}
@@ -57,6 +59,9 @@ func (g *Game) pantryExit() {
 	if v.origin == merchant {
 		g.market.painted, g.market.pressReady = false, false
 		g.enter(merchant)
+	} else if v.origin == chest && world.ChestNear(world.Area(g.state.Area), g.state.Player) {
+		g.activityClear()
+		g.enter(chest)
 	} else {
 		g.enter(playing)
 	}
@@ -90,6 +95,7 @@ func (g *Game) pantryPaint() {
 		v.quote = pantry.QuoteCompost(&g.state, g.pantryRequest())
 	} else {
 		g.pantryPlan()
+		g.pantryWithdrawPaint()
 	}
 	v.painted = true
 }
@@ -119,6 +125,8 @@ func (g *Game) artisanHit(x, y int) int {
 		return artisanBackHit
 	case g.artisan.compost && artisanToggle(g.w).contains(x, y):
 		return artisanToggleHit
+	case !g.artisan.compost && pantryWithdrawBox(g.w).contains(x, y):
+		return pantryWithdrawHit
 	case g.artisan.compost && artisanMake(g.w).contains(x, y):
 		return artisanMakeHit
 	case !g.artisan.compost && artisanQty(g.w, false).contains(x, y):
@@ -225,6 +233,9 @@ func (g *Game) pantryInput(i input) error {
 		g.pantryClear()
 	}
 	browse := i.up || i.down || i.roll != 0 || !v.compost && (i.planPrev || i.planNext)
+	if !v.compost {
+		g.pantryWithdrawNeutral(i, browse)
+	}
 	if (i.click && i.release) || ((i.click || i.release || i.mouseHold) && (browse || i.ok)) {
 		g.pantryClear()
 		return nil
@@ -232,12 +243,14 @@ func (g *Game) pantryInput(i input) error {
 	if i.click || i.release {
 		h := g.artisanHit(i.mx, i.my)
 		if i.click {
+			g.pantryWithdrawPress(h)
 			v.pressReady = h == artisanMakeHit && v.painted
 			v.pressQuote = v.quote
 		}
 		if !g.clickButton(i, h) {
 			if i.release {
 				v.pressReady = false
+				v.withdraw.pressReady = false
 			}
 			return nil
 		}
@@ -256,6 +269,8 @@ func (g *Game) pantryInput(i input) error {
 			if fresh {
 				g.compostMake()
 			}
+		case h == pantryWithdrawHit:
+			g.pantryWithdrawRelease(h)
 		case h >= artisanRowHit:
 			g.pantrySelect(h - artisanRowHit)
 		}
@@ -284,8 +299,12 @@ func (g *Game) pantryInput(i input) error {
 		}
 		return nil
 	}
-	if i.ok && v.compost {
-		g.compostMake()
+	if i.ok {
+		if v.compost {
+			g.compostMake()
+		} else {
+			g.pantryWithdrawAct()
+		}
 	}
 	return nil
 }
@@ -305,7 +324,7 @@ func (g *Game) pantryStatus(status pantry.Status) string {
 }
 func (g *Game) pantrySource(q pantry.Ingredient) string {
 	if q.ChestCover > 0 && q.AfterChest == 0 {
-		return g.tr("Covered by Chest, not in bag yet", "Rương có đủ, nhưng chưa chuyển vào túi")
+		return g.tr("In chest, not in bag", "Có trong rương, chưa ở túi")
 	}
 	switch q.Source {
 	case pantry.Bag:
@@ -358,9 +377,17 @@ func (g *Game) pantryDraw(dst *ebiten.Image) {
 	fill(dst, x, y, w, h, cream)
 	border(dst, x, y, w, h, 3, deep)
 	fill(dst, x+18, y+17, 5, 48, gold)
-	g.label(dst, x+31, y+16, g.tr("FARM LEDGER  /  WORKSHOP", "SỔ NÔNG TRẠI  /  XƯỞNG"), 11, wood)
+	eyebrow := g.tr("FARM LEDGER  /  WORKSHOP", "SỔ NÔNG TRẠI  /  XƯỞNG")
+	if !v.compost && v.withdraw.shown.Status != pantry.WithdrawUnavailable && v.withdraw.shown.Status != pantry.WithdrawRemote {
+		eyebrow = g.tr("FARM LEDGER  /  FARMHOUSE CHEST", "SỔ NÔNG TRẠI  /  RƯƠNG NHÀ")
+	}
+	g.label(dst, x+31, y+16, eyebrow, 11, wood)
 	title := g.tr("Pantry forecast", "Dự toán nguyên liệu")
 	sub := g.tr("Preview only. Chest stock isn't in your bag.", "Chỉ xem. Đồ trong rương chưa có trong túi.")
+	if !v.compost && v.withdraw.shown.Status != pantry.WithdrawUnavailable && v.withdraw.shown.Status != pantry.WithdrawRemote {
+		title = g.tr("Pantry by the farmhouse chest", "Nguyên liệu bên rương nông trại")
+		sub = g.tr("Confirm a pickup to move only missing ingredients. It never crafts.", "Xác nhận chỉ để lấy phần thiếu. Không tự chế biến.")
+	}
 	if v.compost {
 		title = g.tr("Compost at the workshop", "Ủ phân tại xưởng")
 		sub = g.tr("Only Make spends bag items. It gives no coins.", "Chỉ nút Ủ mới dùng đồ trong túi. Không nhận xu.")
@@ -445,7 +472,11 @@ func (g *Game) pantryDraw(dst *ebiten.Image) {
 		button(artisanQty(g.w, true), "+", v.count < pantry.PreviewMax)
 		g.center(dst, x+93, y+373, fmt.Sprintf("%d", v.count), 16, deep)
 		g.fitLabel(dst, x+176, y+374, 140, g.tr("Preview batches", "Mẻ xem trước"), 14, wood)
-		g.fitLabel(dst, x+344, y+102, 386, g.pantryStatus(p.Status), 18, deep)
+		status := g.pantryStatus(p.Status)
+		if q := v.withdraw.review.Quote(); q.Status == pantry.WithdrawReady && q == v.withdraw.shown {
+			status = fmt.Sprintf(g.tr("Review pickup · %d items for %d batches", "Xem trước · Lấy %d nguyên liệu cho %d mẻ"), q.Total, q.Batches)
+		}
+		g.fitLabel(dst, x+344, y+102, 386, status, 18, deep)
 		g.fitLabel(dst, x+344, y+127, 386, fmt.Sprintf(g.tr("Bag max %d · workshop batch %d · room %d", "Túi làm tối đa %d · mẻ xưởng %d · trống %d"), p.MaxBatches, p.WorkshopBatch, p.OutputRoom), 14, wood)
 		for i, q := range p.Ingredients {
 			if q.Item == farm.Hands {
@@ -456,8 +487,17 @@ func (g *Game) pantryDraw(dst *ebiten.Image) {
 			item := g.item(q.Item)
 			gap := g.itemImages.Caption(dst, q.Item, x+352, top+7, g.measure(item, 15), 143, g.highContrast)
 			g.fitLabel(dst, x+352+gap, top+6, 143-gap, item, 15, deep)
-			g.fitLabel(dst, x+500, top+6, 226, g.pantrySource(q), 14, wood)
+			source := g.pantrySource(q)
 			stock := fmt.Sprintf(g.tr("Need %d · bag %d · chest %d/%d · short %d", "Cần %d · túi %d · rương %d/%d · thiếu %d"), q.Need, q.Bag, q.ChestCover, q.Chest, q.AfterChest)
+			reviewSource, reviewStock, reviewed := g.pantryWithdrawLine(q)
+			if reviewed {
+				source, stock = reviewSource, reviewStock
+			}
+			sourceInk := wood
+			if reviewed {
+				sourceInk = deep
+			}
+			g.fitLabel(dst, x+500, top+6, 226, source, 14, sourceInk)
 			g.fitLabel(dst, x+352, top+28, 215, stock, 13, deep)
 			eta := ""
 			if q.Ready > 0 || q.Working > 0 {
@@ -466,7 +506,9 @@ func (g *Game) pantryDraw(dst *ebiten.Image) {
 			if q.Next.Day > 0 {
 				eta = fmt.Sprintf(g.tr("ETA day %d %d:%02d", "Dự kiến ngày %d %d:%02d"), q.Next.Day, q.Next.Second/60, q.Next.Second%60)
 			}
-			g.fitLabel(dst, x+574, top+28, 153, eta, 13, wood)
+			if !reviewed {
+				g.fitLabel(dst, x+574, top+28, 153, eta, 13, wood)
+			}
 		}
 		c := p.Capacity
 		top := y + 325
@@ -503,11 +545,18 @@ func (g *Game) pantryDraw(dst *ebiten.Image) {
 		if c.Feed.EarlierRations > 0 {
 			add(fmt.Sprintf(g.tr("First feed %d earlier animal(s).", "Cần cho %d con đứng trước ăn."), c.Feed.EarlierRations))
 		}
+		g.pantryWithdrawDraw(dst)
 	}
 	fill(dst, x+23, y+428, 710, 1, trackDark)
 	hint := g.tr("↑ ↓ recipe  ·  ← → batches  ·  Esc: back", "↑ ↓ công thức  ·  ← → số mẻ  ·  Esc: quay lại")
 	if g.activePad {
 		hint = g.tr("D-pad: recipe/batches  ·  B: back", "D-pad: công thức/số mẻ  ·  B: quay lại")
+	}
+	if !v.compost && v.withdraw.shown.Status == pantry.WithdrawReady {
+		hint = g.tr("↑↓ recipe · ←→ batches · Enter: pickup · Esc: back", "↑↓ công thức · ←→ số mẻ · Enter: lấy · Esc: quay lại")
+		if g.activePad {
+			hint = g.tr("D-pad: recipe/batches · A: pickup · B: back", "D-pad: công thức/số mẻ · A: lấy · B: quay lại")
+		}
 	}
 	if v.compost {
 		hint = g.tr("↑ ↓ blend  ·  Enter: Make  ·  R: mode  ·  Esc: back", "↑ ↓ loại  ·  Enter: ủ  ·  R: đổi mục  ·  Esc: quay lại")
@@ -538,6 +587,13 @@ func (g *Game) setupPantrySmoke(scene string) error {
 		g.state.Inv[farm.Fertilizer] = farm.InventoryLimit - 1
 		g.pantryOpen(false)
 		g.artisan.index = 1
+	case "pantry-pickup", "pantry-pickup-review":
+		g.state.Player, g.state.Level = world.ChestPos, 4
+		g.state.Inv[farm.Wool], g.state.Inv[farm.Wheat], g.state.Inv[farm.Honey] = 1, 2, 1
+		g.state.Stash[farm.Wool], g.state.Stash[farm.Wheat], g.state.Stash[farm.Honey] = 4, 7, 4
+		g.pantryOpen(false)
+		g.artisan.index, g.artisan.count = 2, 2
+		g.artisan.withdraw.smokeReview = scene == "pantry-pickup-review"
 	case "compost", "compost-scraps":
 		g.state.Inv[farm.Wheat], g.state.Inv[farm.Berry] = 2, 3
 		g.state.Inv[farm.Melon], g.state.Inv[farm.Pumpkin] = 1, 1

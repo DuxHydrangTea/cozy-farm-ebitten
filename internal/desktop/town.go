@@ -85,10 +85,15 @@ func (g *Game) setupSmoke(scene string) error {
 	if g.referenceSmoke(scene) {
 		return nil
 	}
+	if g.setupRestSmoke(scene) {
+		return nil
+	}
 	if g.landscapeSmoke(scene) {
 		return nil
 	}
 	switch scene {
+	case "courier-forecast", "animal-last-slot":
+		return g.setupGuidanceSmoke(scene)
 	case "courier-breakfast", "courier-specialty":
 		return g.setupParcelSmoke(scene)
 	case "profile", "profile-picker":
@@ -119,7 +124,7 @@ func (g *Game) setupSmoke(scene string) error {
 		return g.setupPlanningSmoke(scene)
 	case "bag", "inventory":
 		return g.setupBagSmoke(scene)
-	case "pantry", "compost", "compost-scraps":
+	case "pantry", "compost", "compost-scraps", "pantry-pickup", "pantry-pickup-review":
 		return g.setupPantrySmoke(scene)
 	case "weather-clear", "weather-cloudy", "weather-rain", "weather-snow", "weather-dawn", "weather-dusk", "weather-night", "weather-lanterns", "weather-town-clear", "weather-winter-clear":
 		return g.setupWeather(scene)
@@ -292,6 +297,9 @@ func (g *Game) offerTitle(o trade.Offer) string {
 	return g.localized(o.Label)
 }
 func (g *Game) actionTitle(o trade.Offer) string {
+	if trade.LastSlotWarning(o) != farm.BeastNone {
+		return g.tr("Buy · last slot", "Mua · chỗ cuối")
+	}
 	switch o.Key {
 	case "sell", "faye-sale":
 		return g.tr("Sell", "Bán")
@@ -458,7 +466,7 @@ func (g *Game) shopInput(i input) error {
 		g.market.result = g.variantMessage(r.Message)
 		return nil
 	}
-	g.market.result = fmt.Sprintf("%s   ×%d", g.variantMessage(r.Message), r.Count)
+	g.market.result = g.shopReceiptLine(r)
 	return nil
 }
 func (g *Game) drawShop(s *ebiten.Image) {
@@ -519,6 +527,9 @@ func (g *Game) drawShop(s *ebiten.Image) {
 			status = g.variantMessage(o.Reason)
 		}
 		g.fitLabel(s, x+366, y+182, 309, status, 15, wood)
+		if note := g.animalSlotPreview(o); note != "" {
+			g.fitLabel(s, x+366, y+208, 309, note, 14, deep)
+		}
 		amount := g.tr("Batch: 1", "Lô: 1")
 		if g.market.batch {
 			amount = g.tr("Batch: up to 5", "Lô: tối đa 5")
@@ -528,7 +539,11 @@ func (g *Game) drawShop(s *ebiten.Image) {
 		}
 		button(x+519, y+247, 156, 38, g.actionTitle(o), o.Reason == "")
 	}
-	g.fitLabel(s, x+366, y+294, 310, g.market.result, 14, deep)
+	first, second, _ := strings.Cut(g.market.result, "\n")
+	g.fitLabel(s, x+366, y+294, 310, first, 14, deep)
+	if second != "" {
+		g.fitLabel(s, x+366, y+316, 310, second, 14, deep)
+	}
 	if g.market.counter == trade.Market || g.market.counter == trade.Workshop {
 		ttl := g.tr("P: courier order", "P: đơn vận chuyển")
 		if g.market.counter == trade.Workshop {

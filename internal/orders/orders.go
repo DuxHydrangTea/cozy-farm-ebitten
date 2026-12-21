@@ -42,7 +42,7 @@ func Quote(g *f.State, mix bool) (o Offer) {
 	if base <= 0 {
 		return
 	}
-	n := 2 + (g.Day+item)%3
+	n := orderAmount(g.Day, item)
 	reward := (base*n*5 + 3) / 4
 	o = Offer{Item: item, Amount: n, Base: base, Reward: reward, Stock: g.Inv[item], RequiredLevel: r.Level, Coins: reward, Mixed: mix, day: g.Day, paid: g.OrderClaimDay, purse: g.Coins}
 	if mix {

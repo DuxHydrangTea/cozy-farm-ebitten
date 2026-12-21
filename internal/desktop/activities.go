@@ -198,6 +198,13 @@ func (g *Game) activityInput(i input) error {
 		}
 		hit = h
 	}
+	if g.menu == chest && i.openPantry {
+		if !v.armed && !i.openPrep && !i.ok && !i.interact && !i.confirm && !i.mouseHold && !i.click && !i.release && !i.padHeld {
+			g.actReset()
+			g.pantryOpen(false)
+		}
+		return nil
+	}
 	if g.menu == chest && (i.openPrep || hit == actPrep) {
 		if !v.armed && !i.ok && !i.interact && !i.confirm && !i.mouseHold && !i.padHeld {
 			g.actReset()

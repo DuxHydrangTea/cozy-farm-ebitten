@@ -459,6 +459,8 @@ func (g *Game) render(s *ebiten.Image) {
 		g.referenceDraw(s)
 	case focusPanel:
 		g.focusDraw(s)
+	case sleep:
+		g.restDraw(s)
 	case profilePanel:
 		g.profileDraw(s)
 	case practicePanel:

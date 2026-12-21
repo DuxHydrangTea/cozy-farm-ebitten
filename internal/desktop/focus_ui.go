@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"cozyfarm.local/golang/internal/bedtime"
 	"cozyfarm.local/golang/internal/farm"
 	"cozyfarm.local/golang/internal/focus"
 	"cozyfarm.local/golang/internal/town"
@@ -144,6 +145,9 @@ func (g *Game) focusPreview(t farm.Target) string {
 		}
 		if g.state.Day >= farm.LastDay {
 			return g.tr("Review the final day", "Xem lại ngày cuối")
+		}
+		if !bedtime.Forecast(&g.state).Required {
+			return g.tr("Sleep and start the next day", "Đi ngủ và sang ngày mới")
 		}
 		return g.tr("Review before sleeping", "Xem lại trước khi ngủ")
 	case "processor":

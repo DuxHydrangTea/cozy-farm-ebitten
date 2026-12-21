@@ -279,26 +279,6 @@ func (g *Game) pairReason(q activities.Pair) string {
 		return g.tr("Choose two different recipes.", "Chọn hai công thức khác nhau.")
 	}
 }
-func (g *Game) courierReason(q orders.Offer) string {
-	if q.BagFull {
-		return g.tr("No room for the fertilizer.", "Túi không đủ chỗ cho phân bón.")
-	}
-	switch q.Status {
-	case orders.Claimed:
-		return g.tr("Already delivered today.", "Đã giao hôm nay.")
-	case orders.MissingStock:
-		return g.tr("Bring more produce in your bag.", "Hãy mang thêm nông sản trong túi.")
-	case orders.PouchFull:
-		return g.tr("Coin pouch has no room.", "Ví không đủ chỗ nhận xu.")
-	case orders.Ready:
-		return g.tr("Ready to deliver.", "Đã sẵn sàng giao.")
-	default:
-		if q.RequiredLevel > 0 {
-			return fmt.Sprintf(g.tr("Requires farm level %d.", "Cần trang trại cấp %d."), q.RequiredLevel)
-		}
-		return g.tr("First request arrives on day 2.", "Yêu cầu đầu tiên có vào ngày 2.")
-	}
-}
 func (g *Game) commerceDraw(s *ebiten.Image) {
 	g.commercePaint()
 	v := &g.commerce
@@ -370,12 +350,15 @@ func (g *Game) commerceDraw(s *ebiten.Image) {
 			g.label(s, x+339, y+83, g.tr("Today's request", "Đơn hôm nay"), 17, deep)
 			if q.Item > 0 {
 				g.fitLabel(s, x+339, y+120, 326, fmt.Sprintf("%d × %s", q.Amount, g.item(q.Item)), 20, deep)
-				g.fitLabel(s, x+339, y+158, 326, fmt.Sprintf(g.tr("In bag: %d    Reward: %d coins", "Trong túi: %d    Thưởng: %d xu"), q.Stock, q.Coins), 16, wood)
+				g.fitLabel(s, x+339, y+158, 326, fmt.Sprintf(g.tr("In bag: %d/%d    Reward: %d coins", "Trong túi: %d/%d    Thưởng: %d xu"), q.Stock, q.Amount, q.Coins), 16, wood)
 				if q.Fertilizer > 0 {
 					g.fitLabel(s, x+339, y+190, 326, fmt.Sprintf("+ %d %s", q.Fertilizer, g.item(farm.Fertilizer)), 15, wood)
 				}
 			}
-			g.fitLabel(s, x+339, y+266, 326, g.courierReason(q), 15, deep)
+			g.drawCourierGuidance(s, q, x, y)
+			if !g.parcelReady(v.stamp) {
+				label = g.tr("Delivery unavailable", "Chưa thể giao")
+			}
 		}
 		g.parcelSwitchDraw(s)
 	}

@@ -86,6 +86,7 @@ const (
 
 type LandscapeDrawStats struct{ MeadowStamps, RoadPasses, CultivatedPasses, TexturedPens, Basins, VisibleJets int }
 type Game struct {
+	bed                                               restView
 	landscape                                         LandscapeDrawStats
 	roadArt                                           groundM11Art
 	meadow                                            *meadow.Art
@@ -304,6 +305,7 @@ func (g *Game) Layout(w, h int) (int, int) {
 		g.plazaCancelPointer()
 		g.focusClear()
 		g.profileClear()
+		g.restClear()
 		g.referenceClear()
 		g.tradeVariantClear()
 		g.journalClear()
@@ -372,11 +374,7 @@ func (g *Game) action(kind string, index int, point bool, bulk bool) {
 		g.openTown(kind, index)
 		return
 	case "bed":
-		if g.state.Clock >= 480 {
-			g.enter(sleep)
-		} else {
-			g.note(g.tr("Rest at the farmhouse after dusk.", "Hãy về nhà nghỉ sau hoàng hôn."))
-		}
+		g.restStart(point)
 		return
 	case "plot":
 		if point {
@@ -727,6 +725,7 @@ func (g *Game) Update() error {
 		g.plazaCancelPointer()
 		g.focusClear()
 		g.profileClear()
+		g.restClear()
 		g.referenceClear()
 		g.tradeVariantClear()
 		g.journalClear()
@@ -791,6 +790,7 @@ func (g *Game) step(i input) error {
 		g.plazaCancelPointer()
 		g.focusClear()
 		g.profileClear()
+		g.restClear()
 		g.referenceClear()
 		g.tradeVariantClear()
 		g.journalClear()
@@ -815,6 +815,7 @@ func (g *Game) step(i input) error {
 		g.plazaCancelPointer()
 		g.focusClear()
 		g.profileClear()
+		g.restClear()
 		g.referenceClear()
 		g.tradeVariantClear()
 		g.journalClear()
@@ -825,6 +826,9 @@ func (g *Game) step(i input) error {
 		g.pauseClear()
 		g.pantryClear()
 		return nil
+	}
+	if g.menu == sleep {
+		return g.restInput(i)
 	}
 	if g.menu == profilePanel {
 		return g.profileInput(i)
@@ -947,15 +951,6 @@ func (g *Game) step(i input) error {
 			switch p {
 			case paused:
 				return ebiten.Termination
-			case sleep:
-				if g.state.Sleep() {
-					g.note(g.tr("Good morning!", "Chào ngày mới!"))
-					if g.opt.Save != nil {
-						g.save()
-					}
-				} else {
-					g.note(g.tr("Cannot advance another day.", "Không thể sang ngày mới."))
-				}
 			case restore:
 				if g.opt.Load != nil {
 					s, e := g.opt.Load()

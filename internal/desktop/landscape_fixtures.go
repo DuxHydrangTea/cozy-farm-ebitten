@@ -23,6 +23,20 @@ func (g *Game) landscapeSmoke(scene string) bool {
 		_ = g.setupWeather("weather-clear")
 		g.state.Day = map[string]int{"terrain-spring": 1, "terrain-summer": 8, "terrain-autumn": 15, "terrain-winter": 22, "terrain-hc": 1}[scene]
 		g.highContrast = scene == "terrain-hc"
+	case "missing-crops":
+		g.state.Level = 4
+		g.state.Clock = 168
+		kinds := [3]int{farm.CropMelon, farm.CropSnowTurnip, farm.CropMoonPlum}
+		// A generated form comparison only: the ordinary render path still chooses
+		// real optional sprites first, no new asset mapping or tool pose is invented.
+		for j := 0; j < 6; j++ {
+			growth := .45
+			if j >= 3 {
+				growth = 1
+			}
+			g.state.Plots[j] = farm.Plot{Crop: kinds[j%3], Growth: growth}
+		}
+		g.state.Player = g.state.PlotPos(2).Add(world.Vec{X: 8, Y: 35})
 	case "cultivated-field":
 		g.state.Level = 2
 		g.state.Clock = 144

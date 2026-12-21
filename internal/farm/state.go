@@ -198,8 +198,16 @@ func (g *State) Step(dt float64) {
 	}
 	g.Clock = min(DayLength, g.Clock+dt)
 }
-func (g *State) Sleep() bool {
-	if g.Area != Farm || math.Hypot(g.Player.X-BedPos.X, g.Player.Y-BedPos.Y) > 75 || g.Clock < Dusk || g.Day < 1 || g.Day >= LastDay {
+func (g *State) Sleep() bool { return g.SleepAtBed(false) }
+
+// SleepAtBed repeats physical reach at commit. A mouse click may reach the
+// farmhouse from 100 units; keyboard/focus proximity remains 75.
+func (g *State) SleepAtBed(pointer bool) bool {
+	reach := 75.
+	if pointer {
+		reach = 100
+	}
+	if g.Area != Farm || math.Hypot(g.Player.X-BedPos.X, g.Player.Y-BedPos.Y) > reach || g.Clock < Dusk || g.Day < 1 || g.Day >= LastDay {
 		return false
 	}
 	g.Day++

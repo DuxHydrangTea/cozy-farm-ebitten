@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"cozyfarm.local/golang/internal/bedtime"
 	"cozyfarm.local/golang/internal/farm"
 	"cozyfarm.local/golang/internal/town"
 	"cozyfarm.local/golang/internal/world"
@@ -59,7 +60,13 @@ func (g *Game) actionPrompt() string {
 	}
 	switch t.Kind {
 	case "bed":
-		if g.state.Clock >= 480 {
+		if g.state.Clock >= farm.Dusk {
+			if g.state.Day >= farm.LastDay {
+				return key + g.tr("   Review final day", "   Xem lại ngày cuối")
+			}
+			if bedtime.Forecast(&g.state).Required {
+				return key + g.tr("   Review before resting", "   Xem việc còn chờ trước khi ngủ")
+			}
 			return key + g.tr("   Rest for the night", "   Nghỉ qua đêm")
 		}
 		return g.tr("Farmhouse  ·  Sleep here after dusk", "Nhà nông  ·  Trở lại sau hoàng hôn để ngủ")
@@ -230,11 +237,6 @@ func (g *Game) modal(s *ebiten.Image) {
 		a = g.tr("Keep playing", "Chơi tiếp")
 		b = g.tr("Load", "Tải lại")
 		lines = []string{g.tr("Unsaved changes in this session will be lost.", "Thay đổi chưa lưu trong lượt này sẽ mất."), g.tr("This does not read the original Odin save.", "Thao tác này không đọc bản lưu Odin.")}
-	case sleep:
-		ttl = g.tr("Sleep until morning?", "Ngủ tới sáng?")
-		a = g.tr("Stay awake", "Thức tiếp")
-		b = g.tr("Sleep", "Đi ngủ")
-		lines = []string{g.tr("A new day starts at the farmhouse.", "Ngày mới sẽ bắt đầu tại nhà nông."), g.tr("Enter confirms only the highlighted choice.", "Enter chỉ xác nhận lựa chọn đang sáng.")}
 	case help:
 		ttl = g.tr("Field guide", "Hướng dẫn")
 		a = g.tr("Back to farm", "Trở lại")

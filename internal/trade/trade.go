@@ -31,6 +31,7 @@ type Offer struct {
 type Receipt struct {
 	Label, Message          string
 	Item, Count, DeltaCoins int
+	BlockedSpecies          int
 }
 
 func onSite(g *farm.State, c int) bool {
@@ -168,5 +169,5 @@ func Apply(g *farm.State, shown Offer) (Receipt, bool) {
 			return Receipt{Message: message}, false
 		}
 	}
-	return Receipt{Label: o.Label, Message: message, Item: o.Item, Count: o.Count, DeltaCoins: g.Coins - before}, true
+	return Receipt{Label: o.Label, Message: message, Item: o.Item, Count: o.Count, DeltaCoins: g.Coins - before, BlockedSpecies: LastSlotWarning(o)}, true
 }

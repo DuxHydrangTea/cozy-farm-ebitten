@@ -41,7 +41,9 @@ func TestGuardedSleepAndPause(t *testing.T) {
 	g := testDesktop()
 	g.state.Player = farm.BedPos
 	g.state.Clock = 480
+	g.state.Plots[0] = farm.Plot{Crop: farm.CropWheat, Growth: 1} // Real ripe crop gives the review a reason to open.
 	g.step(input{slot: -1, interact: true})
+	g.restPaint()
 	if g.menu != sleep {
 		t.Fatal("missing sleep confirmation")
 	}
@@ -54,6 +56,8 @@ func TestGuardedSleepAndPause(t *testing.T) {
 		t.Fatal("cancel has priority")
 	}
 	g.step(input{slot: -1, interact: true})
+	g.restPaint()
+	g.step(input{slot: -1})
 	g.step(input{slot: -1, nav: true})
 	g.step(input{slot: -1, ok: true})
 	if g.state.Day != 2 || g.state.Clock != 0 {

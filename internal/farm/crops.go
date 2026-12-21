@@ -2,7 +2,6 @@ package farm
 
 import (
 	"cozyfarm.local/golang/internal/world"
-	"fmt"
 )
 
 type CropRule struct {
@@ -232,17 +231,6 @@ func (g *State) FieldWork(target, item int, batch bool) string {
 	}
 	return msg
 }
-func plotAction(p Plot, item int) int {
-	switch {
-	case p.Crop == 0 && SeedCrop(item) != 0:
-		return 1
-	case p.Crop != 0 && p.Growth >= 1:
-		return 2
-	case p.Crop != 0 && item == Fertilizer && !p.Fertilized:
-		return 3
-	}
-	return 0
-}
 func (g *State) workOne(i, item int, batch bool) string {
 	if batch {
 		if msg, ok := g.workBatch(i, item); ok {
@@ -310,73 +298,4 @@ func (g *State) workOne(i, item int, batch bool) string {
 		return "This crop will start growing again at dawn."
 	}
 	return "Still growing. Fertilizer can help."
-}
-func (g *State) workBatch(i, item int) (string, bool) {
-	action := plotAction(g.Plots[i], item)
-	c := SeedCrop(item)
-	if action == 0 || (action == 1 && (!CanPlant(c, g.Day, g.Level) || (item == WheatSeed && g.Inv[item] == 0 && g.EmergencySeed()))) {
-		return "", false
-	}
-	filter := action == 2 && c != 0 && c == g.Plots[i].Crop
-	var slots [5]int
-	count := 0
-	for _, j := range g.cardinal(i) {
-		if j >= 0 && plotAction(g.Plots[j], item) == action && (!filter || g.Plots[j].Crop == c) {
-			slots[count] = j
-			count++
-		}
-	}
-	if count < 2 {
-		return "", false
-	}
-	if action != 2 {
-		if !g.Spend(item, count) {
-			return "Not enough seeds or fertilizer for the batch. Use E for one plot.", true
-		}
-		for _, j := range slots[:count] {
-			if action == 1 {
-				g.Plots[j] = g.planted(j, c)
-			} else {
-				g.Plots[j].Fertilized = true
-			}
-		}
-		if action == 1 {
-			return "Nearby plots planted.", true
-		}
-		return "Nearby crops fertilized.", true
-	}
-	var yield [NumItems]int
-	bonus := 0
-	for _, j := range slots[:count] {
-		p := g.Plots[j]
-		yield[Rule(p.Crop).Produce]++
-		if g.wheatBonus(p) {
-			bonus++
-		}
-	}
-	for k, n := range yield {
-		if n > InventoryLimit-g.Inv[k] {
-			return "Not enough bag space for the batch. Use E for one plot.", true
-		}
-	}
-	for k, n := range yield {
-		g.Inv[k] += n
-	}
-	bonus = min(bonus, max(0, InventoryLimit-g.Inv[WheatSeed]))
-	g.Inv[WheatSeed] += bonus
-	regrew := false
-	for _, j := range slots[:count] {
-		if g.harvested(j) {
-			regrew = true
-		}
-	}
-	switch {
-	case bonus > 0 && regrew:
-		return fmt.Sprintf("Berry bushes regrow. Saved %d wheat seeds.", bonus), true
-	case bonus > 0:
-		return fmt.Sprintf("Harvested and saved %d wheat seeds.", bonus), true
-	case regrew:
-		return "Harvested. Fertilized berry bushes will regrow.", true
-	}
-	return "Nearby crops harvested.", true
 }

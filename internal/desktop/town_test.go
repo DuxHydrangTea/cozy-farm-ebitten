@@ -94,8 +94,11 @@ func TestShopClickSourceAndModalRelease(t *testing.T) {
 	g.state.Area = farm.Farm
 	g.state.Player = world.BedPos
 	g.state.Clock = 480
+	g.state.Plots[0] = farm.Plot{Crop: farm.CropWheat, Growth: 1}
 	g.step(input{slot: -1, interact: true})
-	left, right := modalButtons(g.w)
+	g.restPaint()
+	g.step(input{slot: -1})
+	left, right := g.restButtons()
 	mx, my := right.x+5, right.y+5
 	g.step(input{slot: -1, mx: mx, my: my, click: true, mouseHold: true})
 	g.step(input{slot: -1, mx: left.x + 7, my: my, release: true})

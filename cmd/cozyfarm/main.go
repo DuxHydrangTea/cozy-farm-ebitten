@@ -42,7 +42,7 @@ func run(args []string, out, errOut io.Writer) error {
 	localTerrain := f.Bool("check-local-terrain", false, "load four seasonal local grass tiles, a path, soils and the fence, then verify map layer drawing without a capture or save")
 	localWorld := f.String("check-local-world", "", "verify private local artwork drawn in the native farm or town; no image or save")
 	assets := f.String("assets", "", "optional local art root; interactive launch defaults to assets next to the Go executable")
-	scene := f.String("smoke-scene", "", "native synthetic scene: farm, seeds, market, mira, chest, pen, quest, crops, herd, pair, courier, inventory, bag, calendar, draft, prep, pickup, prefs, contrast, health, health-review, rehome, terrain, map, chores, walk-route, choreflag, town-art, town-art-hc, pens, trees, studio, studio-clean, studio-weather, studio-clear, favor, stories, pantry, compost, compost-scraps, errands, errands-best, market-outlook, land-plan, festival, festival-plaza, festival-bench, town-corners, weather-clear, weather-cloudy, weather-rain, weather-snow, weather-winter-clear, weather-dawn, weather-dusk, weather-night, weather-lanterns, weather-town-clear, practice, practice-field, practice-neighbor, daybook, daybook-summary, focus, focus-next, focus-stale, guide-vi, guide-large, guide-market, guide-save, controls, controls-town, transplant, transplant-source, transplant-moved, profile, profile-picker, cultivated-field, town-lanes, pen-yard, terrain-spring, terrain-summer, terrain-autumn, terrain-winter, terrain-hc, courier-breakfast, courier-specialty, market-spare, market-buyback, courier-deed")
+	scene := f.String("smoke-scene", "", "native synthetic scene: "+strings.Join(smokeScenes, ", "))
 	width := f.Int("width", 0, "smoke-only window width, 840..1920; pass with --height")
 	height := f.Int("height", 0, "smoke-only window height, 480..1080; pass with --width")
 	capture := f.String("capture", "", "optional new PNG under the system temp directory (requires --smoke)")
@@ -289,12 +289,4 @@ func artDirectory(requested string, smoke bool) (string, error) {
 	}
 	// Only this Go installation's own assets folder. Do not discover the original project.
 	return filepath.Join(filepath.Dir(exe), "assets"), nil
-}
-
-func knownSmokeScene(scene string) bool {
-	switch scene {
-	case "", "farm", "seeds", "market", "mira", "chest", "pen", "quest", "crops", "herd", "pair", "courier", "inventory", "bag", "calendar", "draft", "prep", "pickup", "prefs", "contrast", "health", "health-review", "rehome", "terrain", "map", "chores", "walk-route", "choreflag", "town-art", "town-art-hc", "pens", "trees", "studio", "studio-clean", "studio-weather", "studio-clear", "favor", "stories", "pantry", "compost", "compost-scraps", "errands", "errands-best", "market-outlook", "land-plan", "festival", "festival-plaza", "festival-bench", "town-corners", "weather-clear", "weather-cloudy", "weather-rain", "weather-snow", "weather-winter-clear", "weather-dawn", "weather-dusk", "weather-night", "weather-lanterns", "weather-town-clear", "practice", "practice-field", "practice-neighbor", "daybook", "daybook-summary", "focus", "focus-next", "focus-stale", "guide-vi", "guide-large", "guide-market", "guide-save", "controls", "controls-town", "transplant", "transplant-source", "transplant-moved", "profile", "profile-picker", "cultivated-field", "town-lanes", "pen-yard", "terrain-spring", "terrain-summer", "terrain-autumn", "terrain-winter", "terrain-hc", "courier-breakfast", "courier-specialty", "market-spare", "market-buyback", "courier-deed":
-		return true
-	}
-	return false
 }
