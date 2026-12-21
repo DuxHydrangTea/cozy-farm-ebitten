@@ -1,0 +1,394 @@
+// Package river is the deterministic simulation of the independent riverside farm.
+// Grid coordinates use row then column. Only mobile actors use continuous positions.
+package river
+
+import (
+	"fmt"
+	"math"
+
+	"cozyfarm.local/golang/internal/world"
+)
+
+const (
+	Rows = 128
+	Cols = 200
+	Tile = 16
+	Size = Rows * Cols
+)
+
+type Cell struct{ Row, Col int }
+
+func At(r, c int) Cell           { return Cell{r, c} }
+func (p Cell) Add(r, c int) Cell { return At(p.Row+r, p.Col+c) }
+func (p Cell) Valid() bool       { return p.Row >= 0 && p.Row < Rows && p.Col >= 0 && p.Col < Cols }
+func (p Cell) ID() int           { return p.Row*Cols + p.Col }
+func From(i int) Cell            { return At(i/Cols, i%Cols) }
+func (p Cell) Center() world.Vec {
+	return world.Vec{X: float64(p.Col*Tile + 8), Y: float64(p.Row*Tile + 8)}
+}
+func Locate(v world.Vec) Cell { return At(int(math.Floor(v.Y/Tile)), int(math.Floor(v.X/Tile))) }
+
+type Terrain uint8
+
+const (
+	Grass Terrain = iota
+	Road
+	Water
+	Bridge
+	Falls
+)
+
+func Land(p Cell) Terrain {
+	r, c := p.Row, p.Col
+	stream := 174 + int(5*math.Sin(float64(r)*.096))
+	if r < 5 && c >= 173 && c <= 175 {
+		return Falls
+	}
+	if r >= 55 && r <= 57 && c >= 161 && c <= 182 {
+		return Bridge
+	}
+	if (r <= 96 && abs(c-stream) <= 2) || sq(c-163)*225+sq(r-95)*400 <= 90000 {
+		return Water
+	}
+	if (r >= 55 && r <= 57 && c >= 38 && c <= 189) || (abs(c-92) <= 1 && r >= 49) || (r == 52 && c >= 85 && c <= 100) || (c == 85 || c == 100) && r >= 52 && r <= 56 {
+		return Road
+	}
+	return Grass
+}
+func sq(i int) int  { return i * i }
+func abs(i int) int { return max(i, -i) }
+
+type Kind int
+
+const (
+	House Kind = iota
+	Shed
+	Well
+	Barn
+	Coop
+	Glass
+	Mill
+	Stall
+	Fence
+	Gate
+	Path
+	Bloom
+	Bench
+	Lamp
+	Oak
+	Birch
+	Spruce
+	Rock
+	Weed
+	Count
+)
+
+type Spec struct {
+	Name               string
+	Width, Depth, Cost int
+}
+
+var Catalog = [Count]Spec{
+	{"Nhà", 5, 3, 0}, {"Kho", 5, 3, 0}, {"Giếng", 1, 1, 0}, {"Chuồng bò", 9, 8, 90}, {"Chuồng gà", 7, 6, 60}, {"Nhà kính", 5, 4, 80}, {"Xưởng", 9, 4, 75}, {"Quầy hàng", 5, 2, 50},
+	{"Hàng rào", 1, 1, 2}, {"Cổng", 1, 1, 4}, {"Lối đi", 1, 1, 1}, {"Hoa", 1, 1, 2}, {"Ghế", 2, 1, 6}, {"Đèn", 1, 1, 8}, {"Sồi", 1, 1, 0}, {"Bạch dương", 1, 1, 0}, {"Thông", 1, 1, 0}, {"Đá", 1, 1, 0}, {"Cỏ dại", 1, 1, 0},
+}
+
+func (k Kind) Interactive() bool { return k <= Stall }
+func (k Kind) Decor() bool       { return k >= Bloom && k <= Lamp }
+func (k Kind) Pen() bool         { return k == Barn || k == Coop }
+func (k Kind) Natural() bool     { return k >= Oak }
+
+type Animal struct{ ID, Goods int }
+type Object struct {
+	Kind Kind
+	// Foot is the bottom center tile. Offsets are in quarter tiles.
+	Foot                Cell
+	SubRow, SubCol      int
+	Herd                []Animal
+	Stored, Work, Level int
+}
+
+func (o Object) Door() Cell { return o.Foot.Add(1, 0) }
+func (o Object) Anchor() world.Vec {
+	return o.Foot.Center().Add(world.Vec{X: float64(o.SubCol * 4), Y: float64(o.SubRow * 4)})
+}
+func (o Object) Covers(p Cell) bool {
+	s := Catalog[o.Kind]
+	x := p.Col - o.Foot.Col + s.Width/2
+	y := o.Foot.Row - p.Row
+	return x >= 0 && x < s.Width && y >= 0 && y < s.Depth
+}
+func (o Object) Cells(yield func(Cell) bool) {
+	s := Catalog[o.Kind]
+	for r := 0; r < s.Depth; r++ {
+		for c := 0; c < s.Width; c++ {
+			if !yield(o.Foot.Add(-r, c-s.Width/2)) {
+				return
+			}
+		}
+	}
+}
+func (o Object) Solid() bool {
+	return o.Kind != Gate && o.Kind != Path && o.Kind != Bloom && o.Kind != Weed
+}
+
+type State struct {
+	Version                                      int
+	Player                                       world.Vec
+	Objects                                      []Object
+	Fields                                       map[int]Plot
+	Stock                                        [Count]int
+	Coins, Wood, Harvest, Can, Level, NextAnimal int
+	Minutes, Phase, Remaining                    int
+	Seed                                         uint32
+	grid                                         [Size]int
+}
+
+func New() *State {
+	s := &State{Version: 1, Player: At(53, 92).Center(), Fields: map[int]Plot{}, Coins: 100, Wood: 12, Can: 20, Minutes: 360, Seed: 123456, Remaining: 300}
+	s.Stock[Fence] = 14
+	s.Stock[Path] = 12
+	s.Stock[Bloom] = 6
+	add := func(k Kind, r, c int) {
+		o := Object{Kind: k, Foot: At(r, c)}
+		s.Objects = append(s.Objects, o)
+		s.mark(len(s.Objects) - 1)
+	}
+	add(House, 49, 92)
+	add(Shed, 51, 100)
+	add(Well, 51, 85)
+	for r := 59; r < 62; r++ {
+		for c := 94; c < 99; c++ {
+			s.Fields[At(r, c).ID()] = Plot{Moist: 80}
+		}
+	}
+	for _, p := range []Cell{{50, 82}, {47, 87}, {47, 97}, {48, 104}, {53, 78}, {54, 108}, {63, 103}, {64, 84}, {58, 80}, {49, 80}} {
+		add(Oak, p.Row, p.Col)
+	}
+	for _, p := range []Cell{{51, 89}, {51, 95}, {54, 83}, {54, 101}, {59, 93}, {59, 99}} {
+		add(Lamp, p.Row, p.Col)
+	}
+	add(Bench, 51, 97)
+	// Sparse clearings between irregular groves. Keep the main yard open.
+	for i := 0; i < Size; i++ {
+		p := From(i)
+		r, c := p.Row, p.Col
+		if Land(p) != Grass || s.grid[i] != 0 || abs(r-54) < 12 && abs(c-92) < 18 {
+			continue
+		}
+		n := int(Hash(i))
+		density := 3
+		if r < 5 || r > 122 || c < 5 || c > 194 || math.Sin(float64(c)*.14)+math.Cos(float64(r)*.19) > 1.15 {
+			density = 22
+		}
+		if n%100 < density {
+			add(Oak+Kind(n/100%5), r, c)
+		}
+	}
+	return s
+}
+func Hash(i int) uint32 {
+	x := uint32(i + 721)
+	x ^= x >> 16
+	x *= 0x7feb352d
+	x ^= x >> 15
+	x *= 0x846ca68b
+	return x ^ (x >> 16)
+}
+func (s *State) mark(i int) {
+	for p := range s.Objects[i].Cells {
+		s.grid[p.ID()] = i + 1
+	}
+}
+func (s *State) Index(p Cell) int {
+	if !p.Valid() {
+		return -1
+	}
+	return s.grid[p.ID()] - 1
+}
+func (s *State) Walkable(p Cell) bool {
+	if !p.Valid() || Land(p) == Water || Land(p) == Falls {
+		return false
+	}
+	i := s.Index(p)
+	return i < 0 || !s.Objects[i].Solid()
+}
+func (s *State) Fits(v world.Vec) bool {
+	for _, x := range []float64{-5, 5} {
+		for _, y := range []float64{-5, 5} {
+			if !s.Walkable(Locate(v.Add(world.Vec{X: x, Y: y}))) {
+				return false
+			}
+		}
+	}
+	return true
+}
+func (s *State) Move(dx, dy float64) {
+	v := s.Player
+	v.X += dx
+	if s.Fits(v) {
+		s.Player = v
+	}
+	v = s.Player
+	v.Y += dy
+	if s.Fits(v) {
+		s.Player = v
+	}
+}
+func (s *State) Routes() string {
+	if !s.Fits(s.Player) {
+		return "Vị trí này sẽ làm bạn bị kẹt"
+	}
+	var seen [Size]bool
+	q := make([]Cell, 1, Size)
+	q[0] = Locate(s.Player)
+	seen[q[0].ID()] = true
+	for j := 0; j < len(q); j++ {
+		p := q[j]
+		for _, d := range [...]Cell{{0, 1}, {0, -1}, {1, 0}, {-1, 0}} {
+			n := p.Add(d.Row, d.Col)
+			if n.Valid() && !seen[n.ID()] && s.Walkable(n) {
+				seen[n.ID()] = true
+				q = append(q, n)
+			}
+		}
+	}
+	for _, o := range s.Objects {
+		if o.Kind.Interactive() && (!o.Door().Valid() || !seen[o.Door().ID()]) {
+			return "Chặn lối vào: " + Catalog[o.Kind].Name
+		}
+	}
+	return ""
+}
+
+// Place temporarily changes only the spatial index and restores it for previews or failures.
+func (s *State) Place(o Object, moving int, commit bool) string {
+	if o.Kind < 0 || o.Kind >= Oak || moving < -1 || moving >= len(s.Objects) {
+		return "Không hợp lệ"
+	}
+	if moving >= 0 {
+		old := s.Objects[moving]
+		if old.Kind != o.Kind {
+			return "Sai công trình"
+		}
+		old.Foot, old.SubRow, old.SubCol = o.Foot, o.SubRow, o.SubCol
+		o = old
+	} else if s.Stock[o.Kind] <= 0 {
+		return "Hết vật phẩm"
+	}
+	if !o.OffsetOK() || !o.Foot.Valid() || o.Foot.Row < height(o.Kind) {
+		return "Ngoài bản đồ"
+	}
+	for p := range o.Cells {
+		if !p.Valid() || Land(p) == Water || Land(p) == Falls || Land(p) == Bridge {
+			return "Địa hình không hợp lệ"
+		}
+		if i := s.Index(p); i >= 0 && i != moving {
+			return "Trùng vật thể"
+		}
+		if _, ok := s.Fields[p.ID()]; ok {
+			return "Đang có luống"
+		}
+	}
+	if len(o.Herd) > 4 {
+		return "Không đủ chỗ cho đàn"
+	}
+	i := moving
+	var old Object
+	if i >= 0 {
+		old = s.Objects[i]
+		for p := range old.Cells {
+			s.grid[p.ID()] = 0
+		}
+		s.Objects[i] = o
+	} else {
+		i = len(s.Objects)
+		s.Objects = append(s.Objects, o)
+	}
+	s.mark(i)
+	reason := ""
+	if o.Solid() || o.Kind.Interactive() {
+		reason = s.Routes()
+	}
+	if !commit || reason != "" {
+		for p := range o.Cells {
+			s.grid[p.ID()] = 0
+		}
+		if moving >= 0 {
+			s.Objects[i] = old
+			s.mark(i)
+		} else {
+			s.Objects = s.Objects[:i]
+		}
+	} else if moving < 0 {
+		s.Stock[o.Kind]--
+	}
+	return reason
+}
+func height(k Kind) int {
+	if k.Interactive() {
+		return max(Catalog[k].Depth-1, [8]int{7, 6, 2, 10, 8, 7, 7, 4}[k])
+	}
+	return 0
+}
+func (o Object) OffsetOK() bool {
+	return o.SubCol >= 0 && o.SubRow >= 0 && o.SubCol < 4 && o.SubRow < 4 && (o.Kind.Decor() || o.SubRow+o.SubCol == 0)
+}
+func (s *State) Remove(i int) bool {
+	if i < 0 || i >= len(s.Objects) {
+		return false
+	}
+	o := s.Objects[i]
+	if o.Kind.Interactive() {
+		return false
+	}
+	if o.Kind.Natural() {
+		s.Wood += 2
+	} else {
+		s.Stock[o.Kind]++
+	}
+	for p := range o.Cells {
+		s.grid[p.ID()] = 0
+	}
+	last := len(s.Objects) - 1
+	if i != last {
+		s.Objects[i] = s.Objects[last]
+		s.mark(i)
+	}
+	s.Objects = s.Objects[:last]
+	return true
+}
+func (s *State) Validate() error {
+	bad := fmt.Errorf("dữ liệu nông trại không hợp lệ")
+	if s.Version != 1 || s.Fields == nil || s.Minutes < 0 || s.Level < 0 || s.Level > 4 || s.Can < 0 || s.Can > s.Capacity() || s.Phase < 0 || s.Phase > 5 || s.Remaining <= 0 || len(s.Objects) > Size {
+		return bad
+	}
+	clear(s.grid[:])
+	var homes [3]int
+	for i, o := range s.Objects {
+		if o.Kind < 0 || o.Kind >= Count || !o.Foot.Valid() || !o.OffsetOK() || len(o.Herd) > 4 || !o.Kind.Pen() && len(o.Herd) > 0 {
+			return bad
+		}
+		if o.Kind <= Well {
+			homes[o.Kind]++
+		}
+		for p := range o.Cells {
+			if !p.Valid() || s.Index(p) >= 0 || Land(p) >= Water {
+				return bad
+			}
+		}
+		s.mark(i)
+	}
+	if homes != [3]int{1, 1, 1} {
+		return bad
+	}
+	for i, f := range s.Fields {
+		if i < 0 || i >= Size || s.grid[i] != 0 || Land(From(i)) >= Water || f.Moist < 0 || f.Moist > 100 || f.Growth < 0 || f.Growth > 1 {
+			return bad
+		}
+	}
+	if msg := s.Routes(); msg != "" {
+		return fmt.Errorf("%s", msg)
+	}
+	return nil
+}

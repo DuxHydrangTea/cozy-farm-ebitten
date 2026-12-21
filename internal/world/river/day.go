@@ -1,0 +1,319 @@
+package river
+
+import (
+	"cozyfarm.local/golang/internal/world"
+	"math"
+	"slices"
+)
+
+type Plot struct {
+	Moist, Growth float64
+	Planted       bool
+}
+
+const Day = 1440
+
+var Weather = [...]string{"Nắng", "Mây", "Mưa nhẹ", "Mưa lớn", "Mưa thưa", "Mây tan"}
+var duration = [...]int{300, 100, 75, 50, 65, 100}
+
+func (s *State) Capacity() int { return 20 * (1 + s.Level) }
+func (s *State) Hour() float64 { return float64(s.Minutes%Day) / 60 }
+func (s *State) Rain() float64 {
+	if s.Phase < 2 || s.Phase > 4 {
+		return 0
+	}
+	peak := [6]float64{0, 0, .38, 1, .23, 0}
+	return peak[s.Phase] + (peak[(s.Phase+1)%6]-peak[s.Phase])*max(0, 1-float64(s.Remaining)/30)
+}
+func (s *State) Clouds() float64 {
+	peak := [6]float64{0, .55, .8, 1, .75, .38}
+	return peak[s.Phase] + (peak[(s.Phase+1)%6]-peak[s.Phase])*max(0, 1-float64(s.Remaining)/45)
+}
+func GrowthRate(m float64) float64 { return .25 + .75*min(1, max(0, m/60)) }
+func (s *State) Advance(minutes int) {
+	for range minutes {
+		// A dry, clear 24-hour cycle averages exactly 40 points of evaporation.
+		loss := 40.0 / Day * (1 - .35*math.Cos(2*math.Pi*s.Hour()/24)) * (1 - .45*s.Clouds())
+		rain := s.Rain()
+		for id, p := range s.Fields {
+			if p.Planted && p.Growth < 1 {
+				p.Growth = min(1, p.Growth+GrowthRate(p.Moist)/(3*Day))
+			}
+			p.Moist = min(100, max(0, p.Moist+rain*.8-loss))
+			s.Fields[id] = p
+		}
+		s.Minutes++
+		s.Remaining--
+		if s.Remaining == 0 {
+			s.Seed = Hash(int(s.Seed))
+			s.Phase = (s.Phase + 1) % 6
+			if s.Phase == 2 && s.Seed%3 == 0 {
+				s.Phase = 5
+			}
+			if s.Phase == 3 && s.Seed%2 == 0 {
+				s.Phase = 4
+			}
+			s.Remaining = duration[s.Phase] + int(s.Seed%uint32(duration[s.Phase]))
+		}
+		if s.Minutes%60 == 0 {
+			for i := range s.Objects {
+				o := &s.Objects[i]
+				if o.Work > 0 {
+					o.Work--
+					if o.Work == 0 {
+						o.Stored += 3
+					}
+				}
+				if s.Minutes%Day == 360 {
+					for j := range o.Herd {
+						o.Herd[j].Goods++
+					}
+				}
+			}
+		}
+	}
+}
+
+// Local pen coordinates keep animal identities, movement and supplies intact on moves.
+func (s *State) AnimalPos(o Object, j int, frac float64) world.Vec {
+	p := o.Foot.Add(-1-j/2*2, -2+j%2*3)
+	a := o.Herd[j]
+	t := (float64(s.Minutes)+frac)/4 + float64(a.ID)
+	blend := .5 - .5*math.Cos(math.Pi*t)
+	shelter := max(s.Rain(), max(min(1, (s.Hour()-18)/2), min(1, (6-s.Hour())/2)))
+	return p.Center().Add(world.Vec{X: 16 * blend * (1 - shelter), Y: -16 * shelter})
+}
+
+type Tool int
+
+const (
+	Hoe Tool = iota
+	Sow
+	Pour
+	Reap
+	Clear
+)
+
+var Tools = [...]string{"Cuốc", "Gieo lúa", "Tưới", "Gặt", "Dọn"}
+
+type Status int
+
+const (
+	Invalid Status = iota
+	Ready
+	DryCan
+	Full
+)
+
+type Target struct {
+	Cell
+	Status
+}
+
+func (s *State) Targets(t Tool, p, dir Cell, level int) []Target {
+	w, h := 1, 1
+	if t == Pour {
+		w = [5]int{1, 3, 3, 3, 5}[min(level, s.Level)]
+		h = [5]int{1, 1, 3, 5, 5}[min(level, s.Level)]
+	}
+	var list []Target
+	for r := 0; r < h; r++ {
+		for c := -w / 2; c <= w/2; c++ {
+			q := p.Add(r*dir.Row+c*dir.Col, r*dir.Col-c*dir.Row)
+			status := Invalid
+			if q.Valid() {
+				f, ok := s.Fields[q.ID()]
+				switch t {
+				case Hoe:
+					if !ok && Land(q) < Water && s.Index(q) < 0 {
+						status = Ready
+					}
+				case Sow:
+					if ok && !f.Planted {
+						status = Ready
+					}
+				case Pour:
+					if ok {
+						status = Ready
+						if f.Moist >= 100 {
+							status = Full
+						}
+					}
+				case Reap:
+					if ok && f.Growth >= 1 {
+						status = Ready
+					}
+				case Clear:
+					i := s.Index(q)
+					if ok && !f.Planted || i >= 0 && s.Objects[i].Kind.Natural() {
+						status = Ready
+					}
+				}
+			}
+			list = append(list, Target{q, status})
+		}
+	}
+	if t == Pour {
+		slices.SortStableFunc(list, func(a, b Target) int {
+			d := world.Dist2(s.Player, a.Center()) - world.Dist2(s.Player, b.Center())
+			if d < 0 {
+				return -1
+			}
+			if d > 0 {
+				return 1
+			}
+			return a.ID() - b.ID()
+		})
+		left := s.Can
+		for i, v := range list {
+			if v.Status == Ready {
+				if left == 0 {
+					list[i].Status = DryCan
+				} else {
+					left--
+				}
+			}
+		}
+	}
+	return list
+}
+func (s *State) Use(t Tool, p, dir Cell, level int) int {
+	n := 0
+	for _, q := range s.Targets(t, p, dir, level) {
+		if q.Status != Ready {
+			continue
+		}
+		n++
+		id := q.ID()
+		f := s.Fields[id]
+		switch t {
+		case Clear:
+			delete(s.Fields, id)
+			s.Remove(s.Index(q.Cell))
+			continue
+		case Sow:
+			f.Planted = true
+		case Pour:
+			f.Moist = 100
+			s.Can--
+		case Reap:
+			f.Planted = false
+			f.Growth = 0
+			s.Harvest++
+			s.Coins += 6
+			if s.Harvest == 3 {
+				s.Stock[Lamp]++
+			}
+		}
+		s.Fields[id] = f
+	}
+	return n
+}
+func (s *State) Acquire(k Kind, craft bool) string {
+	if k < Barn || k >= Oak {
+		return "Không có mẫu"
+	}
+	if k == Lamp && s.Harvest < 3 {
+		return "Gặt 3 ô để mở mẫu đèn"
+	}
+	cost := Catalog[k].Cost
+	if craft {
+		cost = (cost + 1) / 2
+		if s.Wood < cost {
+			return "Thiếu vật liệu • Dùng 5 để dọn cây, đá"
+		}
+		s.Wood -= cost
+	} else {
+		if s.Coins < cost {
+			return "Thiếu xu"
+		}
+		s.Coins -= cost
+	}
+	s.Stock[k]++
+	return "Đã thêm vào kho xây dựng"
+}
+func (s *State) Upgrade() string {
+	if s.Level == 4 {
+		return "Bình đã đạt cấp tối đa"
+	}
+	if s.Coins < 25 {
+		return "Cần 25 xu"
+	}
+	s.Coins -= 25
+	s.Level++
+	s.Can = s.Capacity()
+	return "Đã nâng cấp bình"
+}
+func (s *State) Interact(p Cell) string {
+	if p.Valid() && Land(p) == Water {
+		s.Can = s.Capacity()
+		return "Đã châm đầy bình"
+	}
+	for i := range s.Objects {
+		o := &s.Objects[i]
+		if !o.Kind.Interactive() || world.Dist2(o.Door().Center(), s.Player) > 25*25 {
+			continue
+		}
+		switch o.Kind {
+		case House:
+			s.Advance(Day + 360 - s.Minutes%Day)
+			s.Player = o.Door().Center()
+			return "Chào buổi sáng"
+		case Well:
+			s.Can = s.Capacity()
+			return "Đã châm đầy bình"
+		case Shed:
+			if s.Wood > 0 {
+				o.Stored += s.Wood
+				s.Wood = 0
+				return "Đã cất vật liệu"
+			}
+			s.Wood = o.Stored
+			o.Stored = 0
+			return "Đã lấy vật liệu"
+		case Barn, Coop:
+			goods := 0
+			for j := range o.Herd {
+				goods += o.Herd[j].Goods
+				o.Herd[j].Goods = 0
+			}
+			if goods > 0 {
+				s.Coins += 5 * goods
+				return "Đã bán sản phẩm"
+			}
+			if len(o.Herd) >= 4 {
+				return "Đàn đã đủ • Thu sản phẩm lúc 6h"
+			}
+			if s.Coins < 10 {
+				return "Cần 10 xu để thêm vật nuôi"
+			}
+			s.Coins -= 10
+			s.NextAnimal++
+			o.Herd = append(o.Herd, Animal{ID: s.NextAnimal})
+			return "Đã thêm vật nuôi"
+		case Mill, Glass:
+			if o.Stored > 0 {
+				s.Coins += o.Stored * 4
+				o.Stored = 0
+				return "Đã bán sản phẩm"
+			}
+			if o.Work > 0 {
+				return "Đang sản xuất"
+			}
+			if s.Wood < 2 {
+				return "Cần 2 vật liệu"
+			}
+			s.Wood -= 2
+			o.Work = 6
+			return "Đã bắt đầu mẻ 6 giờ"
+		case Stall:
+			if s.Wood == 0 {
+				return "Không có vật liệu"
+			}
+			s.Coins += s.Wood * 2
+			s.Wood = 0
+			return "Đã bán vật liệu"
+		}
+	}
+	return "Đứng gần cửa hoặc hướng về mặt nước"
+}
