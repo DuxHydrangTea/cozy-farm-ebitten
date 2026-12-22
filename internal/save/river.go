@@ -1,103 +1,271 @@
 package save
 
 import (
-	"cozyfarm.local/golang/internal/world/river"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+
+	"cozyfarm.local/golang/internal/world/river"
 )
 
+var ErrRiverSaveConflict = errors.New("River progress changed since it was loaded")
+
+const riverLegacySuffix = ".pre-farm-economy.bak"
+
+// RiverRevision is tied to one absolute save path and the raw bytes observed
+// there, before any in-memory migration. Its zero value cannot authorize a save.
+type RiverRevision struct {
+	path   string
+	exists bool
+	digest [sha256.Size]byte
+}
+
+func riverSavePath(path string) (string, error) {
+	if path == "" {
+		return "", ErrProtected
+	}
+	full, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	if filepath.Dir(full) == full {
+		return "", ErrProtected
+	}
+	return full, nil
+}
+
+func riverRevision(path string, raw []byte) RiverRevision {
+	if raw == nil {
+		return RiverRevision{path: path}
+	}
+	return RiverRevision{path: path, exists: true, digest: sha256.Sum256(raw)}
+}
+
+func riverWriterName(name string) string { return "." + name + ".write.lock" }
+
+// OpenRiver loads a disposable or read-only River snapshot.
 func OpenRiver(path string) (*river.State, error) {
-	b, e := os.ReadFile(path)
-	if errors.Is(e, os.ErrNotExist) {
-		return river.New(), nil
+	s, _, err := OpenRiverObserved(path)
+	return s, err
+}
+
+// OpenRiverObserved loads a snapshot and identifies the exact primary version
+// that was read. A genuinely new slot opens as a new farm with a missing token.
+func OpenRiverObserved(path string) (*river.State, RiverRevision, error) {
+	path, err := riverSavePath(path)
+	if err != nil {
+		return nil, RiverRevision{}, err
 	}
-	if e != nil {
-		return nil, e
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if errors.Is(err, os.ErrNotExist) {
+		return river.New(), riverRevision(path, nil), nil
 	}
+	if err != nil {
+		return nil, RiverRevision{}, err
+	}
+	defer root.Close()
+	name := filepath.Base(path)
+	b, err := readRiverAt(root, name)
+	if errors.Is(err, os.ErrNotExist) {
+		if err := checkRiverBackupForMissingPrimary(root, name); err != nil {
+			return nil, RiverRevision{}, err
+		}
+		return river.New(), riverRevision(path, nil), nil
+	}
+	if err != nil {
+		return nil, RiverRevision{}, err
+	}
+	s, err := decodeRiver(b)
+	if err != nil {
+		return nil, RiverRevision{}, err
+	}
+	return s, riverRevision(path, b), nil
+}
+
+func decodeRiver(b []byte) (*river.State, error) {
 	var s river.State
-	if e = json.Unmarshal(b, &s); e != nil {
-		return nil, e
+	if err := json.Unmarshal(b, &s); err != nil {
+		return nil, err
 	}
 	s.MigrateFarm()
-	if e = s.Validate(); e != nil {
-		return nil, e
+	if err := s.Validate(); err != nil {
+		return nil, err
 	}
 	return &s, nil
 }
+
+// SaveRiver is an unconditional writer for isolated fixtures and the native
+// probe. Gameplay must use SaveRiverObserved with its startup revision.
 func SaveRiver(path string, s *river.State) error {
+	return saveRiver(path, s, nil)
+}
+
+// SaveRiverObserved refuses to change a slot that has been written, created, or
+// deleted by another cooperating session. Only a successful publish advances
+// the session token; callers must explicitly open/reload to obtain a new one.
+func SaveRiverObserved(path string, s *river.State, observed *RiverRevision) error {
+	if observed == nil || observed.path == "" {
+		return ErrProtected
+	}
+	return saveRiver(path, s, observed)
+}
+
+func saveRiver(path string, s *river.State, observed *RiverRevision) error {
+	path, err := riverSavePath(path)
+	if err != nil {
+		return err
+	}
+	if observed != nil && path != observed.path {
+		return ErrProtected
+	}
 	if err := s.Validate(); err != nil {
 		return err
 	}
-	dir := filepath.Dir(path)
-	if e := os.MkdirAll(dir, 0700); e != nil {
-		return e
+	data, err := json.Marshal(s)
+	if err != nil {
+		return err
 	}
-	f, e := os.CreateTemp(dir, ".river-*")
-	if e != nil {
-		return e
-	}
-	defer os.Remove(f.Name())
-	e = json.NewEncoder(f).Encode(s)
-	if e == nil {
-		e = f.Sync()
-	}
-	closeErr := f.Close()
-	if e != nil {
-		return e
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	if s.LegacyEconomyLoaded {
-		if err := backupLegacyRiver(path); err != nil {
+	data = append(data, '\n')
+	dir, name := filepath.Dir(path), filepath.Base(path)
+	if observed == nil || !observed.exists {
+		if err := os.MkdirAll(dir, 0700); err != nil {
 			return err
 		}
 	}
-	if err := os.Rename(f.Name(), path); err != nil {
-		return err
-	}
-	s.LegacyEconomyLoaded = false
-	return nil
-}
-
-// Back up the original file without replacing a prior backup; a failed backup blocks the upgrade.
-func backupLegacyRiver(path string) error {
-	raw, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
+	root, err := os.OpenRoot(dir)
+	if errors.Is(err, os.ErrNotExist) && observed != nil && observed.exists {
+		return ErrRiverSaveConflict
 	}
 	if err != nil {
 		return err
 	}
+	defer root.Close()
+
+	release, err := acquireWriterNamed(root, riverWriterName(name))
+	if err != nil {
+		return err
+	}
+	defer release()
+	old, err := readRiverAt(root, name)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		if observed != nil && errors.Is(err, ErrProtected) {
+			return fmt.Errorf("%w: %w", ErrRiverSaveConflict, err)
+		}
+		return err
+	}
+	if observed != nil && riverRevision(path, old) != *observed {
+		return ErrRiverSaveConflict
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		if err := checkRiverBackupForMissingPrimary(root, name); err != nil {
+			if observed != nil {
+				return fmt.Errorf("%w: %w", ErrRiverSaveConflict, err)
+			}
+			return err
+		}
+	}
+	if s.LegacyEconomyLoaded && old != nil {
+		if err := backupLegacyRiver(root, name, old); err != nil {
+			return err
+		}
+	}
+	if err := replace(root, name, data); err != nil {
+		return err
+	}
+	s.LegacyEconomyLoaded = false
+	if observed != nil {
+		*observed = riverRevision(path, data)
+	}
+	return nil
+}
+
+func checkRiverBackupForMissingPrimary(root *os.Root, name string) error {
+	if _, err := root.Lstat(name + riverLegacySuffix); !errors.Is(err, os.ErrNotExist) {
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("%w: River progress missing but migration backup exists", ErrProtected)
+	}
+	return nil
+}
+
+// River saves are larger than Classic's 128 KiB import cap even at startup.
+// Read the rooted regular file with the same size compatibility as older River saves.
+func readRiverAt(root *os.Root, name string) ([]byte, error) {
+	before, err := root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !before.Mode().IsRegular() {
+		return nil, ErrProtected
+	}
+	f, err := root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || !os.SameFile(before, info) {
+		return nil, ErrProtected
+	}
+	raw, err := io.ReadAll(f)
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(raw)) != info.Size() {
+		return nil, ErrProtected
+	}
+	return raw, nil
+}
+
+// Use the raw bytes already verified under the writer lease. Never rotate or
+// clobber an existing migration backup on subsequent writes.
+func backupLegacyRiver(root *os.Root, name string, raw []byte) error {
 	var version struct {
 		E json.RawMessage `json:"farmEconomy"`
 	}
-	if err = json.Unmarshal(raw, &version); err != nil {
+	if err := json.Unmarshal(raw, &version); err != nil {
 		return err
 	}
 	if len(version.E) > 0 && string(version.E) != "null" {
 		return nil
 	}
-	dst := path + ".pre-farm-economy.bak"
-	f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	dst := name + riverLegacySuffix
+	f, err := root.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if errors.Is(err, os.ErrExist) {
+		// An interrupted backup is not recoverable. Keep the primary
+		// untouched if a prior backup cannot open as a River snapshot.
+		backup, err := readRiverAt(root, dst)
+		if err != nil {
+			return fmt.Errorf("%w: River migration backup: %w", ErrProtected, err)
+		}
+		if _, err := decodeRiver(backup); err != nil {
+			return fmt.Errorf("%w: River migration backup: %w", ErrProtected, err)
+		}
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	_, err = f.Write(raw)
+	n, err := f.Write(raw)
+	if err == nil && n != len(raw) {
+		err = io.ErrShortWrite
+	}
 	if err == nil {
 		err = f.Sync()
 	}
-	closeErr := f.Close()
-	if err == nil {
+	if closeErr := f.Close(); err == nil {
 		err = closeErr
 	}
 	if err != nil {
-		os.Remove(dst)
+		_ = root.Remove(dst)
 	}
 	return err
 }

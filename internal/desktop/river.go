@@ -32,6 +32,9 @@ type toolSwing struct {
 type riverGame struct {
 	farmPanel                                   riverFarmPanel
 	saveNotice                                  riverSaveNotice
+	saveRevision                                save.RiverRevision
+	saveConflict                                bool
+	saveExit                                    riverSaveExit
 	orchardClear                                riverOrchardClear
 	guideOpen, guidePaid, mapOpen               bool
 	mapTexture                                  *e.Image
@@ -75,11 +78,12 @@ func RunRiver(root, path string, check bool) error {
 
 func runRiverGame(root, path string, check bool, review *riverCropReview) error {
 	var s *r.State
+	var revision save.RiverRevision
 	if path == "" {
 		s = r.New()
 	} else {
 		var err error
-		s, err = save.OpenRiver(path)
+		s, revision, err = save.OpenRiverObserved(path)
 		if err != nil {
 			return err
 		}
@@ -97,7 +101,7 @@ func runRiverGame(root, path string, check bool, review *riverCropReview) error 
 	if err != nil {
 		return err
 	}
-	g := &riverGame{cropReview: review, s: s, ui: &Game{font: face}, path: path, check: check, dir: r.At(1, 0), moving: -1, kind: r.Fence, tool: r.Sow, view: e.NewImage(641, 361), foreground: e.NewImage(641, 361), playerLayer: e.NewImage(64, 64)}
+	g := &riverGame{cropReview: review, saveRevision: revision, s: s, ui: &Game{font: face}, path: path, check: check, dir: r.At(1, 0), moving: -1, kind: r.Fence, tool: r.Sow, view: e.NewImage(641, 361), foreground: e.NewImage(641, 361), playerLayer: e.NewImage(64, 64)}
 	g.route = s.VisitorRoute()
 	if err = g.loadRiver(root); err != nil {
 		return err
@@ -276,7 +280,13 @@ func riverControls() riverInput {
 }
 func (g *riverGame) charge() int { return min(g.s.Level, g.held/24) }
 func (g *riverGame) Update() error {
-	saveFrame, closing, saveErr := g.beginRiverSaveFrame(inpututil.IsKeyJustPressed(e.KeyF5), e.IsWindowBeingClosed(), save.SaveRiver)
+	if g.saveExit.open {
+		if g.updateRiverSaveExit() {
+			return e.Termination
+		}
+		return nil
+	}
+	saveFrame, closing, saveErr := g.beginRiverSaveFrame(inpututil.IsKeyJustPressed(e.KeyF5), e.IsWindowBeingClosed(), g.writeRiverObserved)
 	if closing || saveErr != nil {
 		return saveErr
 	}
@@ -358,7 +368,7 @@ func (g *riverGame) Update() error {
 	if g.tryOpenCropPicker(cmd == rhCrop) {
 		return nil
 	}
-	if err := saveFrame.save(g, cmd == rhSave, g.frame%3600 == 0, false, save.SaveRiver); err != nil {
+	if err := saveFrame.save(g, cmd == rhSave, g.frame%3600 == 0, false, g.writeRiverObserved); err != nil {
 		return err
 	}
 	if cmd == rhGuide || (riverGuideToggleTap() && (!g.build || g.help)) {
@@ -705,7 +715,7 @@ func (g *riverGame) probe() error {
 		if !g.walk || math.Abs(g.s.Player.X-r.At(56, 170).Center().X-38.5) > 1e-6 {
 			return fmt.Errorf("walking across bridge")
 		}
-		if err := save.SaveRiver(g.path, g.s); err != nil {
+		if err := g.writeRiverObserved(g.path, g.s); err != nil {
 			return err
 		}
 		loaded, err := save.OpenRiver(g.path)

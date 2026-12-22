@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"cozyfarm.local/golang/internal/save"
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
@@ -15,7 +16,7 @@ import (
 )
 
 // riverFarmQA uses the same world, controls and renderer as River, but owns
-// only a fresh, in-memory State. It never passes a save filename to riverGame.
+// only a fresh State. Save QA uses disposable files, never a real profile.
 type riverFarmQA struct {
 	*riverGame
 	capture, scene string
@@ -190,6 +191,42 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			}
 		}
 		return fmt.Errorf("river-debug: visitor could not be approached away from a doorway")
+	case "save-conflict":
+		dir, err := os.MkdirTemp("", "river-save-conflict-preview-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(dir)
+		path := filepath.Join(dir, "synthetic.json")
+		older, observed, err := save.OpenRiverObserved(path)
+		if err != nil {
+			return err
+		}
+		newer, revision, err := save.OpenRiverObserved(path)
+		if err != nil {
+			return err
+		}
+		newer.Coins += 7
+		if err := save.SaveRiverObserved(path, newer, &revision); err != nil {
+			return err
+		}
+		g.path, g.saveRevision = path, observed
+		g.s.Coins = older.Coins + 24
+		g.openFarmPanel(farmShipping, -1)
+		_, _, err = g.beginRiverSaveFrame(true, false, g.writeRiverObserved)
+		if err != nil || !g.saveConflict || g.saveExit.open {
+			return fmt.Errorf("river-debug: stale F5 did not remain on current screen: %v", err)
+		}
+		_, closing, err := g.beginRiverSaveFrame(false, true, g.writeRiverObserved)
+		if err != nil || !closing || !g.saveExit.open || g.saveExit.discard {
+			return fmt.Errorf("river-debug: no safe-default close confirmation: %v", err)
+		}
+		latest, err := save.OpenRiver(path)
+		if err != nil || latest.Coins != newer.Coins {
+			return fmt.Errorf("river-debug: stale close altered the existing synthetic profile: %v", err)
+		}
+		g.path = ""
+		return nil
 	case "sleep-aim", "sleep-door":
 		s.Advance(7 * 60)
 		door := s.Objects[0].Door()

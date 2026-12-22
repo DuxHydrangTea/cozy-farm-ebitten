@@ -16,7 +16,11 @@ const winLeaseMarker = "CozyFarmGolang kernel lease v2\n"
 // it can split the namespace. An empty M1 lock is potentially active, so never
 // reclaim it. The fixed marker also prevents older builds from racing this one.
 func acquireWriter(r *os.Root) (func(), error) {
-	f, e := r.OpenFile(writerLock, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
+	return acquireWriterNamed(r, writerLock)
+}
+
+func acquireWriterNamed(r *os.Root, name string) (func(), error) {
+	f, e := r.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
 	if e == nil {
 		if _, e = f.WriteString(winLeaseMarker); e != nil {
 			f.Close()
@@ -27,7 +31,7 @@ func acquireWriter(r *os.Root) (func(), error) {
 			return nil, e
 		}
 	} else if os.IsExist(e) {
-		i, e := r.Lstat(writerLock)
+		i, e := r.Lstat(name)
 		if e != nil {
 			return nil, e
 		}
@@ -40,7 +44,7 @@ func acquireWriter(r *os.Root) (func(), error) {
 		if i.Size() != int64(len(winLeaseMarker)) {
 			return nil, ErrProtected
 		}
-		f, e = r.OpenFile(writerLock, os.O_RDWR, 0600)
+		f, e = r.OpenFile(name, os.O_RDWR, 0600)
 		if e != nil {
 			return nil, e
 		}
