@@ -82,6 +82,9 @@ func (g *riverGame) legacyBatchAction(id int) {
 	if !ok {
 		return
 	}
+	if p.confirm || (id == fLegacyStart && batch.CanStart) || (id == fLegacySell && batch.CanSell) {
+		p.disarmPointer()
+	}
 	p.confirm = false
 	if id == fLegacyStart {
 		if !batch.CanStart {

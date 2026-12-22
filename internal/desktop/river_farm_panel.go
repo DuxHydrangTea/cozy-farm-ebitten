@@ -189,6 +189,9 @@ func (g *riverGame) selectShippingItem(items []r.FarmItem, at int) {
 func (g *riverGame) selectShippingFilter(filter shippingFilter) {
 	p := &g.farmPanel
 	item := p.item
+	if p.shipFilter != filter || p.focus != fShipFilter+int(filter) || p.confirm {
+		p.disarmPointer()
+	}
 	p.shipFilter = filter
 	items := g.farmGridItems()
 	g.selectShippingItem(items, slices.Index(items, item))
@@ -356,6 +359,12 @@ func (g *riverGame) farmNavigate(dx, dy int) {
 	if p.send.open {
 		return
 	}
+	previous := p.focus
+	defer func() {
+		if p.focus != previous {
+			p.disarmPointer()
+		}
+	}()
 	a := g.farmButtons()
 	if p.mode == farmWorkshop && dy == 0 && dx != 0 && p.focus >= fWorkshopBatch && p.focus < fWorkshopBatch+len(farmWorkshopSizes) {
 		p.focus = max(fWorkshopBatch, min(fWorkshopBatch+len(farmWorkshopSizes)-1, p.focus+dx))
@@ -444,6 +453,7 @@ func (g *riverGame) farmPage(delta int) {
 	if v == p.page {
 		return
 	}
+	p.disarmPointer()
 	p.page = v
 	p.focus = fCell
 	g.farmChoose(0)
@@ -482,6 +492,9 @@ func (g *riverGame) farmActivate(id int) {
 		return
 	}
 	if p.mode == farmWorkshop && id >= fWorkshopBatch && id < fWorkshopBatch+len(farmWorkshopSizes) {
+		if p.workshopSize != id-fWorkshopBatch || p.focus != id {
+			p.disarmPointer()
+		}
 		p.workshopSize, p.focus, p.message = id-fWorkshopBatch, id, ""
 		return
 	}
@@ -498,9 +511,13 @@ func (g *riverGame) farmActivate(id int) {
 		return
 	}
 	if id >= fCell && id < fCell+8 {
+		previous, pick, item, confirmed := p.focus, p.pick, p.item, p.confirm
 		p.focus = id
 		p.confirm = false
 		g.farmChoose(id - fCell)
+		if previous != p.focus || pick != p.pick || item != p.item || confirmed {
+			p.disarmPointer()
+		}
 		return
 	}
 	if id < fAct || id >= fAct+6 {
@@ -536,9 +553,13 @@ func (g *riverGame) farmActivate(id int) {
 		if p.mode == farmWorkshop && id < fAct+r.FarmRecipeCount {
 			p.message = workshopBatchFeedback(g.workshopBatchPlan(id-fAct)) + ". Không mất nguyên liệu."
 		}
+		if p.confirm {
+			p.disarmPointer()
+		}
 		p.confirm = false
 		return
 	}
+	p.disarmPointer()
 	i := id - fAct
 	p.focus = id
 	if !(p.mode == farmPen && i == 2 || p.mode == farmOrders && i == 0 || g.inGreenhouseSeedPanel() && i == 0) {
@@ -700,7 +721,7 @@ func (g *riverGame) farmPanelInput() {
 		return
 	}
 	if !e.IsFocused() {
-		p.pressed = 0
+		p.disarmPointer()
 		p.confirm = false
 		p.legacyStartArmed = false
 		return
@@ -742,13 +763,20 @@ func (g *riverGame) farmPanelInput() {
 	g.farmPointer(x, y, inpututil.IsMouseButtonJustPressed(e.MouseButtonLeft), inpututil.IsMouseButtonJustReleased(e.MouseButtonLeft))
 }
 
+// A mouse release may only complete its original gesture. Real keyboard or
+// pad navigation/activation disarms the click before it can act on new context.
+func (p *riverFarmPanel) disarmPointer() {
+	p.pressed, p.shipPressedItem = 0, -1
+}
+
 func (g *riverGame) farmPointer(x, y int, pressed, released bool) {
 	p := &g.farmPanel
-	if p.send.open {
+	if p.stall.open || p.send.open {
 		return
 	}
 	h := g.farmHit(x, y)
 	if pressed {
+		p.disarmPointer()
 		if h != fLegacyStart {
 			p.legacyStartArmed = false
 		}
@@ -761,13 +789,13 @@ func (g *riverGame) farmPointer(x, y int, pressed, released bool) {
 		}
 	}
 	if released {
-		prev := p.pressed
-		p.pressed = 0
+		prev, item := p.pressed, p.shipPressedItem
+		p.disarmPointer()
 		if prev == fLegacyStart && h != fLegacyStart {
 			p.legacyStartArmed = false
 		}
 		if prev != 0 && prev == h {
-			if p.mode == farmShipping && farmShippingGoodsAction(h) && p.shipPressedItem != p.item {
+			if p.mode == farmShipping && farmShippingGoodsAction(h) && item != p.item {
 				return
 			}
 			g.farmActivate(h)

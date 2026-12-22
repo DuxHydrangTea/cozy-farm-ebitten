@@ -570,6 +570,8 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			}
 		}
 		return fmt.Errorf("river-debug: no walkable shore near land rock")
+	case "farm-gesture-seed-ready", "farm-gesture-seed", "farm-gesture-workshop-ready", "farm-gesture-workshop":
+		return g.prepareFarmGestureQA(scene == "farm-gesture-seed" || scene == "farm-gesture-seed-ready", scene == "farm-gesture-seed" || scene == "farm-gesture-workshop")
 	case "seed-picker", "seed-shop":
 		g.tool = r.Hoe
 		before := s.Coins
@@ -1173,5 +1175,65 @@ func (g *riverGame) prepareAnnualUprootProof(replant bool) error {
 		return fmt.Errorf("river-debug: different seed did not replant on the same wet tile")
 	}
 	g.say("Đã gieo lại cà chua trên cùng luống; độ ẩm giữ nguyên.")
+	return nil
+}
+
+// Native proof exercises the shared mouse and keyboard/controller semantic
+// routes with a fresh farm. Only a new click may act on the new quote.
+func (g *riverGame) prepareFarmGestureQA(seed, fresh bool) error {
+	s := g.s
+	id := fAct + 1
+	if seed {
+		g.openFarmPanel(farmShop, -1)
+	} else {
+		s.Economy.Bag[r.ProduceItem(r.CropWheat)] = 10
+		g.openFarmPanel(farmWorkshop, -1)
+		g.farmActivate(fWorkshopBatch)
+	}
+	b := farmActionBox(id - fAct)
+	x, y := b.x+b.w/2, b.y+b.h/2
+	if g.farmHit(x, y) != id {
+		return fmt.Errorf("river-debug: stale gesture setup has no active action")
+	}
+	g.farmPointer(x, y, true, false)
+	if g.farmPanel.pressed != id {
+		return fmt.Errorf("river-debug: mouse press did not start")
+	}
+	g.farmNavigate(1, 0)
+	if !seed {
+		g.farmActivate(g.farmPanel.focus)
+		if g.workshopBatchCount() != 5 {
+			return fmt.Errorf("river-debug: actual batch selection did not change to five")
+		}
+	}
+	g.farmPointer(x, y, false, true)
+	if seed {
+		crop, coins := r.CropTomato, s.Coins
+		item := r.SeedItem(crop)
+		if g.farmPanel.pick != crop || s.BagQty(item) != 0 || coins != 100 {
+			return fmt.Errorf("river-debug: changing seed while held spent from the wrong quote")
+		}
+		if !fresh {
+			return nil
+		}
+		g.farmPointer(x, y, true, false)
+		g.farmPointer(x, y, false, true)
+		if s.BagQty(item) != 5 || s.Coins != coins-5*r.SeedPrice(crop) {
+			return fmt.Errorf("river-debug: fresh click did not buy exactly five tomatoes")
+		}
+		return nil
+	}
+	wheat := r.ProduceItem(r.CropWheat)
+	if s.BagQty(wheat) != 10 || s.BagQty(r.FlourItem) != 0 {
+		return fmt.Errorf("river-debug: changed batch consumed old held press")
+	}
+	if !fresh {
+		return nil
+	}
+	g.farmPointer(x, y, true, false)
+	g.farmPointer(x, y, false, true)
+	if s.BagQty(wheat) != 5 || s.BagQty(r.FlourItem) != 5 || s.Coins != 100 {
+		return fmt.Errorf("river-debug: fresh click did not mill exactly five units")
+	}
 	return nil
 }
