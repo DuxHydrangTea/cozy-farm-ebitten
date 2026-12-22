@@ -224,6 +224,7 @@ func (g *riverGame) riverStatus(dst *e.Image) {
 	fill(dst, 992, 62, w, 3, rgb{151, 236, 244, 255})
 }
 func (g *riverGame) riverButton(dst *e.Image, c riverControl) {
+	c = g.riverPresentControl(c)
 	b := c.b
 	x, y, w, h := float64(b.x), float64(b.y), float64(b.w), float64(b.h)
 	if c.id >= 6 && c.id <= 8 {
@@ -255,8 +256,10 @@ func (g *riverGame) riverButton(dst *e.Image, c riverControl) {
 			size *= (w - 6) / width
 		}
 		u.center(dst, x+w/2, y+56, c.label, size, bark)
-		fill(dst, x+5, y+5, 20, 21, bark)
-		u.center(dst, x+15, y+5, c.key, 14, paper)
+		if c.key != "" {
+			fill(dst, x+5, y+5, 20, 21, bark)
+			u.center(dst, x+15, y+5, c.key, 14, paper)
+		}
 		if c.id == 2 || c.id == 3 {
 			n := g.s.Can
 			if c.id == 2 {
@@ -284,7 +287,7 @@ func (g *riverGame) riverDock(dst *e.Image) {
 	if g.build {
 		text := g.problem
 		if text == "" {
-			text = "Nhấp vào bản đồ để đặt"
+			text = g.riverPlacementPrompt()
 		}
 		if g.armedHUD == rhMove {
 			text = "Chọn vật thể cần di dời"
@@ -297,7 +300,7 @@ func (g *riverGame) riverDock(dst *e.Image) {
 	}
 	if id := g.hoverHUD(); id >= 6 && id <= 8 {
 		item := g.quickLinks()[id-6]
-		hint := "Mở túi (I) để gắn vật phẩm"
+		hint := g.riverHint("Mở túi (I) để gắn vật phẩm", "Menu mở túi để gắn vật phẩm")
 		if item != r.QuickEmpty {
 			hint = riverInvName(item)
 			if item.Quantity(g.s) == 0 {
@@ -307,7 +310,7 @@ func (g *riverGame) riverDock(dst *e.Image) {
 		fill(dst, 338, 554, 329, 36, deep)
 		g.ui.center(dst, 502, 558, hint, 16, paper)
 	} else if id := g.hoverHUD(); id >= 1 && id <= 5 {
-		hint := [5]string{"Cuốc đất cỏ trống để gieo hạt", "Gieo hạt trên đất đã cuốc", "Giữ chuột để tưới nhiều ô", "Thu hoạch cây chín và cất vào túi", "Dọn cây và đá để lấy vật liệu"}[id-1]
+		hint := [5]string{"Cuốc đất cỏ trống để gieo hạt", "Gieo hạt trên đất đã cuốc", g.riverHint("Giữ chuột để tưới nhiều ô", "Giữ A để tưới nhiều ô"), "Thu hoạch cây chín và cất vào túi", "Dọn cây và đá để lấy vật liệu"}[id-1]
 		fill(dst, 136, 560, 534, 36, deep)
 		g.ui.center(dst, 403, 565, hint, 17, paper)
 	}

@@ -30,6 +30,7 @@ type toolSwing struct {
 }
 
 type riverGame struct {
+	inputHints                                  riverInputHints
 	farmPanel                                   riverFarmPanel
 	saveNotice                                  riverSaveNotice
 	saveRevision                                save.RiverRevision
@@ -291,6 +292,7 @@ func riverControls() riverInput {
 }
 func (g *riverGame) charge() int { return min(g.s.Level, g.held/24) }
 func (g *riverGame) Update() error {
+	g.trackRiverInputHints()
 	if g.saveExit.open {
 		if g.updateRiverSaveExit() {
 			return e.Termination
@@ -318,7 +320,7 @@ func (g *riverGame) Update() error {
 		g.farmPanelInput()
 		return nil
 	}
-	if g.inv.open {
+	if g.inv.open && !g.help {
 		g.inventoryInput()
 		return nil
 	}

@@ -77,7 +77,7 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 		}
 		cost := r.Catalog[g.kind].Cost
 		ui.fitLabel(dst, 40, 478, 233, fmt.Sprintf("Mua %d xu  •  Tạo %d vật liệu", cost, (cost+1)/2), 15, maize)
-		ui.label(dst, 40, 503, "Cuộn để xem thêm", 15, cream)
+		ui.label(dst, 40, 503, g.riverHint("Cuộn để xem thêm", "LB/RB đổi mẫu"), 15, cream)
 	}
 	if !g.help {
 		g.riverDock(dst)
@@ -107,9 +107,9 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 		if i := s.Nearby(g.aim); i >= 0 {
 			o := s.Objects[i]
 			action := [9]string{"Ngủ đến 06:00", "Mở kho", "Châm nước", "Mở bảng chuồng bò", "Mở bảng chuồng gà", "Mở Nhà kính", "Chế biến", "Chế biến", "Mở thùng giao hàng"}
-			msg = "E    " + r.Catalog[o.Kind].Name + "    •    " + action[o.Kind]
+			msg = g.riverHint("E", "X") + "    " + r.Catalog[o.Kind].Name + "    •    " + action[o.Kind]
 			if o.Kind == r.House && !riverSleepAim(o, g.aim) {
-				msg = riverSleepHint
+				msg = g.riverSleepPrompt()
 			}
 			if o.Kind == r.Shed {
 				msg += fmt.Sprintf("    (%d)", o.Stored)
@@ -120,18 +120,18 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 		if i, near := g.farmBinAt(g.aim); i >= 0 {
 			msg = "Giỏ giao hàng · Đến gần để mở"
 			if near {
-				msg = "Giỏ giao hàng  •  Nhấp hoặc E để mở. Thanh toán 06:00."
+				msg = g.riverHint("Giỏ giao hàng  •  Nhấp hoặc E để mở. Thanh toán 06:00.", "Giỏ giao hàng  •  X mở. Thanh toán 06:00.")
 			}
 		}
 	}
 	if visitor {
-		msg = "E / X    ·    Hỏi khách ghé thăm"
+		msg = g.riverHint("E", "X") + "    ·    Hỏi khách ghé thăm"
 	}
 	if !g.build && !g.help && s.CanRefillAt(g.aim) {
-		msg = "E / X    ·    Châm nước"
+		msg = g.riverHint("E", "X") + "    ·    Châm nước"
 	}
 	if g.notice > 0 {
-		msg = g.msg
+		msg = g.riverDisplayedNotice()
 	}
 	if msg != "" {
 		panel(342, 21, 598, 42)
@@ -161,11 +161,11 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 			"Tay cầm: cần trái đi, A dùng, B hủy, X tương tác, Y xây, LB/RB chọn, View nâng bình.",
 			"D-pad ngoài xây: ← ↑ → dùng ô 6–8. Khi xây: ↑ di dời · ↓ thu hồi · ← chế · → mua.",
 		}
-		for i, line := range lines {
+		for i, line := range g.riverHelpLines(lines) {
 			ui.fitLabel(dst, 246, 163+float64(i*33), 790, line, 17, cream)
 		}
-		ui.label(dst, 246, 581, "F3 / RT bật hoặc ẩn chỉ dẫn làm quen", 17, maize)
+		ui.label(dst, 246, 581, g.riverHint("F3 bật hoặc ẩn chỉ dẫn làm quen", "RT bật hoặc ẩn chỉ dẫn làm quen"), 17, maize)
 		g.riverButton(dst, riverGuideHelp)
-		g.riverButton(dst, riverBack)
+		g.riverButton(dst, g.riverHelpBack())
 	}
 }

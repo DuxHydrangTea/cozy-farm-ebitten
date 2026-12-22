@@ -149,6 +149,7 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 		g.say("Bản debug • Gieo lúa mì rồi tưới • Không lưu tiến độ")
 		return nil
 	case "pad-quick", "pad-quick-help":
+		g.inputHints.pad = true
 		target := r.At(55, 92)
 		s.Player, g.aim, g.dir = r.At(55, 91).Center(), r.At(-10, -10), r.At(0, 1)
 		g.pointer, g.inspectMouse = true, true
@@ -168,6 +169,20 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 		}
 		if scene == "pad-quick-help" {
 			g.riverHelpFrame(true, false)
+		}
+		return nil
+	case "controller-bag", "controller-help", "controller-help-back":
+		g.inputHints.pad = true
+		g.openRiverBag()
+		g.inv.selected, g.inv.focus = r.QuickMaterials, invGrid
+		if scene != "controller-bag" && !g.openRiverInventoryHelp() {
+			return fmt.Errorf("river-debug: controller Help did not open from the bag")
+		}
+		if scene == "controller-help-back" {
+			g.riverHelpFrame(false, true)
+			if g.help || !g.inv.open || g.inv.selected != r.QuickMaterials || g.inv.focus != invGrid {
+				return fmt.Errorf("river-debug: controller Help did not restore the bag")
+			}
 		}
 		return nil
 	case "warehouse-empty":
@@ -421,6 +436,7 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 		}
 		return nil
 	case "controller-night":
+		g.inputHints.pad = true
 		s.Advance(16 * 60)
 		start := r.At(56, 169).Center()
 		s.Player = start

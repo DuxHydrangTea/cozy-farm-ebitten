@@ -39,6 +39,7 @@ const (
 	invShedTab
 	invUnbind
 	invFarmBag
+	invHelp
 	invGrid  = 30
 	invCols  = 5
 	invGridN = 20
@@ -46,6 +47,7 @@ const (
 )
 
 var invBoxes = map[int]box{
+	invHelp:    {566, 96, 128, 35},
 	invFarmBag: {704, 96, 214, 35},
 	invBagTab:  {246, 158, 215, 40}, invShedTab: {470, 158, 215, 40}, invClose: {946, 95, 88, 36},
 	invDeposit: {725, 326, 143, 34}, invWithdraw: {878, 326, 144, 34},
@@ -254,6 +256,10 @@ func (g *riverGame) invAction(action int) {
 		return
 	}
 	v := &g.inv
+	if action == invHelp {
+		g.openRiverInventoryHelp()
+		return
+	}
 	if action == invFarmBag && !v.review {
 		g.openFarmPanel(farmShipping, -1)
 		return
@@ -406,7 +412,7 @@ func (g *riverGame) invActions() []int {
 	if v.review {
 		return []int{invConfirm, invClose}
 	}
-	ids := []int{invBagTab, invShedTab, invFarmBag}
+	ids := []int{invBagTab, invShedTab, invFarmBag, invHelp}
 	for i, id := range g.invItems() {
 		if i == 0 || id != r.QuickEmpty {
 			ids = append(ids, invGrid+i)
@@ -583,6 +589,9 @@ func (g *riverGame) inventoryInput() {
 		g.invAction(invClose)
 		return
 	}
+	if (tap(e.KeyF1) || hit(e.StandardGamepadButtonRightStick)) && g.openRiverInventoryHelp() {
+		return
+	}
 	if !g.inv.review && farmToggleTap() {
 		g.openFarmPanel(farmShipping, -1)
 		return
@@ -713,7 +722,7 @@ func (g *riverGame) invSlot(dst *e.Image, b box, id r.QuickItemID, count int, la
 }
 
 func (g *riverGame) drawRiverInventory(dst *e.Image) {
-	if !g.inv.open {
+	if !g.inv.open || g.help {
 		return
 	}
 	u, v := g.ui, &g.inv
@@ -730,7 +739,8 @@ func (g *riverGame) drawRiverInventory(dst *e.Image) {
 	}
 	g.invButton(dst, invClose, closeLabel, true, hover)
 	if !v.review {
-		g.invButton(dst, invFarmBag, "Túi nông sản · F2", true, hover)
+		g.invButton(dst, invHelp, g.riverHint("Trợ giúp · F1", "Trợ giúp · R3"), true, hover)
+		g.invButton(dst, invFarmBag, g.riverHint("Túi nông sản · F2", "Túi nông sản · L3"), true, hover)
 	}
 	g.invTabButton(dst, invBagTab, "Túi cá nhân", !v.shedTab, hover)
 	g.invTabButton(dst, invShedTab, "Kho nông trại", v.shedTab, hover)
