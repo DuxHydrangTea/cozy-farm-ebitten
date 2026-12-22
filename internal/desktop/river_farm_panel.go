@@ -20,9 +20,10 @@ const (
 	farmShop
 	farmWorkshop
 	farmPen
+	farmReceipt
 )
 
-var farmTabs = [...]string{"Giao hàng", "Hạt giống", "Chế biến", "Chuồng nuôi"}
+var farmTabs = [...]string{"Giao hàng", "Hạt giống", "Chế biến", "Chuồng nuôi", "Biên nhận"}
 
 type riverFarmPanel struct {
 	open                         bool
@@ -91,9 +92,9 @@ func (g *riverGame) farmSelectFirst() {
 		p.focus = fCell + int(p.pick)%8
 		return
 	}
-	items := g.farmPouch()
+	items := g.farmGridItems()
 	if len(items) == 0 {
-		p.focus = fTab
+		p.focus = fTab + int(p.mode)
 		p.item = -1
 		return
 	}
@@ -110,6 +111,19 @@ func (g *riverGame) farmPouch() []r.FarmItem {
 	}
 	return out
 }
+func (g *riverGame) farmGridItems() []r.FarmItem {
+	if g.farmPanel.mode != farmReceipt {
+		return g.farmPouch()
+	}
+	var out []r.FarmItem
+	if receipt := g.s.Economy.LatestReceipt; receipt != nil {
+		for _, line := range receipt.Lines {
+			out = append(out, line.Item)
+		}
+	}
+	return out
+}
+
 func (g *riverGame) farmPenInfo() (r.Object, bool) {
 	p := g.farmPanel
 	if p.object >= 0 && p.object < len(g.s.Objects) {
@@ -127,8 +141,8 @@ func farmGoods(o r.Object) (int, int) {
 }
 func (g *riverGame) farmPageCount() int {
 	switch g.farmPanel.mode {
-	case farmShipping:
-		return max(1, (len(g.farmPouch())+7)/8)
+	case farmShipping, farmReceipt:
+		return max(1, (len(g.farmGridItems())+7)/8)
 	case farmShop:
 		return (len(r.Crops()) + 7) / 8
 	}
@@ -140,21 +154,23 @@ func (g *riverGame) farmButtons() []farmButton {
 	p, s := g.farmPanel, g.s
 	a := []farmButton{{fClose, box{1048, 91, 81, 36}, "Đóng", true}}
 	_, pen := g.farmPenInfo()
+	tab := 0
 	for i, name := range farmTabs {
 		if farmView(i) == farmPen && !pen {
 			continue
 		}
-		a = append(a, farmButton{fTab + i, box{150 + int(i)*185, 154, 176, 44}, name, true})
+		a = append(a, farmButton{fTab + i, box{150 + tab*185, 154, 176, 44}, name, true})
+		tab++
 	}
 	add := func(i int, label string, on bool) { a = append(a, farmButton{fAct + i, farmActionBox(i), label, on}) }
 	switch p.mode {
-	case farmShop, farmShipping:
+	case farmShop, farmShipping, farmReceipt:
 		if p.mode == farmShipping && p.object >= 0 && p.object < len(s.Objects) && s.Objects[p.object].Kind == r.Stall {
 			a = append(a, farmButton{fAct + 4, box{310, 449, 225, 31}, "Bán vật liệu ở quầy", s.Wood > 0})
 		}
 		n := len(r.Crops())
-		if p.mode == farmShipping {
-			n = len(g.farmPouch())
+		if p.mode != farmShop {
+			n = len(g.farmGridItems())
 		}
 		for j := 0; j < 8 && 8*p.page+j < n; j++ {
 			a = append(a, farmButton{fCell + j, farmCellBox(j), "", true})
@@ -167,7 +183,7 @@ func (g *riverGame) farmButtons() []farmButton {
 			add(0, fmt.Sprintf("Mua 1 · %d xu", price), s.Coins >= price && s.CanCarry(r.SeedItem(p.pick), 1))
 			add(1, fmt.Sprintf("Mua 5 · %d xu", 5*price), s.Coins >= 5*price && s.CanCarry(r.SeedItem(p.pick), 5))
 			add(2, "Chọn để gieo", s.BagQty(r.SeedItem(p.pick)) > 0)
-		} else if p.item >= 0 && p.item < r.FarmItemCount {
+		} else if p.mode == farmShipping && p.item >= 0 && p.item < r.FarmItemCount {
 			id := p.item
 			b, h := s.BagQty(id), s.ShipQty(id)
 			add(0, "Gửi 1", b > 0 && id.Price() > 0)
@@ -258,8 +274,8 @@ func (g *riverGame) farmChoose(i int) {
 		if at < len(c) {
 			p.pick = c[at]
 		}
-	} else if p.mode == farmShipping {
-		c := g.farmPouch()
+	} else if p.mode == farmShipping || p.mode == farmReceipt {
+		c := g.farmGridItems()
 		if at < len(c) {
 			p.item = c[at]
 		}
@@ -419,6 +435,15 @@ func farmPadTap(b e.StandardGamepadButton) bool {
 func farmToggleTap() bool {
 	return inpututil.IsKeyJustPressed(e.KeyF2) || farmPadTap(e.StandardGamepadButtonLeftStick)
 }
+func (g *riverGame) nextFarmTab() int {
+	_, hasPen := g.farmPenInfo()
+	next := (int(g.farmPanel.mode) + 1) % len(farmTabs)
+	if next == int(farmPen) && !hasPen {
+		next = (next + 1) % len(farmTabs)
+	}
+	return fTab + next
+}
+
 func (g *riverGame) farmPanelInput() {
 	p := &g.farmPanel
 	if !e.IsFocused() {
@@ -432,11 +457,7 @@ func (g *riverGame) farmPanelInput() {
 		return
 	}
 	if key(e.KeyTab) || farmPadTap(e.StandardGamepadButtonRightTop) {
-		n := 3
-		if _, ok := g.farmPenInfo(); ok {
-			n = 4
-		}
-		g.farmActivate(fTab + (int(p.mode)+1)%n)
+		g.farmActivate(g.nextFarmTab())
 		return
 	}
 	if key(e.KeyPageUp) || farmPadTap(e.StandardGamepadButtonFrontTopLeft) {
@@ -556,8 +577,8 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 	fill(dst, 746, 215, 385, 318, invLight)
 	border(dst, 145, 215, 581, 318, 1, farmLine)
 	border(dst, 746, 215, 385, 318, 1, farmLine)
-	u.label(dst, 159, 217, []string{"TÚI NÔNG SẢN   /   THÙNG GIAO", "GIỐNG CÂY   /   DANH MỤC", "SỔ TAY CHẾ BIẾN", "NHẬT KÝ CHUỒNG"}[p.mode], 15, farmGreen)
-	u.label(dst, 762, 218, []string{"PHIẾU GIAO HÀNG", "MUA HẠT GIỐNG", "BÀN CHẾ BIẾN", "CHĂM ĐÀN"}[p.mode], 15, farmGreen)
+	u.label(dst, 159, 217, []string{"TÚI NÔNG SẢN   /   THÙNG GIAO", "GIỐNG CÂY   /   DANH MỤC", "SỔ TAY CHẾ BIẾN", "NHẬT KÝ CHUỒNG", "HÀNG ĐÃ GIAO"}[p.mode], 15, farmGreen)
+	u.label(dst, 762, 218, []string{"PHIẾU GIAO HÀNG", "MUA HẠT GIỐNG", "BÀN CHẾ BIẾN", "CHĂM ĐÀN", "BIÊN NHẬN GẦN NHẤT"}[p.mode], 15, farmGreen)
 	switch p.mode {
 	case farmShop:
 		c := p.pick
@@ -582,6 +603,8 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 		}
 		fill(dst, 757, 465, 362, 52, farmGreen)
 		u.fitLabel(dst, 771, 478, 337, fmt.Sprintf("Chuyến 06:00   •   Dự kiến %d xu", s.ShipmentValue()), 20, white)
+	case farmReceipt:
+		g.drawLatestFarmReceipt(dst)
 	case farmWorkshop:
 		u.label(dst, 166, 257, "Từ vườn vào chuồng", 26, bark)
 		g.farmInfoRow(dst, 166, 310, "01", "1 lúa mì", "3 phần cám")
@@ -626,7 +649,7 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 		}
 	}
 	mx, my := e.CursorPosition()
-	items := g.farmPouch()
+	items := g.farmGridItems()
 	crops := r.Crops()
 	for _, c := range g.farmButtons() {
 		b := c.b
@@ -634,7 +657,7 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 		isItem := c.id >= fCell && c.id < fCell+8
 		bg := paper
 		fg := bark
-		if c.id >= fTab && c.id < fTab+4 && c.id == fTab+int(p.mode) {
+		if c.id >= fTab && c.id < fTab+len(farmTabs) && c.id == fTab+int(p.mode) {
 			bg = farmGreen
 			fg = white
 		}
@@ -662,6 +685,11 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 				name = crop.Name()
 				selected = crop == p.pick
 				detail = fmt.Sprintf("Có %d · %d xu", s.BagQty(id), r.SeedPrice(crop))
+			} else if p.mode == farmReceipt {
+				line := s.Economy.LatestReceipt.Lines[at]
+				id, name = line.Item, line.Item.Name()
+				selected = id == p.item
+				detail = fmt.Sprintf("%d món · %d xu", line.Quantity, line.Quantity*line.UnitPrice)
 			} else {
 				id = items[at]
 				name = id.Name()
@@ -687,7 +715,7 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 			border(dst, x+2, y+2, w-4, h-4, 2, oak)
 		}
 	}
-	if p.mode == farmShop || p.mode == farmShipping {
+	if p.mode == farmShop || p.mode == farmShipping || p.mode == farmReceipt {
 		u.center(dst, 433, 482, fmt.Sprintf("%d / %d", p.page+1, g.farmPageCount()), 17, bark)
 	}
 	msg := p.message
@@ -695,6 +723,8 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 		switch p.mode {
 		case farmShipping:
 			msg = "Đồ đã gửi có thể rút lại trước 06:00."
+		case farmReceipt:
+			msg = "Lưu chuyến gần nhất có hàng. Xem biên nhận không thay đổi tiền hay túi đồ."
 		case farmShop:
 			msg = "Chọn giống, mua hạt rồi gieo trên ô đất đã cuốc."
 		case farmWorkshop:
@@ -707,6 +737,31 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 	u.fitLabel(dst, 160, 552, 956, msg, 18, white)
 	u.fitLabel(dst, 151, 593, 969, "Phím mũi tên / D-pad: chọn   ·   Enter / A: dùng   ·   Tab / Y: đổi mục   ·   PgUp/PgDn / LB/RB: lật trang   ·   Esc / B: đóng", 15, farmMuted)
 }
+func (g *riverGame) drawLatestFarmReceipt(dst *e.Image) {
+	u, economy := g.ui, g.s.Economy
+	receipt := economy.LatestReceipt
+	if receipt == nil {
+		u.center(dst, 436, 319, "Chưa lưu chi tiết chuyến nào", 23, bark)
+		u.center(dst, 436, 356, "Gửi hàng rồi chờ chuyến 06:00 tiếp theo.", 16, farmMuted)
+		if economy.LastPayment > 0 {
+			u.fitLabel(dst, 763, 260, 345, fmt.Sprintf("Đã nhận %d xu lúc 06:00", economy.LastPayment), 24, bark)
+			u.fitLabel(dst, 763, 303, 345, "Bản lưu cũ không có danh sách món.", 16, farmMuted)
+		}
+		return
+	}
+	u.fitLabel(dst, 763, 250, 345, fmt.Sprintf("Ngày %d  ·  06:00", receipt.PaidDay+1), 23, bark)
+	u.fitLabel(dst, 763, 287, 346, fmt.Sprintf("%d loại vật phẩm đã giao", len(receipt.Lines)), 17, farmMuted)
+	for _, line := range receipt.Lines {
+		if line.Item == g.farmPanel.item {
+			u.fitLabel(dst, 763, 337, 344, line.Item.Name(), 23, bark)
+			u.fitLabel(dst, 763, 373, 345, fmt.Sprintf("%d × %d xu = %d xu", line.Quantity, line.UnitPrice, line.Quantity*line.UnitPrice), 18, farmMuted)
+			break
+		}
+	}
+	fill(dst, 757, 465, 362, 52, farmGreen)
+	u.fitLabel(dst, 771, 478, 337, fmt.Sprintf("Đã nhận   +%d xu", receipt.Total), 22, white)
+}
+
 func (g *riverGame) farmInfoRow(dst *e.Image, x, y float64, n, from, to string) {
 	fill(dst, x, y, 539, 40, farmCream)
 	g.ui.label(dst, x+10, y+9, n, 15, farmMuted)

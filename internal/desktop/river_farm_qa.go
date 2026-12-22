@@ -229,7 +229,7 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			return fmt.Errorf("river-debug: coop interaction did not open the forecast")
 		}
 		return nil
-	case "coop", "barn", "shipping":
+	case "coop", "barn", "shipping", "receipt":
 		barn, coop := -1, -1
 		for i, o := range s.Objects {
 			switch o.Kind {
@@ -248,7 +248,7 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 		}
 		// Move the clock to daylight for evidence; the next settlement is unchanged.
 		s.Advance(4 * 60)
-		if scene == "shipping" {
+		if scene == "shipping" || scene == "receipt" {
 			if !s.CollectPen(coop) || !s.CollectPen(barn) || !s.Ship(r.EggItem, 2) || !s.Ship(r.MilkItem, 1) || s.ShipmentValue() != 18 {
 				return fmt.Errorf("river-debug: shipment fixture did not yield 2 eggs + 1 milk = 18 coins")
 			}
@@ -258,8 +258,17 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 					break
 				}
 			}
-			g.openFarmPanel(farmShipping, -1)
-			for i, item := range g.farmPouch() {
+			mode := farmShipping
+			if scene == "receipt" {
+				s.Advance(2 * r.Day) // Pay once, then retain the nonempty receipt across an empty 06:00.
+				receipt := s.Economy.LatestReceipt
+				if receipt == nil || receipt.Total != 18 || s.Coins != 118 || s.Economy.LastPayment != 0 {
+					return fmt.Errorf("river-debug: receipt fixture did not retain 18 earned coins")
+				}
+				mode = farmReceipt
+			}
+			g.openFarmPanel(mode, -1)
+			for i, item := range g.farmGridItems() {
 				if item == r.EggItem {
 					b := farmCellBox(i)
 					hit := g.farmHit(b.x+b.w/2, b.y+b.h/2)
