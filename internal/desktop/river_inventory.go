@@ -209,6 +209,46 @@ func (g *riverGame) invSource() int {
 	}
 	return g.s.Wood
 }
+
+// invTransferEnabled is the single availability rule for the normal transfer
+// view. The review sheet keeps its own confirm/cancel controls.
+func (g *riverGame) invTransferEnabled(action, source int) bool {
+	v := &g.inv
+	if !v.warehouse || v.selected != r.QuickMaterials {
+		return false
+	}
+	switch action {
+	case invDeposit, invWithdraw:
+		return true
+	case invOne, invMax:
+		return source > 0
+	case invFive:
+		return source >= 5
+	case invMinus:
+		return source > 0 && v.amount > 1
+	case invPlus:
+		return v.amount < source
+	case invConfirm:
+		return v.amount >= 1 && v.amount <= source
+	}
+	return false
+}
+
+func (g *riverGame) invFinishTransferReview() {
+	v := &g.inv
+	source := g.invSource()
+	v.review = false
+	v.quote = r.InventoryQuote{}
+	v.amount = max(1, min(v.amount, source))
+	v.focus = invConfirm
+	if !g.invTransferEnabled(v.focus, source) {
+		v.focus = invDeposit
+		if v.direction == r.InventoryWithdraw {
+			v.focus = invWithdraw
+		}
+	}
+}
+
 func (g *riverGame) invAction(action int) {
 	if !g.inventoryStillOpen() {
 		return
@@ -225,9 +265,8 @@ func (g *riverGame) invAction(action int) {
 			return
 		}
 		if v.review {
-			v.review = false
+			g.invFinishTransferReview()
 			v.message = ""
-			v.focus = invConfirm
 		} else {
 			g.closeRiverInventory("")
 		}
@@ -238,8 +277,9 @@ func (g *riverGame) invAction(action int) {
 			return
 		}
 		q := v.quote
-		v.review = false
-		if err := g.s.CommitInventoryTransfer(q); err != nil {
+		err := g.s.CommitInventoryTransfer(q)
+		g.invFinishTransferReview()
+		if err != nil {
 			switch {
 			case errors.Is(err, r.ErrInventoryShed), errors.Is(err, r.ErrInventoryRange):
 				g.inventoryStillOpen()
@@ -255,7 +295,6 @@ func (g *riverGame) invAction(action int) {
 		} else {
 			v.message = fmt.Sprintf("Đã lấy %d vật liệu.", q.Amount)
 		}
-		v.amount = max(1, min(v.amount, g.invSource()))
 		return
 	}
 	switch {
@@ -290,8 +329,16 @@ func (g *riverGame) invAction(action int) {
 		return
 	}
 	src := g.invSource()
+	if !g.invTransferEnabled(action, src) {
+		return
+	}
 	switch action {
 	case invDeposit, invWithdraw:
+		// Focus returns to the active direction when the source is depleted.
+		// A second confirm there is harmless and leaves the success notice up.
+		if src == 0 && v.shedTab == (action == invWithdraw) {
+			return
+		}
 		v.shedTab = action == invWithdraw
 		v.direction = r.InventoryDeposit
 		if action == invWithdraw {
@@ -302,19 +349,13 @@ func (g *riverGame) invAction(action int) {
 	case invOne:
 		v.amount = 1
 	case invFive:
-		if src >= 5 {
-			v.amount = 5
-		}
+		v.amount = 5
 	case invMax:
-		if src > 0 {
-			v.amount = src
-		}
+		v.amount = src
 	case invMinus:
-		v.amount = max(1, v.amount-1)
+		v.amount--
 	case invPlus:
-		if v.amount < src {
-			v.amount++
-		}
+		v.amount++
 	case invConfirm:
 		q, err := g.s.PreviewInventoryTransfer(v.ref, v.direction, v.amount)
 		if err != nil {
@@ -372,7 +413,12 @@ func (g *riverGame) invActions() []int {
 		}
 	}
 	if v.selected == r.QuickMaterials && v.warehouse {
-		ids = append(ids, invDeposit, invWithdraw, invOne, invFive, invMax, invMinus, invPlus, invConfirm)
+		src := g.invSource()
+		for _, id := range [...]int{invDeposit, invWithdraw, invOne, invFive, invMax, invMinus, invPlus, invConfirm} {
+			if g.invTransferEnabled(id, src) {
+				ids = append(ids, id)
+			}
+		}
 	} else if !v.shedTab && v.selected != r.QuickEmpty {
 		for _, id := range g.quickLinks() {
 			if id == v.selected {
@@ -516,8 +562,9 @@ func (g *riverGame) inventoryInput() {
 		return
 	}
 	if !e.IsFocused() {
-		g.inv.review = false
-		g.inv.quote = r.InventoryQuote{}
+		if g.inv.review {
+			g.invFinishTransferReview()
+		}
 		g.inv.pressed, g.inv.dragging, g.inv.dragged = 0, false, r.QuickEmpty
 		g.mouseWorld = false
 		g.pressedHUD, g.armedHUD, g.held = 0, 0, 0
@@ -795,19 +842,29 @@ func (g *riverGame) drawInvTransfer(dst *e.Image, hover int) {
 		return
 	}
 	src := g.invSource()
-	g.invButton(dst, invDeposit, "Cất vào kho", true, hover)
-	g.invButton(dst, invWithdraw, "Lấy về túi", true, hover)
-	g.invButton(dst, invOne, "1", src > 0, hover)
-	g.invButton(dst, invFive, "5", src >= 5, hover)
-	g.invButton(dst, invMax, "Tối đa", src > 0, hover)
-	g.invButton(dst, invMinus, "−", v.amount > 1, hover)
-	g.invButton(dst, invPlus, "+", v.amount < src, hover)
-	u.center(dst, 966, 377, fmt.Sprint(v.amount), 16, bark)
+	button := func(id int, label string) {
+		g.invButton(dst, id, label, g.invTransferEnabled(id, src), hover)
+	}
+	button(invDeposit, "Cất vào kho")
+	button(invWithdraw, "Lấy về túi")
+	button(invOne, "1")
+	button(invFive, "5")
+	button(invMax, "Tối đa")
+	button(invMinus, "−")
+	button(invPlus, "+")
+	if src > 0 {
+		u.center(dst, 966, 377, fmt.Sprint(v.amount), 16, bark)
+	} else {
+		u.center(dst, 966, 377, "–", 16, invInk)
+	}
 	label := "Xem trước"
 	if src == 0 {
-		label = "Không có vật liệu để chuyển"
+		label = "Túi hết vật liệu"
+		if v.direction == r.InventoryWithdraw {
+			label = "Kho hết vật liệu"
+		}
 	}
-	g.invButton(dst, invConfirm, label, src > 0, hover)
+	button(invConfirm, label)
 }
 func (g *riverGame) invTabButton(dst *e.Image, id int, label string, active bool, hover int) {
 	b := invBoxes[id]
@@ -849,7 +906,7 @@ func (g *riverGame) invButton(dst *e.Image, id int, label string, enabled bool, 
 	}
 	fill(dst, x, y, w, h, bg)
 	border(dst, x, y, w, h, 1, invLine)
-	if id == g.inv.focus {
+	if enabled && id == g.inv.focus {
 		border(dst, x, y, w, h, 3, oak)
 	}
 	g.ui.center(dst, x+w/2, y+(h-22)/2, label, 16, ink)

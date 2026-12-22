@@ -122,6 +122,36 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 		g.guideOpen = true
 		g.say("Bản debug • Gieo lúa mì rồi tưới • Không lưu tiến độ")
 		return nil
+	case "warehouse-empty":
+		for i, o := range s.Objects {
+			if o.Kind != r.Shed {
+				continue
+			}
+			s.Player, g.aim, s.Objects[i].Stored = o.Door().Center(), o.Foot, 1
+			before := s.Wood
+			if err := g.stepRiver(riverInput{act: true}, 0, 0, false); err != nil {
+				return err
+			}
+			click := func(id int) {
+				b := invBox(id)
+				x, y := b.x+b.w/2, b.y+b.h/2
+				g.invPointer(x, y, true, true, false)
+				g.invPointer(x, y, false, false, true)
+			}
+			click(invWithdraw)
+			click(invConfirm)
+			if !g.inv.review || s.Wood != before {
+				return fmt.Errorf("river-debug: warehouse preview did not open without transferring")
+			}
+			g.invAction(g.inv.focus)
+			g.invAction(g.inv.focus) // A repeated keyboard/controller confirm must not transfer or open a disabled preview.
+			click(invConfirm)
+			if !g.inv.open || g.inv.review || g.inv.focus != invWithdraw || s.Wood != before+1 || s.Objects[i].Stored != 0 || g.inv.message != "Đã lấy 1 vật liệu." {
+				return fmt.Errorf("river-debug: final warehouse transfer did not leave safe focus")
+			}
+			return nil
+		}
+		return fmt.Errorf("river-debug: warehouse not found")
 	case "save-modal":
 		g.openFarmPanel(farmShipping, -1)
 		before := g.farmPanel
