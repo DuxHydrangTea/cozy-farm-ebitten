@@ -9,7 +9,7 @@ Mở **xem-thu.cmd** hoặc chạy `./cozy_farm.exe --river-preview` để dạo
 Nhấp đúp **cozy_farm.exe** hoặc **play-vi.cmd**. Bản đồ 200 × 128 ô dùng bộ PNG của bản Go trong thư mục assets cạnh EXE. Khi thiếu hình cần thiết, màn mới báo lỗi. Không đưa assets vào Git.
 
 - **F1** mở hướng dẫn. Dùng WASD để đi và Shift để chạy. Chọn công cụ **1–5** rồi dùng Space hoặc chuột trái. Nhấn **E** ở cửa để tương tác.
-- **B** xây dựng, **Z/X** chọn mẫu, **P** mua, **C** chế tạo, **M** di dời, **R** thu hồi. Dùng **Esc** để hủy.
+- **B** xây dựng, **Z/X** chọn mẫu, **P** mua, **C** chế tạo, **M** di dời, **R** thu hồi. Dùng **Esc** để hủy. Thu hồi trả đồ đã đặt về kho; công trình dùng Di dời. Dùng Dọn cho tài nguyên tự nhiên. Lối đi cũ không đặt lại được; cần xác nhận lần nữa để dỡ.
 - Ngoài chế độ xây, dùng **6–8** hoặc **D-pad ← / ↑ / →** để chọn ô nhanh. Trong chế độ xây, D-pad giữ thao tác chế tạo, di dời, mua và thu hồi như cũ. Chọn ô nhanh công trình chỉ mở xem trước; bấm **A** lần nữa để đặt. Các ô nhanh được giữ theo mỗi nông trại khi lưu và mở lại, kể cả khi món đã hết trong kho.
 - **F5** lưu, tự lưu mỗi phút và khi đóng cửa sổ. Hồ sơ riêng nằm ở `%APPDATA%\CozyFarmGolang\river-v1.json`. Xem [hướng dẫn và kiểm thử màn mới](docs/river.md).
 - **--river** và **--play** đều mở Nông trại bên suối. Đây là màn chơi duy nhất. Game giữ nguyên dữ liệu cũ và không tự nhập vào River.

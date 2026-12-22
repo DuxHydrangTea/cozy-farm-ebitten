@@ -463,6 +463,12 @@ func (s *State) Remove(i int) bool {
 	} else {
 		s.Stock[o.Kind]++
 	}
+	s.detachObject(i)
+	return true
+}
+
+func (s *State) detachObject(i int) {
+	o := s.Objects[i]
 	for p := range o.Cells {
 		s.grid[p.ID()] = 0
 	}
@@ -472,7 +478,6 @@ func (s *State) Remove(i int) bool {
 		s.mark(i)
 	}
 	s.Objects = s.Objects[:last]
-	return true
 }
 func (s *State) Validate() error {
 	if err := s.ValidateEconomy(); err != nil {

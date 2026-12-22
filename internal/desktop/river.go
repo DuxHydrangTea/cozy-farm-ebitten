@@ -37,6 +37,7 @@ type riverGame struct {
 	saveConflict                                bool
 	saveExit                                    riverSaveExit
 	orchardClear                                riverOrchardClear
+	pathReclaim                                 riverPathReclaim
 	guideOpen, guidePaid, mapOpen               bool
 	mapTexture                                  *e.Image
 	mapPin                                      riverMapPinState
@@ -291,6 +292,9 @@ func riverControls() riverInput {
 }
 func (g *riverGame) charge() int { return min(g.s.Level, g.held/24) }
 func (g *riverGame) Update() error {
+	if !g.build || g.saveExit.open || g.mapOpen || g.help || g.inv.open || g.cropPicker || g.farmPanel.open {
+		g.pathReclaim = riverPathReclaim{}
+	}
 	g.trackRiverInputHints()
 	if g.saveExit.open {
 		if g.updateRiverSaveExit() {
@@ -359,6 +363,9 @@ func (g *riverGame) Update() error {
 	left := e.MouseButtonLeft
 	leftPress, leftDown := inpututil.IsMouseButtonJustPressed(left), e.IsMouseButtonPressed(left)
 	over, cmd := g.routeMouse(&in, mx, my, leftPress, leftDown, inpututil.IsMouseButtonJustReleased(left))
+	if cmd != 0 && cmd != rhRemove {
+		g.pathReclaim = riverPathReclaim{}
+	}
 	helpTap := tap(e.KeyF1) || cmd == rhHelp
 	if g.help || helpTap {
 		if cmd == rhGuide || (riverGuideToggleTap() && (!g.build || g.help)) {
@@ -428,6 +435,9 @@ func (g *riverGame) riverHelpFrame(toggle, cancel bool) bool {
 
 func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 	padQuick := g.routeRiverPadDpad(&in)
+	if in.cancel || in.build || in.cycle != 0 || in.number != 0 || in.move || in.buy || in.craft || in.dx != 0 || in.dy != 0 || in.use && !in.remove {
+		g.pathReclaim = riverPathReclaim{}
+	}
 	if in.cancel || in.build || in.cycle != 0 || (in.number > 0 && in.number != int(r.Clear)+1) {
 		g.orchardClear = riverOrchardClear{}
 	}
@@ -671,19 +681,25 @@ func riverDirection(x, y float64) r.Cell {
 	return r.At(1, 0)
 }
 func (g *riverGame) construction(in riverInput, sr, sc int) {
+	// Mouse players must travel to the Thu hồi button before deliberately
+	// choosing the exact same tile again. Hover alone is not a new command.
+	if g.pathReclaim.until <= g.frame {
+		g.pathReclaim = riverPathReclaim{}
+	}
 	s := g.s
 	i := s.Index(g.aim)
 	if g.moving < 0 {
-		if in.buy || in.craft {
-			g.say(s.Acquire(g.kind, in.craft))
-		}
-		if in.move && i >= 0 && s.Objects[i].Kind != r.Path && !s.Objects[i].Kind.Natural() {
-			g.moving = i
-			g.say("Đến vị trí mới • Space đặt • Esc hủy")
-		}
-		if g.moving < 0 && in.remove && s.Remove(i) {
-			g.route = s.VisitorRoute()
-			g.say("Đã thu hồi")
+		if in.remove {
+			g.reclaimRiverBuild()
+			in.use = false // Never place (or spend) in the same frame as a reclaim.
+		} else {
+			if in.buy || in.craft {
+				g.say(s.Acquire(g.kind, in.craft))
+			}
+			if in.move && i >= 0 && s.Objects[i].Kind != r.Path && !s.Objects[i].Kind.Natural() {
+				g.moving = i
+				g.say("Đến vị trí mới • Space đặt • Esc hủy")
+			}
 		}
 	}
 	k := g.kind
