@@ -105,6 +105,10 @@ func (g *riverGame) loadRiver(path string) error {
 		}
 		src := e.NewImageFromImage(im)
 		g.art[a.key] = src.SubImage(image.Rect(a.x, a.y, a.x+a.w, a.y+a.h)).(*e.Image)
+		if a.key == "lamp" && cfg.Width >= 48 {
+			g.art["lampDusk"] = cutRiver(src, 16, 0, 16, 48)
+			g.art["lampNight"] = cutRiver(src, 32, 0, 16, 48)
+		}
 	}
 	// No Outline sheet: ten 16px cells in a single row. Share one GPU texture.
 	if sheet := localart.ReadPNG(root, "Icons/No Outline/Tool_Icons_NO_Outline.png", 160, 16); sheet != nil {
@@ -137,8 +141,15 @@ func blitRiver(dst, src *e.Image, x, y int, a float32) {
 	dst.DrawImage(src, &op)
 }
 func (g *riverGame) riverObject(o r.Object, ox, oy int, alpha float32) {
+	g.riverObjectWithLamp(o, ox, oy, alpha, "")
+}
+
+func (g *riverGame) riverObjectWithLamp(o r.Object, ox, oy int, alpha float32, lampKey string) {
 	a := g.art
 	im := a[riverNames[o.Kind]]
+	if o.Kind == r.Lamp && a[lampKey] != nil {
+		im = a[lampKey]
+	}
 	v := o.Anchor()
 	x, y := int(v.X)-ox, int(v.Y)-oy+8
 	switch o.Kind {
@@ -281,6 +292,7 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 	op.Filter = e.FilterNearest
 	op.GeoM.Scale(2, 2)
 	night := float32(math.Min(1, math.Max(0, math.Cos(g.s.Hour()*math.Pi/12)*2+.25)))
+	lampKey := riverLampArtKey(night)
 	dim := float32(clouds) * .18
 	red, green, blue := riverSceneTint(night, dim)
 	op.ColorScale.Scale(red, green, blue, 1)
@@ -349,7 +361,7 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 		if i == g.moving || o.Solid() && math.Abs(v.X-g.s.Player.X) < float64(r.Catalog[o.Kind].Width*8+10) && foot > py && foot-py < g.art[riverSpriteKey(o)].Bounds().Dy() {
 			alpha = .45
 		}
-		add(foot, func() { g.riverObject(o, ox, oy, alpha) })
+		add(foot, func() { g.riverObjectWithLamp(o, ox, oy, alpha, lampKey) })
 		if !o.Kind.Pen() {
 			continue
 		}
