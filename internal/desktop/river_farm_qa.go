@@ -53,7 +53,22 @@ func RunRiverFarmDebug(root, scene, capture string, width, height, growth int) e
 	if err := g.loadRiver(root); err != nil {
 		return err
 	}
-	if err := g.prepareRiverFarmQAScene(scene); err != nil {
+	if scene == "controller-save" {
+		if capture == "" {
+			return fmt.Errorf("river-debug: controller-save requires --capture")
+		}
+		dir, err := os.MkdirTemp("", "river-controller-save-")
+		if err != nil {
+			return err
+		}
+		path := filepath.Join(dir, "synthetic.json")
+		defer os.Remove(dir)
+		defer os.Remove(path)
+		defer os.Remove(filepath.Join(dir, ".synthetic.json.write.lock"))
+		if err := g.prepareRiverBagSaveQA(path); err != nil {
+			return err
+		}
+	} else if err := g.prepareRiverFarmQAScene(scene); err != nil {
 		return err
 	}
 	e.SetWindowTitle(fmt.Sprintf("Cozy Farm • River debug • Sinh trưởng ×%d, không lưu", growth))

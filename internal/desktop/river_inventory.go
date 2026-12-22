@@ -14,7 +14,7 @@ import (
 type riverInventory struct {
 	mouseX, mouseY                             int
 	open, warehouse, review, shedTab, dragging bool
-	unfocusedBefore                            bool
+	unfocusedBefore, saveTap                   bool
 	source                                     *r.State
 	ref                                        r.InventoryRef
 	quote                                      r.InventoryQuote
@@ -40,6 +40,7 @@ const (
 	invUnbind
 	invFarmBag
 	invHelp
+	invSave
 	invGrid  = 30
 	invCols  = 5
 	invGridN = 20
@@ -48,7 +49,8 @@ const (
 
 var invBoxes = map[int]box{
 	invHelp:    {566, 96, 128, 35},
-	invFarmBag: {704, 96, 214, 35},
+	invFarmBag: {704, 96, 155, 35},
+	invSave:    {869, 96, 67, 35},
 	invBagTab:  {246, 158, 215, 40}, invShedTab: {470, 158, 215, 40}, invClose: {946, 95, 88, 36},
 	invDeposit: {725, 326, 143, 34}, invWithdraw: {878, 326, 144, 34},
 	invOne: {725, 371, 47, 33}, invFive: {778, 371, 47, 33}, invMax: {831, 371, 72, 33},
@@ -258,6 +260,13 @@ func (g *riverGame) invAction(action int) {
 		return
 	}
 	v := &g.inv
+	if action == invSave {
+		if g.riverBagSaveEnabled() {
+			v.saveTap = true
+			v.pressed = 0
+		}
+		return
+	}
 	if action == invHelp {
 		g.openRiverInventoryHelp()
 		return
@@ -415,6 +424,9 @@ func (g *riverGame) invActions() []int {
 		return []int{invConfirm, invClose}
 	}
 	ids := []int{invBagTab, invShedTab, invFarmBag, invHelp}
+	if g.riverBagSaveEnabled() {
+		ids = append(ids, invSave)
+	}
 	for i, id := range g.invItems() {
 		if i == 0 || id != r.QuickEmpty {
 			ids = append(ids, invGrid+i)
@@ -743,6 +755,7 @@ func (g *riverGame) drawRiverInventory(dst *e.Image) {
 	if !v.review {
 		g.invButton(dst, invHelp, g.riverHint("Trợ giúp · F1", "Trợ giúp · R3"), true, hover)
 		g.invButton(dst, invFarmBag, g.riverHint("Túi nông sản · F2", "Túi nông sản · L3"), true, hover)
+		g.invButton(dst, invSave, "Lưu", g.riverBagSaveEnabled(), hover)
 	}
 	g.invTabButton(dst, invBagTab, "Túi cá nhân", !v.shedTab, hover)
 	g.invTabButton(dst, invShedTab, "Kho nông trại", v.shedTab, hover)

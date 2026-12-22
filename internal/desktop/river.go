@@ -328,7 +328,7 @@ func (g *riverGame) Update() error {
 	}
 	if g.inv.open && !g.help {
 		g.inventoryInput()
-		return nil
+		return g.saveFromRiverBag(&saveFrame, g.writeRiverObserved)
 	}
 	if g.cropPicker {
 		g.cropPickerInput()
