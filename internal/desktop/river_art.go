@@ -361,10 +361,11 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 			})
 		}
 	}
-	visitor, facing, walking := g.s.Visitor(g.route, float64(g.frame%120)/120)
-	add(int(visitor.Y), func() {
-		g.actors.DrawNPC(g.view, 0, visitor.X-float64(ox), visitor.Y-float64(oy), 1, facing, walking, g.frame/12%6)
-	})
+	if visitor, facing, walking, present := g.riverVisitorPose(); present {
+		add(int(visitor.Y), func() {
+			g.actors.DrawNPC(g.view, 0, visitor.X-float64(ox), visitor.Y-float64(oy), 1, facing, walking, g.frame/12%6)
+		})
+	}
 	add(py, func() {
 		face := farm.South
 		if g.dir.Row < 0 {

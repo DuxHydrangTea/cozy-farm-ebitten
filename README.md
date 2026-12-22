@@ -22,7 +22,7 @@ Nhấp đúp **cozy_farm.exe** hoặc **play-vi.cmd**. Bản đồ 200 × 128 ô
 - Chơi thử nhanh: nhấp đúp **debug-river.cmd** (hoặc `./cozy_farm.exe --river-debug --growth 60`) dùng nông trại tạm trong bộ nhớ. Chỉ cây lớn nhanh hơn, không đổi giá hoặc nhịp 06:00. Mở game bình thường vẫn 1×. Không ghi vào save thật.
 - Lần đầu lưu từ hồ sơ cũ, game giữ bản gốc cạnh save dưới tên `river-v1.json.pre-farm-economy.bak`. Sản phẩm cũ bán được đúng 5 xu/món; không tự bán hoặc trả xu khi đọc lại. Không dùng EXE cũ để ghi đè hồ sơ đã nâng cấp.
 
-Bấm **F4** / **LT** hoặc chọn **Bản đồ** để định vị nhà, giếng, chuồng và vị trí đang đứng. Bản đồ chỉ để xem; thời gian trong game tạm dừng đến khi đóng.
+Bấm **F4** / **LT** hoặc chọn **Bản đồ** để định vị nhà, giếng, chuồng và vị trí đang đứng. Bản đồ chỉ để xem; thời gian trong game tạm dừng đến khi đóng. Hướng về người khách đang đi dạo rồi bấm **E** / **X** để hỏi mẹo theo tình hình nông trại.
 
 ## Build và kiểm tra
 

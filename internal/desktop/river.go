@@ -517,6 +517,10 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 		}
 	}
 	if in.act && g.held == 0 {
+		if g.aimedRiverVisitor() {
+			g.say("Khách: " + g.riverVisitorTip())
+			return nil
+		}
 		if i := g.s.Nearby(g.aim); i >= 0 && g.s.Objects[i].Kind == r.Shed {
 			if ref, ok := g.s.InventoryShedRef(i); ok {
 				g.openRiverShed(ref)

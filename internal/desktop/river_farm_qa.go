@@ -122,6 +122,34 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 		g.guideOpen = true
 		g.say("Bản debug • Gieo lúa mì rồi tưới • Không lưu tiến độ")
 		return nil
+	case "visitor":
+		for minute := 370; minute < 490; minute++ {
+			s.Minutes = minute
+			pos, _, _, exists := g.riverVisitorPose()
+			if !exists {
+				break
+			}
+			at := r.Locate(pos)
+			for _, dir := range []r.Cell{r.At(0, 1), r.At(1, 0), r.At(0, -1), r.At(-1, 0)} {
+				p := at.Add(-dir.Row, -dir.Col).Center()
+				if !s.Fits(p) {
+					continue
+				}
+				s.Player, g.dir, g.aim = p, dir, at
+				if !g.aimedRiverVisitor() {
+					continue
+				}
+				s.Can = 1
+				if err := g.stepRiver(riverInput{act: true}, 0, 0, false); err != nil {
+					return err
+				}
+				if g.notice <= 0 || s.Can != 1 || g.msg != "Khách: "+g.riverVisitorTip() {
+					return fmt.Errorf("river-debug: visitor hint unexpectedly changed water or played the wrong interaction")
+				}
+				return nil
+			}
+		}
+		return fmt.Errorf("river-debug: visitor could not be approached away from a doorway")
 	case "map":
 		g.showRiverMap()
 		return nil

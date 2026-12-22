@@ -9,6 +9,7 @@ import (
 
 func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 	ui, s := g.ui, g.s
+	visitor := !g.build && !g.help && !g.mapOpen && !g.inv.open && !g.cropPicker && !g.farmPanel.open && g.aimedRiverVisitor()
 	bg := rgb{24, 43, 45, 245}
 	panel := func(x, y, w, h float64) { fill(dst, x, y, w, h, bg); fill(dst, x, y, 4, h, maize) }
 	tile := func(p r.Cell, c rgb) {
@@ -46,6 +47,8 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 				tile(o.Door(), gold)
 			}
 		}
+	} else if visitor {
+		tile(g.aim, mint)
 	} else {
 		for _, q := range s.Targets(g.tool, g.aim, g.dir, g.charge()) {
 			c := [4]rgb{{244, 106, 93, 255}, {153, 255, 173, 255}, {255, 183, 64, 255}, {108, 207, 247, 255}}[q.Status]
@@ -117,6 +120,9 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 				msg = "Giỏ giao hàng  •  Nhấp hoặc E để mở. Thanh toán 06:00."
 			}
 		}
+	}
+	if visitor {
+		msg = "E / X    ·    Hỏi khách ghé thăm"
 	}
 	if g.notice > 0 {
 		msg = g.msg
