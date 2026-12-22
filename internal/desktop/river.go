@@ -712,11 +712,12 @@ func (g *riverGame) construction(in riverInput, sr, sc int) {
 		if in.remove {
 			g.reclaimRiverBuild()
 			in.use = false // Never place (or spend) in the same frame as a reclaim.
-		} else {
-			if in.buy || in.craft {
-				g.say(s.Acquire(g.kind, in.craft))
-			}
-			if in.move && i >= 0 && s.Objects[i].Kind != r.Path && !s.Objects[i].Kind.Natural() {
+		} else if in.buy || in.craft {
+			g.say(s.Acquire(g.kind, in.craft))
+			in.use = false // A purchase only changes stock; fresh input places it.
+		} else if in.move {
+			in.use = false
+			if i >= 0 && s.Objects[i].Kind != r.Path && !s.Objects[i].Kind.Natural() {
 				g.moving = i
 				g.say("Đến vị trí mới • Space đặt • Esc hủy")
 			}
