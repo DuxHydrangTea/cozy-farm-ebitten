@@ -155,6 +155,8 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 		g.guideOpen = true
 		g.say("Bản debug • Gieo lúa mì rồi tưới • Không lưu tiến độ")
 		return nil
+	case "bag-room", "bag-room-blocked":
+		return g.prepareRiverBagSpaceProof(scene == "bag-room-blocked")
 	case "reclaim-weeds", "reclaim-decor", "reclaim-path":
 		return g.prepareRiverReclaim(scene)
 	case "pad-quick", "pad-quick-help":

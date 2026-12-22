@@ -850,7 +850,8 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 	bevel(dst, 116, 72, 1046, 558, farmCream)
 	fill(dst, 126, 82, 1026, 62, farmGreen)
 	u.label(dst, 151, 88, "Sổ nông vụ", 30, farmCream)
-	u.label(dst, 323, 103, "NÔNG TRẠI BÊN SUỐI", 15, mint)
+	bagSpace, showBagRoom := g.farmBagSpaceReadout()
+	u.fitLabel(dst, 323, 103, 377, riverBagSpaceHeader(bagSpace), 17, farmCream)
 	u.fitLabel(dst, 718, 99, 300, fmt.Sprintf("Ngày %d    ·    %d xu", s.Minutes/r.Day+1, s.Coins), 21, farmCream)
 	fill(dst, 145, 215, 581, 318, invField)
 	fill(dst, 746, 215, 385, 318, invLight)
@@ -865,6 +866,9 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 		rightTitle = "NHÀ KÍNH  /  TÁCH GIỐNG"
 	}
 	u.label(dst, 762, 218, rightTitle, 15, farmGreen)
+	if showBagRoom {
+		u.fitLabel(dst, 947, 218, 170, riverBagItemRoom(bagSpace), 16, farmGreen)
+	}
 	switch p.mode {
 	case farmShop:
 		if glass {
