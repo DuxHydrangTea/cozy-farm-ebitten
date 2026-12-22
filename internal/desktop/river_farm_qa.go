@@ -301,6 +301,8 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 		}
 		defer os.RemoveAll(dir)
 		return qaRunRiverOrderSaveJourney(g, filepath.Join(dir, "synthetic.json"))
+	case "farm-combined-feed", "farm-combined-receipt", "farm-combined-crop":
+		return g.prepareRiverCombinedFarm(scene)
 	case "recovery-journey":
 		return qaRunRiverZeroResourceJourney(g)
 	case "seed-recovery-hint":
