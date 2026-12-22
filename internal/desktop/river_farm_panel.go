@@ -315,7 +315,7 @@ func (g *riverGame) farmButtons() []farmButton {
 			plan := g.workshopBatchPlan(i)
 			add(i, verb, plan.Status == r.FarmBatchReady)
 		}
-		add(3, "Cắt cỏ lấy cám", true)
+		add(3, "Cắt cỏ lấy cám", s.CutFodderStatus() == r.FodderReady)
 		add(4, "Mua cám · 3 xu", s.Coins >= 3 && s.CanCarry(r.RationItem, 1))
 	case farmOrders:
 		offer := s.LocalOrder()
@@ -356,7 +356,7 @@ func farmShippingGoodsAction(id int) bool { return id >= fAct && id < fAct+4 }
 func (g *riverGame) farmHit(mx, my int) int {
 	p := &g.farmPanel
 	for _, b := range g.farmButtons() {
-		if !b.enabled && (b.id == fLegacyStart || b.id == fLegacySell) {
+		if !b.enabled && (b.id == fLegacyStart || b.id == fLegacySell || p.mode == farmWorkshop && b.id == fAct+3) {
 			continue
 		}
 		if !b.enabled && ((p.mode == farmPen && b.id >= fAct && b.id < fAct+4) || (p.mode == farmShipping && farmShippingGoodsAction(b.id))) {
@@ -495,8 +495,7 @@ func (g *riverGame) farmActivate(id int) {
 	}
 	if id >= fTab && id < fTab+len(farmTabs) {
 		mode := farmView(id - fTab)
-		_, localLegacy := g.legacyBatchPanel()
-		if (mode == farmPen || mode == farmWorkshop && localLegacy) && p.mode == mode && p.focus == id {
+		if (mode == farmPen || mode == farmWorkshop) && p.mode == mode && p.focus == id {
 			// A repeated confirmation after a physical action must not jump to another action.
 			return
 		}
@@ -563,6 +562,9 @@ func (g *riverGame) farmActivate(id int) {
 		}
 		if p.mode == farmPen && id == fAct+1 {
 			p.message = farmPenCollectHint(g.s.PenCollection(p.object))
+		}
+		if p.mode == farmWorkshop && id == fAct+3 {
+			p.message = riverWorkshopFodderHelp(g.s)
 		}
 		if p.mode == farmWorkshop && id < fAct+r.FarmRecipeCount {
 			p.message = workshopBatchFeedback(g.workshopBatchPlan(id-fAct)) + ". Không mất nguyên liệu."
@@ -646,8 +648,11 @@ func (g *riverGame) farmActivate(id int) {
 			success = fmt.Sprintf("Đã dùng %d %s, nhận %d %s vào túi.", plan.Need, plan.Input.Name(), plan.Give, workshopItemName(plan.Output))
 		} else if i == 3 {
 			ok = g.s.CutFodder()
-			success = "Đã cắt cỏ và thêm 3 phần cám."
-			fail = "Hôm nay đã cắt cỏ, hoặc túi không đủ chỗ."
+			success = fmt.Sprintf("Đã nhận %d phần cám miễn phí. Lần sau: 06:00 ngày %d.", r.DailyFodder, g.s.NextDawnDay()+1)
+			fail = riverWorkshopFodderHelp(g.s)
+			if ok {
+				p.focus = fTab + int(farmWorkshop)
+			}
 		} else {
 			ok = g.s.BuyFeed(1)
 			success = "Đã mua 1 phần cám."

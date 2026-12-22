@@ -52,7 +52,13 @@ func TestFarmPanelMouseAndController(t *testing.T) {
 	farmClick(t, g, fTab+int(farmWorkshop))
 	farmClick(t, g, fAct+3)
 	n := g.s.BagQty(r.RationItem)
-	farmClick(t, g, fAct+3)
+	disabled := farmActionBox(3)
+	x, y := disabled.x+disabled.w/2, disabled.y+disabled.h/2
+	if g.farmHit(x, y) != 0 {
+		t.Fatal("already cut fodder still accepts a click")
+	}
+	g.farmPointer(x, y, true, false)
+	g.farmPointer(x, y, false, true)
 	if g.s.BagQty(r.RationItem) != n {
 		t.Fatal("repeated forage")
 	}

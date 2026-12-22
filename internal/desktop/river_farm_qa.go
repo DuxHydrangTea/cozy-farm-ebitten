@@ -708,6 +708,8 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			}
 		}
 		return nil
+	case "workshop-fodder-ready", "workshop-fodder-wait", "workshop-fodder-full":
+		return g.prepareRiverFodderWorkshop(scene)
 	case "workshop-batch", "workshop-made":
 		s.Economy.Bag[r.ProduceItem(r.CropWheat)] = 12
 		s.Economy.Bag[r.MilkItem] = 2

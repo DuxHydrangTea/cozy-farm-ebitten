@@ -43,6 +43,19 @@ func workshopBatchFeedback(p r.FarmBatchPlan) string {
 	}
 }
 
+func riverWorkshopFodderHelp(s *r.State) string {
+	switch s.CutFodderStatus() {
+	case r.FodderReady:
+		return "Cắt cỏ miễn phí: 3 cám/ngày. Dọn cỏ dại: 1 cám/bụi."
+	case r.FodderAlreadyCut:
+		return fmt.Sprintf("Đã cắt hôm nay · Mở lại lúc 06:00 ngày %d.", s.NextDawnDay()+1)
+	case r.FodderNeedsBagRoom:
+		return "Cần đủ chỗ cho 3 cám. Chuyển bớt hàng hoặc dùng cám trước."
+	default:
+		return "Chưa thể cắt cỏ miễn phí."
+	}
+}
+
 func (g *riverGame) drawFarmWorkshop(dst *e.Image) {
 	u, s := g.ui, g.s
 	u.label(dst, 166, 252, "Chế biến theo mẻ", 26, bark)
@@ -66,7 +79,7 @@ func (g *riverGame) drawFarmWorkshop(dst *e.Image) {
 		u.fitLabel(dst, x+354, y+12, 170, detail, 15, tint)
 	}
 	u.label(dst, 166, 453, "Cỡ mẻ", 17, bark)
-	u.fitLabel(dst, 166, 493, 533, "Cắt cỏ miễn phí: 3 cám/ngày. Dọn cỏ dại: 1 cám/bụi.", 16, farmMuted)
+	u.fitLabel(dst, 166, 493, 533, riverWorkshopFodderHelp(s), 16, farmMuted)
 	u.label(dst, 763, 258, "Nguyên liệu trong túi", 23, bark)
 	u.fitLabel(dst, 763, 300, 350, fmt.Sprintf("Lúa mì %d   ·   Sữa %d   ·   Cám %d", s.BagQty(r.ProduceItem(r.CropWheat)), s.BagQty(r.MilkItem), s.BagQty(r.RationItem)), 17, farmMuted)
 	g.drawLegacyBatchStatus(dst, 324)

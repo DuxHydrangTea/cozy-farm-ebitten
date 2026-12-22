@@ -193,15 +193,37 @@ func (s *State) buy(i FarmItem, price, n int) bool {
 	s.Coins -= price * n
 	return true
 }
+
+const DailyFodder = 3
+
+type FodderCutStatus uint8
+
+const (
+	FodderUnavailable FodderCutStatus = iota
+	FodderReady
+	FodderAlreadyCut
+	FodderNeedsBagRoom
+)
+
+// CutFodderStatus is the same eligibility for preview and actual harvest.
+func (s *State) CutFodderStatus() FodderCutStatus {
+	if s.Economy == nil || s.Economy.Bag == nil {
+		return FodderUnavailable
+	}
+	if s.Economy.LastForageDay == careDay(s.Minutes) {
+		return FodderAlreadyCut
+	}
+	if !s.CanCarry(RationItem, DailyFodder) {
+		return FodderNeedsBagRoom
+	}
+	return FodderReady
+}
+
 func (s *State) CutFodder() bool {
-	if s.Economy == nil {
+	if s.CutFodderStatus() != FodderReady || !s.exchange(0, 0, RationItem, DailyFodder) {
 		return false
 	}
-	day := careDay(s.Minutes)
-	if s.Economy.LastForageDay == day || !s.exchange(0, 0, RationItem, 3) {
-		return false
-	}
-	s.Economy.LastForageDay = day
+	s.Economy.LastForageDay = careDay(s.Minutes)
 	return true
 }
 func (s *State) ProcessFarm(recipe int) bool {
