@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"encoding/json"
+	"image"
 	"strings"
 	"testing"
 
@@ -22,6 +23,37 @@ func TestRiverTileGridLinesUseExactNativeCells(t *testing.T) {
 			if (got+i*riverGridStep+tt.cam)%riverGridStep != 0 {
 				t.Fatal("grid drifts off a true tile boundary")
 			}
+		}
+	}
+}
+
+func TestRiverAtlasShowsOriginalSourceSizeOrderAndScope(t *testing.T) {
+	river := r.At(56, 170)
+	bridge := riverTileSourceTrace{}
+	bridge.note(riverTilePart{"water", image.Rect(0, 0, 16, 16)}, false)
+	bridge.note(riverTilePart{"bridge", image.Rect(16, 28, 32, 44)}, true)
+	p := map[string]string{"water": "Tiles/Water/Water_Middle.png", "bridge": "Tiles/Bridge/Bridge_Wood_1.png", "edge": "Tiles/Grass/Grass_Tiles_3.png", "paving": "Tiles/Pavement_Tiles.png"}
+	base, overlay := bridge.sourceLabels(river, p)
+	if base != "Nền · Tiles/Water/Water_Middle.png (0,0) 16×16" || overlay != "Phủ · Tiles/Bridge/Bridge_Wood_1.png (16,28) 16×16" {
+		t.Fatalf("bridge preview lost original image offsets: %q, %q", base, overlay)
+	}
+	road := riverTileSourceTrace{}
+	for _, xy := range []image.Point{{16, 80}, {24, 80}, {16, 88}, {24, 88}} {
+		road.note(riverTilePart{"edge", image.Rectangle{Min: xy, Max: xy.Add(image.Pt(8, 8))}}, false)
+	}
+	road.note(riverTilePart{"paving", image.Rect(0, 0, 16, 16)}, true)
+	base, overlay = road.sourceLabels(r.At(55, 150), p)
+	if base != "Nền · Tiles/Grass/Grass_Tiles_3.png · 8×8 · TL 16,80  TR 24,80  BL 16,88  BR 24,88" ||
+		overlay != "Phủ · Tiles/Pavement_Tiles.png (0,0) 16×16" {
+		t.Fatalf("quarter order or overlay lost: %q, %q", base, overlay)
+	}
+	for _, tt := range []struct {
+		trace *riverTileSourceTrace
+		aim   r.Cell
+	}{{&road, r.At(-1, -1)}, {&riverTileSourceTrace{}, river}, {nil, river}} {
+		base, overlay := tt.trace.sourceLabels(tt.aim, p)
+		if base != "" || overlay != "" {
+			t.Fatal("an invalid or undrawn cell may not keep a stale atlas reference", base, overlay)
 		}
 	}
 }

@@ -62,6 +62,7 @@ type riverGame struct {
 	path                                        string
 	check, drawn, walk, build, help, pointer    bool
 	art                                         map[string]*e.Image
+	artSourcePaths                              map[string]string
 	actors                                      *actors.Sprites
 	animals                                     *animalart.Art
 	crop                                        *cropart.RiverArt

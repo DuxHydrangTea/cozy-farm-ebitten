@@ -27,6 +27,7 @@ func (g *riverGame) loadRiver(path string) error {
 	}
 	defer root.Close()
 	g.art = map[string]*e.Image{}
+	g.artSourcePaths = map[string]string{}
 	const building = "Buildings/Buildings/Unique_Buildings/"
 	const dec = "Outdoor decoration/"
 	const anim = dec + "Outdoor_Decor_Animations/"
@@ -70,7 +71,8 @@ func (g *riverGame) loadRiver(path string) error {
 		{"bridge", "Tiles/Bridge/Bridge_Wood_1", 0, 12, 48, 48}, {"falls", "Tiles/Waterfall/Waterfall_3", 0, 0, 288, 80},
 		{"cloud", "Weather effects/Clouds", 0, 0, 128, 128}, {"rain", "Weather effects/Rain_Drop", 0, 0, 16, 16},
 	} {
-		f, err := root.Open(a.name + ".png")
+		sourcePath := a.name + ".png"
+		f, err := root.Open(sourcePath)
 		if err != nil {
 			return err
 		}
@@ -105,6 +107,7 @@ func (g *riverGame) loadRiver(path string) error {
 		}
 		src := e.NewImageFromImage(im)
 		g.art[a.key] = src.SubImage(image.Rect(a.x, a.y, a.x+a.w, a.y+a.h)).(*e.Image)
+		g.artSourcePaths[a.key] = sourcePath
 		if a.key == "lamp" && cfg.Width >= 48 {
 			g.art["lampDusk"] = cutRiver(src, 16, 0, 16, 48)
 			g.art["lampNight"] = cutRiver(src, 32, 0, 16, 48)
@@ -296,9 +299,18 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 	red, green, blue := riverSceneTint(night, dim)
 	op.ColorScale.Scale(red, green, blue, 1)
 	op.GeoM.Translate(-float64(cam.x%2), -float64(cam.y%2))
+	// Debug source data lives in this Draw only: no off-screen re-resolution,
+	// no cached previous aim, and no tracing work on unselected terrain.
+	var tileTrace riverTileSourceTrace
+	inspectTile := g.riverTileGridVisible() && g.aim.Valid()
 	for row := oy / 16; row <= min(r.Rows-1, (oy+360)/16); row++ {
 		for col := ox / 16; col <= min(r.Cols-1, (ox+640)/16); col++ {
-			g.ground(r.At(row, col), col*16-ox, row*16-oy)
+			p := r.At(row, col)
+			var trace *riverTileSourceTrace
+			if inspectTile && p == g.aim {
+				trace = &tileTrace
+			}
+			g.ground(p, col*16-ox, row*16-oy, trace)
 		}
 	}
 	g.fields(ox, oy)
@@ -443,7 +455,7 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 		g.drawCropReview(screen, ox, oy)
 		return
 	}
-	g.drawRiverTileGrid(screen, cam)
+	g.drawRiverTileGrid(screen, cam, &tileTrace)
 	g.riverHUD(screen, cam.x, cam.y)
 	g.drawCropPicker(screen)
 	g.drawRiverInventory(screen)

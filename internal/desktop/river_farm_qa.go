@@ -173,6 +173,8 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 		return nil
 	case "tile-grid", "tile-grid-off":
 		return g.prepareRiverTileGrid(scene == "tile-grid")
+	case "tile-atlas-grass", "tile-atlas-road", "tile-atlas-falls", "tile-atlas-paving", "tile-atlas-no-aim":
+		return g.prepareRiverTileAtlas(scene)
 	case "bag-room", "bag-room-blocked":
 		return g.prepareRiverBagSpaceProof(scene == "bag-room-blocked")
 	case "reclaim-weeds", "reclaim-decor", "reclaim-path":

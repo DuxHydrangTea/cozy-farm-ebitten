@@ -19,10 +19,13 @@ func terrainQuarters(p r.Cell, t r.Terrain) [4]image.Point {
 		return n == r.Dock && t == r.Road || n == t || t == r.Water && (n == r.Dock || n == r.Falls)
 	})
 }
-func (g *riverGame) ground(p r.Cell, x, y int) {
+func (g *riverGame) ground(p r.Cell, x, y int, trace *riverTileSourceTrace) {
 	a := g.art
 	n := int(r.Hash(p.ID()))
-	draw := func(src *e.Image) { blitRiver(g.view, src, x, y, 1) }
+	draw := func(key string, src *e.Image, dx, dy int, overlay bool) {
+		blitRiver(g.view, src, x+dx, y+dy, 1)
+		trace.record(key, src, overlay)
+	}
 	t := r.Land(p)
 	switch t {
 	case r.Grass:
@@ -34,6 +37,7 @@ func (g *riverGame) ground(p r.Cell, x, y int) {
 		op.GeoM.Translate(float64(x), float64(y))
 		op.ColorScale.Scale(.81+.36*shade, .93+.16*shade, 1.12-.26*shade, 1)
 		g.view.DrawImage(a["grass"], &op)
+		trace.record("grass", a["grass"], false)
 	case r.Road, r.Water:
 		key := "edge"
 		if t == r.Water {
@@ -42,32 +46,32 @@ func (g *riverGame) ground(p r.Cell, x, y int) {
 		src := terrainQuarters(p, t)
 		if src[0] == image.Pt(16, 16) && src[1] == image.Pt(24, 16) && src[2] == image.Pt(16, 24) && src[3] == image.Pt(24, 24) {
 			if t == r.Water {
-				draw(a["water"])
+				draw("water", a["water"], 0, 0, false)
 			} else if n%9 == 0 {
-				draw(cutRiver(a["spots"], n/9%3*16, 0, 16, 16))
+				draw("spots", cutRiver(a["spots"], n/9%3*16, 0, 16, 16), 0, 0, false)
 			} else {
-				draw(a["path"])
+				draw("path", a["path"], 0, 0, false)
 			}
 		} else {
 			for i, pt := range src {
-				blitRiver(g.view, cutRiver(a[key], pt.X, pt.Y, 8, 8), x+i%2*8, y+i/2*8, 1)
+				draw(key, cutRiver(a[key], pt.X, pt.Y, 8, 8), i%2*8, i/2*8, false)
 			}
 		}
 	case r.Dock:
-		draw(cutRiver(a["dock"], 48, (p.Row-94)*16, 16, 16))
+		draw("dock", cutRiver(a["dock"], 48, (p.Row-94)*16, 16, 16), 0, 0, false)
 	case r.Bridge:
-		draw(a["water"])
-		draw(cutRiver(a["bridge"], 16, (p.Row-55)*16, 16, 16))
+		draw("water", a["water"], 0, 0, false)
+		draw("bridge", cutRiver(a["bridge"], 16, (p.Row-55)*16, 16, 16), 0, 0, true)
 	case r.Falls:
-		draw(a["water"])
-		draw(cutRiver(a["falls"], (g.frame/8%6)*48+(p.Col-173)*16, p.Row*16, 16, 16))
+		draw("water", a["water"], 0, 0, false)
+		draw("falls", cutRiver(a["falls"], (g.frame/8%6)*48+(p.Col-173)*16, p.Row*16, 16, 16), 0, 0, true)
 	}
 	// Paving forms a short doorstep, with the width driven by the building.
 	paved := false
 	for _, o := range g.s.Objects[:2] {
 		if p.Row == o.Door().Row && absRiver(p.Col-o.Foot.Col) <= 1 && g.s.Index(p) < 0 && t <= r.Road {
 			paved = true
-			draw(cutRiver(a["paving"], p.Col%2*16, p.Row%2*16, 16, 16))
+			draw("paving", cutRiver(a["paving"], p.Col%2*16, p.Row%2*16, 16, 16), 0, 0, true)
 		}
 	}
 	if _, ok := g.s.Fields[p.ID()]; ok {
