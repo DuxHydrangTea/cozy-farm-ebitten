@@ -1,12 +1,60 @@
 package desktop
 
 import (
+	"errors"
+	"io/fs"
+
+	"cozyfarm.local/golang/internal/save"
 	e "github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
 type riverSaveExit struct {
 	open, discard bool
+	failure       riverSaveExitFailure
+}
+
+type riverSaveExitFailure uint8
+
+const (
+	riverSaveExitGeneral riverSaveExitFailure = iota
+	riverSaveExitBusy
+	riverSaveExitPermission
+	riverSaveExitProtected
+	riverSaveExitConflict
+)
+
+func classifyRiverSaveExit(err error) riverSaveExitFailure {
+	switch {
+	case errors.Is(err, save.ErrRiverSaveConflict):
+		return riverSaveExitConflict
+	case errors.Is(err, save.ErrBusy):
+		return riverSaveExitBusy
+	case errors.Is(err, fs.ErrPermission):
+		return riverSaveExitPermission
+	case errors.Is(err, save.ErrProtected):
+		return riverSaveExitProtected
+	default:
+		return riverSaveExitGeneral
+	}
+}
+
+func (f riverSaveExitFailure) labels() (title, reason, next string) {
+	title = "Không lưu được nông trại"
+	next = "Ở lại để thử F5 hoặc đóng cửa sổ lại."
+	switch f {
+	case riverSaveExitConflict:
+		return "Bản lưu đã thay đổi", "Không ghi đè tiến độ mới hơn trên đĩa.", "Cửa sổ này không thể lưu vào bản đã đổi."
+	case riverSaveExitBusy:
+		reason = "Bản lưu đang bận, chưa ghi được."
+	case riverSaveExitPermission:
+		reason = "Không có quyền ghi vào bản lưu."
+	case riverSaveExitProtected:
+		reason = "Tệp lưu hoặc bản sao đang được bảo vệ."
+	default:
+		reason = "Không thể ghi tiến độ vào đĩa."
+	}
+	return title, reason, next
 }
 
 var (
@@ -54,8 +102,8 @@ func (g *riverGame) stepRiverSaveExit(in riverSaveExitInput) bool {
 		g.saveExit = riverSaveExit{}
 		return false
 	}
-	// Confirm retains the prior focus even if direction arrives in the same
-	// frame. Leaving without saving requires an explicit second key action.
+	// Direction and confirm together can never switch to or force discard.
+	// Choosing it without a mouse requires a separate press.
 	if in.click {
 		switch {
 		case riverSaveStayBox.contains(in.mx, in.my):
@@ -69,7 +117,7 @@ func (g *riverGame) stepRiverSaveExit(in riverSaveExitInput) bool {
 		}
 	}
 	if in.confirm {
-		discard := g.saveExit.discard
+		discard := g.saveExit.discard && !in.left
 		g.saveExit = riverSaveExit{}
 		return discard
 	}
@@ -81,11 +129,13 @@ func (g *riverGame) stepRiverSaveExit(in riverSaveExitInput) bool {
 
 func (g *riverGame) drawRiverSaveExit(dst *e.Image) {
 	fill(dst, 0, 0, 1280, 720, rgb{13, 25, 19, 156})
-	fill(dst, 342, 246, 596, 260, farmCream)
-	border(dst, 342, 246, 596, 260, 3, oak)
-	g.ui.center(dst, 640, 268, "Bản lưu đã thay đổi", 29, bark)
-	g.ui.center(dst, 640, 317, "Không ghi đè tiến độ mới hơn trên đĩa.", 20, bark)
-	g.ui.center(dst, 640, 348, "Thoát sẽ bỏ thay đổi chưa lưu ở cửa sổ này.", 18, farmMuted)
+	fill(dst, 342, 246, 596, 270, farmCream)
+	border(dst, 342, 246, 596, 270, 3, oak)
+	title, reason, next := g.saveExit.failure.labels()
+	g.ui.center(dst, 640, 266, title, 29, bark)
+	g.ui.center(dst, 640, 312, reason, 20, bark)
+	g.ui.center(dst, 640, 344, next, 18, farmMuted)
+	g.ui.center(dst, 640, 374, "Thoát sẽ bỏ thay đổi chưa lưu ở cửa sổ này.", 18, farmMuted)
 	button := func(b box, chosen bool, title string) {
 		x, y, w, h := float64(b.x), float64(b.y), float64(b.w), float64(b.h)
 		paper, ink := deep, farmCream

@@ -57,12 +57,12 @@ func (f *riverSaveFrame) save(g *riverGame, manual, auto, closing bool, write ri
 		case errors.Is(err, save.ErrRiverSaveConflict):
 			g.saveConflict = true
 			g.saveNotice = riverSaveNotice{text: "Bản lưu đã đổi. Mở lại game để tiếp tục lưu.", failed: true}
-			if closing {
-				// Do not discard the current window or start a fresh farm.
-				g.saveExit = riverSaveExit{open: true}
-			}
 		case !g.saveConflict:
 			g.saveNotice = riverSaveNotice{text: "Lỗi lưu: " + err.Error(), ticks: 240, failed: true}
+		}
+		if closing {
+			// A failed close never discards the current window or starts a fresh farm.
+			g.saveExit = riverSaveExit{open: true, failure: classifyRiverSaveExit(err)}
 		}
 		return nil
 	}

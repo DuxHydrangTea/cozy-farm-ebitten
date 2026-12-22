@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"image/color"
 	"math"
@@ -370,6 +371,43 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			return fmt.Errorf("river-debug: stale close altered the existing synthetic profile: %v", err)
 		}
 		g.path = ""
+		return nil
+	case "save-busy-exit":
+		dir, err := os.MkdirTemp("", "river-save-busy-preview-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(dir)
+		path := filepath.Join(dir, "synthetic.json")
+		state, observed, err := save.OpenRiverObserved(path)
+		if err != nil {
+			return err
+		}
+		if err := save.SaveRiverObserved(path, state, &observed); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(dir, ".synthetic.json.write.lock"), nil, 0600); err != nil {
+			return err
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		g.path, g.saveRevision = path, observed
+		defer func() { g.path = "" }()
+		g.s.Coins = state.Coins + 23
+		g.openFarmPanel(farmShipping, -1)
+		if err := g.writeRiverObserved(path, g.s); !errors.Is(err, save.ErrBusy) {
+			return fmt.Errorf("river-debug: expected genuine busy save: %v", err)
+		}
+		_, closing, err := g.beginRiverSaveFrame(false, true, g.writeRiverObserved)
+		if err != nil || !closing || !g.saveExit.open || g.saveExit.discard || g.saveExit.failure != riverSaveExitBusy || g.saveConflict {
+			return fmt.Errorf("river-debug: no safe-default busy close confirmation: %v", err)
+		}
+		after, err := os.ReadFile(path)
+		if err != nil || !bytes.Equal(raw, after) {
+			return fmt.Errorf("river-debug: busy close altered the existing synthetic profile: %v", err)
+		}
 		return nil
 	case "sleep-aim", "sleep-door":
 		s.Advance(7 * 60)
