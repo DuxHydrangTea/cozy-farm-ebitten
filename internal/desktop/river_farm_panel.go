@@ -49,6 +49,7 @@ type riverFarmPanel struct {
 	pick, greenhouseCrop         r.Crop
 	message                      string
 	confirm                      bool
+	stall                        riverStallReview
 }
 
 const (
@@ -430,6 +431,9 @@ func (g *riverGame) farmPage(delta int) {
 }
 func (g *riverGame) farmActivate(id int) {
 	p := &g.farmPanel
+	if p.stall.open {
+		return
+	}
 	if id == 0 {
 		return
 	}
@@ -521,7 +525,7 @@ func (g *riverGame) farmActivate(id int) {
 	switch p.mode {
 	case farmShipping:
 		if i == 4 && p.object >= 0 && p.object < len(g.s.Objects) {
-			p.message = g.s.Interact(g.s.Objects[p.object].Foot)
+			g.openRiverStallReview()
 			return
 		}
 		at := slices.Index(g.farmGridItems(), p.item)
@@ -664,6 +668,10 @@ func (g *riverGame) nextFarmTab() int {
 
 func (g *riverGame) farmPanelInput() {
 	p := &g.farmPanel
+	if p.stall.open {
+		g.updateStallReview()
+		return
+	}
 	if !e.IsFocused() {
 		p.pressed = 0
 		p.confirm = false
@@ -790,6 +798,10 @@ func (g *riverGame) farmIcon(dst *e.Image, id r.FarmItem, x, y float64) {
 func (g *riverGame) drawFarmPanel(dst *e.Image) {
 	p := g.farmPanel
 	if !p.open {
+		return
+	}
+	if p.stall.open {
+		g.drawStallReview(dst)
 		return
 	}
 	s, u := g.s, g.ui

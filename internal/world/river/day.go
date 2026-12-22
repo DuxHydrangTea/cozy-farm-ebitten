@@ -326,8 +326,9 @@ func (s *State) Interact(p Cell) string {
 			if s.Wood == 0 {
 				return "Không có vật liệu"
 			}
-			s.Coins += s.Wood * 2
-			s.Wood = 0
+			if !s.SellStallMaterials(i, s.Wood) {
+				return "Không thể bán vật liệu"
+			}
 			return "Đã bán vật liệu"
 		}
 	}

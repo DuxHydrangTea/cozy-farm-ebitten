@@ -449,6 +449,10 @@ func qaRunLegacyRiverRecoveryJourney(g *riverGame, path string) error {
 		return fmt.Errorf("river journey: E at old farm stall did not open material sales")
 	}
 	g.farmActivate(fAct + 4)
+	if !g.farmPanel.stall.open || s.Coins != 0 || s.Wood != 1 {
+		return fmt.Errorf("river journey: expected read-only one-material review")
+	}
+	g.activateStallReview(stallConfirm)
 	if s.Coins != 2 || s.Wood != 0 {
 		return fmt.Errorf("river journey: one spare material must give two coins")
 	}

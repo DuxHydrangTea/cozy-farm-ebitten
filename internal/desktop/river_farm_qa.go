@@ -522,6 +522,22 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			}
 		}
 		return nil
+	case "stall-review", "stall-reviewed":
+		if err := qaOpenRiverStall(g); err != nil {
+			return err
+		}
+		g.farmActivate(fAct + 4)
+		g.activateStallReview(stallFive)
+		if !g.farmPanel.stall.open || g.farmPanel.stall.quantity != 5 || s.Wood != 12 || s.Coins != 50 {
+			return fmt.Errorf("river-debug: stall didn't offer exact read-only sale")
+		}
+		if scene == "stall-reviewed" {
+			g.activateStallReview(stallConfirm)
+			if g.farmPanel.stall.open || s.Wood != 7 || s.Coins != 60 {
+				return fmt.Errorf("river-debug: confirmed stall sale must leave seven materials and gain ten coins")
+			}
+		}
+		return nil
 	case "greenhouse-seeds", "greenhouse-seeds-after":
 		_, err := qaOpenRiverGreenhouse(g)
 		if err != nil {
