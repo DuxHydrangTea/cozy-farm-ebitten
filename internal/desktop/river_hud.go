@@ -8,11 +8,33 @@ import (
 )
 
 const (
-	riverWorldNoticeY = 21
-	riverWorldNoticeH = 42
-	riverTileInfoY    = 74
-	riverNoticeGap    = 8
+	riverWorldNoticeY   = 21
+	riverWorldNoticeH   = 42
+	riverTileInfoY      = 74
+	riverNoticeGap      = 8
+	riverStackedNoticeY = riverSaveToastY + riverSaveToastH + riverNoticeGap
 )
+
+// Both pointer routing and Draw use these authored, logical dimensions.
+func riverWorldNoticeBounds(y float64) box {
+	return box{342, int(y), 598, riverWorldNoticeH}
+}
+
+func (g *riverGame) hitRiverVisibleTopNotices(x, y int) bool {
+	if !g.riverSaveToastVisible() {
+		return false
+	}
+	if riverSaveToastBounds().contains(x, y) {
+		return true
+	}
+	// Resolve the notice text only for a mouse potentially inside the
+	// moved strip. Do not turn passive F6 overlays or empty space into HUD.
+	if !riverWorldNoticeBounds(riverStackedNoticeY).contains(x, y) {
+		return false
+	}
+	n := g.layoutRiverTopNotice(g.riverHUDText(g.riverHUDAimedVisitor()))
+	return n.text != "" && n.worldY == riverStackedNoticeY
+}
 
 type riverTopNoticeLayout struct {
 	text          string
@@ -34,7 +56,7 @@ func (g *riverGame) layoutRiverTopNotice(msg string) riverTopNoticeLayout {
 		out.text = ""
 		return out
 	}
-	out.worldY = riverSaveToastY + riverSaveToastH + riverNoticeGap
+	out.worldY = riverStackedNoticeY
 	out.gridY += out.worldY - riverWorldNoticeY
 	return out
 }
@@ -125,7 +147,8 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int, visitor bool, top riverTo
 		g.drawRiverGuide(dst)
 	}
 	if top.text != "" {
-		panel(342, top.worldY, 598, riverWorldNoticeH)
+		b := riverWorldNoticeBounds(top.worldY)
+		panel(float64(b.x), float64(b.y), float64(b.w), float64(b.h))
 		ui.fitLabel(dst, 359, top.worldY+8, 565, top.text, 17, cream)
 	}
 	if g.help {

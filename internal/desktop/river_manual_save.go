@@ -94,6 +94,8 @@ func (f *riverSaveFrame) save(g *riverGame, manual, auto, closing bool, write ri
 
 const riverSaveToastY, riverSaveToastH = 13, 42
 
+func riverSaveToastBounds() box { return box{394, riverSaveToastY, 492, riverSaveToastH} }
+
 func (g *riverGame) riverSaveToastVisible() bool {
 	n := g.saveNotice
 	return !g.saveExit.open && (n.ticks > 0 || g.saveConflict) && n.text != ""
@@ -112,7 +114,9 @@ func (g *riverGame) drawRiverSaveNotice(dst *e.Image) {
 	if n.failed {
 		tint = farmAmber
 	}
-	fill(dst, 394, riverSaveToastY, 492, riverSaveToastH, deep)
-	border(dst, 394, riverSaveToastY, 492, riverSaveToastH, 2, tint)
+	b := riverSaveToastBounds()
+	x, y, w, h := float64(b.x), float64(b.y), float64(b.w), float64(b.h)
+	fill(dst, x, y, w, h, deep)
+	border(dst, x, y, w, h, 2, tint)
 	g.ui.fitLabel(dst, 407, riverSaveToastY+10, 465, n.text, 19, tint)
 }

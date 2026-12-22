@@ -106,7 +106,7 @@ func (g *riverGame) hitHUD(x, y int) int {
 	if g.riverGuideVisible() && riverGuideBox.contains(x, y) {
 		return -1
 	}
-	if riverTray.contains(x, y) || (box{22, 20, 306, 70}).contains(x, y) || (box{972, 20, 285, 70}).contains(x, y) || (box{342, 21, 598, 42}).contains(x, y) {
+	if riverTray.contains(x, y) || (box{22, 20, 306, 70}).contains(x, y) || (box{972, 20, 285, 70}).contains(x, y) || riverWorldNoticeBounds(riverWorldNoticeY).contains(x, y) || g.hitRiverVisibleTopNotices(x, y) {
 		return -1
 	}
 	return 0
