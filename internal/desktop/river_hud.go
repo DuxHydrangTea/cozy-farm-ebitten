@@ -18,7 +18,9 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 		border(dst, x, y, 32, 32, 2, c)
 		return x, y
 	}
-	if g.build {
+	if g.riverBuildingReturnPending() {
+		tile(g.buildingReturn.aim, gold)
+	} else if g.build {
 		o := g.preview
 		if o.Foot.Valid() {
 			v := o.Anchor()
@@ -132,7 +134,9 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 	if !g.build && !g.help && s.CanRefillAt(g.aim) {
 		msg = g.riverHint("E", "X") + "    ·    Châm nước"
 	}
-	if g.notice > 0 {
+	if prompt := g.riverBuildingReturnPrompt(); prompt != "" {
+		msg = prompt
+	} else if g.notice > 0 {
 		msg = g.riverDisplayedNotice()
 	}
 	if msg != "" {

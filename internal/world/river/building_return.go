@@ -1,0 +1,123 @@
+package river
+
+import (
+	"reflect"
+
+	"cozyfarm.local/golang/internal/world"
+)
+
+type BuildingReturnStatus uint8
+
+const (
+	BuildingReturnNoTarget BuildingReturnStatus = iota
+	BuildingReturnProtected
+	BuildingReturnHasPayload
+	BuildingReturnStockFull
+	BuildingReturnReady
+	BuildingReturnStale
+	BuildingReturnDone
+)
+
+// BuildingReturnQuote is transient consent for one exact farm, footprint,
+// aimed cell and placement epoch. Neither it nor the epoch is saved.
+type BuildingReturnQuote struct {
+	farm                         *State
+	epoch                        uint64
+	player                       world.Vec
+	target, foot                 Cell
+	kind                         Kind
+	index, subRow, subCol, stock int
+}
+
+func (q BuildingReturnQuote) Kind() Kind { return q.kind }
+
+func optionalReturnBuilding(k Kind) bool {
+	switch k {
+	case Barn, Coop, Glass, Mill, Windmill, Stall:
+		return true
+	}
+	return false
+}
+
+// Clear only spatial identity, not payload. If Object gains initialized
+// metadata later, the zero check rejects instead of silently destroying it.
+// An allocated but empty herd carries no animals.
+func optionalBuildingHasKnownPayload(o Object) bool {
+	return len(o.Herd) != 0 || o.Feed != 0 || o.LegacyGoods != 0 ||
+		o.Stored != 0 || o.Work != 0 || o.Level != 0
+}
+
+func emptyOptionalBuilding(o Object) bool {
+	if optionalBuildingHasKnownPayload(o) {
+		return false
+	}
+	o.Kind, o.Foot, o.SubRow, o.SubCol = 0, Cell{}, 0, 0
+	if len(o.Herd) == 0 {
+		o.Herd = nil
+	}
+	return reflect.ValueOf(o).IsZero()
+}
+
+func (s *State) PreviewBuildingReturn(p Cell) (BuildingReturnQuote, BuildingReturnStatus) {
+	if s == nil {
+		return BuildingReturnQuote{}, BuildingReturnNoTarget
+	}
+	i := s.Index(p)
+	if i < 0 || i >= len(s.Objects) {
+		return BuildingReturnQuote{}, BuildingReturnNoTarget
+	}
+	o := s.Objects[i]
+	if i < 3 || !optionalReturnBuilding(o.Kind) {
+		return BuildingReturnQuote{}, BuildingReturnProtected
+	}
+	if !o.Foot.Valid() || !o.Covers(p) || !o.OffsetOK() {
+		return BuildingReturnQuote{}, BuildingReturnStale
+	}
+	if !emptyOptionalBuilding(o) {
+		return BuildingReturnQuote{}, BuildingReturnHasPayload
+	}
+	stock := s.Stock[o.Kind]
+	if stock < 0 || stock == int(^uint(0)>>1) {
+		return BuildingReturnQuote{}, BuildingReturnStockFull
+	}
+	return BuildingReturnQuote{
+		farm: s, epoch: s.structureEpoch, player: s.Player, target: p, foot: o.Foot,
+		kind: o.Kind, index: i, subRow: o.SubRow, subCol: o.SubCol, stock: stock,
+	}, BuildingReturnReady
+}
+
+// BuildingReturnStillTarget is the cheap UI visibility check: no reflection
+// or preview placement in Draw. Exact unpublished payload is additionally
+// checked on explicit Preview/Commit and on pending simulation changes.
+func (s *State) BuildingReturnStillTarget(q BuildingReturnQuote) bool {
+	if s == nil || q.farm != s || q.epoch != s.structureEpoch || q.player != s.Player ||
+		q.index < 3 || q.index >= len(s.Objects) || s.Index(q.target) != q.index {
+		return false
+	}
+	o := s.Objects[q.index]
+	return o.Kind == q.kind && o.Foot == q.foot && o.SubRow == q.subRow && o.SubCol == q.subCol &&
+		s.Stock[q.kind] == q.stock && !optionalBuildingHasKnownPayload(o)
+}
+
+func (s *State) CommitBuildingReturn(quote BuildingReturnQuote) BuildingReturnStatus {
+	if s == nil || quote.farm != s || quote.epoch != s.structureEpoch || quote.player != s.Player {
+		return BuildingReturnStale
+	}
+	current, status := s.PreviewBuildingReturn(quote.target)
+	switch status {
+	case BuildingReturnHasPayload, BuildingReturnStockFull:
+		return status
+	case BuildingReturnReady:
+		if current != quote {
+			return BuildingReturnStale
+		}
+	default:
+		return BuildingReturnStale
+	}
+	// Removing a solid footprint cannot close an existing route; it only
+	// releases those cells and removes one target entrance. Detach advances
+	// the epoch, so this quote cannot reclaim a replacement on the same tile.
+	s.detachObject(current.index)
+	s.Stock[current.kind]++
+	return BuildingReturnDone
+}

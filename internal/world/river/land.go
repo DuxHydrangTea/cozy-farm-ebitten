@@ -169,6 +169,7 @@ type State struct {
 	Minutes, Phase, Remaining                    int
 	Seed                                         uint32
 	grid                                         [Size]int
+	structureEpoch                               uint64
 }
 
 func StarterPosition() Cell { return At(59, 93) }
@@ -468,8 +469,11 @@ func (s *State) Place(o Object, moving int, commit bool) string {
 		} else {
 			s.Objects = s.Objects[:i]
 		}
-	} else if moving < 0 {
-		s.Stock[o.Kind]--
+	} else {
+		if moving < 0 {
+			s.Stock[o.Kind]--
+		}
+		s.structureEpoch++
 	}
 	return reason
 }
@@ -510,6 +514,7 @@ func (s *State) detachObject(i int) {
 		s.mark(i)
 	}
 	s.Objects = s.Objects[:last]
+	s.structureEpoch++
 }
 func (s *State) Validate() error {
 	if err := s.ValidateEconomy(); err != nil {

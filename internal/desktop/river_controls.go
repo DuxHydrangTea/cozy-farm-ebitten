@@ -325,8 +325,13 @@ func (g *riverGame) riverDock(dst *e.Image) {
 		if g.armedHUD == rhRemove {
 			text = "Chọn vật thể cần thu hồi"
 		}
+		name := r.Catalog[g.preview.Kind].Name
+		if g.riverBuildingReturnPending() {
+			name = r.Catalog[g.buildingReturn.quote.Kind()].Name
+			text = "Chờ thu hồi · Chọn lại ô viền vàng"
+		}
 		fill(dst, 135, 613, 1009, 32, deep)
-		g.ui.fitLabel(dst, 150, 617, 978, r.Catalog[g.preview.Kind].Name+"   •   "+text, 17, paper)
+		g.ui.fitLabel(dst, 150, 617, 978, name+"   •   "+text, 17, paper)
 	}
 	if id := g.hoverHUD(); id >= 6 && id <= 8 {
 		item := g.quickLinks()[id-6]

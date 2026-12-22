@@ -40,6 +40,7 @@ type riverGame struct {
 	saveExit                                    riverSaveExit
 	plantClear                                  riverPlantClear
 	pathReclaim                                 riverPathReclaim
+	buildingReturn                              riverBuildingReturn
 	guideOpen, guidePaid, mapOpen               bool
 	mapTexture                                  *e.Image
 	mapPin                                      riverMapPinState
@@ -302,6 +303,10 @@ func (g *riverGame) Update() error {
 	if !g.build || g.saveExit.open || g.mapOpen || g.help || g.inv.open || g.cropPicker || g.farmPanel.open {
 		g.pathReclaim = riverPathReclaim{}
 	}
+	if g.buildingReturn.until != 0 {
+		g.clearRiverBuildingReturnOutsideMode()
+		defer g.clearRiverBuildingReturnOutsideMode()
+	}
 	g.trackRiverInputHints()
 	if g.saveExit.open {
 		g.inv.cancelPointer()
@@ -376,6 +381,7 @@ func (g *riverGame) Update() error {
 	over, cmd := g.routeMouse(&in, mx, my, leftPress, leftDown, inpututil.IsMouseButtonJustReleased(left))
 	if cmd != 0 && cmd != rhRemove {
 		g.pathReclaim = riverPathReclaim{}
+		g.buildingReturn = riverBuildingReturn{}
 	}
 	helpTap := tap(e.KeyF1) || cmd == rhHelp
 	if g.help || helpTap {
@@ -425,6 +431,7 @@ func (g *riverGame) advanceRiverFrame() {
 	if g.frame%120 == 0 {
 		previous := g.s.Economy.LastPaidDay
 		g.s.Advance(1)
+		g.revalidateRiverBuildingReturnAfterTime()
 		g.farmPaymentNotice(previous)
 	}
 }
@@ -439,6 +446,7 @@ func (g *riverGame) riverHelpFrame(toggle, cancel bool) bool {
 	}
 	if toggle || (g.help && cancel) {
 		g.help = !g.help && !cancel
+		g.buildingReturn = riverBuildingReturn{}
 		g.mouseWorld = false
 		g.pressedHUD, g.armedHUD, g.held = 0, 0, 0
 		g.plantClear = riverPlantClear{}
@@ -459,7 +467,12 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 	}
 	if in.cancel || in.build || in.cycle != 0 || in.number != 0 || in.move || in.buy || in.craft || in.dx != 0 || in.dy != 0 || in.use && !in.remove {
 		g.pathReclaim = riverPathReclaim{}
+		g.buildingReturn = riverBuildingReturn{}
 	}
+	if in.act || in.upgrade {
+		g.buildingReturn = riverBuildingReturn{}
+	}
+	g.clearRiverBuildingReturnOutsideMode()
 	if in.cancel || in.build || in.cycle != 0 || (in.number > 0 && in.number != int(r.Clear)+1) {
 		g.plantClear = riverPlantClear{}
 	}
@@ -729,6 +742,7 @@ func (g *riverGame) construction(in riverInput, sr, sc int) {
 	if g.pathReclaim.until <= g.frame {
 		g.pathReclaim = riverPathReclaim{}
 	}
+	g.clearRiverBuildingReturnOutsideMode()
 	s := g.s
 	i := s.Index(g.aim)
 	if g.moving < 0 {
