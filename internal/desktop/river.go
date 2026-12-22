@@ -31,7 +31,8 @@ type toolSwing struct {
 
 type riverGame struct {
 	farmPanel                                   riverFarmPanel
-	guideOpen, guidePaid                        bool
+	guideOpen, guidePaid, mapOpen               bool
+	mapTexture                                  *e.Image
 	velocity                                    world.Vec
 	follow                                      riverFollow
 	inv                                         riverInventory
@@ -255,6 +256,14 @@ func riverControls() riverInput {
 }
 func (g *riverGame) charge() int { return min(g.s.Level, g.held/24) }
 func (g *riverGame) Update() error {
+	if g.mapOpen {
+		if e.IsWindowBeingClosed() {
+			g.mapOpen = false
+		} else {
+			g.updateRiverMap()
+			return nil
+		}
+	}
 	if g.inv.open || g.cropPicker || g.help || g.farmPanel.open {
 		g.velocity = world.Vec{}
 	}
@@ -289,6 +298,10 @@ func (g *riverGame) Update() error {
 		g.openCropPicker()
 		return nil
 	}
+	if riverMapToggleTap() && !g.help && !g.build && g.moving < 0 && g.swing == nil && g.held == 0 {
+		g.showRiverMap()
+		return nil
+	}
 	if farmToggleTap() && !g.help && !g.build && g.moving < 0 && g.swing == nil && g.held == 0 {
 		g.openFarmPanel(farmShipping, -1)
 		return nil
@@ -319,6 +332,10 @@ func (g *riverGame) Update() error {
 	mx, my := e.CursorPosition()
 	left := e.MouseButtonLeft
 	over, cmd := g.routeMouse(&in, mx, my, inpututil.IsMouseButtonJustPressed(left), e.IsMouseButtonPressed(left), inpututil.IsMouseButtonJustReleased(left))
+	if cmd == rhMap && !g.help && !g.build && g.moving < 0 && g.swing == nil && g.held == 0 {
+		g.showRiverMap()
+		return nil
+	}
 	if cmd == rhFarm && !g.help && !g.build && g.moving < 0 && g.swing == nil && g.held == 0 {
 		g.openFarmPanel(farmShipping, -1)
 		return nil

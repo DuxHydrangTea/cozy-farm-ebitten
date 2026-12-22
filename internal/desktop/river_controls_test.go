@@ -40,7 +40,7 @@ func TestRiverDockCommands(t *testing.T) {
 			if g.s.Coins != coins-25 {
 				t.Fatal("upgrade")
 			}
-		case rhHelp, rhSave, rhInventory, rhFarm, 6, 7, 8:
+		case rhHelp, rhSave, rhInventory, rhFarm, rhMap, 6, 7, 8:
 		default:
 			g.stepRiver(in, 0, 0, false)
 			if int(g.tool) != id-1 || g.held != 0 {

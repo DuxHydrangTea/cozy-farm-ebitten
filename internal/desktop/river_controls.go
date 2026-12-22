@@ -22,6 +22,7 @@ const (
 	rhCrop
 	rhFarm
 	rhGuide
+	rhMap
 	rhRow = 30
 )
 
@@ -67,7 +68,7 @@ func (g *riverGame) controlsHUD() []riverControl {
 		{rhUpgrade, box{680, 658, 311, 40}, "Nâng bình  ·  25 xu", "U"},
 		{rhHelp, box{997, 658, 150, 40}, "Trợ giúp", "F1"},
 	}
-	a = append(a, riverControl{rhFarm, box{1050, 157, 155, 40}, "Nông vụ", "F2"})
+	a = append(a, riverControl{rhFarm, box{1050, 157, 155, 40}, "Nông vụ", "F2"}, riverControl{rhMap, box{1050, 204, 155, 40}, "Bản đồ", "F4"})
 	if g.tool == r.Sow {
 		a = append(a, riverControl{rhCrop, box{22, 100, 260, 38}, fmt.Sprintf("%s · %d hạt", g.s.SelectedCrop.Name(), g.s.BagQty(r.SeedItem(g.s.SelectedCrop))), "G"})
 	}
@@ -174,7 +175,7 @@ func (g *riverGame) routeMouse(in *riverInput, x, y int, press, down, release bo
 		in.cancel = true
 	case rhMove, rhRemove:
 		g.armedHUD = hit
-	case rhHelp, rhSave, rhInventory, rhCrop, rhFarm, rhGuide:
+	case rhHelp, rhSave, rhInventory, rhCrop, rhFarm, rhGuide, rhMap:
 		return true, hit
 	default:
 		if hit >= rhRow {

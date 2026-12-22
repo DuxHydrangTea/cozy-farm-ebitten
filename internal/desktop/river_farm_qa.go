@@ -122,6 +122,9 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 		g.guideOpen = true
 		g.say("Bản debug • Gieo lúa mì rồi tưới • Không lưu tiến độ")
 		return nil
+	case "map":
+		g.showRiverMap()
+		return nil
 	case "guide", "guide-grow":
 		g.guideOpen = true
 		if scene == "guide-grow" {

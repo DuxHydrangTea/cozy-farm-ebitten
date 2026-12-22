@@ -32,7 +32,7 @@ var riverGuideHide = riverControl{rhGuide, box{269, 157, 96, 38}, "Ẩn", "F3"}
 var riverGuideHelp = riverControl{rhGuide, box{686, 570, 185, 42}, "Chỉ dẫn", "F3"}
 
 func (g *riverGame) riverGuideVisible() bool {
-	return g.guideOpen && !g.help && !g.build && !g.inv.open && !g.cropPicker && !g.farmPanel.open && g.cropReview == nil
+	return g.guideOpen && !g.mapOpen && !g.help && !g.build && !g.inv.open && !g.cropPicker && !g.farmPanel.open && g.cropReview == nil
 }
 
 // The card reacts to actual fields and the shipping ledger. Skipping a lesson
