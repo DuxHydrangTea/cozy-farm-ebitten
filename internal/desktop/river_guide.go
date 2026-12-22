@@ -40,7 +40,7 @@ func (g *riverGame) riverGuideVisible() bool {
 func (g *riverGame) guideCue() riverGuideCue {
 	s := g.s
 	if s.Economy != nil {
-		if g.guidePaid || s.Economy.LastPayment > 0 {
+		if g.guidePaid || s.Economy.LastPayment > 0 || s.Economy.LatestReceipt != nil {
 			return riverGuideCue{guideDone, 5, "Chuyến hàng đầu tiên đã xong", "Mở Nông vụ để mua giống hoặc chế biến.", "Đến cửa chuồng để chăm vật nuôi."}
 		}
 		if value := s.ShipmentValue(); value > 0 {

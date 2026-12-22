@@ -122,6 +122,16 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 		g.guideOpen = true
 		g.say("Bản debug • Gieo lúa mì rồi tưới • Không lưu tiến độ")
 		return nil
+	case "save-modal":
+		g.openFarmPanel(farmShipping, -1)
+		before := g.farmPanel
+		_, closing, err := g.beginRiverSaveFrame(true, false, func(string, *r.State) error {
+			return fmt.Errorf("river-debug preview must never write")
+		})
+		if err != nil || closing || g.path != "" || g.farmPanel != before || g.saveNotice.failed || g.saveNotice.ticks == 0 {
+			return fmt.Errorf("river-debug: manual-save feedback did not preserve the paused preview")
+		}
+		return nil
 	case "visitor":
 		for minute := 370; minute < 490; minute++ {
 			s.Minutes = minute

@@ -31,6 +31,7 @@ type toolSwing struct {
 
 type riverGame struct {
 	farmPanel                                   riverFarmPanel
+	saveNotice                                  riverSaveNotice
 	orchardClear                                riverOrchardClear
 	guideOpen, guidePaid, mapOpen               bool
 	mapTexture                                  *e.Image
@@ -257,16 +258,16 @@ func riverControls() riverInput {
 }
 func (g *riverGame) charge() int { return min(g.s.Level, g.held/24) }
 func (g *riverGame) Update() error {
+	saveFrame, closing, saveErr := g.beginRiverSaveFrame(inpututil.IsKeyJustPressed(e.KeyF5), e.IsWindowBeingClosed(), save.SaveRiver)
+	if closing || saveErr != nil {
+		return saveErr
+	}
 	if g.mapOpen || g.help || g.build || g.inv.open || g.cropPicker || g.farmPanel.open {
 		g.orchardClear = riverOrchardClear{}
 	}
 	if g.mapOpen {
-		if e.IsWindowBeingClosed() {
-			g.mapOpen = false
-		} else {
-			g.updateRiverMap()
-			return nil
-		}
+		g.updateRiverMap()
+		return nil
 	}
 	if g.inv.open || g.cropPicker || g.help || g.farmPanel.open {
 		g.velocity = world.Vec{}
@@ -275,28 +276,16 @@ func (g *riverGame) Update() error {
 		return g.updateCropReview()
 	}
 	if g.farmPanel.open {
-		if e.IsWindowBeingClosed() {
-			g.farmActivate(fClose)
-		} else {
-			g.farmPanelInput()
-			return nil
-		}
+		g.farmPanelInput()
+		return nil
 	}
 	if g.inv.open {
-		if e.IsWindowBeingClosed() {
-			g.closeRiverInventory("")
-		} else {
-			g.inventoryInput()
-			return nil
-		}
+		g.inventoryInput()
+		return nil
 	}
 	if g.cropPicker {
-		if e.IsWindowBeingClosed() {
-			g.closeCropPicker()
-		} else {
-			g.cropPickerInput()
-			return nil
-		}
+		g.cropPickerInput()
+		return nil
 	}
 	if g.tryOpenCropPicker(riverCropPickerTap()) {
 		return nil
@@ -350,22 +339,8 @@ func (g *riverGame) Update() error {
 	if g.tryOpenCropPicker(cmd == rhCrop) {
 		return nil
 	}
-	saveNow := tap(e.KeyF5) || cmd == rhSave
-	if g.path == "" {
-		if e.IsWindowBeingClosed() {
-			return e.Termination
-		}
-		if saveNow {
-			g.say("Bản xem thử không lưu tiến độ")
-		}
-	} else if e.IsWindowBeingClosed() || saveNow || g.frame%3600 == 0 {
-		if err := save.SaveRiver(g.path, g.s); err != nil {
-			g.say("Lỗi lưu: " + err.Error())
-		} else if e.IsWindowBeingClosed() {
-			return e.Termination
-		} else if saveNow {
-			g.say("Đã lưu nông trại")
-		}
+	if err := saveFrame.save(g, cmd == rhSave, g.frame%3600 == 0, false, save.SaveRiver); err != nil {
+		return err
 	}
 	if cmd == rhGuide || (riverGuideToggleTap() && (!g.build || g.help)) {
 		g.toggleRiverGuide()

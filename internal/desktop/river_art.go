@@ -420,6 +420,7 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 	g.drawRiverInventory(screen)
 	g.drawFarmPanel(screen)
 	g.drawRiverMap(screen)
+	g.drawRiverSaveNotice(screen)
 }
 
 // Keep the transient sprites on the actor's depth layer. The flight ends
