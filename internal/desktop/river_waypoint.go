@@ -1,0 +1,234 @@
+package desktop
+
+import (
+	"fmt"
+
+	"cozyfarm.local/golang/internal/world"
+	r "cozyfarm.local/golang/internal/world/river"
+	e "github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/inpututil"
+)
+
+// A destination belongs to this play session, not to the farm save. It's
+// only a bearing/distance marker; it never moves the player or claims a route.
+type riverMapPinState struct {
+	pin, cursor                    r.Cell
+	hasPin, cursorVisible, pressed bool
+	axis                           r.Cell
+	held, landmark                 int
+	note                           string
+}
+
+type riverMapPinInput struct {
+	x, y, dx, dy                      int
+	press, release, set, clear, cycle bool
+}
+
+var riverMapPinInk = rgb{255, 157, 186, 255}
+
+func riverMapCellAt(x, y int) (r.Cell, bool) {
+	b := riverMapArea
+	if !b.contains(x, y) {
+		return r.At(-1, -1), false
+	}
+	return r.At((y-b.y)/riverMapScale, (x-b.x)/riverMapScale), true
+}
+
+func riverMapCellPoint(q r.Cell) (float64, float64) {
+	b := riverMapArea
+	return float64(b.x+q.Col*riverMapScale) + riverMapScale/2.0,
+		float64(b.y+q.Row*riverMapScale) + riverMapScale/2.0
+}
+
+// The square on the map marks a building's art anchor. Clicking that
+// square targets its actual entrance rather than the solid footprint.
+func (g *riverGame) riverMapSnapTarget(q r.Cell, x, y float64) r.Cell {
+	best := 7.0 * 7.0
+	for _, m := range riverMapMarkers(g.s) {
+		px, py := riverMapPoint(m.pos)
+		d := (px-x)*(px-x) + (py-y)*(py-y)
+		if d < best && m.target.Valid() {
+			q, best = m.target, d
+		}
+	}
+	return q
+}
+
+func (g *riverGame) resetRiverMapPinInput() {
+	p := &g.mapPin
+	p.cursor = r.Locate(g.s.Player)
+	p.cursorVisible, p.pressed = false, false
+	p.axis, p.held, p.landmark = r.Cell{}, 0, -1
+	p.note = ""
+}
+
+func (g *riverGame) setRiverMapPin(q r.Cell) {
+	p := &g.mapPin
+	if !q.Valid() || !g.s.Fits(q.Center()) {
+		p.note = "Ô này không đi được."
+		if p.hasPin {
+			p.note += " Giữ nguyên ghim cũ."
+		}
+		return
+	}
+	if p.hasPin && p.pin == q {
+		p.hasPin = false
+		p.note = "Đã bỏ ghim."
+		return
+	}
+	p.hasPin, p.pin = true, q
+	p.note = "Đã ghim. Chỉ báo hướng thẳng, không tự tìm đường."
+}
+
+func (g *riverGame) stepRiverMapPin(in riverMapPinInput) {
+	p := &g.mapPin
+	if in.clear {
+		p.hasPin, p.pressed = false, false
+		p.note = "Đã bỏ ghim."
+		return
+	}
+	if in.press {
+		p.pressed = riverMapArea.contains(in.x, in.y)
+	}
+	if in.release {
+		fromMap := p.pressed
+		p.pressed = false
+		if q, ok := riverMapCellAt(in.x, in.y); fromMap && ok {
+			p.cursor, p.cursorVisible = q, false
+			p.axis, p.held = r.Cell{}, 0
+			g.setRiverMapPin(g.riverMapSnapTarget(q, float64(in.x), float64(in.y)))
+		}
+		return
+	}
+	if in.cycle {
+		p.axis, p.held = r.Cell{}, 0
+		markers := riverMapMarkers(g.s)
+		for range len(markers) {
+			p.landmark = (p.landmark + 1) % len(markers)
+			q := markers[p.landmark].target
+			if q.Valid() && g.s.Fits(q.Center()) {
+				p.cursor, p.cursorVisible = q, true
+				p.note = markers[p.landmark].name + " · Chọn để ghim cửa."
+				break
+			}
+		}
+	} else {
+		d := r.At(in.dy, in.dx)
+		if d == (r.Cell{}) {
+			p.axis, p.held = r.Cell{}, 0
+		} else {
+			if d != p.axis {
+				p.axis, p.held = d, 0
+			}
+			p.held++
+			if p.held == 1 || p.held >= 17 && (p.held-17)%4 == 0 {
+				step := 1
+				if p.held >= 37 {
+					step = 4
+				}
+				p.cursor = r.At(max(0, min(r.Rows-1, p.cursor.Row+d.Row*step)),
+					max(0, min(r.Cols-1, p.cursor.Col+d.Col*step)))
+				p.cursorVisible, p.landmark = true, -1
+				p.note = ""
+			}
+		}
+	}
+	if in.set {
+		p.cursorVisible = true
+		target := p.cursor
+		if !g.s.Fits(target.Center()) {
+			x, y := riverMapCellPoint(target)
+			target = g.riverMapSnapTarget(target, x, y)
+		}
+		g.setRiverMapPin(target)
+	}
+}
+
+func riverMapPinControls(x, y int) riverMapPinInput {
+	tap := inpututil.IsKeyJustPressed
+	key := e.IsKeyPressed
+	l, r, u, d := key(e.KeyArrowLeft), key(e.KeyArrowRight), key(e.KeyArrowUp), key(e.KeyArrowDown)
+	in := riverMapPinInput{x: x, y: y,
+		press:   inpututil.IsMouseButtonJustPressed(e.MouseButtonLeft),
+		release: inpututil.IsMouseButtonJustReleased(e.MouseButtonLeft),
+		set:     tap(e.KeyEnter),
+		clear:   tap(e.KeyBackspace),
+		cycle:   tap(e.KeyTab),
+	}
+	for _, id := range e.AppendGamepadIDs(nil) {
+		if !e.IsStandardGamepadLayoutAvailable(id) {
+			continue
+		}
+		down := func(b e.StandardGamepadButton) bool { return e.IsStandardGamepadButtonPressed(id, b) }
+		hit := func(b e.StandardGamepadButton) bool { return inpututil.IsStandardGamepadButtonJustPressed(id, b) }
+		l, r = l || down(e.StandardGamepadButtonLeftLeft), r || down(e.StandardGamepadButtonLeftRight)
+		u, d = u || down(e.StandardGamepadButtonLeftTop), d || down(e.StandardGamepadButtonLeftBottom)
+		in.set = in.set || hit(e.StandardGamepadButtonRightBottom)
+		in.clear = in.clear || hit(e.StandardGamepadButtonRightLeft)
+		in.cycle = in.cycle || hit(e.StandardGamepadButtonRightTop)
+		break
+	}
+	axis := func(lo, hi bool) int {
+		if lo == hi {
+			return 0
+		}
+		if hi {
+			return 1
+		}
+		return -1
+	}
+	in.dx, in.dy = axis(l, r), axis(u, d)
+	return in
+}
+
+func (g *riverGame) riverMapPinBearing() string {
+	if !g.mapPin.hasPin {
+		return ""
+	}
+	q := g.mapPin.pin
+	if !g.s.Fits(q.Center()) {
+		return "Ô đã bị chặn"
+	}
+	if world.Dist2(g.s.Player, q.Center()) <= float64(r.Tile*r.Tile)/4 {
+		return "Đã tới ghim"
+	}
+	return riverTipBearing(g.s.Player, q.Center())
+}
+
+func (g *riverGame) drawRiverMapPinMarks(dst *e.Image) {
+	p := g.mapPin
+	if p.hasPin {
+		x, y := riverMapCellPoint(p.pin)
+		// A distinct diamond is easier to distinguish from the legend's
+		// building squares and the tan road underneath.
+		for dy := -7; dy <= 7; dy++ {
+			half := 7 - max(dy, -dy)
+			fill(dst, x-float64(half), y+float64(dy), float64(2*half+1), 1, deep)
+			if half >= 2 {
+				fill(dst, x-float64(half-2), y+float64(dy), float64(2*half-3), 1, riverMapPinInk)
+			}
+		}
+	}
+	if p.cursorVisible {
+		x, y := riverMapCellPoint(p.cursor)
+		border(dst, x-8, y-8, 16, 16, 1, paper)
+	}
+	if p.note != "" {
+		g.ui.fitLabel(dst, 628, 79, 391, p.note, 16, bark)
+	} else if p.hasPin {
+		g.ui.fitLabel(dst, 628, 79, 391, fmt.Sprintf("Ghim: hàng %d, cột %d", p.pin.Row+1, p.pin.Col+1), 16, bark)
+	}
+	g.ui.fitLabel(dst, 123, 642, 794, "Nhấp / Enter / A: ghim   ·   Phím hướng / D-pad: di   ·   Tab / Y: cửa   ·   Backspace / X: bỏ", 15, bark)
+}
+
+func (g *riverGame) drawRiverWaypointHUD(dst *e.Image) {
+	if g.help || g.build || g.mapOpen || g.inv.open || g.cropPicker || g.farmPanel.open || g.saveExit.open {
+		return
+	}
+	if bearing := g.riverMapPinBearing(); bearing != "" {
+		fill(dst, 1050, 250, 155, 48, deep)
+		border(dst, 1050, 250, 155, 48, 1, riverMapPinInk)
+		g.ui.fitLabel(dst, 1059, 254, 137, "Ghim · hướng thẳng", 14, riverMapPinInk)
+		g.ui.fitLabel(dst, 1059, 274, 137, bearing, 15, paper)
+	}
+}

@@ -437,6 +437,7 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 	g.drawRiverInventory(screen)
 	g.drawFarmPanel(screen)
 	g.drawRiverMap(screen)
+	g.drawRiverWaypointHUD(screen)
 	g.drawRiverSaveNotice(screen)
 }
 

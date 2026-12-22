@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"cozyfarm.local/golang/internal/save"
+	"cozyfarm.local/golang/internal/world"
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
@@ -272,6 +273,40 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 		g.frame = 3599
 		if !g.riverHelpFrame(true, false) || !g.help {
 			return fmt.Errorf("river-debug: could not open Help at 05:59")
+		}
+		return nil
+	case "map-pin", "map-pin-world":
+		s.Advance(4 * 60)
+		g.showRiverMap()
+		bridge := r.At(-1, -1)
+		for col := 155; col < 190; col++ {
+			q := r.At(56, col)
+			if r.Land(q) == r.Bridge && s.Fits(q.Center()) {
+				bridge = q
+				break
+			}
+		}
+		if !bridge.Valid() {
+			return fmt.Errorf("river-debug: map pin fixture could not find old walkable bridge")
+		}
+		before, pos := s.Minutes, s.Player
+		x, y := riverMapCellPoint(bridge)
+		g.stepRiverMapPin(riverMapPinInput{x: int(x), y: int(y), press: true})
+		g.stepRiverMapPin(riverMapPinInput{x: int(x), y: int(y), release: true})
+		distance := world.Dist2(pos, bridge.Center())
+		if !g.mapPin.hasPin || g.mapPin.pin != bridge || s.Minutes != before || s.Player != pos || distance < 40*40*r.Tile*r.Tile {
+			return fmt.Errorf("river-debug: far bridge pin didn't remain paused at the chosen tile")
+		}
+		if scene == "map-pin-world" {
+			g.mapOpen = false
+			for range 36 {
+				if err := g.stepRiver(riverInput{dx: 1}, 0, 0, false); err != nil {
+					return err
+				}
+			}
+			if world.Dist2(s.Player, bridge.Center()) >= distance || !g.mapPin.hasPin || g.riverMapPinBearing() == "" {
+				return fmt.Errorf("river-debug: pin didn't provide bearing after ordinary eastward walk")
+			}
 		}
 		return nil
 	case "save-conflict":

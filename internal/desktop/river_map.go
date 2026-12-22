@@ -45,9 +45,10 @@ func riverMapPixels() []byte {
 }
 
 type riverMapMarker struct {
-	name string
-	pos  world.Vec
-	ink  rgb
+	name   string
+	pos    world.Vec
+	target r.Cell
+	ink    rgb
 }
 
 var riverMapHome = rgb{253, 231, 154, 255}
@@ -75,7 +76,7 @@ func riverMapMarkers(s *r.State) []riverMapMarker {
 		default:
 			continue
 		}
-		markers = append(markers, riverMapMarker{name: name, pos: o.Anchor(), ink: ink})
+		markers = append(markers, riverMapMarker{name: name, pos: o.Anchor(), target: o.Door(), ink: ink})
 	}
 	return markers
 }
@@ -103,6 +104,7 @@ func riverMapToggleTap() bool {
 func (g *riverGame) showRiverMap() {
 	g.mapRain = g.s.ForecastRain() // The modal pauses the game clock.
 	g.mapOpen = true
+	g.resetRiverMapPinInput()
 	g.velocity = world.Vec{}
 	g.held, g.pressedHUD, g.armedHUD = 0, 0, 0
 	g.pointer, g.mouseWorld = false, false
@@ -115,6 +117,7 @@ func (g *riverGame) updateRiverMap() {
 		g.mapOpen = false
 		return
 	}
+	g.stepRiverMapPin(riverMapPinControls(x, y))
 	g.hoveredHUD = 0
 	if riverMapClose.b.contains(x, y) {
 		g.hoveredHUD = rhMap
@@ -216,4 +219,5 @@ func (g *riverGame) drawRiverMap(dst *e.Image) {
 	g.ui.fitLabel(dst, sideX+13, sideY+407, 188, next, 16, riverMapWell)
 	g.ui.fitLabel(dst, sideX+13, sideY+452, 188, "Thời gian tạm dừng", 16, mint)
 	g.ui.fitLabel(dst, sideX+13, sideY+477, 193, "F4 / LT / Esc để trở về", 14, farmAmber)
+	g.drawRiverMapPinMarks(dst)
 }
