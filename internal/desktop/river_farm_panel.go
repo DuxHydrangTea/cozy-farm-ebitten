@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 
+	"cozyfarm.local/golang/internal/farm"
 	"cozyfarm.local/golang/internal/world"
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
@@ -591,21 +592,32 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 		u.fitLabel(dst, 763, 300, 350, fmt.Sprintf("Lúa mì %d    ·    Sữa %d    ·    Cám %d", s.BagQty(r.ProduceItem(r.CropWheat)), s.BagQty(r.MilkItem), s.BagQty(r.RationItem)), 17, farmMuted)
 	case farmPen:
 		if o, ok := g.farmPenInfo(); ok {
-			species, good := "Bò", "sữa"
+			species, good, sprite := "Bò", "sữa", farm.Cow
 			if o.Kind == r.Coop {
-				species, good = "Gà", "trứng"
+				species, good, sprite = "Gà", "trứng", farm.Chicken
 			}
 			n, legacy := farmGoods(o)
+			forecast := s.NextPenDawn(p.object)
 			u.label(dst, 164, 251, r.Catalog[o.Kind].Name, 28, bark)
-			u.fitLabel(dst, 165, 299, 543, fmt.Sprintf("%d / 4 con   •   Ngày mai đủ thức ăn cho %d / %d con", len(o.Herd), min(len(o.Herd), o.Feed), len(o.Herd)), 19, bark)
+			u.fitLabel(dst, 165, 299, 543, fmt.Sprintf("%d / 4 con   •   Dự kiến mốc 06:00 tới: %d %s", len(o.Herd), forecast.Producing, good), 19, bark)
 			for j, a := range o.Herd {
 				x := 164. + float64(j*137)
 				fill(dst, x, 348, 127, 103, farmCream)
 				border(dst, x, 348, 127, 103, 1, farmLine)
 				u.fitLabel(dst, x+9, 356, 110, fmt.Sprintf("%s #%d", species, a.ID), 19, farmGreen)
-				u.fitLabel(dst, x+9, 393, 109, fmt.Sprintf("%d %s", a.Goods, good), 17, bark)
+				u.fitLabel(dst, x+9, 388, 75, fmt.Sprintf("%d / 3 %s", a.Goods, good), 16, bark)
+				g.animals.Draw(dst, sprite, x+103, 404, 1, 0, a.ID, true, 0, false)
+				status, tint := "Thiếu cám", farmAmber
+				switch forecast.Status[j] {
+				case r.PenWillProduce:
+					status, tint = "Sẽ cho "+good, mint
+				case r.PenStorageFull:
+					status, tint = "Đã đầy", invField
+				}
+				fill(dst, x+5, 417, 117, 27, tint)
+				u.fitLabel(dst, x+10, 421, 105, status, 14, bark)
 			}
-			u.fitLabel(dst, 165, 485, 542, "Có ăn hôm trước thì cho sản phẩm lúc 06:00.", 16, farmMuted)
+			u.fitLabel(dst, 165, 485, 542, "Thứ tự ăn luân phiên. Con đã đầy không tốn cám.", 16, farmMuted)
 			u.fitLabel(dst, 762, 249, 348, fmt.Sprintf("Sẵn sàng: %d %s", n, good), 25, bark)
 			u.fitLabel(dst, 763, 292, 350, fmt.Sprintf("Trong máng: %d phần   ·   Cám trong túi: %d", o.Feed, s.BagQty(r.RationItem)), 16, farmMuted)
 			if legacy > 0 {

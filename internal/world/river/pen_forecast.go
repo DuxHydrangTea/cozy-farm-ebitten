@@ -1,0 +1,63 @@
+package river
+
+// PenDawnStatus describes what will happen to an animal at the next 06:00
+// settlement if its pen has the same feed and stored products.
+type PenDawnStatus uint8
+
+const (
+	PenNeedsFeed PenDawnStatus = iota
+	PenWillProduce
+	PenStorageFull
+)
+
+// PenDawnForecast follows the herd's stable ordering; a full stall is
+// excluded from feeding, so a ration can be used by another animal.
+type PenDawnForecast struct {
+	Status                     [4]PenDawnStatus
+	Producing, NeedsFeed, Full int
+}
+
+func (s *State) NextPenDawn(i int) PenDawnForecast {
+	if o := s.pen(i); o != nil {
+		return planPenDawn(*o, careDay(s.Minutes)+1)
+	}
+	return PenDawnForecast{}
+}
+
+func planPenDawn(o Object, day int) PenDawnForecast {
+	var result PenDawnForecast
+	n := len(o.Herd)
+	if !o.Kind.Pen() || n == 0 || n > len(result.Status) {
+		return result
+	}
+	// Rotate the first eligible animal so shortages do not always favor
+	// the same stall. This exact plan is also applied by settlement.
+	for j := 0; j < n; j++ {
+		i := (day + j) % n
+		switch {
+		case o.Herd[i].Goods >= 3:
+			result.Status[i] = PenStorageFull
+			result.Full++
+		case result.Producing < o.Feed:
+			result.Status[i] = PenWillProduce
+			result.Producing++
+		default:
+			result.Status[i] = PenNeedsFeed
+			result.NeedsFeed++
+		}
+	}
+	return result
+}
+
+func (o *Object) settlePenDawn(day int) {
+	forecast := planPenDawn(*o, day)
+	if forecast.Producing == 0 {
+		return
+	}
+	for i := range o.Herd {
+		if forecast.Status[i] == PenWillProduce {
+			o.Herd[i].Goods++
+		}
+	}
+	o.Feed -= forecast.Producing
+}

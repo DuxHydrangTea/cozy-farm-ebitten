@@ -18,7 +18,7 @@ func runRiver(args []string, out io.Writer) error {
 	page := f.Int("page", 0, "crop review page (1-based)")
 	capture := f.String("capture", "", "crop review or river debug: new PNG in a TEMP subdirectory")
 	growth := f.Int("growth", 120, "river debug: growth multiplier (1–120)")
-	scene := f.String("scene", "", "river debug: crop, coop, barn, shipping, rocks, guide, or guide-grow")
+	scene := f.String("scene", "", "river debug: crop, coop, coop-forecast, barn, shipping, rocks, guide, or guide-grow")
 	size := f.String("size", "1280x720", "river debug window: 1280x720 or 960x600")
 	if len(args) > 0 {
 		if err := f.Parse(args[1:]); err != nil {

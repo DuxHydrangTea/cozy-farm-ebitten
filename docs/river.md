@@ -19,7 +19,7 @@ Tay cầm chuẩn dùng cần trái để đi, A dùng công cụ, B hủy, X t�
 
 ## Thông số thử nghiệm
 
-Khởi đầu với 100 xu và 12 đơn vị vật liệu chung. Có 28 loại cây, 12 hạt lúa và 9 khẩu phần ban đầu. Gieo hợp lệ tiêu một hạt. Lúa cần 3 ngày đủ ẩm; mỗi lúa giao bán nhận 6 xu. Lần gặt thứ ba tặng đèn và mở mẫu. Bình bắt đầu với 20 đơn vị, mỗi cấp thêm 20, tối đa 5 cấp. Vùng tưới lần lượt là 1×1, 1×3, 3×3, 3×5 và 5×5. Dùng một đơn vị vật liệu chung cho chế tạo. Mẻ vật liệu kiểu cũ dùng 6 giờ; công thức nông sản ở Xưởng đổi lúa thành cám/bột, sữa thành phô mai. Chuồng chứa tối đa 4 bò hoặc 4 gà. Vịt ở ao là cảnh vật. Khách đi từ nhà tới giếng theo thời gian và trú mưa, chưa có hội thoại. Màu viền, nền giao diện và chữ được vẽ bằng Ebitengine. Cảnh, nhân vật và vật thể lấy từ PNG cục bộ.
+Khởi đầu với 100 xu và 12 đơn vị vật liệu chung. Có 28 loại cây, 12 hạt lúa và 9 khẩu phần ban đầu. Gieo hợp lệ tiêu một hạt. Lúa cần 3 ngày đủ ẩm; mỗi lúa giao bán nhận 6 xu. Lần gặt thứ ba tặng đèn và mở mẫu. Bình bắt đầu với 20 đơn vị, mỗi cấp thêm 20, tối đa 5 cấp. Vùng tưới lần lượt là 1×1, 1×3, 3×3, 3×5 và 5×5. Dùng một đơn vị vật liệu chung cho chế tạo. Mẻ vật liệu kiểu cũ dùng 6 giờ; công thức nông sản ở Xưởng đổi lúa thành cám/bột, sữa thành phô mai. Chuồng chứa tối đa 4 bò hoặc 4 gà. Bảng chuồng dự báo số sản phẩm lúc 06:00 theo cám đang có và kho của từng con; con có kho đầy được bỏ qua và không tốn cám. Vịt ở ao là cảnh vật. Khách đi từ nhà tới giếng theo thời gian và trú mưa, chưa có hội thoại. Màu viền, nền giao diện và chữ được vẽ bằng Ebitengine. Cảnh, nhân vật và vật thể lấy từ PNG cục bộ.
 
 ## Kiểm tra
 

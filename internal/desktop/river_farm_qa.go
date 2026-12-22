@@ -181,6 +181,35 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 		s.Fields[focus.ID()] = p
 		g.tool, g.aim = r.Pour, focus
 		return nil
+	case "coop-forecast":
+		barn, coop := -1, -1
+		for i, o := range s.Objects {
+			switch o.Kind {
+			case r.Barn:
+				barn = i
+			case r.Coop:
+				coop = i
+			}
+		}
+		if barn < 0 || coop < 0 || s.FeedPen(coop) != 6 || s.FeedPen(barn) != 3 {
+			return fmt.Errorf("river-debug: could not feed the starter pens")
+		}
+		s.Advance(3*r.Day + 4*60)
+		if !s.BuyAnimal(coop) || !s.BuyAnimal(coop) || !s.BuyFeed(1) || s.FeedPen(coop) != 1 {
+			return fmt.Errorf("river-debug: could not add two hens to the forecast fixture")
+		}
+		if p := s.NextPenDawn(coop); p.Producing != 1 || p.Full != 2 || p.NeedsFeed != 1 {
+			return fmt.Errorf("river-debug: unexpected forecast %+v", p)
+		}
+		s.Player = s.Objects[coop].Door().Center()
+		g.dir, g.aim = r.At(-1, 0), s.Objects[coop].Foot
+		if err := g.stepRiver(riverInput{act: true}, 0, 0, false); err != nil {
+			return err
+		}
+		if !g.farmPanel.open || g.farmPanel.mode != farmPen || g.farmPanel.object != coop {
+			return fmt.Errorf("river-debug: coop interaction did not open the forecast")
+		}
+		return nil
 	case "coop", "barn", "shipping":
 		barn, coop := -1, -1
 		for i, o := range s.Objects {

@@ -313,18 +313,8 @@ func (s *State) settleFarm() {
 	clear(s.Economy.Shipping)
 	s.Economy.LastPaidDay = day
 	for i := range s.Objects {
-		o := &s.Objects[i]
-		if !o.Kind.Pen() || len(o.Herd) == 0 {
-			continue
-		}
-		// Rotate first eligible animal so shortages do not permanently favor one stall.
-		for j := 0; j < len(o.Herd) && o.Feed > 0; j++ {
-			a := &o.Herd[(day+j)%len(o.Herd)]
-			if a.Goods >= 3 {
-				continue
-			}
-			o.Feed--
-			a.Goods++
+		if o := &s.Objects[i]; o.Kind.Pen() {
+			o.settlePenDawn(day)
 		}
 	}
 }
