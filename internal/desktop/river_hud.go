@@ -49,6 +49,12 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 			if o.Kind.Interactive() {
 				tile(o.Door(), gold)
 			}
+			if g.problem == r.PreparedPlotClearance {
+				s.PreparedPlotsAtRisk(o, func(p r.Cell) bool {
+					drawRiverBlockedPlot(dst, float64(p.Col*32-ox), float64(p.Row*32-oy))
+					return true
+				})
+			}
 		}
 	} else if visitor {
 		tile(g.aim, mint)

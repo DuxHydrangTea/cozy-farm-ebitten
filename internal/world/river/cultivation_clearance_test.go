@@ -37,7 +37,7 @@ func TestBuildingClearanceProtectsPreparedSoilOnSidesAndCorners(t *testing.T) {
 			s.Fields[p.ID()] = f
 			grid, stock, objects, fields, coins, wood, water := s.grid, s.Stock, slices.Clone(s.Objects), maps.Clone(s.Fields), s.Coins, s.Wood, s.Can
 			for _, commit := range []bool{false, true} {
-				if got := s.Place(o, -1, commit); got != preparedPlotClearance {
+				if got := s.Place(o, -1, commit); got != PreparedPlotClearance {
 					t.Fatalf("commit=%v did not refuse newly inaccessible soil: %q", commit, got)
 				}
 				if s.grid != grid || s.Stock != stock || !reflect.DeepEqual(s.Objects, objects) || !maps.Equal(s.Fields, fields) ||
@@ -89,7 +89,7 @@ func TestMovingBuildingPreservesNewSoilAndRecoversOldBlockedPair(t *testing.T) {
 	move := Object{Kind: Shed, Foot: At(57, 85)}
 	snapshot, grid, stock := s.Objects[i], s.grid, s.Stock
 	for _, commit := range []bool{false, true} {
-		if got := s.Place(move, i, commit); got != preparedPlotClearance || !reflect.DeepEqual(s.Objects[i], snapshot) || s.grid != grid ||
+		if got := s.Place(move, i, commit); got != PreparedPlotClearance || !reflect.DeepEqual(s.Objects[i], snapshot) || s.grid != grid ||
 			s.Stock != stock || !s.CanCultivate(p) {
 			t.Fatalf("moving onto a new cultivation buffer did not preserve original shed and soil: %q", got)
 		}

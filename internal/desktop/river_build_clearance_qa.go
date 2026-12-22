@@ -42,6 +42,14 @@ func (g *riverGame) prepareRiverBuildCultivation(place bool) error {
 		return fmt.Errorf("river-debug: denied building altered the wet crop, inventory, coins or objects")
 	}
 	if !place {
+		var marked []r.Cell
+		s.PreparedPlotsAtRisk(g.preview, func(p r.Cell) bool {
+			marked = append(marked, p)
+			return true
+		})
+		if len(marked) != 1 || marked[0] != plot {
+			return fmt.Errorf("river-debug: expected only the protected planted cell, got %v", marked)
+		}
 		return nil
 	}
 	aim(safe)

@@ -296,23 +296,42 @@ func (s *State) CanCultivate(p Cell) bool {
 	return true
 }
 
-const preparedPlotClearance = "Chặn luống đã cuốc • Chừa 1 ô quanh luống"
+// PreparedPlotClearance is the placement refusal for newly blocked tilled soil.
+const PreparedPlotClearance = "Chặn luống đã cuốc • Chừa 1 ô quanh luống"
 
-// Check the prospective footprint alone, against the actual previous grid.
-// This protects newly blocked soil but preserves legacy blocked pairs and
-// lets the player move a blocker away. No preview mutation or whole-map scan.
-func (s *State) blocksPreparedPlot(o Object) bool {
-	if !o.Kind.Interactive() || len(s.Fields) == 0 {
-		return false
+// PreparedPlotsAtRisk yields each previously cultivable prepared cell in
+// the one-tile ring of a prospective interactive footprint. It does not
+// validate placement or report pre-existing legacy blockages. The rectangular
+// perimeter visits a corner once, even when it touches several footprint cells.
+func (s *State) PreparedPlotsAtRisk(o Object, yield func(Cell) bool) {
+	if o.Kind < House || !o.Kind.Interactive() || !o.Foot.Valid() || len(s.Fields) == 0 {
+		return
 	}
-	for occupied := range o.Cells {
-		for p := range occupied.cultivationNeighborhood {
-			if f, ok := s.Fields[p.ID()]; ok && !f.Bare && !o.Covers(p) && s.CanCultivate(p) {
-				return true
+	spec := Catalog[o.Kind]
+	left := o.Foot.Col - spec.Width/2
+	right := left + spec.Width - 1
+	top := o.Foot.Row - spec.Depth + 1
+	bottom := o.Foot.Row
+	for row := max(0, top-1); row <= min(Rows-1, bottom+1); row++ {
+		for col := max(0, left-1); col <= min(Cols-1, right+1); col++ {
+			p := At(row, col)
+			if o.Covers(p) {
+				continue
+			}
+			if f, ok := s.Fields[p.ID()]; ok && !f.Bare && s.CanCultivate(p) && !yield(p) {
+				return
 			}
 		}
 	}
-	return false
+}
+
+func (s *State) blocksPreparedPlot(o Object) bool {
+	found := false
+	s.PreparedPlotsAtRisk(o, func(Cell) bool {
+		found = true
+		return false
+	})
+	return found
 }
 
 func (s *State) Walkable(p Cell) bool {
@@ -440,7 +459,7 @@ func (s *State) Place(o Object, moving int, commit bool) string {
 		return "Không đủ chỗ cho đàn"
 	}
 	if s.blocksPreparedPlot(o) {
-		return preparedPlotClearance
+		return PreparedPlotClearance
 	}
 	i := moving
 	var old Object
