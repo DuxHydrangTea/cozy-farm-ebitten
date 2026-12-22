@@ -31,6 +31,7 @@ type toolSwing struct {
 
 type riverGame struct {
 	farmPanel                                   riverFarmPanel
+	guideOpen, guidePaid                        bool
 	velocity                                    world.Vec
 	follow                                      riverFollow
 	inv                                         riverInventory
@@ -117,10 +118,9 @@ func runRiverGame(root, path string, check bool, review *riverCropReview) error 
 	e.SetWindowResizingMode(e.WindowResizingModeEnabled)
 	e.SetWindowClosingHandled(true)
 
-	if s.Minutes == 360 && s.Harvest == 0 && s.Player == r.StarterPosition().Center() && s.SelectedCrop == r.CropWheat {
+	if !check && review == nil && s.Minutes == 360 && s.Harvest == 0 && s.Player == r.StarterPosition().Center() && s.SelectedCrop == r.CropWheat {
 		g.dir = r.At(0, 1)
-		g.say("Nhấp luống nâu bên phải để gieo lúa mì, rồi chọn Tưới (3).")
-		g.notice = 600
+		g.guideOpen = true
 	} else {
 		g.say("Chọn công cụ rồi nhấp vào ô đất gần bạn để làm vườn")
 	}
@@ -347,6 +347,9 @@ func (g *riverGame) Update() error {
 		} else if saveNow {
 			g.say("Đã lưu nông trại")
 		}
+	}
+	if cmd == rhGuide || (riverGuideToggleTap() && (!g.build || g.help)) {
+		g.toggleRiverGuide()
 	}
 	if tap(e.KeyF1) || cmd == rhHelp {
 		g.help = !g.help

@@ -119,7 +119,21 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 	s := g.s
 	switch scene {
 	case "":
+		g.guideOpen = true
 		g.say("Bản debug • Gieo lúa mì rồi tưới • Không lưu tiến độ")
+		return nil
+	case "guide", "guide-grow":
+		g.guideOpen = true
+		if scene == "guide-grow" {
+			focus := r.At(59, 94)
+			if err := qaSow(s, focus); err != nil {
+				return err
+			}
+			if err := qaGrow(s, focus, .36); err != nil {
+				return err
+			}
+			g.tool, g.aim = r.Pour, focus
+		}
 		return nil
 	case "rocks":
 		// Use real generated shore objects, in daylight, without a save file.

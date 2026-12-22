@@ -78,6 +78,7 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 	}
 	if !g.help {
 		g.riverDock(dst)
+		g.drawRiverGuide(dst)
 	}
 	msg := ""
 	if f, ok := s.Fields[g.aim.ID()]; ok && g.aim.Valid() {
@@ -147,7 +148,8 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 		for i, line := range lines {
 			ui.fitLabel(dst, 246, 163+float64(i*33), 790, line, 17, cream)
 		}
-		ui.label(dst, 246, 581, "Thời gian vẫn trôi khi mở bảng này", 17, maize)
+		ui.label(dst, 246, 581, "F3 / RT bật hoặc ẩn chỉ dẫn làm quen", 17, maize)
+		g.riverButton(dst, riverGuideHelp)
 		g.riverButton(dst, riverBack)
 	}
 }

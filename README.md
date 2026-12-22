@@ -15,6 +15,7 @@ Nhấp đúp **cozy_farm.exe** hoặc **play-vi.cmd**. Bản đồ 200 × 128 ô
 
 ## Trồng trọt và chăn nuôi River
 
+- Nông trại mới có thẻ **Làm quen**, tự đổi theo đất, cây và chuyến giao hàng. Bấm **F3** / **RT** hoặc dùng nút trong **Trợ giúp** để bật lại hay ẩn; không bắt buộc làm theo.
 - Bắt đầu với 12 hạt lúa, 9 khẩu phần, 1 bò và 2 gà. Cuốc ô cỏ hợp lệ một lần, chọn hạt và gieo. Đất khô vẫn lớn chậm; mưa và tưới làm tăng tốc. Gặt để lấy **vật phẩm**, không nhận tiền ngay. Bốn cây ăn quả giữ gốc và cho quả lại.
 - Mở **Nông vụ** để xem hàng, mua giống, nạp hoặc rút hàng gửi bán, chế biến và xem giá. Khi đứng gần cửa chuồng, **Tương tác** mở bảng riêng cho nạp máng, thu sản phẩm và mua con.
 - Lúc **06:00**, hàng gửi được trả tiền đúng một lần. Một khẩu phần cho mỗi con tham gia sản xuất: gà cho trứng, bò cho sữa. Chuồng hết thức ăn thì nghỉ; sản phẩm đầy thì giữ lại. Túi đầy không làm mất cây hay sản phẩm. Dọn cỏ dại lấy thức ăn; thu thức ăn cơ bản từ Nông vụ tối đa một lần mỗi ngày.

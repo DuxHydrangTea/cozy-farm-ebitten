@@ -21,6 +21,7 @@ const (
 	rhInventory
 	rhCrop
 	rhFarm
+	rhGuide
 	rhRow = 30
 )
 
@@ -38,7 +39,7 @@ func (g *riverGame) catalogStart() int {
 }
 func (g *riverGame) controlsHUD() []riverControl {
 	if g.help {
-		return []riverControl{riverBack}
+		return []riverControl{riverBack, riverGuideHelp}
 	}
 	if g.build {
 		a := []riverControl{
@@ -70,6 +71,9 @@ func (g *riverGame) controlsHUD() []riverControl {
 	if g.tool == r.Sow {
 		a = append(a, riverControl{rhCrop, box{22, 100, 260, 38}, fmt.Sprintf("%s · %d hạt", g.s.SelectedCrop.Name(), g.s.BagQty(r.SeedItem(g.s.SelectedCrop))), "G"})
 	}
+	if g.riverGuideVisible() {
+		a = append(a, riverGuideHide)
+	}
 	if g.s.Level >= 4 {
 		a[4].label = "Bình đã tối đa"
 	}
@@ -94,6 +98,9 @@ func (g *riverGame) hitHUD(x, y int) int {
 		if y >= 158 && y < 470 {
 			return rhRow + (y-158)/26
 		}
+		return -1
+	}
+	if g.riverGuideVisible() && riverGuideBox.contains(x, y) {
 		return -1
 	}
 	if riverTray.contains(x, y) || (box{22, 20, 306, 70}).contains(x, y) || (box{972, 20, 285, 70}).contains(x, y) || (box{342, 21, 598, 42}).contains(x, y) {
@@ -141,7 +148,7 @@ func (g *riverGame) routeMouse(in *riverInput, x, y int, press, down, release bo
 		g.armedHUD = 0
 		return true, hit
 	}
-	if g.swing != nil && hit != rhHelp && hit != rhSave {
+	if g.swing != nil && hit != rhHelp && hit != rhSave && hit != rhGuide {
 		return true, 0
 	}
 	if !g.help && g.moving >= 0 && g.build && hit != rhCancel && hit != rhBuild {
@@ -167,7 +174,7 @@ func (g *riverGame) routeMouse(in *riverInput, x, y int, press, down, release bo
 		in.cancel = true
 	case rhMove, rhRemove:
 		g.armedHUD = hit
-	case rhHelp, rhSave, rhInventory, rhCrop, rhFarm:
+	case rhHelp, rhSave, rhInventory, rhCrop, rhFarm, rhGuide:
 		return true, hit
 	default:
 		if hit >= rhRow {
@@ -247,7 +254,7 @@ func (g *riverGame) riverButton(dst *e.Image, c riverControl) {
 func (g *riverGame) riverDock(dst *e.Image) {
 	bevel(dst, float64(riverTray.x), float64(riverTray.y), float64(riverTray.w), float64(riverTray.h), oak)
 	for _, c := range g.controlsHUD() {
-		if !g.help {
+		if !g.help && c.id != rhGuide {
 			g.riverButton(dst, c)
 		}
 	}

@@ -790,6 +790,9 @@ func (g *riverGame) drawFarmFieldHUD(dst *e.Image, ox, oy int) {
 		return
 	}
 	b := farmCardBox(tx, ty)
+	if g.riverGuideVisible() {
+		b = guideAvoidCard(b)
+	}
 	x, y := float64(b.x), float64(b.y)
 	fill(dst, x+4, y+4, 280, 145, rgb{17, 28, 21, 130})
 	fill(dst, x, y, 280, 145, deep)
@@ -834,6 +837,7 @@ func (g *riverGame) drawFarmFieldHUD(dst *e.Image, ox, oy int) {
 
 func (g *riverGame) farmPaymentNotice(previous int) {
 	if g.s.Economy.LastPaidDay != previous && g.s.Economy.LastPayment > 0 {
+		g.guidePaid = true
 		g.say(fmt.Sprintf("Chuyến hàng 06:00 · Đã nhận %d xu", g.s.Economy.LastPayment))
 	}
 }
