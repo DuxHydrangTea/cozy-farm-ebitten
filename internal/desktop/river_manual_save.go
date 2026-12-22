@@ -1,8 +1,6 @@
 package desktop
 
 import (
-	"errors"
-
 	"cozyfarm.local/golang/internal/save"
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
@@ -23,6 +21,21 @@ type riverSaveNotice struct {
 // riverSaveFrame coalesces keyboard, HUD, autosave and window-close
 // requests. It is local to one update, never to the saved farm.
 type riverSaveFrame struct{ handled bool }
+
+func (f riverSaveExitFailure) toast() string {
+	switch f {
+	case riverSaveExitBusy:
+		return "Bản lưu đang bận · Chờ rồi thử lưu lại"
+	case riverSaveExitPermission:
+		return "Không có quyền ghi · Kiểm tra quyền thư mục lưu"
+	case riverSaveExitProtected:
+		return "Tệp lưu đang được bảo vệ · Không ghi đè"
+	case riverSaveExitConflict:
+		return "Bản lưu đã đổi. Mở lại game để tiếp tục lưu."
+	default:
+		return "Không ghi được · Tiến độ vẫn trong cửa sổ này"
+	}
+}
 
 func (g *riverGame) beginRiverSaveFrame(manual, closing bool, write riverSaveWriter) (riverSaveFrame, bool, error) {
 	if g.saveNotice.ticks > 0 {
@@ -53,16 +66,17 @@ func (f *riverSaveFrame) save(g *riverGame, manual, auto, closing bool, write ri
 		return nil
 	}
 	if err := write(g.path, g.s); err != nil {
+		failure := classifyRiverSaveExit(err)
 		switch {
-		case errors.Is(err, save.ErrRiverSaveConflict):
+		case failure == riverSaveExitConflict:
 			g.saveConflict = true
-			g.saveNotice = riverSaveNotice{text: "Bản lưu đã đổi. Mở lại game để tiếp tục lưu.", failed: true}
+			g.saveNotice = riverSaveNotice{text: failure.toast(), failed: true}
 		case !g.saveConflict:
-			g.saveNotice = riverSaveNotice{text: "Lỗi lưu: " + err.Error(), ticks: 240, failed: true}
+			g.saveNotice = riverSaveNotice{text: failure.toast(), ticks: 240, failed: true}
 		}
 		if closing {
 			// A failed close never discards the current window or starts a fresh farm.
-			g.saveExit = riverSaveExit{open: true, failure: classifyRiverSaveExit(err)}
+			g.saveExit = riverSaveExit{open: true, failure: failure}
 		}
 		return nil
 	}

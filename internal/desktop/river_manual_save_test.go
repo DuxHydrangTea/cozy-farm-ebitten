@@ -96,7 +96,7 @@ func TestRiverManualSaveFailureKeepsPausedScreen(t *testing.T) {
 	g := &riverGame{s: r.New(), path: "unused-by-failure-probe", mapOpen: true}
 	writer := func(string, *r.State) error { return errors.New("test disk failure") }
 	_, stop, err := g.beginRiverSaveFrame(true, true, writer)
-	if !stop || err != nil || !g.mapOpen || !g.saveNotice.failed || !strings.Contains(g.saveNotice.text, "test disk failure") {
+	if !stop || err != nil || !g.mapOpen || !g.saveNotice.failed || g.saveNotice.text != riverSaveExitGeneral.toast() {
 		t.Fatal("failed close did not preserve paused screen and error")
 	}
 }
