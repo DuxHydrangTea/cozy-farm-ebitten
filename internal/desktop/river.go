@@ -45,7 +45,7 @@ type riverGame struct {
 	quickOwner                                  *r.State
 	quickActive                                 int
 	hoveredHUD, pressedHUD, armedHUD            int
-	mouseWorld                                  bool
+	mouseWorld, inspectMouse                    bool
 	effects                                     []fieldEffect
 	swing                                       *toolSwing
 	stride, idle                                float64
@@ -341,7 +341,8 @@ func (g *riverGame) Update() error {
 	in := riverControls()
 	mx, my := e.CursorPosition()
 	left := e.MouseButtonLeft
-	over, cmd := g.routeMouse(&in, mx, my, inpututil.IsMouseButtonJustPressed(left), e.IsMouseButtonPressed(left), inpututil.IsMouseButtonJustReleased(left))
+	leftPress, leftDown := inpututil.IsMouseButtonJustPressed(left), e.IsMouseButtonPressed(left)
+	over, cmd := g.routeMouse(&in, mx, my, leftPress, leftDown, inpututil.IsMouseButtonJustReleased(left))
 	if cmd == rhMap && !g.help && !g.build && g.moving < 0 && g.swing == nil && g.held == 0 {
 		g.showRiverMap()
 		return nil
@@ -378,15 +379,7 @@ func (g *riverGame) Update() error {
 		}
 		return nil
 	}
-	if over {
-		g.pointer = false
-	} else if mx != g.mouseX || my != g.mouseY || inpututil.IsMouseButtonJustPressed(e.MouseButtonLeft) {
-		g.pointer = true
-	}
-	g.mouseX, g.mouseY = mx, my
-	if (in.dx != 0 || in.dy != 0) && !e.IsMouseButtonPressed(e.MouseButtonLeft) && g.held == 0 || tap(e.KeySpace) || in.use && !inpututil.IsMouseButtonJustPressed(e.MouseButtonLeft) {
-		g.pointer = false
-	}
+	g.routeRiverAim(in, mx, my, over, leftPress, leftDown, tap(e.KeySpace))
 	return g.stepRiver(in, mx, my, e.IsKeyPressed(e.KeyShift))
 }
 func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {

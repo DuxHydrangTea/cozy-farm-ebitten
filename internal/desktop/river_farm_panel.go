@@ -1014,7 +1014,7 @@ func (g *riverGame) drawFarmFieldHUD(dst *e.Image, ox, oy int) {
 	}
 	// Inspection has no range limit; the tool still obeys its own reach in stepRiver.
 	target := g.farmInspectTarget(ox, oy)
-	if !target.Valid() || g.hoveredHUD != 0 {
+	if !target.Valid() {
 		return
 	}
 	f, ok := g.s.Fields[target.ID()]
@@ -1081,6 +1081,9 @@ func (g *riverGame) farmPaymentNotice(previous int) {
 }
 
 func (g *riverGame) farmInspectTarget(ox, oy int) r.Cell {
+	if g.inspectMouse && g.hoveredHUD != 0 {
+		return r.At(-1, -1)
+	}
 	if g.pointer && g.held == 0 && g.swing == nil {
 		return r.Locate((riverCamera{x: ox, y: oy}).worldAt(g.mouseX, g.mouseY))
 	}

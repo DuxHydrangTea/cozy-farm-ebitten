@@ -339,7 +339,7 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			return fmt.Errorf("river-debug: water failure changed the plot or omitted feedback")
 		}
 		return nil
-	case "crop":
+	case "crop", "crop-keyboard", "crop-pad":
 		ripe := r.At(59, 96)
 		focus := r.At(59, 94)
 		fresh := r.At(60, 95)
@@ -359,12 +359,48 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 		if err := qaSow(s, fresh); err != nil {
 			return err
 		}
+		if scene != "crop" {
+			s.Advance((9*60 - s.Minutes%r.Day + r.Day) % r.Day)
+		}
 		// Show an otherwise identical plot requiring water, regardless of
 		// which weather event the debug clock crossed while setting up.
 		p := s.Fields[focus.ID()]
 		p.Moist = 28
 		s.Fields[focus.ID()] = p
 		g.tool, g.aim = r.Pour, focus
+		if scene != "crop" {
+			s.Player = focus.Add(-1, 0).Center()
+			g.follow.reset(s.Player)
+			const x, y = 860, 634 // Real Interaction button.
+			tick := func(in riverInput) error {
+				over, _ := g.routeMouse(&in, x, y, false, false, false)
+				g.hoveredHUD = g.hitHUD(x, y)
+				g.routeRiverAim(in, x, y, over, false, false, false)
+				return g.stepRiver(in, x, y, false)
+			}
+			if err := tick(riverInput{}); err != nil {
+				return err
+			}
+			c := g.cameraPixels()
+			if g.hoveredHUD != rhAct || g.farmInspectTarget(c.x, c.y).Valid() {
+				return fmt.Errorf("river-debug: moving mouse over the toolbar did not hide mouse crop inspection")
+			}
+			in := riverInput{dy: 1}
+			if scene == "crop-pad" {
+				in = riverInput{}
+				in.applyRiverStick(0, .62)
+			}
+			if err := tick(in); err != nil {
+				return err
+			}
+			if err := tick(riverInput{}); err != nil {
+				return err
+			}
+			c = g.cameraPixels()
+			if g.hoveredHUD != rhAct || g.farmInspectTarget(c.x, c.y) != focus {
+				return fmt.Errorf("river-debug: parked mouse hid keyboard/controller crop inspection")
+			}
+		}
 		return nil
 	case "orchard", "orchard-clear":
 		focus, dir := r.At(59, 94), r.At(0, 1)

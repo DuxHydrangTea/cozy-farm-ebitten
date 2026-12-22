@@ -115,6 +115,26 @@ func (g *riverGame) hoverHUD() int { return g.hoveredHUD }
 
 // The surface that receives the press owns the entire drag. Crossing the
 // toolbar cancels a world charge rather than firing at the player's feet.
+// routeRiverAim keeps world/tool targeting unchanged. The crop card also
+// remembers which input was aiming, because a HUD hover clears pointer even
+// when the mouse is active, and a parked mouse is not new aiming input.
+func (g *riverGame) routeRiverAim(in riverInput, x, y int, over, press, down, space bool) {
+	mouse := x != g.mouseX || y != g.mouseY || press
+	if mouse {
+		g.inspectMouse = true
+	}
+	if over {
+		g.pointer = false
+	} else if mouse {
+		g.pointer = true
+	}
+	g.mouseX, g.mouseY = x, y
+	if ((in.dx != 0 || in.dy != 0) && !down && g.held == 0) || space || (in.use && !press) {
+		g.pointer = false
+		g.inspectMouse = false
+	}
+}
+
 func (g *riverGame) routeMouse(in *riverInput, x, y int, press, down, release bool) (bool, int) {
 	hit := g.hitHUD(x, y)
 	if press {
