@@ -78,7 +78,7 @@ func (g *riverGame) ground(p r.Cell, x, y int, trace *riverTileSourceTrace) {
 		return
 	}
 	if t == r.Water {
-		g.waterDetail(p, x, y, n)
+		g.waterDetail(p, x, y, n, trace)
 		return
 	}
 	if paved || t != r.Grass || g.s.Index(p) >= 0 {
@@ -94,10 +94,13 @@ func patch(p r.Cell, span int) float64 {
 	u, w := float64(p.Col%span)/float64(span), float64(p.Row%span)/float64(span)
 	return (v(0, 0)*(1-u)+v(1, 0)*u)*(1-w) + (v(0, 1)*(1-u)+v(1, 1)*u)*w
 }
-func (g *riverGame) wave(key string, x, y, phase int) {
-	blitRiver(g.view, cutRiver(g.art[key], ((g.frame/13+phase)%8)*16, 0, 16, 16), x, y, 1)
+func (g *riverGame) wave(key string, x, y, phase int) (*e.Image, int) {
+	frame := (g.frame/13 + phase) % 8
+	src := cutRiver(g.art[key], frame*16, 0, 16, 16)
+	blitRiver(g.view, src, x, y, 1)
+	return src, frame
 }
-func (g *riverGame) waterDetail(p r.Cell, x, y, n int) {
+func (g *riverGame) waterDetail(p r.Cell, x, y, n int, trace *riverTileSourceTrace) {
 	// Keep the boat, waterfall and bridge landing clear.
 	if p.Row >= 92 && p.Row <= 97 && p.Col >= 142 && p.Col <= 151 || p.Row < 6 || p.Row >= 54 && p.Row <= 58 {
 		return
@@ -119,7 +122,14 @@ func (g *riverGame) waterDetail(p r.Cell, x, y, n int) {
 	case shallow && n%7 == 0:
 		g.wave("reed", x, y, n)
 	case shallow && n%17 == 0:
-		g.wave("shoal", x, y, n)
+		const key = "shoal"
+		src, frame := g.wave(key, x, y, n)
+		if trace != nil {
+			trace.rock = riverTileRockTrace{
+				part:  riverTilePart{key: key, bounds: src.Bounds()},
+				water: true, frame: frame,
+			}
+		}
 	case p.Row > 80 && patch(p, 4) > .57 && n%9 == 0:
 		key := "lily"
 		if n%27 == 0 {

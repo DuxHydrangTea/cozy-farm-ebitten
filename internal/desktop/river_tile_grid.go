@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 	"image"
+	pngpath "path"
 	"strings"
 
 	"cozyfarm.local/golang/internal/world"
@@ -37,14 +38,20 @@ type riverTilePart struct {
 	bounds image.Rectangle
 }
 
-// Only base terrain and structural layers (bridge, falls, doorstep paving)
-// enter this trace. Decoration, farm plots, objects and colors are not sources
-// for the base atlas. The maximum is one base tile or four quarters, and two
-// structural porch layers (when both entries in the porch loop qualify).
+// Base and structures remain separate from the optional record of one
+// actually drawn dry rock or water shoal. Other decoration, farm plots,
+// objects, ghost sprites and colors are not part of this trace.
 type riverTileSourceTrace struct {
 	base            [4]riverTilePart
 	overlays        [2]riverTilePart
 	baseN, overlayN int
+	rock            riverTileRockTrace
+}
+
+type riverTileRockTrace struct {
+	part  riverTilePart
+	water bool
+	frame int
 }
 
 func (t *riverTileSourceTrace) record(key string, src *e.Image, overlay bool) {
@@ -75,9 +82,46 @@ func riverSourcePath(key string, paths map[string]string) string {
 	return key
 }
 
+func riverTileRectLabel(source string, b image.Rectangle) string {
+	return fmt.Sprintf("%s (%d,%d) %d×%d", source, b.Min.X, b.Min.Y, b.Dx(), b.Dy())
+}
+
 func riverTilePartLabel(part riverTilePart, paths map[string]string) string {
-	b := part.bounds
-	return fmt.Sprintf("%s (%d,%d) %d×%d", riverSourcePath(part.key, paths), b.Min.X, b.Min.Y, b.Dx(), b.Dy())
+	return riverTileRectLabel(riverSourcePath(part.key, paths), part.bounds)
+}
+
+func (t *riverTileSourceTrace) rockLabels(aim r.Cell, paths map[string]string) (rock, folder string) {
+	if t == nil || !aim.Valid() || t.baseN == 0 || t.rock.part.key == "" {
+		return "", ""
+	}
+	p := t.rock.part
+	src := paths[p.key]
+	if src == "" || p.bounds.Empty() {
+		// No executed source path, no atlas label. Don't guess a fallback.
+		return "", ""
+	}
+	if !t.rock.water {
+		return "Đá đất · " + riverTileRectLabel(src, p.bounds), ""
+	}
+	dir, filename := pngpath.Split(src)
+	if dir != "" {
+		folder = "Thư mục · " + strings.TrimSuffix(dir, "/")
+	}
+	rock = fmt.Sprintf("Đá nước · Khung %d · %s", t.rock.frame, riverTileRectLabel(filename, p.bounds))
+	return rock, folder
+}
+
+// Keep long animation paths in the strip at the normal font size. The split
+// is at a directory separator; joining the two labels recovers the exact path.
+func riverTileRockFolderLines(folder string) (string, string) {
+	if len(folder) > 64 {
+		mid := len(folder) / 2
+		if slash := strings.IndexByte(folder[mid:], '/'); slash >= 0 {
+			at := mid + slash + 1
+			return folder[:at], folder[at:]
+		}
+	}
+	return folder, ""
 }
 
 func (t *riverTileSourceTrace) sourceLabels(aim r.Cell, paths map[string]string) (base, overlay string) {
@@ -126,12 +170,23 @@ func (g *riverGame) drawRiverTileGrid(dst *e.Image, cam riverCamera, trace *rive
 		fill(dst, 0, float64(y), 1280, 1, tint)
 	}
 	base, overlay := trace.sourceLabels(g.aim, g.artSourcePaths)
+	rock, folder := trace.rockLabels(g.aim, g.artSourcePaths)
+	folder, subfolder := riverTileRockFolderLines(folder)
 	const x, y, w = 340, 74, 600
 	h := 34.
 	if base != "" {
 		h += 18
 	}
 	if overlay != "" {
+		h += 18
+	}
+	if rock != "" {
+		h += 18
+	}
+	if folder != "" {
+		h += 18
+	}
+	if subfolder != "" {
 		h += 18
 	}
 	fill(dst, x, y, w, h, rgb{25, 46, 37, 245})
@@ -141,6 +196,19 @@ func (g *riverGame) drawRiverTileGrid(dst *e.Image, cam riverCamera, trace *rive
 	}
 	if overlay != "" {
 		g.ui.fitLabel(dst, x+12, y+45, w-24, overlay, 15, cream)
+	}
+	if rock != "" {
+		rockY := float64(y + 45)
+		if overlay != "" {
+			rockY += 18
+		}
+		g.ui.fitLabel(dst, x+12, rockY, w-24, rock, 15, cream)
+		if folder != "" {
+			g.ui.fitLabel(dst, x+12, rockY+18, w-24, folder, 15, cream)
+		}
+		if subfolder != "" {
+			g.ui.fitLabel(dst, x+24, rockY+36, w-36, subfolder, 15, cream)
+		}
 	}
 }
 

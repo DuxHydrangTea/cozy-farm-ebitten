@@ -144,12 +144,13 @@ func blitRiver(dst, src *e.Image, x, y int, a float32) {
 	dst.DrawImage(src, &op)
 }
 func (g *riverGame) riverObject(o r.Object, ox, oy int, alpha float32) {
-	g.riverObjectWithLamp(o, ox, oy, alpha, "")
+	g.riverObjectWithLamp(o, ox, oy, alpha, "", nil)
 }
 
-func (g *riverGame) riverObjectWithLamp(o r.Object, ox, oy int, alpha float32, lampKey string) {
+func (g *riverGame) riverObjectWithLamp(o r.Object, ox, oy int, alpha float32, lampKey string, aimedRock *riverTilePart) {
 	a := g.art
-	im := a[riverNames[o.Kind]]
+	key := riverNames[o.Kind]
+	im := a[key]
 	if o.Kind == r.Lamp && a[lampKey] != nil {
 		im = a[lampKey]
 	}
@@ -198,6 +199,9 @@ func (g *riverGame) riverObjectWithLamp(o r.Object, ox, oy int, alpha float32, l
 		}
 	}
 	blitRiver(g.view, im, x-im.Bounds().Dx()/2, y-im.Bounds().Dy(), alpha)
+	if aimedRock != nil && o.Kind == r.Rock {
+		*aimedRock = riverTilePart{key: key, bounds: im.Bounds()}
+	}
 	if o.Kind == r.House && a["basket"] != nil {
 		// The bin is part of the porch art. No extra map cell or save ID;
 		// dragging an existing house also moves the bin.
@@ -357,6 +361,7 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 		})
 	}
 	px, py := cam.px/2, cam.py/2
+	var aimedRock *riverTilePart
 	for i, o := range g.s.Objects {
 		v := o.Anchor()
 		x, y := int(v.X)-ox, int(v.Y)-oy
@@ -372,7 +377,15 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 		if i == g.moving || o.Solid() && math.Abs(v.X-g.s.Player.X) < float64(r.Catalog[o.Kind].Width*8+10) && foot > py && foot-py < g.art[riverSpriteKey(o)].Bounds().Dy() {
 			alpha = .45
 		}
-		add(foot, func() { g.riverObjectWithLamp(o, ox, oy, alpha, lampKey) })
+		if inspectTile && o.Kind == r.Rock && o.Foot == g.aim && r.Land(o.Foot) < r.Water {
+			// Only the aimed world object, not the generic ghost/FX draw,
+			// can produce this part. Don't close over the stack terrain trace.
+			part := new(riverTilePart)
+			aimedRock = part
+			add(foot, func() { g.riverObjectWithLamp(o, ox, oy, alpha, lampKey, part) })
+		} else {
+			add(foot, func() { g.riverObjectWithLamp(o, ox, oy, alpha, lampKey, nil) })
+		}
 		if !o.Kind.Pen() {
 			continue
 		}
@@ -454,6 +467,9 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 	if g.cropReview != nil {
 		g.drawCropReview(screen, ox, oy)
 		return
+	}
+	if aimedRock != nil && aimedRock.key != "" {
+		tileTrace.rock = riverTileRockTrace{part: *aimedRock}
 	}
 	g.drawRiverTileGrid(screen, cam, &tileTrace)
 	g.riverHUD(screen, cam.x, cam.y)

@@ -569,6 +569,8 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			g.tool, g.aim = r.Pour, focus
 		}
 		return nil
+	case "tile-atlas-land-rock", "tile-atlas-water-rock", "tile-atlas-water-rock-next":
+		return g.prepareRiverRockAtlasQA(scene)
 	case "rocks":
 		// Use real generated shore objects, in daylight, without a save file.
 		land, water, ok := riverRockShore(s)
@@ -1066,6 +1068,61 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 	default:
 		return fmt.Errorf("river-debug: unknown scene %q", scene)
 	}
+}
+
+// Aim through the same pointer code and reach check as a player. The rock
+// pair finder is only used to locate a fixture; the renderer records the source.
+func (g *riverGame) prepareRiverRockAtlasQA(scene string) error {
+	s := g.s
+	land, water, ok := riverRockShore(s)
+	if !ok {
+		return fmt.Errorf("river-debug: cannot find the existing rock pair")
+	}
+	s.Minutes, s.Phase, s.Remaining = 720, 0, 200
+	target := land
+	if scene != "tile-atlas-land-rock" {
+		target = water
+	}
+	if scene == "tile-atlas-water-rock-next" {
+		g.frame = 13
+	}
+	// Shoals are surrounded by water, so choose a bank position where
+	// the mouse can point beyond the first (non-shoal) water tile.
+	for radius := 1; radius <= 4; radius++ {
+		for dr := -radius; dr <= radius; dr++ {
+			for dc := -radius; dc <= radius; dc++ {
+				if dr*dr+dc*dc > radius*radius {
+					continue
+				}
+				bank := target.Add(dr, dc)
+				v := bank.Center()
+				if !bank.Valid() || r.Land(bank) >= r.Water || !s.Fits(v) {
+					continue
+				}
+				s.Player = v
+				g.follow.reset(v)
+				g.debugTileGrid = true
+				g.tool = r.Clear
+				t, cam := target.Center(), g.cameraPixels()
+				x, y := int(2*t.X)-cam.x, int(2*t.Y)-cam.y
+				if g.hitHUD(x, y) != 0 {
+					continue
+				}
+				in := riverInput{}
+				over, _ := g.routeMouse(&in, x, y, false, false, false)
+				g.routeRiverAim(in, x, y, over, false, false, false)
+				if err := g.stepRiver(in, x, y, false); err != nil {
+					return err
+				}
+				if !g.pointer || g.aim != target {
+					return fmt.Errorf("river-debug: normal pointer did not reach rock %v from bank %v", target, bank)
+				}
+				fmt.Printf("River rock atlas: aimed %v from bank %v at draw frame %d\n", target, bank, g.frame)
+				return nil
+			}
+		}
+	}
+	return fmt.Errorf("river-debug: no bank position within normal pointer reach of %v", target)
 }
 
 // riverRockShore finds a clear pairing of an actual generated land object and

@@ -27,6 +27,56 @@ func TestRiverTileGridLinesUseExactNativeCells(t *testing.T) {
 	}
 }
 
+func TestRiverRockAtlasKeepsExactKindFrameAndSource(t *testing.T) {
+	p := r.At(59, 170)
+	src := map[string]string{
+		"rock":  "Outdoor decoration/Outdoor_Decor.png",
+		"shoal": "Outdoor decoration/Outdoor_Decor_Animations/Water_Decor_Animations/Water_Rocks/Rock_3_Water_Anim.png",
+	}
+	trace := riverTileSourceTrace{baseN: 1}
+	rock, folder := trace.rockLabels(p, src)
+	if rock != "" || folder != "" {
+		t.Fatal("ground-only trace suddenly contains a rock")
+	}
+	trace.rock = riverTileRockTrace{part: riverTilePart{"rock", image.Rect(48, 96, 64, 112)}}
+	rock, folder = trace.rockLabels(p, src)
+	if rock != "Đá đất · Outdoor decoration/Outdoor_Decor.png (48,96) 16×16" || folder != "" {
+		t.Fatal("dry source mixed with water", rock, folder)
+	}
+	trace.rock = riverTileRockTrace{part: riverTilePart{"shoal", image.Rect(80, 0, 96, 16)}, water: true, frame: 5}
+	rock, folder = trace.rockLabels(p, src)
+	if rock != "Đá nước · Khung 5 · Rock_3_Water_Anim.png (80,0) 16×16" ||
+		folder != "Thư mục · Outdoor decoration/Outdoor_Decor_Animations/Water_Decor_Animations/Water_Rocks" {
+		t.Fatal("water frame or original source lost", rock, folder)
+	}
+	trace.rock = riverTileRockTrace{part: riverTilePart{"shoal", image.Rect(96, 0, 112, 16)}, water: true, frame: 6}
+	rock, _ = trace.rockLabels(p, src)
+	if rock != "Đá nước · Khung 6 · Rock_3_Water_Anim.png (96,0) 16×16" {
+		t.Fatal("different actual water frame kept the earlier rect", rock)
+	}
+	if rock, folder := trace.rockLabels(r.At(-1, -1), src); rock != "" || folder != "" {
+		t.Fatal("stale water source survived invalid aim")
+	}
+	for _, c := range []r.Cell{r.At(-1, -1), p} {
+		rock, folder := trace.rockLabels(c, nil)
+		if rock != "" || folder != "" {
+			t.Fatal("must not guess an atlas for an undrawn/unknown source", rock, folder)
+		}
+	}
+}
+
+func TestRiverRockAtlasWrapsAtDirectorySeparatorWithoutLosingPath(t *testing.T) {
+	full := "Thư mục · Outdoor decoration/Outdoor_Decor_Animations/Water_Decor_Animations/Water_Rocks"
+	first, rest := riverTileRockFolderLines(full)
+	if first != "Thư mục · Outdoor decoration/Outdoor_Decor_Animations/" ||
+		rest != "Water_Decor_Animations/Water_Rocks" || first+rest != full {
+		t.Fatal("water rock folder layout lost an exact directory component", first, rest)
+	}
+	if one, extra := riverTileRockFolderLines(""); one != "" || extra != "" {
+		t.Fatal("absent source cannot produce a phantom folder", one, extra)
+	}
+}
+
 func TestRiverAtlasShowsOriginalSourceSizeOrderAndScope(t *testing.T) {
 	river := r.At(56, 170)
 	bridge := riverTileSourceTrace{}
