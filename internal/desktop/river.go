@@ -85,7 +85,7 @@ func runRiverGame(root, path string, check bool, review *riverCropReview) error 
 		s = r.New()
 	} else {
 		var err error
-		s, revision, err = save.OpenRiverObserved(path)
+		s, revision, err = save.OpenRiverForPlay(path)
 		if err != nil {
 			return err
 		}

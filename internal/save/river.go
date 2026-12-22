@@ -56,32 +56,36 @@ func OpenRiver(path string) (*river.State, error) {
 // OpenRiverObserved loads a snapshot and identifies the exact primary version
 // that was read. A genuinely new slot opens as a new farm with a missing token.
 func OpenRiverObserved(path string) (*river.State, RiverRevision, error) {
+	return openRiverObserved(path, false)
+}
+
+func openRiverObserved(path string, report bool) (*river.State, RiverRevision, error) {
 	path, err := riverSavePath(path)
 	if err != nil {
-		return nil, RiverRevision{}, err
+		return failedRiverOpen(report, nil, "", riverPlayReadFailure(err), err)
 	}
 	root, err := os.OpenRoot(filepath.Dir(path))
 	if errors.Is(err, os.ErrNotExist) {
 		return river.New(), riverRevision(path, nil), nil
 	}
 	if err != nil {
-		return nil, RiverRevision{}, err
+		return failedRiverOpen(report, nil, "", riverPlayReadFailure(err), err)
 	}
 	defer root.Close()
 	name := filepath.Base(path)
 	b, err := readRiverAt(root, name)
 	if errors.Is(err, os.ErrNotExist) {
 		if err := checkRiverBackupForMissingPrimary(root, name); err != nil {
-			return nil, RiverRevision{}, err
+			return failedRiverOpen(report, root, name, riverPlayMissing, err)
 		}
 		return river.New(), riverRevision(path, nil), nil
 	}
 	if err != nil {
-		return nil, RiverRevision{}, err
+		return failedRiverOpen(report, root, name, riverPlayReadFailure(err), err)
 	}
 	s, err := decodeRiver(b)
 	if err != nil {
-		return nil, RiverRevision{}, err
+		return failedRiverOpen(report, root, name, riverPlayInvalid, err)
 	}
 	return s, riverRevision(path, b), nil
 }
@@ -196,6 +200,12 @@ func checkRiverBackupForMissingPrimary(root *os.Root, name string) error {
 // River saves are larger than Classic's 128 KiB import cap even at startup.
 // Read the rooted regular file with the same size compatibility as older River saves.
 func readRiverAt(root *os.Root, name string) ([]byte, error) {
+	return readRiverAtLimited(root, name, 0)
+}
+
+// Ordinary River reads retain their existing size compatibility. The optional
+// diagnostic backup probe can bound work and report an unverified result.
+func readRiverAtLimited(root *os.Root, name string, limit int64) ([]byte, error) {
 	before, err := root.Lstat(name)
 	if err != nil {
 		return nil, err
@@ -215,7 +225,17 @@ func readRiverAt(root *os.Root, name string) ([]byte, error) {
 	if !info.Mode().IsRegular() || !os.SameFile(before, info) {
 		return nil, ErrProtected
 	}
-	raw, err := io.ReadAll(f)
+	var reader io.Reader = f
+	if limit > 0 {
+		if info.Size() > limit {
+			return nil, errRiverBackupTooLarge
+		}
+		reader = io.LimitReader(f, limit+1)
+	}
+	raw, err := io.ReadAll(reader)
+	if err == nil && limit > 0 && int64(len(raw)) > limit {
+		return nil, errRiverBackupTooLarge
+	}
 	if err != nil {
 		return nil, err
 	}
