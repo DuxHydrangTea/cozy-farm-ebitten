@@ -18,6 +18,8 @@ const (
 	rhMove
 	rhRemove
 	rhCancel
+	rhInventory
+	rhCrop
 	rhRow = 30
 )
 
@@ -38,7 +40,7 @@ func (g *riverGame) controlsHUD() []riverControl {
 		return []riverControl{riverBack}
 	}
 	if g.build {
-		return []riverControl{
+		a := []riverControl{
 			{rhBuy, box{135, 651, 150, 43}, "Mua", "P"},
 			{rhCraft, box{291, 651, 157, 43}, "Chế tạo", "C"},
 			{rhMove, box{454, 651, 160, 43}, "Di dời", "M"},
@@ -46,23 +48,34 @@ func (g *riverGame) controlsHUD() []riverControl {
 			{rhCancel, box{786, 651, 175, 43}, "Hủy", "Esc"},
 			{rhBuild, box{967, 651, 177, 43}, "Đóng kho", "B"},
 		}
+		for i := range g.quick {
+			a = append(a, riverControl{6 + i, box{135 + i*65, 544, 60, 54}, "", fmt.Sprint(6 + i)})
+		}
+		return a
 	}
 	save := "Lưu"
 	if g.path == "" {
 		save = "Không lưu"
 	}
 	a := []riverControl{
+		{rhInventory, box{1050, 110, 155, 40}, "Túi", "I"},
 		{rhBuild, box{680, 613, 150, 40}, "Xây dựng", "B"},
 		{rhAct, box{836, 613, 155, 40}, "Tương tác", "E"},
 		{rhSave, box{997, 613, 150, 40}, save, "F5"},
 		{rhUpgrade, box{680, 658, 311, 40}, "Nâng bình  ·  25 xu", "U"},
 		{rhHelp, box{997, 658, 150, 40}, "Trợ giúp", "F1"},
 	}
+	if g.tool == r.Sow {
+		a = append(a, riverControl{rhCrop, box{22, 100, 260, 38}, "Hạt: " + g.s.SelectedCrop.Name(), "G"})
+	}
 	if g.s.Level >= 4 {
-		a[3].label = "Bình đã tối đa"
+		a[4].label = "Bình đã tối đa"
 	}
 	for i, name := range r.Tools {
-		a = append(a, riverControl{i + 1, box{134 + i*108, 614, 102, 83}, name, fmt.Sprint(i + 1)})
+		a = append(a, riverControl{i + 1, box{134 + i*67, 614, 62, 83}, name, fmt.Sprint(i + 1)})
+	}
+	for i := range g.quick {
+		a = append(a, riverControl{6 + i, box{469 + i*67, 614, 62, 83}, "", fmt.Sprint(6 + i)})
 	}
 	return a
 }
@@ -126,6 +139,9 @@ func (g *riverGame) routeMouse(in *riverInput, x, y int, press, down, release bo
 		g.armedHUD = 0
 		return true, hit
 	}
+	if g.swing != nil && hit != rhHelp && hit != rhSave {
+		return true, 0
+	}
 	if !g.help && g.moving >= 0 && g.build && hit != rhCancel && hit != rhBuild {
 		g.say("Đặt vật thể hoặc hủy di dời trước")
 		return true, 0
@@ -149,11 +165,12 @@ func (g *riverGame) routeMouse(in *riverInput, x, y int, press, down, release bo
 		in.cancel = true
 	case rhMove, rhRemove:
 		g.armedHUD = hit
-	case rhHelp, rhSave:
+	case rhHelp, rhSave, rhInventory, rhCrop:
 		return true, hit
 	default:
 		if hit >= rhRow {
 			g.kind = r.Buildable[g.catalogStart()+hit-rhRow]
+			g.quickActive = 0
 		} else {
 			in.number = hit
 		}
@@ -177,6 +194,11 @@ func (g *riverGame) riverStatus(dst *e.Image) {
 func (g *riverGame) riverButton(dst *e.Image, c riverControl) {
 	b := c.b
 	x, y, w, h := float64(b.x), float64(b.y), float64(b.w), float64(b.h)
+	if c.id >= 6 && c.id <= 8 {
+		id := g.quickLinks()[c.id-6]
+		g.invSlot(dst, b, id, id.Quantity(g.s), c.key, g.quickActive == c.id, g.pressedHUD == c.id, g.hoverHUD() == c.id)
+		return
+	}
 	color := paper
 	if g.hoverHUD() == c.id {
 		color = white
@@ -193,8 +215,14 @@ func (g *riverGame) riverButton(dst *e.Image, c riverControl) {
 	bevel(dst, x, y, w, h, color)
 	u := g.ui
 	if tool {
-		riverGlyph(dst, c.id, x+33, y+10)
-		u.center(dst, x+w/2, y+51, c.label, 17, bark)
+		if !g.drawToolIcon(dst, r.Tool(c.id-1), x+w/2, y+37) {
+			riverGlyph(dst, c.id, x+14, y+17)
+		}
+		size := 14.
+		if width := u.measure(c.label, size); width > w-6 {
+			size *= (w - 6) / width
+		}
+		u.center(dst, x+w/2, y+56, c.label, size, bark)
 		fill(dst, x+5, y+5, 20, 21, bark)
 		u.center(dst, x+15, y+5, c.key, 14, paper)
 	} else {
@@ -224,11 +252,82 @@ func (g *riverGame) riverDock(dst *e.Image) {
 		}
 		fill(dst, 135, 613, 1009, 32, deep)
 		g.ui.fitLabel(dst, 150, 617, 978, r.Catalog[g.preview.Kind].Name+"   •   "+text, 17, paper)
+	}
+	if id := g.hoverHUD(); id >= 6 && id <= 8 {
+		item := g.quickLinks()[id-6]
+		hint := "Mở túi (I) để gắn vật phẩm"
+		if item != r.QuickEmpty {
+			hint = riverInvName(item)
+			if item.Quantity(g.s) == 0 {
+				hint += " • Hết vật phẩm"
+			}
+		}
+		fill(dst, 338, 554, 329, 36, deep)
+		g.ui.center(dst, 502, 558, hint, 16, paper)
 	} else if id := g.hoverHUD(); id >= 1 && id <= 5 {
-		hint := [5]string{"Cuốc để chuẩn bị đất", "Gieo lúa trên đất đã cuốc", "Giữ chuột để tưới nhiều ô", "Gặt lúa chín và bán tự động", "Dọn cây và đá để lấy vật liệu"}[id-1]
+		hint := [5]string{"Cuốc hai lần để chuẩn bị đất", "Gieo hạt trên đất đã cuốc", "Giữ chuột để tưới nhiều ô", "Thu hoạch cây chín và bán tự động", "Dọn cây và đá để lấy vật liệu"}[id-1]
 		fill(dst, 136, 560, 534, 36, deep)
 		g.ui.center(dst, 403, 565, hint, 17, paper)
 	}
+}
+
+// Keep the selected seed visible while previewing the crop under the cursor.
+func (g *riverGame) toolIcon(tool r.Tool) (string, r.Crop) {
+	switch tool {
+	case r.Hoe:
+		return "hoe", 0
+	case r.Pour:
+		return "wateringCan", 0
+	case r.Clear:
+		if g.aim.Valid() {
+			if i := g.s.Index(g.aim); i >= 0 && g.s.Objects[i].Kind == r.Rock {
+				return "pickaxe", 0
+			}
+		}
+		return "axe", 0
+	case r.Reap:
+		if g.aim.Valid() {
+			if f, ok := g.s.Fields[g.aim.ID()]; ok && f.Planted {
+				return "", f.Crop
+			}
+		}
+	}
+	return "", g.s.SelectedCrop
+}
+
+// Zero-based produce cells in the 8-column Food sheet. Each field crop
+// has its seed immediately to its right. The two berry bushes have no packet.
+var hotbarProduce = map[r.Crop]int{
+	r.CropWheat: 24, r.CropTomato: 32, r.CropCarrot: 34, r.CropEggplant: 60,
+	r.CropCorn: 56, r.CropPumpkin: 48, r.CropWhiteCarrot: 58, r.CropCabbage: 42,
+	r.CropCucumber: 50, r.CropChili: 52, r.CropRedPepper: 28, r.CropYellowPepper: 36,
+	r.CropGreenPepper: 44, r.CropWatermelon: 26, r.CropSunflower: 64, r.CropGarlic: 72,
+	r.CropPotato: 80, r.CropStrawberry: 88, r.CropBeetroot: 66, r.CropBrownOnion: 74,
+	r.CropLeek: 82, r.CropGrape: 40, r.CropRedBerry: 68, r.CropPurpleBerry: 69,
+}
+
+func (g *riverGame) drawToolIcon(dst *e.Image, tool r.Tool, x, y float64) bool {
+	key, crop := g.toolIcon(tool)
+	im := g.art[key]
+	if key == "" {
+		sheet := g.art["hotbarFood"]
+		cell, ok := hotbarProduce[crop]
+		if sheet == nil || !ok || (tool == r.Sow && (crop == r.CropRedBerry || crop == r.CropPurpleBerry)) {
+			return g.crop.DrawIcon(dst, crop, tool == r.Sow, x, y, 2)
+		}
+		if tool == r.Sow {
+			cell++
+		}
+		im = cutRiver(sheet, cell%8*16, cell/8*16, 16, 16)
+	}
+	if im == nil {
+		return false
+	}
+	op := e.DrawImageOptions{Filter: e.FilterNearest}
+	op.GeoM.Scale(2, 2)
+	op.GeoM.Translate(x-16, y-16)
+	dst.DrawImage(im, &op)
+	return true
 }
 
 // Original 12-pixel tool silhouettes, drawn at integer scale.

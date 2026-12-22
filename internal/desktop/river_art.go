@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 	"image"
+	"image/color"
 	"image/png"
 	"math"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"cozyfarm.local/golang/internal/animalart"
 	"cozyfarm.local/golang/internal/cropart"
 	"cozyfarm.local/golang/internal/farm"
+	"cozyfarm.local/golang/internal/localart"
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
 )
@@ -52,7 +54,17 @@ func (g *riverGame) loadRiver(path string) error {
 		{"rock", dec + "Outdoor_Decor", 80, 64, 16, 16}, {"weed", dec + "Outdoor_Decor", 32, 0, 16, 16},
 		{"grass", "Tiles/Grass/Grass_3_Middle", 0, 0, 16, 16}, {"path", "Tiles/Grass/Path_Middle", 0, 0, 16, 16},
 		{"edge", "Tiles/Grass/Grass_Tiles_3", 0, 80, 48, 80}, {"spots", "Tiles/Grass/Path_Decoration", 0, 0, 48, 16},
-		{"dry", "Tiles/FarmLand/FarmLand_Tile_Squared_01", 0, 0, 16, 16}, {"wet", "Tiles/FarmLand/FarmLand_Tile_Squared_02", 0, 0, 16, 16},
+		{"splash", "Weather effects/Rain_Drop_Impact", 0, 0, 112, 16},
+		{"oakLeaf", "Trees/Oak_Leaf_Particle", 0, 0, 16, 16},
+		{"birchLeaf", "Trees/Birch_Leaf_Particle", 0, 0, 16, 16},
+		{"needle", "Trees/Spruce_Needle_Particle", 0, 0, 16, 16},
+		{"splinter", anim + "Break_Animations/Crate_Anim", 154, 18, 6, 7},
+		{"chip", dec + "Outdoor_Decor", 19, 85, 11, 8},
+		{"glint", "Player/Tools/Iron/Iron_Tools", 90, 16, 1, 1},
+		{"wheat", "Crops/Crops", 80, 16, 32, 16},
+		{"materials", "Icons/No Outline/Resources_Icons_NO_Outline", 0, 64, 16, 16},
+		{"dirt", "Tiles/Grass/Grass_Tiles_1", 0, 80, 48, 80},
+		{"dry", "Tiles/FarmLand/FarmLand_Tile", 0, 0, 112, 128}, {"wet", "Tiles/FarmLand/FarmLand_Wet_Tile", 0, 0, 112, 128},
 		{"rail", dec + "Fences", 0, 0, 64, 64}, {"gate", dec + "Fences", 16, 0, 16, 16},
 		{"water", "Tiles/Water/Water_Middle", 0, 0, 16, 16}, {"bank", "Tiles/Water/Water_Tile_3", 0, 0, 48, 80},
 		{"bridge", "Tiles/Bridge/Bridge_Wood_1", 0, 12, 48, 48}, {"falls", "Tiles/Waterfall/Waterfall_3", 0, 0, 288, 80},
@@ -77,16 +89,40 @@ func (g *riverGame) loadRiver(path string) error {
 		if err != nil {
 			return err
 		}
+		// Keep the shaded meadow visible through the flat grass backing.
+		if a.key == "dirt" || a.key == "dry" {
+			layer := image.NewRGBA(im.Bounds())
+			bg := im.At(a.x, a.y)
+			for y := a.y; y < a.y+a.h; y++ {
+				for x := a.x; x < a.x+a.w; x++ {
+					c := im.At(x, y)
+					if color.RGBAModel.Convert(c) != color.RGBAModel.Convert(bg) {
+						layer.Set(x, y, c)
+					}
+				}
+			}
+			im = layer
+		}
 		src := e.NewImageFromImage(im)
 		g.art[a.key] = src.SubImage(image.Rect(a.x, a.y, a.x+a.w, a.y+a.h)).(*e.Image)
 	}
+	// No Outline sheet: ten 16px cells in a single row. Share one GPU texture.
+	if sheet := localart.ReadPNG(root, "Icons/No Outline/Tool_Icons_NO_Outline.png", 160, 16); sheet != nil {
+		tools := e.NewImageFromImage(sheet)
+		for key, col := range map[string]int{"pickaxe": 2, "axe": 3, "hoe": 5, "wateringCan": 6} {
+			g.art[key] = cutRiver(tools, col*16, 0, 16, 16)
+		}
+	}
+	if sheet := localart.ReadPNG(root, "Icons/No Outline/Food_Icons_NO_Outline.png", 128, 192); sheet != nil {
+		g.art["hotbarFood"] = e.NewImageFromImage(sheet)
+	}
 	var report actors.Report
 	g.actors, report = actors.Load(path)
-	var crops, animals int
-	g.crop, crops = cropart.Load(path)
+	var animals int
+	g.crop, _ = cropart.LoadRiver(path)
 	g.animals, animals = animalart.Load(path)
-	if report.PlayerLayers == 0 || report.NPCs < 2 || crops != 2 || animals < 5 {
-		return fmt.Errorf("thiếu sprite nhân vật, cây hoặc vật nuôi: %+v %d %d", report, crops, animals)
+	if report.PlayerLayers == 0 || report.NPCs < 2 || animals < 5 {
+		return fmt.Errorf("thiếu sprite nhân vật hoặc vật nuôi: %+v %d", report, animals)
 	}
 	return nil
 }
@@ -194,6 +230,18 @@ func penRail(o r.Object, p r.Cell) (int, bool) {
 }
 func absRiver(x int) int { return max(-x, x) }
 func (g *riverGame) Draw(screen *e.Image) {
+	if p := g.cropReview; p != nil && p.capture != "" && !p.done {
+		frame := e.NewImage(1280, 720)
+		g.drawRiverFrame(frame)
+		p.err = p.write(frame)
+		p.done = true
+		screen.DrawImage(frame, nil)
+		frame.Deallocate()
+		return
+	}
+	g.drawRiverFrame(screen)
+}
+func (g *riverGame) drawRiverFrame(screen *e.Image) {
 	g.drawn = true
 	ox, oy := g.origin()
 	for row := oy / 16; row <= min(r.Rows-1, (oy+359)/16); row++ {
@@ -201,6 +249,7 @@ func (g *riverGame) Draw(screen *e.Image) {
 			g.ground(r.At(row, col), col*16-ox, row*16-oy)
 		}
 	}
+	g.fields(ox, oy)
 	// All freestanding sprites share one stable depth queue. Low vegetation
 	// and pathways have already been painted below the feet.
 	type layer struct {
@@ -209,6 +258,31 @@ func (g *riverGame) Draw(screen *e.Image) {
 	}
 	layers := make([]layer, 0, 128)
 	add := func(y int, draw func()) { layers = append(layers, layer{y, draw}) }
+	// Crop feet use the same stable depth queue as the player and props.
+	for row := oy / 16; row <= min(r.Rows-1, (oy+360+64)/16); row++ {
+		for col := max(0, (ox-32)/16); col <= min(r.Cols-1, (ox+640+32)/16); col++ {
+			p := r.At(row, col)
+			f := g.s.Fields[p.ID()]
+			if f.Bare || !f.Planted {
+				continue
+			}
+			x, y := float64(col*16-ox+8), float64(row*16-oy+8)
+			add(row*16+12, func() {
+				height, lean := g.cropPose(p)
+				if !g.crop.DrawPose(g.view, f.Crop, f.Growth, f.Growth >= 1, x, y, 1, height, lean) {
+					// If the owner's optional sheet is absent, leave a visible plant marker.
+					if height <= 0 {
+						return
+					}
+					h := (2 + 6*f.Growth) * height
+					fill(g.view, x-1, y+4-h, 2, h, mint)
+					if f.Growth >= 1 {
+						fill(g.view, x-3, y+2-h, 6, 3, gold)
+					}
+				}
+			})
+		}
+	}
 	dock := r.At(95, 148).Center()
 	add(int(dock.Y)+16, func() { blitRiver(g.view, g.art["boat"], int(dock.X)-ox, int(dock.Y)-oy-29, 1) })
 	for j := 0; j < 3; j++ {
@@ -271,8 +345,15 @@ func (g *riverGame) Draw(screen *e.Image) {
 		} else if g.dir.Col < 0 {
 			face = farm.West
 		}
+		if a := g.swing; a != nil && g.actors.DrawAction(g.view, float64(px-ox), float64(py-oy), face, a.action, a.tick/poseTicks) {
+			g.cropGesture(px-ox, py-oy, ox, oy, a)
+			return
+		}
 		g.actors.DrawPlayer(g.view, float64(px-ox), float64(py-oy), 1, face, g.walk, g.playerTime())
 	})
+	for _, fx := range g.effects {
+		add((fx.cell.Row+1)*16, func() { g.drawEffect(fx, ox, oy) })
+	}
 	sort.SliceStable(layers, func(i, j int) bool { return layers[i].foot < layers[j].foot })
 	for _, z := range layers {
 		z.draw()
@@ -292,5 +373,50 @@ func (g *riverGame) Draw(screen *e.Image) {
 		n := int(r.Hash(i))
 		blitRiver(screen, g.art["rain"], (n+g.frame*2)%1300-16, (n/100+g.frame*8)%740-16, .92)
 	}
+	if g.cropReview != nil {
+		g.drawCropReview(screen, ox, oy)
+		return
+	}
 	g.riverHUD(screen, ox, oy)
+	g.drawCropPicker(screen)
+	g.drawRiverInventory(screen)
+}
+
+// Keep the transient sprites on the actor's depth layer. The flight ends
+// at the selected tile even when the pointer targets a more distant plot.
+func (g *riverGame) cropGesture(x, y, ox, oy int, a *toolSwing) {
+	target := g.aim.Center()
+	tx, ty := int(target.X)-ox, int(target.Y)-oy
+	switch a.action {
+	case actors.Sow:
+		if a.tick < poseTicks || a.tick >= seedLanding {
+			return
+		}
+		grain := cutRiver(g.art["wheat"], 4, 0, 3, 3)
+		for i := -1; i <= 1; i++ {
+			start := poseTicks + i + 1
+			if a.tick < start {
+				continue
+			}
+			t := float64(a.tick-start) / float64(seedLanding-start)
+			sx, sy := x+5*g.dir.Col, y-6+4*g.dir.Row
+			dx, dy := tx+4*i*g.dir.Row, ty+4*i*g.dir.Col
+			xx := float64(sx) + float64(dx-sx)*t
+			yy := float64(sy) + float64(dy-sy)*t - float64(28+8*i)*t*(1-t)
+			blitRiver(g.view, grain, int(math.Round(xx))-1, int(math.Round(yy))-1, 1)
+		}
+	case actors.Harvest:
+		if a.tick < 2*poseTicks {
+			return
+		}
+		t := float64(a.tick-2*poseTicks) / float64(4*poseTicks)
+		lift := 1 - (1-t)*(1-t)
+		xx := float64(tx) + float64(x-tx)*lift + float64(12*g.dir.Col+16*g.dir.Row)*4*lift*(1-lift)
+		yy := float64(ty) + float64(y-27-ty)*lift
+		if a.crop == r.CropWheat {
+			blitRiver(g.view, cutRiver(g.art["wheat"], 16, 0, 16, 16), int(math.Round(xx))-8, int(math.Round(yy))-8, float32(min(1, 4*(1-t))))
+		} else if t <= .9 {
+			g.crop.DrawIcon(g.view, a.crop, false, xx, yy, 1)
+		}
+	}
 }

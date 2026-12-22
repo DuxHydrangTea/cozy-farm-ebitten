@@ -9,7 +9,7 @@
 
 ## Bắt đầu
 
-Mở cozy_farm.exe khi có thư mục assets hợp lệ cạnh EXE. Màn mới dùng tiếng Việt. Bản Go cũ vẫn có thể mở bằng --demo --lang vi. Dữ liệu mới lưu riêng trong %APPDATA%\CozyFarmGolang\river-v1.json và không nhập dữ liệu cũ. F5 lưu ngay. Khi đóng cửa sổ hoặc mỗi phút thực, game lưu trạng thái đã xác nhận.
+Mở cozy_farm.exe khi có thư mục assets hợp lệ cạnh EXE. Màn mới dùng tiếng Việt. River là màn chơi duy nhất. Dùng --river-preview để chơi thử không lưu. Dữ liệu mới lưu riêng trong %APPDATA%\CozyFarmGolang\river-v1.json và không nhập dữ liệu cũ. F5 lưu ngay. Khi đóng cửa sổ hoặc mỗi phút thực, game lưu trạng thái đã xác nhận.
 
 Từ sân nhà, đi xuống và sang phải đến 15 ô đất. Chọn 2, nhấn Space hoặc nhấp chuột để gieo. Chọn 3 để tưới, giữ nút để mở rộng nếu đã nâng bình. Mỗi ô chưa đầy tốn một đơn vị. Khi gần cạn, các ô gần người chơi được ưu tiên. E tại giếng hoặc hướng về nước để châm. U nâng cấp. Chọn 4 để gặt và bán. Dùng 5 dọn cây, đá, cỏ hoặc luống trống rồi dùng 1 để cuốc. Tại cửa nhà, E ngủ đến 6 giờ sáng. Thời gian vẫn chạy khi xây dựng.
 
@@ -28,3 +28,15 @@ Chạy go test -count=1 ./... rồi build.ps1. Trong thư mục tạm riêng, ch
 ## Chuyển động nhân vật
 
 Đọc lại Ebitengine Game, Camera Systems và Input Systems tại phiên bản ghim trên. Dùng cùng tọa độ pixel đã làm tròn cho chân nhân vật và camera. Kiểm tra đi thẳng, chéo, chạy, đổi tư thế sau va chạm và nhịp bước theo quãng đường. Kịch bản EXE đi 24 nhịp qua cầu trong môi trường tạm, không dùng tay cầm vật lý.
+
+## Khởi chạy duy nhất
+
+Đã đối chiếu Ebitengine Game và Game Loop tại phiên bản ghim 47ad654288b1dfa9056d8109af64e0e337e9e4d9. Kiểm tra EXE Windows không tham số với APPDATA tạm, lệnh trợ giúp, từ chối lệnh Classic, kiểm tra River và vòng lưu rồi mở lại bằng dữ liệu tổng hợp. Chế độ xem thử dùng cùng màn River và không lưu.
+
+## Lối đi cố định
+
+Không cấp, mua, chế tạo, gắn phím nhanh, đặt hay di dời tile Lối đi. Giữ ID Path để đọc các bản lưu cũ. Đã đối chiếu Level Design và Ebitengine Game tại phiên bản ghim. Kiểm tra DESIGN_ENV theo thứ tự: ID Path giữ nguyên, hàng đợi sắp xếp theo chân và điểm neo không đổi, đường cũ vẫn đi qua được, bộ lọc nearest giữ nguyên. Không sửa bố cục, atlas hay cách nối đường. Test Go và kiểm tra Windows River sử dụng dữ liệu tạm.
+
+## Phạm vi canh tác
+
+Chỉ cuốc và gieo trên ô cỏ trống ngoài vành 1 ô (16 px, gồm góc chéo) quanh toàn bộ nền các công trình tương tác. Luống cũ trong vùng cấm vẫn được chăm và thu hoạch. Kiểm tra Level Design và Ebitengine Game tại phiên bản ghim về giới hạn địa hình và tách logic khỏi Draw. Dùng chung Targets cho xem trước và thực thi. Test Go kiểm tra cả hai lượt cuốc, gieo, góc chuồng, ô thứ hai và thu hoạch cũ. Windows River kiểm tra lưu và mở lại bằng dữ liệu tạm.

@@ -13,7 +13,7 @@ func TestGarden(t *testing.T) {
 	}
 	s.Remaining = 3000
 	p := At(59, 94)
-	s.Fields[p.ID()] = Plot{100, 0, true}
+	s.Fields[p.ID()] = Plot{Moist: 100, Planted: true}
 	s.Advance(Day)
 	f := s.Fields[p.ID()]
 	if math.Abs(f.Moist-60) > 1e-8 || math.Abs(f.Growth-1.0/3) > 1e-8 || GrowthRate(0) != .25 {

@@ -1,0 +1,144 @@
+package river
+
+// Crop is a stable save-file ID. Append new IDs without reordering. The zero
+// value is wheat, so planted fields from older Riverside saves stay wheat.
+type Crop uint8
+
+const (
+	CropWheat Crop = iota
+	CropTomato
+	CropCarrot
+	CropEggplant
+	CropCorn
+	CropPumpkin
+	CropWhiteCarrot
+	CropCabbage
+	CropCucumber
+	CropChili
+	CropRedPepper
+	CropYellowPepper
+	CropGreenPepper
+	CropWatermelon
+	CropSunflower
+	CropGarlic
+	CropPotato
+	CropStrawberry
+	CropBeetroot
+	CropBrownOnion
+	CropLeek
+	CropGrape
+	CropPurpleBerry
+	CropApple
+	CropCherry
+	CropPeach
+	CropPear
+	CropRedBerry
+	cropCount
+)
+
+const (
+	CropOrangePepper = CropYellowPepper
+	CropGreenSquash  = CropWatermelon
+	CropWhiteOnion   = CropGarlic
+	CropRadish       = CropBeetroot
+)
+
+type cropRule struct {
+	name  string
+	days  float64 // At full moisture; the shared moisture rule varies actual growth.
+	coins int
+}
+
+var cropRules = [cropCount]cropRule{
+	CropWheat:        {"Lúa mì", 3, 6},
+	CropTomato:       {"Cà chua", 3.5, 7},
+	CropCarrot:       {"Cà rốt", 2.5, 5},
+	CropEggplant:     {"Cà tím", 3.5, 7},
+	CropCorn:         {"Ngô", 4, 8},
+	CropPumpkin:      {"Bí ngô", 4.5, 9},
+	CropWhiteCarrot:  {"Cà rốt trắng", 2.5, 5},
+	CropCabbage:      {"Bắp cải", 3, 6},
+	CropCucumber:     {"Dưa leo", 3, 6},
+	CropChili:        {"Ớt", 3, 6},
+	CropRedPepper:    {"Ớt chuông đỏ", 3.5, 7},
+	CropYellowPepper: {"Ớt chuông vàng", 3.5, 7},
+	CropGreenPepper:  {"Ớt chuông xanh", 3.5, 7},
+	CropWatermelon:   {"Dưa hấu", 4, 8},
+	CropSunflower:    {"Hướng dương", 4, 8},
+	CropGarlic:       {"Tỏi", 3, 6},
+	CropPotato:       {"Khoai tây", 3.5, 7},
+	CropStrawberry:   {"Dâu tây", 3, 6},
+	CropBeetroot:     {"Củ dền", 2.5, 5},
+	CropBrownOnion:   {"Hành tây", 3, 6},
+	CropLeek:         {"Tỏi tây", 3.5, 7},
+	CropGrape:        {"Nho", 4.5, 9},
+	CropPurpleBerry:  {"Quả mọng tím", 4, 8},
+	CropApple:        {"Táo", 6, 12},
+	CropCherry:       {"Anh đào", 6, 12},
+	CropPeach:        {"Đào", 6, 12},
+	CropPear:         {"Lê", 6, 12},
+	CropRedBerry:     {"Quả mọng đỏ", 4, 8},
+}
+
+func (c Crop) Valid() bool { return c < cropCount && cropRules[c].name != "" }
+
+func (c Crop) rule() cropRule {
+	if !c.Valid() {
+		c = CropWheat
+	}
+	return cropRules[c]
+}
+
+func (c Crop) Name() string         { return c.rule().name }
+func (c Crop) HarvestCoins() int    { return c.rule().coins }
+func (c Crop) growMinutes() float64 { return c.rule().days * Day }
+
+// Crops returns the selectable crop types in planting order.
+func Crops() []Crop {
+	out := make([]Crop, 0, cropCount)
+	for c := Crop(0); c < cropCount; c++ {
+		if c.Valid() {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// CycleCrop changes the session-only sowing selection, wrapping at both ends.
+func (s *State) CycleCrop(dir int) Crop {
+	if !s.SelectedCrop.Valid() {
+		s.SelectedCrop = CropWheat
+	}
+	if dir == 0 {
+		return s.SelectedCrop
+	}
+	step := 1
+	if dir < 0 {
+		step = -1
+	}
+	n := int(cropCount)
+	for i := 0; i < n; i++ {
+		s.SelectedCrop = Crop((int(s.SelectedCrop) + n + step) % n)
+		if s.SelectedCrop.Valid() {
+			return s.SelectedCrop
+		}
+	}
+	return CropWheat
+}
+
+// Orchard crops stay rooted after fruit is picked and can be removed with Clear.
+func (c Crop) Orchard() bool { return c >= CropApple && c <= CropPear }
+
+const orchardFruitingStart = .8
+
+func (p *Plot) growMinute() {
+	duration := p.Crop.growMinutes()
+	if p.Crop.Orchard() && p.Growth >= orchardFruitingStart {
+		// Give both a fresh tree and a picked tree time to set and ripen fruit.
+		duration *= 2.5
+	}
+	p.Growth += GrowthRate(p.Moist) / duration
+	if p.Growth >= 1-1e-12 {
+		p.Growth = 1
+	}
+}

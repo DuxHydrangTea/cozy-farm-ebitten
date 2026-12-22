@@ -29,6 +29,11 @@ type spec struct {
 
 const pw, ph = 576, 3584
 
+const toolRows = 12
+const actionRows = toolRows + 6
+
+var tools = spec{"Player/Tools/Iron/Iron_Tools.png", columns * cell, toolRows * cell}
+var playerClip = image.Rect(0, 0, columns*cell, (strips+actionRows)*cell)
 var player = spec{"Player/Player_Base/Player_Base_animations.png", pw, ph}
 
 // Layer ordering is character_player.odin's; trousers and shirt are required.
@@ -56,7 +61,7 @@ type source struct {
 var used = image.Rect(0, 0, columns*cell, strips*cell)
 
 // readClip rejects invalid dimensions before allocating the full decoded image.
-// Only the top-left six-by-six frame region survives loading.
+// Pack tool poses followed by two bare-handed gestures.
 func readClip(root *os.Root, s spec) *image.RGBA {
 	f, e := root.Open(s.name)
 	if e != nil {
@@ -78,8 +83,23 @@ func readClip(root *os.Root, s spec) *image.RGBA {
 	if e != nil || p.Bounds() != image.Rect(0, 0, s.w, s.h) {
 		return nil
 	}
-	clip := image.NewRGBA(used)
-	draw.Draw(clip, used, p, image.Point{}, draw.Src)
+	bounds := used
+	if s.h == ph {
+		bounds = playerClip
+	} else if s == tools {
+		bounds = p.Bounds()
+	}
+	clip := image.NewRGBA(bounds)
+	if s.h == ph {
+		draw.Draw(clip, used, p, image.Point{}, draw.Src)
+		// Reuse the arm sweep without the axe, then the two-handed lift.
+		for action, row := range [...]int{32, 35, 38, 41, 32, 26} {
+			y := (strips + 3*action) * cell
+			draw.Draw(clip, image.Rect(0, y, bounds.Max.X, y+3*cell), p, image.Pt(0, row*cell), draw.Src)
+		}
+	} else {
+		draw.Draw(clip, bounds, p, image.Point{}, draw.Src)
+	}
 	return clip
 }
 
@@ -95,6 +115,7 @@ func loadCPU(rootPath string) (source, Report) {
 	}
 	defer root.Close()
 	if body := readClip(root, player); body != nil {
+		gear := readClip(root, tools)
 		count := 1
 		ok := true
 		for i, name := range clothes {
@@ -106,7 +127,18 @@ func loadCPU(rootPath string) (source, Report) {
 				}
 				continue
 			}
-			draw.Draw(body, used, layer, image.Point{}, draw.Over)
+			draw.Draw(body, playerClip, layer, image.Point{}, draw.Over)
+			if i == 2 && gear != nil {
+				for row := 0; row < toolRows; row++ {
+					area := image.Rect(0, (strips+row)*cell, columns*cell, (strips+row+1)*cell)
+					src := image.Pt(0, row*cell)
+					if row%3 == 2 {
+						// On the back view the handle passes behind the player.
+						draw.Draw(gear, area.Sub(image.Pt(0, strips*cell)), body, area.Min, draw.Over)
+					}
+					draw.Draw(body, area, gear, src, draw.Over)
+				}
+			}
 			count++
 		}
 		if ok {
@@ -124,7 +156,7 @@ func loadCPU(rootPath string) (source, Report) {
 
 type sheet struct {
 	im     *ebiten.Image
-	frames [strips][columns]*ebiten.Image
+	frames [][columns]*ebiten.Image
 }
 type Sprites struct {
 	player sheet
@@ -136,7 +168,8 @@ func upload(src *image.RGBA, npc bool) (s sheet) {
 		return
 	}
 	s.im = ebiten.NewImageFromImage(src)
-	for r := 0; r < strips; r++ {
+	s.frames = make([][columns]*ebiten.Image, src.Bounds().Dy()/cell)
+	for r := range s.frames {
 		for c := 0; c < columns; c++ {
 			rect := image.Rect(0, 0, 64, 64)
 			if npc {
@@ -244,6 +277,24 @@ func (s *sheet) draw(dst *ebiten.Image, footX, footY, zoom float64, f frame, ax,
 // means the caller should draw the existing procedural actor.
 func (s *Sprites) DrawPlayer(dst *ebiten.Image, x, y, zoom float64, facing int, walking bool, elapsed float64) bool {
 	return s != nil && s.player.draw(dst, x, y, zoom, playerFrame(facing, walking, elapsed), 32, 41)
+}
+
+type Action int
+
+const (
+	Chop Action = iota
+	Mine
+	Till
+	Water
+	Sow
+	Harvest
+)
+
+func (s *Sprites) DrawAction(dst *ebiten.Image, x, y float64, facing int, action Action, col int) bool {
+	f := playerFrame(facing, false, 0)
+	f.row += strips + 3*int(action)
+	f.col = col
+	return s != nil && action >= Chop && action <= Harvest && col >= 0 && col < columns && s.player.draw(dst, x, y, 1, f, 32, 41)
 }
 
 // DrawNPC uses the existing NPC path/state clock pose, not render delta. IDs:

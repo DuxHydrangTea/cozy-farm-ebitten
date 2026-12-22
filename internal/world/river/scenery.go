@@ -80,8 +80,8 @@ func (s *State) clearSite(p Cell, k Kind) bool {
 	return true
 }
 
-// Buildable keeps the save-format IDs stable and skips wild resources.
-var Buildable = []Kind{Barn, Coop, Glass, Mill, Windmill, Stall, Fence, Gate, Path, Bloom, Bench, Lamp, Barrel, Planter, Hay, Scarecrow, Sign, Picnic}
+// Buildable keeps the save-format IDs stable and excludes wild resources and legacy path stock.
+var Buildable = []Kind{Barn, Coop, Glass, Mill, Windmill, Stall, Fence, Gate, Bloom, Bench, Lamp, Barrel, Planter, Hay, Scarecrow, Sign, Picnic}
 
 // Waypoints define the centerline only. The autotiler joins the shoulders,
 // bends, landings and intersections. No new land is made impassable.

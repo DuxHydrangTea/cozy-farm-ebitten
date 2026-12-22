@@ -10,6 +10,8 @@ import (
 type Plot struct {
 	Moist, Growth float64
 	Planted       bool
+	Crop          Crop `json:"crop,omitempty"`
+	Bare          bool // Missing in older saves, whose plots are already tilled.
 }
 
 const Day = 1440
@@ -45,8 +47,11 @@ func (s *State) Advance(minutes int) {
 		loss := 40.0 / Day * (1 - .35*math.Cos(2*math.Pi*s.Hour()/24)) * (1 - .45*s.Clouds())
 		rain := s.Rain()
 		for id, p := range s.Fields {
+			if p.Bare {
+				continue
+			}
 			if p.Planted && p.Growth < 1 {
-				p.Growth = min(1, p.Growth+GrowthRate(p.Moist)/(3*Day))
+				p.growMinute()
 			}
 			p.Moist = min(100, max(0, p.Moist+rain*.8-loss))
 			s.Fields[id] = p
@@ -97,7 +102,7 @@ const (
 	Clear
 )
 
-var Tools = [...]string{"Cuốc", "Gieo lúa", "Tưới", "Gặt", "Dọn"}
+var Tools = [...]string{"Cuốc", "Gieo hạt", "Tưới", "Thu hoạch", "Dọn"}
 
 type Status int
 
@@ -128,27 +133,27 @@ func (s *State) Targets(t Tool, p, dir Cell, level int) []Target {
 				f, ok := s.Fields[q.ID()]
 				switch t {
 				case Hoe:
-					if !ok && Land(q) < Water && s.Index(q) < 0 {
+					if (f.Bare || !ok) && s.CanCultivate(q) {
 						status = Ready
 					}
 				case Sow:
-					if ok && !f.Planted {
+					if ok && !f.Bare && !f.Planted && s.SelectedCrop.Valid() && s.CanCultivate(q) {
 						status = Ready
 					}
 				case Pour:
-					if ok {
+					if ok && !f.Bare {
 						status = Ready
 						if f.Moist >= 100 {
 							status = Full
 						}
 					}
 				case Reap:
-					if ok && f.Growth >= 1 {
+					if ok && f.Planted && f.Growth >= 1 {
 						status = Ready
 					}
 				case Clear:
 					i := s.Index(q)
-					if ok && !f.Planted || i >= 0 && s.Objects[i].Kind.Natural() {
+					if ok && (!f.Planted || f.Crop.Orchard()) || i >= 0 && s.Objects[i].Kind.Natural() {
 						status = Ready
 					}
 				}
@@ -194,16 +199,21 @@ func (s *State) Use(t Tool, p, dir Cell, level int) int {
 			delete(s.Fields, id)
 			s.Remove(s.Index(q.Cell))
 			continue
+		case Hoe:
+			f.Bare = !f.Bare
 		case Sow:
-			f.Planted = true
+			f.Planted, f.Crop, f.Growth = true, s.SelectedCrop, 0
 		case Pour:
 			f.Moist = 100
 			s.Can--
 		case Reap:
-			f.Planted = false
-			f.Growth = 0
+			s.Coins += f.Crop.HarvestCoins()
+			if f.Crop.Orchard() {
+				f.Growth = orchardFruitingStart
+			} else {
+				f.Planted, f.Crop, f.Growth = false, CropWheat, 0
+			}
 			s.Harvest++
-			s.Coins += 6
 			if s.Harvest == 3 {
 				s.Stock[Lamp]++
 			}
@@ -213,7 +223,7 @@ func (s *State) Use(t Tool, p, dir Cell, level int) int {
 	return n
 }
 func (s *State) Acquire(k Kind, craft bool) string {
-	if k < Barn || k >= Count || k.Natural() {
+	if k < Barn || k >= Count || k == Path || k.Natural() {
 		return "Không có mẫu"
 	}
 	if k == Lamp && s.Harvest < 3 {
@@ -338,4 +348,12 @@ func (s *State) Interact(p Cell) string {
 		}
 	}
 	return "Đứng gần cửa hoặc hướng về mặt nước"
+}
+
+func (p Plot) valid() bool {
+	return p.Crop.Valid() &&
+		(p.Planted || p.Crop == CropWheat) &&
+		(!p.Bare || !p.Planted && p.Growth == 0 && p.Moist == 0) &&
+		p.Moist >= 0 && p.Moist <= 100 &&
+		p.Growth >= 0 && p.Growth <= 1
 }

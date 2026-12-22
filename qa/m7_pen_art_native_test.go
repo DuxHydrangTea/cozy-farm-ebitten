@@ -19,9 +19,9 @@ import (
 // forest/farm backdrop cache. Only geometric fixtures made here may be given
 // to --capture; never run this route with the user's installed art root.
 func TestM7NativePenWorld(t *testing.T) {
-	raw := os.Getenv("COZY_GO_QA_EXE")
+	raw := os.Getenv("COZY_CLASSIC_QA_EXE")
 	if raw == "" {
-		t.Skip("set COZY_GO_QA_EXE to the freshly built Windows executable")
+		t.Skip("set COZY_CLASSIC_QA_EXE to the freshly built Windows executable")
 	}
 	exe, e := filepath.Abs(raw)
 	if e != nil {

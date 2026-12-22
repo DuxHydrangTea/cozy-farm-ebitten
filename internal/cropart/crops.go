@@ -97,6 +97,14 @@ func (a *Art) Close() {
 // down. No output icon, fertilizer or readiness cue is drawn or suppressed by
 // this routine. Return false to let the caller draw its ordinary geometry.
 func (a *Art) Draw(dst *ebiten.Image, kind int, growth float64, ready bool, x, y, zoom float64) bool {
+	return a.DrawPose(dst, kind, growth, ready, x, y, zoom, 1, 0)
+}
+
+// DrawPose bends and stretches the stem relative to the soil contact point.
+func (a *Art) DrawPose(dst *ebiten.Image, kind int, growth float64, ready bool, x, y, zoom, height, lean float64) bool {
+	if height <= 0 {
+		return true
+	}
 	if a == nil || dst == nil || !(zoom > 0 && zoom <= 16) || math.IsInf(x, 0) || math.IsNaN(x) || math.IsInf(y, 0) || math.IsNaN(y) {
 		return false
 	}
@@ -110,8 +118,10 @@ func (a *Art) Draw(dst *ebiten.Image, kind int, growth float64, ready bool, x, y
 		}
 		var op ebiten.DrawImageOptions
 		op.Filter = ebiten.FilterNearest
-		op.GeoM.Translate(-8, float64(-c.pivotY+4))
-		op.GeoM.Scale(zoom, zoom)
+		op.GeoM.Translate(-8, float64(-c.pivotY))
+		op.GeoM.Skew(lean, 0)
+		op.GeoM.Scale(zoom, zoom*height)
+		op.GeoM.Translate(0, 4*zoom)
 		op.GeoM.Translate(x, y)
 		dst.DrawImage(im, &op)
 		return true

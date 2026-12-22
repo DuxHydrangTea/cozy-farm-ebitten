@@ -45,3 +45,16 @@ func TestFirstDay(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestClassicLaunchesRetired(t *testing.T) {
+	for _, arg := range []string{"--demo", "--practice", "--recovery", "--smoke", "--review-local-scene", "--check-local-world", "--import-save"} {
+		var out bytes.Buffer
+		if err := run([]string{arg}, &out, &out); err == nil {
+			t.Errorf("accepted %s", arg)
+		}
+	}
+	var b bytes.Buffer
+	if err := run([]string{"--help"}, &b, &b); err != nil || !strings.Contains(b.String(), "--river-preview") || strings.Contains(b.String(), "--demo") {
+		t.Fatal(b.String(), err)
+	}
+}

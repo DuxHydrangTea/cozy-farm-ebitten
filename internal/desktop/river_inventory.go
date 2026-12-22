@@ -1,0 +1,850 @@
+package desktop
+
+import (
+	"errors"
+	"fmt"
+	"math"
+
+	"cozyfarm.local/golang/internal/world"
+	r "cozyfarm.local/golang/internal/world/river"
+	e "github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/inpututil"
+)
+
+type riverInventory struct {
+	mouseX, mouseY                             int
+	open, warehouse, review, shedTab, dragging bool
+	unfocusedBefore                            bool
+	source                                     *r.State
+	ref                                        r.InventoryRef
+	quote                                      r.InventoryQuote
+	direction                                  r.InventoryDirection
+	amount, focus, pressed, pressX, pressY     int
+	selected                                   r.QuickItemID
+	dragged                                    r.QuickItemID
+	message                                    string
+}
+
+const (
+	invDeposit = iota + 1
+	invWithdraw
+	invOne
+	invFive
+	invMax
+	invMinus
+	invPlus
+	invConfirm
+	invClose
+	invBagTab
+	invShedTab
+	invUnbind
+	invGrid  = 30
+	invCols  = 5
+	invGridN = 20
+	invQuick = 60
+)
+
+var invBoxes = map[int]box{
+	invBagTab: {246, 158, 215, 40}, invShedTab: {470, 158, 215, 40}, invClose: {946, 95, 88, 36},
+	invDeposit: {725, 326, 143, 34}, invWithdraw: {878, 326, 144, 34},
+	invOne: {725, 371, 47, 33}, invFive: {778, 371, 47, 33}, invMax: {831, 371, 72, 33},
+	invMinus: {912, 371, 32, 33}, invPlus: {990, 371, 32, 33},
+	invConfirm: {725, 475, 297, 43}, invUnbind: {725, 475, 297, 43},
+}
+
+func invGridBox(i int) box  { return box{246 + (i%invCols)*89, 211 + (i/invCols)*77, 81, 68} }
+func invQuickBox(i int) box { return box{726 + i*102, 566, 92, 70} }
+
+func (g *riverGame) quickLinks() *r.QuickSlots {
+	if g.quickOwner != g.s {
+		g.quickOwner = g.s
+		g.quick = r.QuickSlots{}
+		g.quickActive = 0
+	}
+	return &g.quick
+}
+
+func (g *riverGame) openRiverBag() {
+	previous := g.inv.unfocusedBefore
+	if !g.inv.open {
+		previous = e.IsRunnableOnUnfocused()
+		e.SetRunnableOnUnfocused(true)
+	}
+	g.inv = riverInventory{open: true, amount: 1, focus: invGrid, source: g.s, unfocusedBefore: previous}
+	g.quickLinks()
+	g.invSelectInitial()
+	g.build = false
+	g.held = 0
+	g.swing = nil
+	g.mouseWorld = false
+	g.pressedHUD = 0
+	g.armedHUD = 0
+}
+func (g *riverGame) openRiverShed(ref r.InventoryRef) {
+	g.openRiverBag()
+	g.inv.warehouse = true
+	g.inv.direction = r.InventoryDeposit
+	g.inv.ref = ref
+}
+func (g *riverGame) closeRiverInventory(message string) {
+	if g.inv.open {
+		e.SetRunnableOnUnfocused(g.inv.unfocusedBefore)
+	}
+	g.inv = riverInventory{}
+	g.mouseWorld = false
+	g.pressedHUD, g.armedHUD, g.held = 0, 0, 0
+	if message != "" {
+		g.say(message)
+	}
+}
+func (g *riverGame) inventoryStillOpen() bool {
+	if !g.inv.open {
+		return false
+	}
+	if g.inv.source != g.s {
+		g.closeRiverInventory("Nông trại đã đổi • Đã đóng túi và kho")
+		return false
+	}
+	if !g.inv.warehouse {
+		return true
+	}
+	i, ok := g.s.InventoryShed(g.inv.ref)
+	if !ok {
+		g.closeRiverInventory("Kho không còn ở vị trí cũ • Đã đóng kho")
+		return false
+	}
+	if p := g.s.Objects[i].Door().Center(); !(world.Dist2(p, g.s.Player) <= 25*25) {
+		g.closeRiverInventory("Bạn đã rời xa cửa kho • Đã đóng kho")
+		return false
+	}
+	return true
+}
+
+func (g *riverGame) invItems() [invGridN]r.QuickItemID {
+	var items [invGridN]r.QuickItemID
+	if g.inv.shedTab {
+		if g.invQuantity(r.QuickMaterials) > 0 {
+			items[0] = r.QuickMaterials
+		}
+		return items
+	}
+	n := 0
+	add := func(id r.QuickItemID) {
+		if n < len(items) && id.Quantity(g.s) > 0 {
+			items[n] = id
+			n++
+		}
+	}
+	add(r.QuickMaterials)
+	// Basic building pieces come first, matching a new farm's actual supplies.
+	for _, k := range []r.Kind{r.Fence, r.Gate, r.Bloom} {
+		add(r.QuickConstruction(k))
+	}
+	for _, k := range r.Buildable {
+		if k != r.Fence && k != r.Gate && k != r.Bloom {
+			add(r.QuickConstruction(k))
+		}
+	}
+	return items
+}
+
+func (g *riverGame) invQuantity(id r.QuickItemID) int {
+	if !g.inv.shedTab {
+		return id.Quantity(g.s)
+	}
+	if id != r.QuickMaterials {
+		return 0
+	}
+	if i, ok := g.s.InventoryShed(g.inv.ref); ok {
+		return g.s.Objects[i].Stored
+	}
+	return 0
+}
+func (g *riverGame) invSelectInitial() {
+	g.inv.selected = g.invItems()[0]
+	// The storage grid is truly empty, but selecting its empty material line
+	// still explains why withdrawal is unavailable.
+	if g.inv.shedTab && g.inv.selected == r.QuickEmpty {
+		g.inv.selected = r.QuickMaterials
+	}
+}
+func (g *riverGame) invTab(shed bool) {
+	if shed && !g.inv.warehouse {
+		if ref, ok := g.nearbyShed(); ok {
+			g.openRiverShed(ref)
+		} else {
+			g.inv.message = "Đến gần cửa kho để mở kho nông trại."
+			return
+		}
+	}
+	v := &g.inv
+	if v.shedTab == shed {
+		return
+	}
+	v.shedTab = shed
+	v.direction = r.InventoryDeposit
+	if shed {
+		v.direction = r.InventoryWithdraw
+	}
+	v.amount = 1
+	v.pressed = 0
+	v.dragging = false
+	v.focus = invGrid
+	v.message = ""
+	g.invSelectInitial()
+}
+
+func (g *riverGame) invSource() int {
+	if !g.inv.warehouse {
+		return 0
+	}
+	i, ok := g.s.InventoryShed(g.inv.ref)
+	if !ok {
+		return 0
+	}
+	if g.inv.direction == r.InventoryWithdraw {
+		return g.s.Objects[i].Stored
+	}
+	return g.s.Wood
+}
+func (g *riverGame) invAction(action int) {
+	if !g.inventoryStillOpen() {
+		return
+	}
+	v := &g.inv
+	if action == invClose {
+		if v.dragging {
+			v.dragging = false
+			v.pressed = 0
+			return
+		}
+		if v.review {
+			v.review = false
+			v.message = ""
+			v.focus = invConfirm
+		} else {
+			g.closeRiverInventory("")
+		}
+		return
+	}
+	if v.review {
+		if action != invConfirm {
+			return
+		}
+		q := v.quote
+		v.review = false
+		if err := g.s.CommitInventoryTransfer(q); err != nil {
+			switch {
+			case errors.Is(err, r.ErrInventoryShed), errors.Is(err, r.ErrInventoryRange):
+				g.inventoryStillOpen()
+			case errors.Is(err, r.ErrInventoryChanged):
+				v.message = "Số lượng đã đổi. Hãy kiểm tra lại."
+			default:
+				v.message = "Không thể chuyển số lượng này."
+			}
+			return
+		}
+		if q.Direction == r.InventoryDeposit {
+			v.message = fmt.Sprintf("Đã cất %d vật liệu.", q.Amount)
+		} else {
+			v.message = fmt.Sprintf("Đã lấy %d vật liệu.", q.Amount)
+		}
+		v.amount = max(1, min(v.amount, g.invSource()))
+		return
+	}
+	switch {
+	case action == invBagTab || action == invShedTab:
+		g.invTab(action == invShedTab)
+		return
+	case action >= invGrid && action < invGrid+invGridN:
+		if item := g.invItems()[action-invGrid]; item != r.QuickEmpty {
+			v.selected = item
+			v.message = ""
+		}
+		return
+	case action >= invQuick && action < invQuick+len(g.quick):
+		if v.shedTab {
+			v.message = "Lấy vật liệu về túi trước khi gắn."
+			return
+		}
+		if !g.quickAssign(action-invQuick, v.selected) {
+			v.message = "Chọn một vật đang có trong túi."
+		}
+		return
+	case action == invUnbind:
+		g.inventoryUnbind()
+		return
+	}
+	if !v.warehouse {
+		if action == invConfirm {
+			if ref, ok := g.nearbyShed(); ok {
+				g.openRiverShed(ref)
+			}
+		}
+		return
+	}
+	src := g.invSource()
+	switch action {
+	case invDeposit, invWithdraw:
+		v.shedTab = action == invWithdraw
+		v.direction = r.InventoryDeposit
+		if action == invWithdraw {
+			v.direction = r.InventoryWithdraw
+		}
+		v.selected = r.QuickMaterials
+		v.amount = 1
+	case invOne:
+		v.amount = 1
+	case invFive:
+		if src >= 5 {
+			v.amount = 5
+		}
+	case invMax:
+		if src > 0 {
+			v.amount = src
+		}
+	case invMinus:
+		v.amount = max(1, v.amount-1)
+	case invPlus:
+		if v.amount < src {
+			v.amount++
+		}
+	case invConfirm:
+		q, err := g.s.PreviewInventoryTransfer(v.ref, v.direction, v.amount)
+		if err != nil {
+			v.message = "Không thể chuyển. Kiểm tra số lượng."
+			return
+		}
+		v.quote = q
+		v.review = true
+		v.focus = invConfirm
+		v.message = ""
+		return
+	}
+	v.message = ""
+}
+
+func (g *riverGame) quickAssign(slot int, item r.QuickItemID) bool {
+	if g.inv.shedTab || !g.quickLinks().Assign(g.s, slot, item) {
+		return false
+	}
+	g.quickActive = 0
+	g.inv.message = fmt.Sprintf("Đã gắn %s vào ô %d.", riverInvName(item), slot+6)
+	return true
+}
+
+func (g *riverGame) inventoryUnbind() {
+	v := &g.inv
+	q := g.quickLinks()
+	if v.focus >= invQuick && v.focus < invQuick+len(*q) {
+		if q.Remove(v.focus - invQuick) {
+			v.message = fmt.Sprintf("Đã gỡ ô %d. Vật vẫn ở trong túi.", v.focus-invQuick+6)
+			g.quickActive = 0
+		}
+		return
+	}
+	for i, id := range q {
+		if id != r.QuickEmpty && id == v.selected {
+			q.Remove(i)
+			v.message = fmt.Sprintf("Đã gỡ ô %d. Vật vẫn ở trong túi.", i+6)
+			g.quickActive = 0
+			return
+		}
+	}
+	v.message = "Chọn vật đã gắn hoặc chọn một ô nhanh."
+}
+
+func (g *riverGame) invActions() []int {
+	v := &g.inv
+	if v.review {
+		return []int{invConfirm, invClose}
+	}
+	ids := []int{invBagTab, invShedTab}
+	for i, id := range g.invItems() {
+		if i == 0 || id != r.QuickEmpty {
+			ids = append(ids, invGrid+i)
+		}
+	}
+	if v.selected == r.QuickMaterials && v.warehouse {
+		ids = append(ids, invDeposit, invWithdraw, invOne, invFive, invMax, invMinus, invPlus, invConfirm)
+	} else if !v.shedTab && v.selected != r.QuickEmpty {
+		for _, id := range g.quickLinks() {
+			if id == v.selected {
+				ids = append(ids, invUnbind)
+				break
+			}
+		}
+	}
+	for i := 0; i < len(g.quick); i++ {
+		ids = append(ids, invQuick+i)
+	}
+	return append(ids, invClose)
+}
+func invBox(id int) box {
+	switch {
+	case id >= invGrid && id < invGrid+invGridN:
+		return invGridBox(id - invGrid)
+	case id >= invQuick && id < invQuick+3:
+		return invQuickBox(id - invQuick)
+	default:
+		return invBoxes[id]
+	}
+}
+func (g *riverGame) invHit(x, y int) int {
+	for _, id := range g.invActions() {
+		if invBox(id).contains(x, y) {
+			return id
+		}
+	}
+	if !g.inv.review {
+		// Every visible grid cell is a valid return surface, occupied or vacant.
+		for i := 0; i < invGridN; i++ {
+			if invGridBox(i).contains(x, y) {
+				return invGrid + i
+			}
+		}
+	}
+	return 0
+}
+
+func (g *riverGame) invNavigate(dx, dy int) {
+	v := &g.inv
+	here := invBox(v.focus)
+	x, y := here.x+here.w/2, here.y+here.h/2
+	best, score := 0, 1<<30
+	for _, id := range g.invActions() {
+		b := invBox(id)
+		ax, ay := b.x+b.w/2-x, b.y+b.h/2-y
+		primary, cross := ax*dx+ay*dy, ax*dy-ay*dx
+		if primary <= 0 {
+			continue
+		}
+		if cross < 0 {
+			cross = -cross
+		}
+		if cost := 32*primary + 70*cross; cost < score {
+			best, score = id, cost
+		}
+	}
+	if best == 0 {
+		return
+	}
+	v.focus = best
+	if best >= invGrid && best < invGrid+invGridN {
+		g.invAction(best)
+	}
+}
+
+func (g *riverGame) invPointer(x, y int, press, down, release bool) {
+	v := &g.inv
+	v.mouseX, v.mouseY = x, y
+	hit := g.invHit(x, y)
+	if press {
+		v.pressed, v.pressX, v.pressY = hit, x, y
+		v.dragged = r.QuickEmpty
+		if !v.review && !v.shedTab {
+			switch {
+			case hit >= invGrid && hit < invGrid+invGridN:
+				v.dragged = g.invItems()[hit-invGrid]
+				if v.dragged != r.QuickEmpty {
+					v.selected = v.dragged
+					v.focus = hit
+					v.message = ""
+				}
+			case hit >= invQuick && hit < invQuick+len(g.quick):
+				v.dragged = g.quickLinks()[hit-invQuick]
+			}
+		}
+	}
+	if (down || release) && v.dragged != r.QuickEmpty && (absInv(x-v.pressX) >= 5 || absInv(y-v.pressY) >= 5) {
+		v.dragging = true
+	}
+	if !release {
+		return
+	}
+	from, dragging, id := v.pressed, v.dragging, v.dragged
+	v.pressed, v.dragging, v.dragged = 0, false, r.QuickEmpty
+	if dragging {
+		switch {
+		case from >= invGrid && from < invGrid+invGridN && hit >= invQuick && hit < invQuick+len(g.quick):
+			if g.quickAssign(hit-invQuick, id) {
+				v.focus = hit
+			}
+		case from >= invQuick && from < invQuick+len(g.quick) && hit >= invGrid && hit < invGrid+invGridN:
+			v.focus = from
+			g.inventoryUnbind()
+			v.selected = id
+		case from >= invQuick && from < invQuick+len(g.quick) && hit >= invQuick && hit < invQuick+len(g.quick):
+			if g.quickLinks().Move(from-invQuick, hit-invQuick) {
+				v.focus = hit
+				g.quickActive = 0
+				v.message = "Đã đổi vị trí ô nhanh."
+			}
+		}
+		return
+	}
+	if hit == 0 || hit != from {
+		return
+	}
+	v.focus = hit
+	if hit >= invQuick && hit < invQuick+len(g.quick) {
+		if !v.shedTab {
+			if item := g.quickLinks()[hit-invQuick]; item != r.QuickEmpty {
+				v.selected = item
+				v.message = ""
+			}
+		}
+		return // Click inspects, only an explicit drag/key binds.
+	}
+	g.invAction(hit)
+}
+func absInv(x int) int {
+	if x < 0 {
+		return -x
+	}
+	return x
+}
+
+func (g *riverGame) inventoryInput() {
+	if !g.inventoryStillOpen() {
+		return
+	}
+	if !e.IsFocused() {
+		g.inv.review = false
+		g.inv.quote = r.InventoryQuote{}
+		g.inv.pressed, g.inv.dragging, g.inv.dragged = 0, false, r.QuickEmpty
+		g.mouseWorld = false
+		g.pressedHUD, g.armedHUD, g.held = 0, 0, 0
+		return
+	}
+	hit := func(b e.StandardGamepadButton) bool {
+		for _, id := range e.AppendGamepadIDs(nil) {
+			if e.IsStandardGamepadLayoutAvailable(id) && inpututil.IsStandardGamepadButtonJustPressed(id, b) {
+				return true
+			}
+		}
+		return false
+	}
+	tap := inpututil.IsKeyJustPressed
+	if tap(e.KeyEscape) || tap(e.KeyI) || inpututil.IsMouseButtonJustPressed(e.MouseButtonRight) || hit(e.StandardGamepadButtonRightRight) {
+		g.invAction(invClose)
+		return
+	}
+	if !g.inv.review && (tap(e.KeyTab) || hit(e.StandardGamepadButtonRightTop)) {
+		g.invTab(!g.inv.shedTab)
+		return
+	}
+	for _, dir := range []struct {
+		k    e.Key
+		b    e.StandardGamepadButton
+		x, y int
+	}{
+		{e.KeyArrowLeft, e.StandardGamepadButtonLeftLeft, -1, 0}, {e.KeyArrowRight, e.StandardGamepadButtonLeftRight, 1, 0},
+		{e.KeyArrowUp, e.StandardGamepadButtonLeftTop, 0, -1}, {e.KeyArrowDown, e.StandardGamepadButtonLeftBottom, 0, 1},
+	} {
+		if tap(dir.k) || hit(dir.b) {
+			g.invNavigate(dir.x, dir.y)
+			return
+		}
+	}
+	if !g.inv.review && !g.inv.shedTab {
+		for i, k := range []e.Key{e.Key6, e.Key7, e.Key8} {
+			if tap(k) {
+				g.inv.focus = invQuick + i
+				g.invAction(g.inv.focus)
+				return
+			}
+		}
+	}
+	if !g.inv.review && !g.inv.shedTab && (tap(e.KeyDelete) || hit(e.StandardGamepadButtonRightLeft)) {
+		g.inventoryUnbind()
+		return
+	}
+	if tap(e.KeyEnter) || hit(e.StandardGamepadButtonRightBottom) {
+		g.invAction(g.inv.focus)
+		return
+	}
+	x, y := e.CursorPosition()
+	left := e.MouseButtonLeft
+	g.invPointer(x, y, inpututil.IsMouseButtonJustPressed(left), e.IsMouseButtonPressed(left), inpututil.IsMouseButtonJustReleased(left))
+}
+
+func riverInvName(id r.QuickItemID) string {
+	if id == r.QuickMaterials {
+		return "Vật liệu"
+	}
+	if k, ok := id.Construction(); ok {
+		return r.Catalog[k].Name
+	}
+	return "Ô trống"
+}
+func (g *riverGame) riverInvIcon(dst *e.Image, id r.QuickItemID, b box) {
+	var im *e.Image
+	if id == r.QuickMaterials {
+		im = g.art["materials"]
+	} else if k, ok := id.Construction(); ok {
+		im = g.art[riverNames[k]]
+		switch k {
+		case r.Fence:
+			if im != nil {
+				im = cutRiver(im, 16, 0, 16, 16)
+			}
+		case r.Bloom:
+			if im != nil {
+				im = cutRiver(im, 16, 32, 16, 16)
+			}
+		}
+	}
+	if im == nil {
+		return
+	}
+	iw, ih := float64(im.Bounds().Dx()), float64(im.Bounds().Dy())
+	if iw == 0 || ih == 0 {
+		return
+	}
+	sc := min(float64(b.w)/iw, float64(b.h)/ih)
+	if sc > 1 {
+		sc = math.Floor(sc)
+	}
+	op := &e.DrawImageOptions{}
+	op.GeoM.Scale(sc, sc)
+	op.GeoM.Translate(float64(b.x)+(float64(b.w)-iw*sc)/2, float64(b.y)+(float64(b.h)-ih*sc)/2)
+	dst.DrawImage(im, op)
+}
+
+var (
+	invField = rgb{228, 219, 191, 255}
+	invLine  = rgb{184, 173, 138, 255}
+	invInk   = rgb{75, 83, 62, 255}
+	invGreen = rgb{61, 88, 66, 255}
+	invLight = rgb{250, 242, 213, 255}
+)
+
+func (g *riverGame) invSlot(dst *e.Image, b box, id r.QuickItemID, count int, label string, selected, focused, hover bool) {
+	x, y, w, h := float64(b.x), float64(b.y), float64(b.w), float64(b.h)
+	bg := invField
+	if id != r.QuickEmpty {
+		bg = invLight
+	}
+	if selected {
+		bg = honey
+	} else if hover {
+		bg = white
+	}
+	fill(dst, x, y, w, h, bg)
+	border(dst, x, y, w, h, 1, invLine)
+	fill(dst, x+2, y+2, w-4, 1, white)
+	if focused {
+		border(dst, x, y, w, h, 3, invGreen)
+	}
+	if selected {
+		border(dst, x+4, y+4, w-8, h-8, 1, invGreen)
+	}
+	if id == r.QuickEmpty {
+		g.ui.center(dst, x+w/2, y+h/2-10, "·", 16, invLine)
+	} else {
+		g.riverInvIcon(dst, id, box{b.x + 8, b.y + 8, b.w - 16, b.h - 22})
+		amount := fmt.Sprint(count)
+		aw := max(20., g.ui.measure(amount, 13)+8)
+		fill(dst, x+w-aw-3, y+h-21, aw, 18, invGreen)
+		g.ui.center(dst, x+w-aw/2-3, y+h-21, amount, 13, white)
+	}
+	if label != "" {
+		fill(dst, x+3, y+3, 18, 18, deep)
+		g.ui.center(dst, x+12, y+2, label, 13, white)
+	}
+}
+
+func (g *riverGame) drawRiverInventory(dst *e.Image) {
+	if !g.inv.open {
+		return
+	}
+	u, v := g.ui, &g.inv
+	mx, my := v.mouseX, v.mouseY
+	hover := g.invHit(mx, my)
+	fill(dst, 0, 0, 1280, 720, rgb{10, 24, 18, 180})
+	bevel(dst, 218, 77, 844, 590, paper)
+	fill(dst, 230, 89, 820, 54, invGreen)
+	u.label(dst, 246, 98, "Vật phẩm", 28, invLight)
+	u.label(dst, 400, 108, "NÔNG TRẠI BÊN SUỐI", 14, invLight)
+	closeLabel := "Đóng"
+	if v.review {
+		closeLabel = "Hủy"
+	}
+	g.invButton(dst, invClose, closeLabel, true, hover)
+	g.invTabButton(dst, invBagTab, "Túi cá nhân", !v.shedTab, hover)
+	g.invTabButton(dst, invShedTab, "Kho nông trại", v.shedTab, hover)
+	items := g.invItems()
+	selectedDrawn := false
+	for i, id := range items {
+		selected := id != r.QuickEmpty && id == v.selected && !selectedDrawn
+		selectedDrawn = selectedDrawn || selected
+		b := invGridBox(i)
+		g.invSlot(dst, b, id, g.invQuantity(id), "", selected, !v.review && v.focus == invGrid+i, hover == invGrid+i)
+	}
+	fill(dst, 705, 158, 337, 375, invField)
+	border(dst, 705, 158, 337, 375, 1, invLine)
+	u.label(dst, 725, 169, "CHI TIẾT VẬT PHẨM", 13, invInk)
+	if id := v.selected; id != r.QuickEmpty {
+		g.invSlot(dst, box{725, 195, 73, 71}, id, g.invQuantity(id), "", false, false, false)
+		u.fitLabel(dst, 810, 203, 211, riverInvName(id), 23, bark)
+		place := "Trong túi"
+		if v.shedTab {
+			place = "Trong kho"
+		}
+		u.label(dst, 810, 238, fmt.Sprintf("%s: %d", place, g.invQuantity(id)), 16, invInk)
+		line := "Dùng để chế tạo công trình."
+		if _, ok := id.Construction(); ok {
+			line = "Gắn vào ô nhanh để đặt lên bản đồ."
+		}
+		if v.shedTab {
+			line = "Lấy về túi trước khi gắn ô nhanh."
+		}
+		u.fitLabel(dst, 725, 281, 295, line, 16, bark)
+		if v.warehouse && id == r.QuickMaterials {
+			g.drawInvTransfer(dst, hover)
+		} else {
+			quickSlot := 0
+			for i, link := range g.quickLinks() {
+				if link == id {
+					quickSlot = i + 6
+					break
+				}
+			}
+			if quickSlot > 0 {
+				u.label(dst, 725, 332, fmt.Sprintf("Đang gắn ở ô %d", quickSlot), 18, invGreen)
+				if !v.shedTab {
+					g.invButton(dst, invUnbind, "Gỡ khỏi ô nhanh", true, hover)
+				}
+			} else if !v.shedTab {
+				u.label(dst, 725, 332, "Kéo vật này xuống ô 6, 7 hoặc 8.", 15, invInk)
+			}
+		}
+	} else {
+		u.label(dst, 725, 208, "Chưa chọn vật phẩm", 20, bark)
+		u.label(dst, 725, 243, "Chọn một ô có vật phẩm để xem.", 15, invInk)
+	}
+	count := 0
+	for _, id := range items {
+		if id != r.QuickEmpty {
+			count++
+		}
+	}
+	hint := fmt.Sprintf("%d loại vật phẩm", count)
+	if hover >= invGrid && hover < invGrid+invGridN {
+		if id := items[hover-invGrid]; id != r.QuickEmpty {
+			hint = fmt.Sprintf("%s  •  %d", riverInvName(id), g.invQuantity(id))
+		}
+	}
+	u.fitLabel(dst, 246, 523, 434, hint, 16, invInk)
+	fill(dst, 230, 554, 820, 101, invGreen)
+	u.label(dst, 246, 563, "Ô nhanh", 21, invLight)
+	if v.shedTab {
+		u.label(dst, 246, 592, "Lấy đồ về túi trước khi gắn ô nhanh.", 15, invLight)
+	} else {
+		u.label(dst, 246, 591, "Kéo để gắn hoặc kéo ngược về lưới để gỡ.", 15, invLight)
+	}
+	u.label(dst, 246, 616, "Phím 6–8 / Tay cầm: chọn ô + A • Delete / X: gỡ", 13, invLight)
+	for i, id := range g.quickLinks() {
+		b := invQuickBox(i)
+		g.invSlot(dst, b, id, id.Quantity(g.s), fmt.Sprint(i+6), false, v.focus == invQuick+i, hover == invQuick+i)
+		if v.dragging && !v.shedTab && hover == invQuick+i {
+			border(dst, float64(b.x), float64(b.y), float64(b.w), float64(b.h), 3, maize)
+		}
+	}
+	if v.dragging && hover >= invGrid && hover < invGrid+invGridN && v.pressed >= invQuick {
+		b := invBox(hover)
+		border(dst, float64(b.x), float64(b.y), float64(b.w), float64(b.h), 3, invGreen)
+	}
+	if !v.review && v.message != "" {
+		u.fitLabel(dst, 725, 420, 297, v.message, 16, bark)
+	}
+	if v.dragging {
+		b := box{min(1219, mx+12), min(659, my+12), 56, 56}
+		g.invSlot(dst, b, v.dragged, v.dragged.Quantity(g.s), "", false, true, false)
+	}
+}
+
+func (g *riverGame) drawInvTransfer(dst *e.Image, hover int) {
+	v, u := &g.inv, g.ui
+	if v.review {
+		q := v.quote
+		bag, stored := q.Wood-q.Amount, q.Stored+q.Amount
+		action := "cất"
+		if q.Direction == r.InventoryWithdraw {
+			bag, stored = q.Wood+q.Amount, q.Stored-q.Amount
+			action = "lấy"
+		}
+		u.label(dst, 725, 324, "KIỂM TRA TRƯỚC KHI CHUYỂN", 13, invInk)
+		u.label(dst, 725, 354, fmt.Sprintf("Túi:  %d → %d", q.Wood, bag), 19, bark)
+		u.label(dst, 725, 388, fmt.Sprintf("Kho: %d → %d", q.Stored, stored), 19, bark)
+		g.invButton(dst, invConfirm, fmt.Sprintf("Xác nhận %s %d", action, q.Amount), true, hover)
+		return
+	}
+	src := g.invSource()
+	g.invButton(dst, invDeposit, "Cất vào kho", true, hover)
+	g.invButton(dst, invWithdraw, "Lấy về túi", true, hover)
+	g.invButton(dst, invOne, "1", src > 0, hover)
+	g.invButton(dst, invFive, "5", src >= 5, hover)
+	g.invButton(dst, invMax, "Tối đa", src > 0, hover)
+	g.invButton(dst, invMinus, "−", v.amount > 1, hover)
+	g.invButton(dst, invPlus, "+", v.amount < src, hover)
+	u.center(dst, 966, 377, fmt.Sprint(v.amount), 16, bark)
+	label := "Xem trước"
+	if src == 0 {
+		label = "Không có vật liệu để chuyển"
+	}
+	g.invButton(dst, invConfirm, label, src > 0, hover)
+}
+func (g *riverGame) invTabButton(dst *e.Image, id int, label string, active bool, hover int) {
+	b := invBoxes[id]
+	x, y, w, h := float64(b.x), float64(b.y), float64(b.w), float64(b.h)
+	bg := invField
+	ink := bark
+	if hover == id {
+		bg = white
+	}
+	if active {
+		bg = invGreen
+		ink = invLight
+	}
+	fill(dst, x, y, w, h, bg)
+	border(dst, x, y, w, h, 1, invLine)
+	if active {
+		fill(dst, x+2, y+h-3, w-4, 3, maize)
+	}
+	if g.inv.focus == id {
+		border(dst, x, y, w, h, 3, oak)
+	}
+	g.ui.center(dst, x+w/2, y+7, label, 18, ink)
+}
+func (g *riverGame) invButton(dst *e.Image, id int, label string, enabled bool, hover int) {
+	b := invBoxes[id]
+	x, y, w, h := float64(b.x), float64(b.y), float64(b.w), float64(b.h)
+	bg, ink := invLight, bark
+	if !enabled {
+		bg, ink = invField, invInk
+	}
+	if (id == invDeposit && g.inv.direction == r.InventoryDeposit) || (id == invWithdraw && g.inv.direction == r.InventoryWithdraw) {
+		bg = honey
+	}
+	if id == invConfirm && enabled {
+		bg, ink = invGreen, white
+	}
+	if hover == id && enabled && id != invConfirm {
+		bg = white
+	}
+	fill(dst, x, y, w, h, bg)
+	border(dst, x, y, w, h, 1, invLine)
+	if id == g.inv.focus {
+		border(dst, x, y, w, h, 3, oak)
+	}
+	g.ui.center(dst, x+w/2, y+(h-22)/2, label, 16, ink)
+}
+func (g *riverGame) nearbyShed() (r.InventoryRef, bool) {
+	i := g.s.Nearby(g.aim)
+	if i < 0 || g.s.Objects[i].Kind != r.Shed {
+		return r.InventoryRef{}, false
+	}
+	return g.s.InventoryShedRef(i)
+}

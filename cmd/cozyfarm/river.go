@@ -15,6 +15,8 @@ func runRiver(args []string, out io.Writer) error {
 	f := flag.NewFlagSet("river", flag.ContinueOnError)
 	f.SetOutput(out)
 	assets := f.String("assets", "", "local assets directory")
+	page := f.Int("page", 0, "crop review page (1-based)")
+	capture := f.String("capture", "", "crop review: new PNG in a TEMP subdirectory")
 	if len(args) > 0 {
 		if err := f.Parse(args[1:]); err != nil {
 			return err
@@ -26,6 +28,21 @@ func runRiver(args []string, out io.Writer) error {
 	root, err := artDirectory(*assets, false)
 	if err != nil {
 		return err
+	}
+	if len(args) > 0 && args[0] == "--river-crops" {
+		if *page == 0 {
+			*page = 1
+		}
+		if *capture != "" {
+			*capture, err = captureTarget(*capture)
+			if err != nil {
+				return err
+			}
+		}
+		return desktop.RunRiverCropReview(root, *page, *capture)
+	}
+	if *page != 0 || *capture != "" {
+		return errors.New("--page/--capture require --river-crops")
 	}
 	if len(args) > 0 && args[0] == "--river-preview" {
 		return desktop.RunRiver(root, "", false)

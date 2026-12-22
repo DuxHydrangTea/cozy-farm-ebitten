@@ -16,9 +16,9 @@ import (
 )
 
 func TestNativeTownAndItemArt(t *testing.T) {
-	raw := os.Getenv("COZY_GO_QA_EXE")
+	raw := os.Getenv("COZY_CLASSIC_QA_EXE")
 	if raw == "" || runtime.GOOS != "windows" {
-		t.Skip("set COZY_GO_QA_EXE to the Windows candidate")
+		t.Skip("set COZY_CLASSIC_QA_EXE to the Windows candidate")
 	}
 	exe, err := filepath.Abs(raw)
 	if err != nil {

@@ -52,7 +52,7 @@ func TestUnlockAndReturn(t *testing.T) {
 	s := New()
 	for i := 0; i < 4; i++ {
 		p := At(59, 94+i)
-		s.Fields[p.ID()] = Plot{100, 1, true}
+		s.Fields[p.ID()] = Plot{Moist: 100, Growth: 1, Planted: true}
 		s.Use(Reap, p, At(1, 0), 0)
 	}
 	if s.Stock[Lamp] != 1 {
@@ -99,11 +99,24 @@ func TestReclaimBeyondYard(t *testing.T) {
 	for i := 0; i < 700; i++ {
 		p := At(15+i/70, 10+i%70)
 		s.Use(Clear, p, dir, 0)
-		if s.Use(Hoe, p, dir, 0) != 1 || s.Use(Sow, p, dir, 0) != 1 {
+		if s.Use(Hoe, p, dir, 0) != 1 || s.Use(Hoe, p, dir, 0) != 1 || s.Use(Sow, p, dir, 0) != 1 {
 			t.Fatal(p)
 		}
 	}
 	if len(s.Fields) != 715 {
 		t.Fatal(len(s.Fields))
+	}
+}
+
+func TestTwoHoePasses(t *testing.T) {
+	s := New()
+	p, d := At(59, 94), At(1, 0)
+	s.Use(Clear, p, d, 0)
+	water := s.Can
+	if s.Use(Hoe, p, d, 0) != 1 || !s.Fields[p.ID()].Bare || s.Use(Sow, p, d, 0) != 0 || s.Use(Pour, p, d, 0) != 0 || s.Can != water {
+		t.Fatal("first pass must only uncover soil")
+	}
+	if s.Use(Hoe, p, d, 0) != 1 || s.Fields[p.ID()].Bare || s.Use(Hoe, p, d, 0) != 0 || s.Use(Pour, p, d, 0) != 1 || s.Fields[p.ID()].Moist != 100 || s.Use(Sow, p, d, 0) != 1 {
+		t.Fatal("second pass must enable watering and planting")
 	}
 }

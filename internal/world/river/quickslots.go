@@ -1,0 +1,95 @@
+package river
+
+import "slices"
+
+// QuickItemID identifies an inventory entry independently of its quantity.
+type QuickItemID uint16
+
+const (
+	QuickEmpty QuickItemID = iota
+	QuickMaterials
+	quickConstructionBase
+)
+
+// QuickConstruction returns a shortcut ID only for owned-build-stock kinds.
+func QuickConstruction(kind Kind) QuickItemID {
+	if kind < 0 || kind >= Count || !slices.Contains(Buildable, kind) {
+		return QuickEmpty
+	}
+	return quickConstructionBase + QuickItemID(kind)
+}
+
+func (id QuickItemID) Construction() (Kind, bool) {
+	if id < quickConstructionBase {
+		return 0, false
+	}
+	kind := Kind(id - quickConstructionBase)
+	if QuickConstruction(kind) != id {
+		return 0, false
+	}
+	return kind, true
+}
+
+func (id QuickItemID) valid() bool {
+	if id == QuickMaterials {
+		return true
+	}
+	_, ok := id.Construction()
+	return ok
+}
+
+// Quantity reflects the farm's live stock; a depleted shortcut owns nothing.
+func (id QuickItemID) Quantity(s *State) int {
+	if s == nil {
+		return 0
+	}
+	if id == QuickMaterials {
+		return max(0, s.Wood)
+	}
+	if kind, ok := id.Construction(); ok {
+		return max(0, s.Stock[kind])
+	}
+	return 0
+}
+
+// QuickSlots are session-local references, not extra inventory or save fields.
+// Indexes 0–2 correspond to the three visible hotbar slots 6–8.
+type QuickSlots [3]QuickItemID
+
+func (q *QuickSlots) containsIndex(slot int) bool {
+	return q != nil && slot >= 0 && slot < len(q)
+}
+
+// Assign drops a nonempty inventory item on a slot and replaces its shortcut.
+// If the item was already bound elsewhere, that previous binding is cleared.
+func (q *QuickSlots) Assign(s *State, slot int, id QuickItemID) bool {
+	if !q.containsIndex(slot) || id.Quantity(s) <= 0 || q[slot] == id {
+		return false
+	}
+	for i, bound := range q {
+		if bound == id {
+			q[i] = QuickEmpty
+		}
+	}
+	q[slot] = id
+	return true
+}
+
+// Move drops one shortcut on another slot, swapping their positions if needed.
+func (q *QuickSlots) Move(from, to int) bool {
+	if !q.containsIndex(from) || !q.containsIndex(to) || from == to ||
+		!q[from].valid() || q[from] == q[to] || (q[to] != QuickEmpty && !q[to].valid()) {
+		return false
+	}
+	q[from], q[to] = q[to], q[from]
+	return true
+}
+
+// Remove clears a shortcut; the item remains in its original inventory.
+func (q *QuickSlots) Remove(slot int) bool {
+	if !q.containsIndex(slot) || !q[slot].valid() {
+		return false
+	}
+	q[slot] = QuickEmpty
+	return true
+}

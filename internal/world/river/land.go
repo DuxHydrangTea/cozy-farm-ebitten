@@ -158,6 +158,7 @@ type State struct {
 	Player                                       world.Vec
 	Objects                                      []Object
 	Fields                                       map[int]Plot
+	SelectedCrop                                 Crop `json:"-"`
 	Stock                                        [Count]int
 	Coins, Wood, Harvest, Can, Level, NextAnimal int
 	Minutes, Phase, Remaining                    int
@@ -168,7 +169,6 @@ type State struct {
 func New() *State {
 	s := &State{Version: 1, Player: At(54, 92).Center(), Fields: map[int]Plot{}, Coins: 100, Wood: 12, Can: 20, Minutes: 360, Seed: 123456, Remaining: 300}
 	s.Stock[Fence] = 14
-	s.Stock[Path] = 12
 	s.Stock[Bloom] = 6
 	add := func(k Kind, r, c int) {
 		o := Object{Kind: k, Foot: At(r, c)}
@@ -246,6 +246,23 @@ func (s *State) Index(p Cell) int {
 	}
 	return s.grid[p.ID()] - 1
 }
+// CanCultivate checks terrain and occupancy independently of the plot stage.
+// The spatial index covers every footprint cell, so the eight neighbors include
+// corners of large buildings and follow them when they move.
+func (s *State) CanCultivate(p Cell) bool {
+	if !p.Valid() || Land(p) != Grass || s.Index(p) >= 0 {
+		return false
+	}
+	for dr := -1; dr <= 1; dr++ {
+		for dc := -1; dc <= 1; dc++ {
+			if i := s.Index(p.Add(dr, dc)); i >= 0 && s.Objects[i].Kind.Interactive() {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func (s *State) Walkable(p Cell) bool {
 	if !p.Valid() || Land(p) == Water || Land(p) == Falls {
 		return false
@@ -303,6 +320,10 @@ func (s *State) Routes() string {
 
 // Place temporarily changes only the spatial index and restores it for previews or failures.
 func (s *State) Place(o Object, moving int, commit bool) string {
+	// Existing Path objects still load and render, but cannot be placed or moved.
+	if o.Kind == Path {
+		return "Không thể đặt lối đi"
+	}
 	if o.Kind < 0 || o.Kind >= Count || o.Kind.Natural() || moving < -1 || moving >= len(s.Objects) {
 		return "Không hợp lệ"
 	}
@@ -426,7 +447,7 @@ func (s *State) Validate() error {
 		return bad
 	}
 	for i, f := range s.Fields {
-		if i < 0 || i >= Size || s.grid[i] != 0 || Land(From(i)) >= Water || f.Moist < 0 || f.Moist > 100 || f.Growth < 0 || f.Growth > 1 {
+		if i < 0 || i >= Size || s.grid[i] != 0 || Land(From(i)) >= Water || !f.valid() {
 			return bad
 		}
 	}

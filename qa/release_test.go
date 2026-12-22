@@ -27,9 +27,9 @@ func fileHash(t *testing.T, path string) string {
 }
 
 func TestReleaseBinary(t *testing.T) {
-	raw := os.Getenv("COZY_GO_QA_EXE")
+	raw := os.Getenv("COZY_CLASSIC_QA_EXE")
 	if raw == "" {
-		t.Skip("set COZY_GO_QA_EXE to the built Windows executable")
+		t.Skip("set COZY_CLASSIC_QA_EXE to the built Windows executable")
 	}
 	exe, e := filepath.Abs(raw)
 	if e != nil {

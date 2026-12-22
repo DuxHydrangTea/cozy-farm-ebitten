@@ -25,7 +25,7 @@ try {
     $stage = Join-Path $tmpDir ('stage-' + [guid]::NewGuid().ToString('N') + '.exe')
     go build -p 2 -trimpath -ldflags "-X main.buildRevision=$revision" -o $stage ./cmd/cozyfarm
     if ($LASTEXITCODE) { throw 'Build failed; existing executable unchanged.' }
-    & $stage --self-test
+    & $stage --river-check --assets (Join-Path $root 'assets')
     if ($LASTEXITCODE) { throw 'Staged executable failed; existing executable unchanged.' }
     if ([IO.File]::Exists($out)) {
         $backup = Join-Path $tmpDir ('previous-' + [guid]::NewGuid().ToString('N') + '.exe')

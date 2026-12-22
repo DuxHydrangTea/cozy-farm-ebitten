@@ -3,7 +3,6 @@ package desktop
 import (
 	"image"
 
-	"cozyfarm.local/golang/internal/farm"
 	"cozyfarm.local/golang/internal/landground"
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
@@ -71,12 +70,7 @@ func (g *riverGame) ground(p r.Cell, x, y int) {
 			draw(cutRiver(a["paving"], p.Col%2*16, p.Row%2*16, 16, 16))
 		}
 	}
-	if f, ok := g.s.Fields[p.ID()]; ok {
-		draw(a["dry"])
-		blitRiver(g.view, a["wet"], x, y, float32(f.Moist/100))
-		if f.Planted {
-			g.crop.Draw(g.view, farm.CropWheat, f.Growth, f.Growth >= 1, float64(x+8), float64(y+8), 1)
-		}
+	if _, ok := g.s.Fields[p.ID()]; ok {
 		return
 	}
 	if t == r.Water {
@@ -159,5 +153,56 @@ func (g *riverGame) meadowDetail(p r.Cell, x, y, n int) {
 		g.wave("blades", x+offset, y, n)
 	case n%83 == 0:
 		blitRiver(g.view, cutRiver(g.art["details"], n/83%3*16, 16, 16, 16), x, y, 1)
+	}
+}
+
+func (g *riverGame) plotLayer(p r.Cell, x, y int, key string) {
+	joined := func(dc, dr int) bool {
+		q := p.Add(dr, dc)
+		if !q.Valid() {
+			return false
+		}
+		f, ok := g.s.Fields[q.ID()]
+		return ok && !f.Bare && (key == "dry" || f.Moist > 0)
+	}
+	for i, pt := range landground.Farmland(joined) {
+		blitRiver(g.view, cutRiver(g.art[key], pt.X, pt.Y, 8, 8), x+i%2*8, y+i/2*8, 1)
+	}
+}
+
+func (g *riverGame) fields(ox, oy int) {
+	for row := oy / 16; row <= (oy+359+8)/16; row++ {
+		for col := ox / 16; col <= (ox+639+8)/16; col++ {
+			mask := 0
+			for i := 0; i < 4; i++ {
+				p := r.At(row-1+i/2, col-1+i%2)
+				if p.Valid() {
+					if _, ok := g.s.Fields[p.ID()]; ok {
+						mask |= 1 << i
+					}
+				}
+			}
+			if mask == 0 {
+				continue
+			}
+			for i, pt := range landground.SoilVertex(mask) {
+				blitRiver(g.view, cutRiver(g.art["dirt"], pt.X, pt.Y, 8, 8), col*16-ox-8+i%2*8, row*16-oy-8+i/2*8, 1)
+			}
+		}
+	}
+	for row := oy / 16; row <= min(r.Rows-1, (oy+359)/16); row++ {
+		for col := ox / 16; col <= min(r.Cols-1, (ox+639)/16); col++ {
+			p := r.At(row, col)
+			f, ok := g.s.Fields[p.ID()]
+			if !ok || f.Bare {
+				continue
+			}
+			x, y := col*16-ox, row*16-oy
+			g.plotLayer(p, x, y, "dry")
+			if f.Moist > 0 {
+				g.plotLayer(p, x, y, "wet")
+			}
+
+		}
 	}
 }

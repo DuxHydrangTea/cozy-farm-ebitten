@@ -20,9 +20,26 @@ import (
 	"golang.org/x/image/font/gofont/goregular"
 )
 
+const poseTicks = 4
+const seedLanding = 4 * poseTicks
+
+type toolSwing struct {
+	action      actors.Action
+	tick, level int
+	crop        r.Crop
+}
+
 type riverGame struct {
+	inv                                         riverInventory
+	cropPicker                                  bool
+	cropFocus                                   int
+	quick                                       r.QuickSlots
+	quickOwner                                  *r.State
+	quickActive                                 int
 	hoveredHUD, pressedHUD, armedHUD            int
 	mouseWorld                                  bool
+	effects                                     []fieldEffect
+	swing                                       *toolSwing
 	stride, idle                                float64
 	route                                       []r.Cell
 	ui                                          *Game
@@ -32,7 +49,8 @@ type riverGame struct {
 	art                                         map[string]*e.Image
 	actors                                      *actors.Sprites
 	animals                                     *animalart.Art
-	crop                                        *cropart.Art
+	crop                                        *cropart.RiverArt
+	cropReview                                  *riverCropReview
 	view, ghost                                 *e.Image
 	frame, held, moving, mouseX, mouseY, notice int
 	msg                                         string
@@ -44,6 +62,10 @@ type riverGame struct {
 }
 
 func RunRiver(root, path string, check bool) error {
+	return runRiverGame(root, path, check, nil)
+}
+
+func runRiverGame(root, path string, check bool, review *riverCropReview) error {
 	var s *r.State
 	if path == "" {
 		s = r.New()
@@ -51,6 +73,11 @@ func RunRiver(root, path string, check bool) error {
 		var err error
 		s, err = save.OpenRiver(path)
 		if err != nil {
+			return err
+		}
+	}
+	if review != nil {
+		if err := review.plant(s); err != nil {
 			return err
 		}
 	}
@@ -62,12 +89,23 @@ func RunRiver(root, path string, check bool) error {
 	if err != nil {
 		return err
 	}
-	g := &riverGame{s: s, ui: &Game{font: face}, path: path, check: check, dir: r.At(1, 0), moving: -1, kind: r.Fence, tool: r.Sow, view: e.NewImage(640, 360)}
+	g := &riverGame{cropReview: review, s: s, ui: &Game{font: face}, path: path, check: check, dir: r.At(1, 0), moving: -1, kind: r.Fence, tool: r.Sow, view: e.NewImage(640, 360)}
 	g.route = s.VisitorRoute()
 	if err = g.loadRiver(root); err != nil {
 		return err
 	}
+	if review != nil {
+		for _, k := range r.Crops() {
+			if !g.crop.Available(k) {
+				return fmt.Errorf("missing local crop art: %s", k.Name())
+			}
+		}
+	}
+
 	title := "Cozy Farm   •   Nông trại bên suối"
+	if review != nil {
+		e.SetRunnableOnUnfocused(true)
+	}
 	if path == "" {
 		title += "   •   Xem thử, không lưu"
 	}
@@ -75,8 +113,13 @@ func RunRiver(root, path string, check bool) error {
 	e.SetWindowSize(1280, 720)
 	e.SetWindowResizingMode(e.WindowResizingModeEnabled)
 	e.SetWindowClosingHandled(true)
+
 	g.say("Chọn công cụ rồi nhấp vào ô đất gần bạn để làm vườn")
-	return e.RunGame(g)
+	err = e.RunGame(g)
+	if err == nil && review != nil {
+		return review.err
+	}
+	return err
 }
 func (g *riverGame) Layout(int, int) (int, int) { return 1280, 720 }
 func (g *riverGame) say(msg string)             { g.msg = msg; g.notice = 195 }
@@ -87,6 +130,9 @@ func (g *riverGame) playerPixel() (int, int) {
 	return int(math.Round(g.s.Player.X)), int(math.Round(g.s.Player.Y))
 }
 func (g *riverGame) origin() (int, int) {
+	if g.cropReview != nil {
+		return g.cropReview.origin()
+	}
 	x, y := g.playerPixel()
 	return max(0, min(r.Cols*16-640, x-320)), max(0, min(r.Rows*16-360, y-180))
 }
@@ -131,7 +177,7 @@ func riverControls() riverInput {
 	x := riverInput{dx: axis(key(e.KeyD) || key(e.KeyArrowRight), key(e.KeyA) || key(e.KeyArrowLeft)), dy: axis(key(e.KeyS) || key(e.KeyArrowDown), key(e.KeyW) || key(e.KeyArrowUp)),
 		use: tap(e.KeySpace), down: key(e.KeySpace),
 		cancel: tap(e.KeyEscape) || inpututil.IsMouseButtonJustPressed(e.MouseButtonRight), act: tap(e.KeyE), build: tap(e.KeyB), buy: tap(e.KeyP), craft: tap(e.KeyC), move: tap(e.KeyM), remove: tap(e.KeyR), upgrade: tap(e.KeyU)}
-	for i, k := range []e.Key{e.Key1, e.Key2, e.Key3, e.Key4, e.Key5} {
+	for i, k := range []e.Key{e.Key1, e.Key2, e.Key3, e.Key4, e.Key5, e.Key6, e.Key7, e.Key8} {
 		if tap(k) {
 			x.number = i + 1
 		}
@@ -167,6 +213,40 @@ func riverControls() riverInput {
 }
 func (g *riverGame) charge() int { return min(g.s.Level, g.held/24) }
 func (g *riverGame) Update() error {
+	if p := g.cropReview; p != nil {
+		return g.updateCropReview()
+	}
+	if g.inv.open {
+		if e.IsWindowBeingClosed() {
+			g.closeRiverInventory("")
+		} else {
+			g.inventoryInput()
+			return nil
+		}
+	}
+	if g.cropPicker {
+		if e.IsWindowBeingClosed() {
+			g.cropPicker = false
+		} else {
+			g.cropPickerInput()
+			return nil
+		}
+	}
+	if !g.help && !g.build && g.tool == r.Sow && g.held == 0 && g.swing == nil && riverCropPickerTap() {
+		g.openCropPicker()
+		return nil
+	}
+	openBag := inpututil.IsKeyJustPressed(e.KeyI)
+	for _, id := range e.AppendGamepadIDs(nil) {
+		if e.IsStandardGamepadLayoutAvailable(id) && inpututil.IsStandardGamepadButtonJustPressed(id, e.StandardGamepadButtonCenterRight) {
+			openBag = true
+			break
+		}
+	}
+	if openBag && !g.help && g.moving < 0 && g.swing == nil {
+		g.openRiverBag()
+		return nil
+	}
 	g.frame++
 	g.notice--
 	if g.frame%120 == 0 {
@@ -180,6 +260,14 @@ func (g *riverGame) Update() error {
 	mx, my := e.CursorPosition()
 	left := e.MouseButtonLeft
 	over, cmd := g.routeMouse(&in, mx, my, inpututil.IsMouseButtonJustPressed(left), e.IsMouseButtonPressed(left), inpututil.IsMouseButtonJustReleased(left))
+	if cmd == rhInventory && !g.help && g.moving < 0 && g.swing == nil {
+		g.openRiverBag()
+		return nil
+	}
+	if cmd == rhCrop && !g.help && !g.build && g.tool == r.Sow && g.held == 0 && g.swing == nil {
+		g.openCropPicker()
+		return nil
+	}
 	saveNow := tap(e.KeyF5) || cmd == rhSave
 	if g.path == "" {
 		if e.IsWindowBeingClosed() {
@@ -224,8 +312,30 @@ func (g *riverGame) Update() error {
 	return g.stepRiver(in, mx, my, e.IsKeyPressed(e.KeyShift))
 }
 func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
-	if in.cancel || in.build || in.cycle != 0 {
+	if in.cancel || in.build || in.cycle != 0 || in.number > 0 {
 		g.armedHUD = 0
+	}
+	g.advanceEffects()
+	if a := g.swing; a != nil {
+		a.tick++
+		impact := poseTicks
+		switch a.action {
+		case actors.Water, actors.Harvest:
+			impact = 2 * poseTicks
+		case actors.Sow:
+			impact = seedLanding
+		}
+		if in.cancel && a.tick <= impact {
+			g.swing = nil
+			return nil
+		}
+		if a.tick == impact {
+			g.applyTool(a.level)
+		}
+		if a.tick < 6*poseTicks {
+			return nil
+		}
+		g.swing = nil
 	}
 	if in.cancel {
 		g.animateStep(g.s.Player)
@@ -240,6 +350,16 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 		g.say("Đã hủy")
 		return nil
 	}
+	if g.held == 0 && g.moving < 0 && in.number >= 6 && in.number <= 8 {
+		g.selectRiverQuick(in.number - 6)
+		return nil
+	}
+	if in.cancel || in.build || in.cycle != 0 || (in.number > 0 && in.number <= 5) {
+		g.quickActive = 0
+	}
+	if in.number > 0 && in.number <= 5 && g.held == 0 && g.moving < 0 {
+		g.build = false
+	}
 	if in.build && g.held == 0 && g.moving < 0 {
 		g.build = !g.build
 		g.notice = 0
@@ -251,7 +371,7 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 			g.kind = r.Buildable[(idx+in.cycle+n)%n]
 		} else {
 			g.tool = (g.tool + r.Tool(in.cycle) + 5) % 5
-			if in.number > 0 {
+			if in.number > 0 && in.number <= 5 {
 				g.tool = r.Tool(in.number - 1)
 			}
 		}
@@ -292,6 +412,14 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 		return nil
 	}
 	if in.act && g.held == 0 {
+		if i := g.s.Nearby(g.aim); i >= 0 && g.s.Objects[i].Kind == r.Shed {
+			if ref, ok := g.s.InventoryShedRef(i); ok {
+				g.openRiverShed(ref)
+			} else {
+				g.say("Không thể mở kho • Không xác định được kho này")
+			}
+			return nil
+		}
 		g.say(g.s.Interact(g.aim))
 		return nil
 	}
@@ -302,15 +430,59 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 		if in.down {
 			g.held++
 		} else {
-			if g.s.Use(g.tool, g.aim, g.dir, g.charge()) == 0 {
-				g.say("Kiểm tra mục tiêu hoặc lượng nước")
-			} else {
-				g.notice = 0
-			}
+			level := g.charge()
 			g.held = 0
+			if a, ok := g.toolAction(); ok {
+				for _, target := range g.s.Targets(g.tool, g.aim, g.dir, level) {
+					if target.Status == r.Ready {
+						g.swing = &toolSwing{action: a, level: level, crop: g.s.Fields[target.ID()].Crop}
+						g.animateStep(g.s.Player)
+						g.notice = 0
+						return nil
+					}
+				}
+			}
+			g.applyTool(level)
 		}
 	}
 	return nil
+}
+func (g *riverGame) applyTool(level int) {
+	start := len(g.effects)
+	g.captureEffects(level)
+	if g.s.Use(g.tool, g.aim, g.dir, level) == 0 {
+		g.effects = g.effects[:start]
+		if (g.tool == r.Hoe || g.tool == r.Sow) && g.aim.Valid() && !g.s.CanCultivate(g.aim) {
+			g.say("Chọn đất cỏ trống, chừa 1 ô quanh công trình")
+		} else {
+			g.say("Kiểm tra mục tiêu hoặc lượng nước")
+		}
+	} else {
+		g.notice = 0
+	}
+}
+func (g *riverGame) toolAction() (actors.Action, bool) {
+	switch g.tool {
+	case r.Sow:
+		return actors.Sow, true
+	case r.Reap:
+		return actors.Harvest, true
+	case r.Hoe:
+		return actors.Till, true
+	case r.Pour:
+		return actors.Water, true
+	case r.Clear:
+		if i := g.s.Index(g.aim); i >= 0 {
+			switch g.s.Objects[i].Kind {
+			case r.Rock:
+				return actors.Mine, true
+			case r.Oak, r.Birch, r.Spruce:
+				return actors.Chop, true
+			}
+		}
+		return actors.Till, true
+	}
+	return 0, false
 }
 func riverDirection(x, y float64) r.Cell {
 	if math.Abs(x) > math.Abs(y) {
@@ -331,7 +503,7 @@ func (g *riverGame) construction(in riverInput, sr, sc int) {
 		if in.buy || in.craft {
 			g.say(s.Acquire(g.kind, in.craft))
 		}
-		if in.move && i >= 0 && !s.Objects[i].Kind.Natural() {
+		if in.move && i >= 0 && s.Objects[i].Kind != r.Path && !s.Objects[i].Kind.Natural() {
 			g.moving = i
 			g.say("Đến vị trí mới • Space đặt • Esc hủy")
 		}

@@ -27,3 +27,19 @@ func TestNeighborhoodAtlas(t *testing.T) {
 		}
 	}
 }
+
+func TestSoilVertex(t *testing.T) {
+	for mask := 1; mask < 16; mask++ {
+		for i, p := range SoilVertex(mask) {
+			if !image.Rect(0, 0, Half, Half).Add(p).In(image.Rect(0, 0, 3*Tile, 5*Tile)) {
+				t.Fatal(mask, i, p)
+			}
+			if mask == 6 || mask == 9 {
+				occupied := mask&(1<<i) != 0
+				if occupied && p != image.Pt(Tile+i%2*Half, Tile+i/2*Half) || !occupied && p.Y < 3*Tile {
+					t.Fatal("diagonal seam", mask, i, p)
+				}
+			}
+		}
+	}
+}

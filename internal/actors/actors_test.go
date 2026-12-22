@@ -49,7 +49,7 @@ func TestLayersAndDimensions(t *testing.T) {
 	picture(t, root, spec{clothes[2], pw, ph}, map[image.Point]uint8{p: 3})
 	picture(t, root, spec{clothes[4], pw, ph}, map[image.Point]uint8{p: 4})
 	s, r = loadCPU(root)
-	if r != (Report{PlayerLayers: 4, NPCs: 1}) || s.player.Bounds() != used || s.npc[0].Bounds() != used {
+	if r != (Report{PlayerLayers: 4, NPCs: 1}) || s.player.Bounds() != playerClip || s.npc[0].Bounds() != used {
 		t.Fatalf("clips/counts: %+v", r)
 	}
 	if s.player.At(p.X, p.Y) != (color.RGBA{R: 255, B: 255, A: 255}) || s.player.At(30, 40) != (color.RGBA{R: 255, A: 255}) {

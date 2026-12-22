@@ -24,3 +24,25 @@
 6. Đã chụp ảnh trong game gồm vùng thử 10×10 ô và các cảnh trước, sau bằng hồ sơ tạm. Ảnh lưu ngoài Git. Chưa thử bằng tay cầm vật lý.
 
 Toàn bộ 38 gói qua go test. go vet trên các gói đã sửa không báo lỗi.
+
+## Cuốc hai lần
+
+Ô 16 px, không lề hoặc khoảng cách. Grass_Tiles_1 lấy cột 0–2 hàng 5–7 và cột 0–1 hàng 8–9. FarmLand_Tile và FarmLand_Wet_Tile lấy cột 1–3 hàng 0–2, góc lõm ở cột 4–5 hàng 3–4. Tọa độ tính từ 0. Nền đất nối mọi ô ruộng, luống nối các ô đã cuốc, lớp ướt nối các ô còn nước.
+
+Đã đối chiếu lại ebitengine-game, level-design và game-visuals tại bản ghim trên sau khi sửa. Kiểm tra lần lượt atlas, hàng đợi Y chung, điểm neo chân, va chạm, nearest và ảnh thử Windows 10×10 ô. Không thay đổi đối tượng hoặc va chạm. Ảnh thử dùng trạng thái dựng tạm, có ô đơn, vòng đất, góc lõm và luống tưới một phần. Bản thử thu nhỏ viền làm co ô đơn và thắt luống. Đã bỏ cách thu nhỏ, dùng SoilVertex lấy vùng 16×16 px ở mỗi giao điểm của bốn ô, vẽ nền liền trước lớp đất cuốc và nước. TestSoilVertex kiểm tra vùng atlas các tổ hợp có đất và hai hướng nối chéo. Đã đọc lại ba tham chiếu trên về tỷ lệ pixel, góc nhìn và kiểm tra trực quan, rồi so sánh cùng cảnh 10×10 trước và sau. Loại màu nền phẳng của atlas cỏ và đất khô khi nạp để tránh khung vuông. TestTwoHoePasses kiểm tra hai lần cuốc, chặn gieo và tưới sớm, và không trừ nước khi thao tác sai. Ruộng cũ được coi là đã cuốc. Đất đã cuốc có độ ẩm lớn hơn 0 dùng lớp ướt.
+
+## Hoạt ảnh công cụ và góc chéo
+
+Đã đọc lại ebitengine-game, game-feel và game-visuals tại bản ghim trên. Đối chiếu khung 64 px, sáu cột, hàng 32–43 của nhân vật và 0–11 của Iron_Tools. Kiểm tra các tư thế theo hướng, neo chân (32,41), nearest và hàng đợi chung theo chân Y. Không thay đổi va chạm. TestRiverSwing kiểm tra hủy, thời điểm chạm và chọn công cụ. TestRiverActions kiểm tra lượng nước. Ảnh thử 10×10 dùng đầu vào mô phỏng trong bản Windows tách biệt. Đã thử hai hướng chéo bằng thao tác cuốc. SoilVertex ghép bốn phần tư, giữ góc lõm ở ô chưa cuốc, tránh chồng hai viền lên nhau.
+
+## Gieo hạt và thu hoạch
+
+Không tìm thấy chuỗi được ghi nhãn riêng. Dùng tay trần hàng 32–34 và 26–28, mỗi hướng sáu khung, không ghép Iron_Tools. Crops/Crops.png dùng vùng hạt (84,16,3,3) và bó lúa (96,16,16,16). Đã đọc lại ebitengine-game, game-feel và game-visuals theo bản ghim, đối chiếu nhịp thao tác và độ rõ khi nhìn từ bốn hướng. Kiểm tra atlas, hàng đợi Y chung, neo chân, va chạm không đổi, nearest và ảnh thử Windows 10×10. TestRiverCropGestures kiểm tra thời điểm gieo và gặt, hủy trước khi tác động, không lặp thưởng và không phát động tác trên ô không hợp lệ.
+
+## VFX tại điểm chạm
+
+Đối chiếu atlas cục bộ trước khi ghép hiệu ứng. Rain_Drop_Impact 112×16 có vòng nước ở cột 3–6. Oak_Leaf_Particle, Birch_Leaf_Particle và Spruce_Needle_Particle dùng khung 16×16. Mảnh gỗ lấy từ Crate_Anim (154,18,6,7), đá từ Outdoor_Decor (19,85,11,8), điểm sáng từ Iron_Tools (90,16,1,1). Đất dùng ô đầu 16×16 của hai atlas ruộng, giọt dùng Rain_Drop. Mầm lúa ở Crops (32,16,16,16), phần có màu nằm tại hàng 5–11 của khung.
+
+Sau triển khai đã đọc lại ebitengine-game, game-feel và game-visuals ở bản ghim trên. Đối chiếu việc tách Update và Draw, độ rõ của phản hồi tại điểm chạm, số hạt và tỷ lệ pixel. Đã kiểm tra theo thứ tự atlas, hàng đợi Y chung trong riverGame.Draw, điểm neo gốc, va chạm giữ nguyên, nearest và ảnh Windows 10×10. Dùng đầu vào mô phỏng trên trạng thái mới. GIF từ khung hình game phát ở nửa tốc độ. Hình kiểm tra lưu ngoài Git.
+
+TestFieldEffects kiểm tra tưới thiếu nước, bỏ qua ô đầy, hiệu ứng hết hạn, độ cao mầm và tọa độ khi đổi ô ngắm. TestClearEffectSnapshot kiểm tra đúng loại cây và đá sau khi vật thể được dọn. Hiệu ứng chỉ nằm trong riverGame, đếm theo bước chơi và không ghi vào dữ liệu lưu.

@@ -2,13 +2,11 @@
 package desktop
 
 import (
-	"bytes"
 	"fmt"
 	"image"
 	"image/png"
 	"math"
 	"os"
-	"path/filepath"
 
 	"cozyfarm.local/golang/internal/actors"
 	"cozyfarm.local/golang/internal/animalart"
@@ -28,7 +26,6 @@ import (
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
-	"golang.org/x/image/font/gofont/goregular"
 )
 
 type Options struct {
@@ -160,129 +157,6 @@ type Game struct {
 	err                                               error
 }
 
-func Run(o Options) error {
-	s := farm.New()
-	if !o.Demo && !o.Smoke && o.Initial != nil {
-		s = *o.Initial
-	}
-	if o.Smoke {
-		o.Demo = true
-	}
-	if o.StartHealth || o.Demo {
-		o.ListFarms = nil
-		o.SelectFarm = nil
-		o.SavePhoto = nil
-	}
-	if o.StartHealth {
-		o.Save = nil
-		o.Load = nil
-	}
-	if o.Demo {
-		o.ProfileID = ""
-		o.InitialPrefs = nil
-		o.SavePrefs = nil
-		o.InspectHealth = nil
-		o.RestoreBackup = nil
-		o.Save = nil
-		o.Load = nil
-	}
-	fbytes := goregular.TTF
-	// Prefer the system UI font when available for complete Vietnamese coverage.
-	if dir := os.Getenv("WINDIR"); dir != "" {
-		if data, e := os.ReadFile(filepath.Join(dir, "Fonts", "segoeui.ttf")); e == nil {
-			fbytes = data
-		}
-	}
-	face, e := text.NewGoTextFaceSource(bytes.NewReader(fbytes))
-	if e != nil {
-		return e
-	}
-	g := &Game{opt: o, state: s, w: 960, h: 600, vi: o.Vietnamese, font: face, bgArea: -1, requireNeutral: true}
-	g.initializePrefs()
-	if o.StartPractice && o.Demo && !o.StartHealth && !o.Smoke {
-		_, _ = g.practicePreStep(input{slot: -1, openPractice: true})
-	}
-	if o.StartHealth {
-		g.healthOpen()
-	}
-	if o.RequireLocalWorld && (!o.Smoke || o.Assets == "" || o.CapturePath != "" || (o.SmokeScene != "town-art" && o.SmokeScene != "pens")) {
-		return fmt.Errorf("local world check requires no-capture Town or Farm smoke")
-	}
-	if o.RequireLocalTerrain {
-		if !o.Smoke || o.CapturePath != "" || o.Assets == "" || o.SmokeScene != "terrain" {
-			return fmt.Errorf("local terrain check requires the no-capture terrain smoke scene")
-		}
-		r := terrainart.Inspect(o.Assets)
-		if r.Grass != 4 || r.Paths != 1 || r.Soils != 2 || r.Fences != 1 {
-			return fmt.Errorf("expected terrain collections 4/1/2/1, got %d/%d/%d/%d", r.Grass, r.Paths, r.Soils, r.Fences)
-		}
-	}
-	if o.RequireLocalArt && (!o.Smoke || o.CapturePath != "" || o.Assets == "") {
-		return fmt.Errorf("local art check needs private art, smoke and no capture")
-	}
-	var report actors.Report
-	g.sprites, report = actors.Load(o.Assets)
-	if o.RequireLocalArt && (report.PlayerLayers != 6 || report.NPCs != 7) {
-		g.sprites.Close()
-		return fmt.Errorf("expected six player layers and seven NPCs; loaded %d and %d", report.PlayerLayers, report.NPCs)
-	}
-	defer g.sprites.Close()
-	g.plants, _ = cropart.Load(o.Assets)
-	defer g.plants.Close()
-	g.livestock, _ = animalart.Load(o.Assets)
-	defer g.livestock.Close()
-	g.buildings, _ = structureart.Load(o.Assets)
-	defer g.buildings.Close()
-	g.townObjects, _ = townart.Load(o.Assets)
-	defer g.townObjects.Close()
-	g.pens, _ = penart.Load(o.Assets)
-	defer g.pens.Close()
-	g.treeImages, _ = treeart.Load(o.Assets)
-	defer g.treeImages.Close()
-	g.itemImages, _ = itemart.Load(o.Assets)
-	defer g.itemImages.Close()
-	g.roadArt = loadGroundM11(o.Assets)
-	defer g.roadArt.close()
-	g.meadow = meadow.Load(o.Assets)
-	defer g.meadow.Close()
-	g.fieldArt = fieldart.Load(o.Assets)
-	defer g.fieldArt.Close()
-	g.terrain = terrainart.Load(o.Assets)
-	defer g.terrain.Close()
-	g.air = loadAmbient(o.Assets)
-	defer g.air.close()
-	defer func() {
-		if g.ground != nil {
-			g.ground.Deallocate()
-		}
-		if g.bg != nil {
-			g.bg.Deallocate()
-		}
-		if g.photo.frame != nil {
-			g.photo.frame.Deallocate()
-		}
-		if g.fieldEmpty != nil {
-			g.fieldEmpty.Deallocate()
-		}
-		if g.plantTile != nil {
-			g.plantTile.Deallocate()
-		}
-	}()
-	g.camera = g.fit(true, g.state.Player.X, g.state.Player.Y)
-	ebiten.SetWindowTitle("Cozy Farm Golang")
-	ww, wh := 960, 600
-	if o.Smoke && o.Width >= 840 && o.Width <= 1920 && o.Height >= 480 && o.Height <= 1080 {
-		ww, wh = o.Width, o.Height
-	}
-	ebiten.SetWindowSize(ww, wh)
-	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
-	ebiten.SetTPS(60)
-	ebiten.SetRunnableOnUnfocused(true)
-	if o.Smoke {
-		ebiten.SetWindowPosition(-18000, -18000)
-	}
-	return ebiten.RunGameWithOptions(g, &ebiten.RunGameOptions{InitUnfocused: o.Smoke, SkipTaskbar: o.Smoke})
-}
 func (g *Game) Layout(w, h int) (int, int) {
 	lw := 960
 	if w > 0 && h > 0 {

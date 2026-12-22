@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"cozyfarm.local/golang/internal/actors"
 	r "cozyfarm.local/golang/internal/world/river"
 	"testing"
 )
@@ -30,6 +31,12 @@ func TestRiverActions(t *testing.T) {
 	}
 	step(riverInput{use: true, down: true})
 	step(riverInput{})
+	if g.swing == nil || s.Can != 20 {
+		t.Fatal("watering must wait for contact")
+	}
+	for range 6 * poseTicks {
+		step(riverInput{})
+	}
 	if s.Can != 19 {
 		t.Fatal("tap")
 	}
@@ -90,5 +97,177 @@ func TestRiverPlayerPixelAndGait(t *testing.T) {
 	g.stepRiver(riverInput{dy: 1}, 0, 0, false)
 	if !g.walk || int(g.playerTime()*9) != 2 {
 		t.Fatal("first contact pose")
+	}
+}
+
+func TestRiverSwing(t *testing.T) {
+	s := r.New()
+	g := riverGame{s: s, moving: -1, dir: r.At(1, 0), tool: r.Hoe}
+	s.Player = r.At(58, 95).Center()
+	p := r.At(59, 95)
+	s.Use(r.Clear, p, g.dir, 0)
+	step := func(in riverInput) {
+		t.Helper()
+		if err := g.stepRiver(in, 0, 0, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	step(riverInput{use: true})
+	if g.swing == nil || g.swing.action != actors.Till {
+		t.Fatal("no hoe animation")
+	}
+	step(riverInput{cancel: true})
+	if _, ok := s.Fields[p.ID()]; ok || g.swing != nil {
+		t.Fatal("cancel before contact")
+	}
+	step(riverInput{use: true})
+	for i := 1; i <= 6*poseTicks; i++ {
+		step(riverInput{})
+		if s.Fields[p.ID()].Bare != (i >= poseTicks) {
+			t.Fatal("incorrect hoe impact", i)
+		}
+	}
+	if g.swing != nil {
+		t.Fatal("swing did not end")
+	}
+	g.tool = r.Clear
+	for kind, want := range map[r.Kind]actors.Action{r.Oak: actors.Chop, r.Rock: actors.Mine} {
+		found := false
+		for _, o := range s.Objects {
+			if o.Kind == kind {
+				g.aim = o.Foot
+				if a, ok := g.toolAction(); !ok || a != want {
+					t.Fatal("wrong tool", kind, a)
+				}
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatal("missing fixture", kind)
+		}
+	}
+}
+
+func TestRiverCropGestures(t *testing.T) {
+	s := r.New()
+	s.Player = r.At(58, 95).Center()
+	g := riverGame{s: s, moving: -1, dir: r.At(1, 0)}
+	p := r.At(59, 95)
+	step := func(in riverInput) {
+		t.Helper()
+		if err := g.stepRiver(in, 0, 0, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		tool   r.Tool
+		action actors.Action
+		impact int
+	}{{r.Sow, actors.Sow, seedLanding}, {r.Reap, actors.Harvest, 2 * poseTicks}} {
+		g.tool = tc.tool
+		if tc.tool == r.Reap {
+			f := s.Fields[p.ID()]
+			f.Growth = 1
+			s.Fields[p.ID()] = f
+		}
+		before := s.Fields[p.ID()]
+		coins, harvest := s.Coins, s.Harvest
+		step(riverInput{use: true})
+		if g.swing == nil || g.swing.action != tc.action {
+			t.Fatalf("missing gesture %v", tc.tool)
+		}
+		for i := 1; i < tc.impact; i++ {
+			step(riverInput{})
+		}
+		step(riverInput{cancel: true})
+		if g.swing != nil || s.Fields[p.ID()] != before || s.Coins != coins || s.Harvest != harvest {
+			t.Fatal("cancel before contact")
+		}
+		step(riverInput{use: true})
+		for i := 1; i <= 6*poseTicks; i++ {
+			step(riverInput{})
+			if got := s.Fields[p.ID()].Planted; got != (before.Planted != (i >= tc.impact)) {
+				t.Fatalf("tool %v tick %d planted %t", tc.tool, i, got)
+			}
+		}
+		if tc.tool == r.Reap && (s.Harvest != harvest+1 || s.Coins != coins+6) {
+			t.Fatal("reward must happen once")
+		}
+		step(riverInput{use: true})
+		if g.swing != nil {
+			t.Fatal("invalid repeat")
+		}
+	}
+}
+
+func TestFieldEffects(t *testing.T) {
+	s := r.New()
+	g := riverGame{s: s, tool: r.Pour, dir: r.At(1, 0), aim: r.At(59, 95)}
+	s.Level = 2
+	s.Can = 4
+	s.Player = r.At(58, 95).Center()
+	s.Fields[g.aim.ID()] = r.Plot{Moist: 100}
+	g.applyTool(2)
+	if len(g.effects) != 4 || s.Can != 0 {
+		t.Fatal("water budget")
+	}
+	for _, fx := range g.effects {
+		if fx.cell == g.aim || fx.tool != r.Pour || s.Fields[fx.cell.ID()].Moist != 100 {
+			t.Fatalf("wrong splash %+v", fx)
+		}
+	}
+	g.applyTool(2)
+	if len(g.effects) != 4 {
+		t.Fatal("empty can emitted splashes")
+	}
+	for range 16 {
+		g.advanceEffects()
+	}
+	if len(g.effects) != 0 {
+		t.Fatal("expired splash")
+	}
+	g.tool = r.Sow
+	g.applyTool(0)
+	p := g.aim
+	g.aim = p.Add(0, 1)
+	if len(g.effects) != 1 || !g.effects[0].wet {
+		t.Fatal("missing moist soil burst")
+	}
+	for i := 0; i <= 24; i++ {
+		h, _ := g.cropPose(p)
+		if i < 3 && h != 0 || i == 8 && (h <= 0 || h >= 1) || i == 15 && h <= 1 || i == 24 && h != 1 {
+			t.Fatal(i, h)
+		}
+		if other, _ := g.cropPose(g.aim); other != 1 {
+			t.Fatal("sprout followed cursor")
+		}
+		g.advanceEffects()
+	}
+	if len(g.effects) != 0 {
+		t.Fatal("expired sprout")
+	}
+}
+
+func TestClearEffectSnapshot(t *testing.T) {
+	for _, kind := range []r.Kind{r.Oak, r.Spruce, r.Birch, r.Rock} {
+		s := r.New()
+		g := riverGame{s: s, tool: r.Clear, dir: r.At(1, 0)}
+		for _, o := range s.Objects {
+			if o.Kind == kind {
+				g.aim = o.Foot
+				g.applyTool(0)
+				break
+			}
+		}
+		if len(g.effects) != 1 || g.effects[0].kind != kind || s.Index(g.aim) >= 0 {
+			t.Fatal("lost struck object", kind)
+		}
+		for range 36 {
+			g.advanceEffects()
+		}
+		if len(g.effects) > 0 {
+			t.Fatal("effect persisted", kind)
+		}
 	}
 }

@@ -19,7 +19,7 @@ import (
 // The real window/GPU must choose and compose the correct seasons, *and* the right
 // atlas neighbor in each exposed world location, as well as real accessible fallback.
 func TestM11NativeSeasonalGround(t *testing.T) {
-	raw := os.Getenv("COZY_GO_QA_EXE")
+	raw := os.Getenv("COZY_CLASSIC_QA_EXE")
 	if raw == "" || os.Getenv("COZY_GO_QA_GROUND") != "1" {
 		t.Skip("requires actual native candidate and COZY_GO_QA_GROUND=1")
 	}

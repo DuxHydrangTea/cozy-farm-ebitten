@@ -58,8 +58,8 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 		category := "TRANG TRÍ"
 		if g.kind.Interactive() {
 			category = "CÔNG TRÌNH"
-		} else if g.kind <= r.Path {
-			category = "LỐI & RÀO"
+		} else if g.kind <= r.Gate {
+			category = "CỔNG & RÀO"
 		}
 		ui.label(dst, 40, 125, "KHO   /   "+category, 19, maize)
 		start := g.catalogStart()
@@ -81,6 +81,12 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 	msg := ""
 	if f, ok := s.Fields[g.aim.ID()]; ok && g.aim.Valid() {
 		msg = fmt.Sprintf("Độ ẩm %.0f%%     •     Sinh trưởng %.0f%%", f.Moist, f.Growth*100)
+		if f.Planted {
+			msg = f.Crop.Name() + "   •   " + msg
+		}
+		if f.Bare {
+			msg = "Đất thường • Cuốc thêm lần nữa để gieo hạt"
+		}
 	}
 	if i := s.Index(g.aim); i >= 0 {
 		o := s.Objects[i]
@@ -95,7 +101,7 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 	if !g.build {
 		if i := s.Nearby(g.aim); i >= 0 {
 			o := s.Objects[i]
-			action := [9]string{"Ngủ đến 06:00", "Cất / lấy vật liệu", "Châm nước", "Thêm bò / bán sữa", "Thêm gà / bán trứng", "Sản xuất / bán", "Sản xuất / bán", "Sản xuất / bán", "Bán vật liệu"}
+			action := [9]string{"Ngủ đến 06:00", "Mở kho", "Châm nước", "Thêm bò / bán sữa", "Thêm gà / bán trứng", "Sản xuất / bán", "Sản xuất / bán", "Sản xuất / bán", "Bán vật liệu"}
 			msg = "E    " + r.Catalog[o.Kind].Name + "    •    " + action[o.Kind]
 			if o.Kind == r.Shed {
 				msg += fmt.Sprintf("    (%d)", o.Stored)
@@ -116,9 +122,9 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 			"WASD / phím mũi tên   Đi     •     Shift   Chạy     •     1–5   Chọn công cụ",
 			"Space hoặc chuột trái để dùng. Giữ để mở rộng vùng tưới, thả để tưới.",
 			"Esc / chuột phải   Hủy      •      Ô cam thiếu nước, xanh lam đã đủ nước.",
-			"Dọn cây, đá bằng 5. Cuốc đất, gieo lúa, tưới mỗi ngày. Gặt sau 3 ngày đủ ẩm.",
-			"Gặt tự bán lúa. Sau 3 ô, nhận một đèn và mở khóa mẫu vĩnh viễn.",
-			"E gần cửa nhà để ngủ, tại giếng / bờ nước để châm bình, tại kho để cất / lấy.",
+			"Dọn bằng 5. Cuốc 2 lần, chọn 2 để gieo. G mở bảng giống (tay cầm: nhấn cần phải).",
+			"Tưới mỗi ngày. Cây chín thu hoạch lấy xu. Sau 3 ô, nhận đèn và mở khóa mẫu.",
+			"I mở túi. E mở kho, ngủ cạnh nhà hoặc châm bình cạnh giếng / bờ nước.",
 			"B   Kho xây dựng. P mua, C chế tạo. Dùng chuột để căn trang trí theo bước 4 px.",
 			"M tại vật thể rồi đi đến nơi mới. Đặt bằng Space / chuột trái. R cất trang trí.",
 			"E ở chuồng để mua con (10 xu) hoặc bán sản phẩm. Quầy hàng bán vật liệu.",

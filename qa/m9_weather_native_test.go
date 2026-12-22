@@ -16,9 +16,9 @@ import (
 )
 
 func TestM9OrdinaryWeather(t *testing.T) {
-	raw := os.Getenv("COZY_GO_QA_EXE")
+	raw := os.Getenv("COZY_CLASSIC_QA_EXE")
 	if raw == "" || os.Getenv("COZY_GO_QA_WORLD") != "1" {
-		t.Skip("set COZY_GO_QA_EXE and COZY_GO_QA_WORLD=1 for real native ordinary weather")
+		t.Skip("set COZY_CLASSIC_QA_EXE and COZY_GO_QA_WORLD=1 for real native ordinary weather")
 	}
 	exe, e := filepath.Abs(raw)
 	if e != nil {
