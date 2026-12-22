@@ -207,6 +207,33 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			return fmt.Errorf("river-debug: sleep targeting did not preserve explicit intention")
 		}
 		return nil
+	case "build-fence", "build-sealed":
+		s.Advance(4 * 60)
+		g.build, g.kind = true, r.Fence
+		g.aim = r.At(55, 92)
+		if scene == "build-sealed" {
+			for _, col := range []int{91, 93} {
+				if msg := s.Place(r.Object{Kind: r.Fence, Foot: r.At(50, col)}, -1, true); msg != "" {
+					return fmt.Errorf("river-debug: could not prepare entrance preview: %s", msg)
+				}
+			}
+			g.aim = r.At(51, 92)
+		}
+		s.Player = g.aim.Add(1, 0).Center()
+		g.dir = r.At(-1, 0)
+		g.follow.reset(s.Player)
+		stock := s.Stock[r.Fence]
+		for range 3 {
+			g.construction(riverInput{}, 0, 0)
+		}
+		want := ""
+		if scene == "build-sealed" {
+			want = "Chặn lối vào: " + r.Catalog[r.House].Name
+		}
+		if g.problem != want || g.preview.Foot != g.aim || s.Index(g.aim) >= 0 || s.Stock[r.Fence] != stock {
+			return fmt.Errorf("river-debug: preview changed placement result or inventory: %q, want %q", g.problem, want)
+		}
+		return nil
 	case "controller-night":
 		s.Advance(16 * 60)
 		start := r.At(56, 169).Center()

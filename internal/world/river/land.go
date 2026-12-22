@@ -317,22 +317,55 @@ func (s *State) Routes() string {
 	if !s.Fits(s.Player) {
 		return "Vị trí này sẽ làm bạn bị kẹt"
 	}
-	var seen [Size]bool
-	q := make([]Cell, 1, Size)
-	q[0] = Locate(s.Player)
-	seen[q[0].ID()] = true
-	for j := 0; j < len(q); j++ {
-		p := q[j]
+	const (
+		door    = 1
+		reached = 2
+		_       = uint16(Size - 1) // Every flattened tile ID must fit in the queue.
+	)
+	var visit [Size]uint8
+	remaining := 0
+	for _, o := range s.Objects {
+		if p := o.Door(); o.Kind.Interactive() && p.Valid() && visit[p.ID()] == 0 {
+			visit[p.ID()] = door
+			remaining++
+		}
+	}
+
+	// Build validation only needs to reach every entrance, not scan the
+	// whole map. Use compact tile IDs and a fixed queue for repeated previews.
+	var queue [Size]uint16
+	start := Locate(s.Player).ID()
+	if visit[start] == door {
+		remaining--
+	}
+	visit[start] = reached
+	queue[0] = uint16(start)
+	for head, tail := 0, 1; head < tail && remaining > 0; head++ {
+		p := From(int(queue[head]))
 		for _, d := range [...]Cell{{0, 1}, {0, -1}, {1, 0}, {-1, 0}} {
 			n := p.Add(d.Row, d.Col)
-			if n.Valid() && !seen[n.ID()] && s.Walkable(n) {
-				seen[n.ID()] = true
-				q = append(q, n)
+			if !n.Valid() {
+				continue
+			}
+			id := n.ID()
+			if visit[id] == reached || !s.Walkable(n) {
+				continue
+			}
+			if visit[id] == door {
+				remaining--
+			}
+			visit[id] = reached
+			queue[tail] = uint16(id)
+			tail++
+			if remaining == 0 {
+				break
 			}
 		}
 	}
+	// Keep the same first blocked entrance when several are unreachable.
 	for _, o := range s.Objects {
-		if o.Kind.Interactive() && (!o.Door().Valid() || !seen[o.Door().ID()]) {
+		p := o.Door()
+		if o.Kind.Interactive() && (!p.Valid() || visit[p.ID()] != reached) {
 			return "Chặn lối vào: " + Catalog[o.Kind].Name
 		}
 	}
