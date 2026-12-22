@@ -260,6 +260,17 @@ func (g *riverGame) Draw(screen *e.Image) {
 	}
 	g.drawRiverFrame(screen)
 }
+
+// Night keeps ground and props at their normal ambience. The actor retains
+// a little more color at dusk/full dark so the player can find their feet.
+func riverPlayerDarkness(night float32) float32 {
+	return night * (1 - .33*night)
+}
+
+func riverSceneTint(night, dim float32) (red, green, blue float32) {
+	return 1 - night*.56 - dim, 1 - night*.44 - dim, 1 - night*.20 - dim
+}
+
 func (g *riverGame) drawRiverFrame(screen *e.Image) {
 	g.drawn = true
 	cam := g.cameraPixels()
@@ -271,7 +282,8 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 	op.GeoM.Scale(2, 2)
 	night := float32(math.Min(1, math.Max(0, math.Cos(g.s.Hour()*math.Pi/12)*2+.25)))
 	dim := float32(clouds) * .18
-	op.ColorScale.Scale(1-night*.56-dim, 1-night*.44-dim, 1-night*.20-dim, 1)
+	red, green, blue := riverSceneTint(night, dim)
+	op.ColorScale.Scale(red, green, blue, 1)
 	op.GeoM.Translate(-float64(cam.x%2), -float64(cam.y%2))
 	for row := oy / 16; row <= min(r.Rows-1, (oy+360)/16); row++ {
 		for col := ox / 16; col <= min(r.Cols-1, (ox+640)/16); col++ {
@@ -387,6 +399,11 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 			g.actors.DrawPlayer(g.playerLayer, 32, 41, 1, face, g.walk, g.playerTime())
 		}
 		playerOp := op
+		if night > 0 {
+			r, g, b := riverSceneTint(riverPlayerDarkness(night), dim)
+			playerOp.ColorScale.Reset()
+			playerOp.ColorScale.Scale(r, g, b, 1)
+		}
 		playerOp.GeoM.Reset()
 		playerOp.GeoM.Scale(2, 2)
 		playerOp.GeoM.Translate(float64(cam.px-cam.x-64), float64(cam.py-cam.y-82))
