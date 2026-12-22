@@ -11,19 +11,19 @@
 
 Mở cozy_farm.exe khi có thư mục assets hợp lệ cạnh EXE. Màn mới dùng tiếng Việt. River là màn chơi duy nhất. Dùng --river-preview để chơi thử không lưu. Dữ liệu mới lưu riêng trong %APPDATA%\CozyFarmGolang\river-v1.json và không nhập dữ liệu cũ. F5 lưu ngay. Khi đóng cửa sổ hoặc mỗi phút thực, game lưu trạng thái đã xác nhận.
 
-Từ sân nhà, đi xuống và sang phải đến 15 ô đất. Chọn 2, nhấn Space hoặc nhấp chuột để gieo. Chọn 3 để tưới, giữ nút để mở rộng nếu đã nâng bình. Mỗi ô chưa đầy tốn một đơn vị. Khi gần cạn, các ô gần người chơi được ưu tiên. E tại giếng hoặc hướng về nước để châm. U nâng cấp. Chọn 4 để gặt và bán. Dùng 5 dọn cây, đá, cỏ hoặc luống trống rồi dùng 1 để cuốc. Tại cửa nhà, E ngủ đến 6 giờ sáng. Thời gian vẫn chạy khi xây dựng.
+Từ sân nhà, đi xuống và sang phải đến 12 ô đất (4×3). Chọn 2, nhấn Space hoặc nhấp chuột để gieo. Chọn 3 để tưới, giữ nút để mở rộng nếu đã nâng bình. Mỗi ô chưa đầy tốn một đơn vị. Khi gần cạn, các ô gần người chơi được ưu tiên. E tại giếng hoặc hướng về nước để châm. U nâng cấp. Chọn 4 để gặt vào túi nông sản. Trong Nông vụ gửi hàng bán; 06:00 sáng hôm sau nhận xu. Dùng 5 dọn cây, đá, cỏ hoặc luống trống rồi dùng 1 để cuốc. Tại cửa nhà, E ngủ đến 6 giờ sáng. Thời gian vẫn chạy khi xây dựng.
 
-B mở kho. Cuộn hoặc Z/X chọn mẫu. P mua, C chế tạo. Di chuyển gần vị trí mong muốn và bấm Space hoặc chuột trái để đặt. Ô vàng đánh dấu lối vào. M chọn vật thể để dời rồi đi đến chỗ mới. Esc hoặc chuột phải hủy, R thu hồi đồ trang trí. Dùng E tại cửa chuồng để mua con hoặc nhận tiền bán sản phẩm, ở kho để cất / lấy vật liệu. E tại quầy bán vật liệu. E ở xưởng, nhà kính hay cối xay để bắt đầu mẻ và quay lại bán sản phẩm.
+B mở kho. Cuộn hoặc Z/X chọn mẫu. P mua, C chế tạo. Di chuyển gần vị trí mong muốn và bấm Space hoặc chuột trái để đặt. Ô vàng đánh dấu lối vào. M chọn vật thể để dời rồi đi đến chỗ mới. Esc hoặc chuột phải hủy, R thu hồi đồ trang trí. Dùng E tại cửa chuồng để nạp thức ăn, lấy sản phẩm vào túi hoặc chọn mua con riêng, ở kho để cất / lấy vật liệu. E tại quầy bán vật liệu. E ở xưởng, nhà kính hay cối xay để bắt đầu mẻ và quay lại bán sản phẩm.
 
 Tay cầm chuẩn dùng cần trái để đi, A dùng công cụ, B hủy, X tương tác, Y xây dựng, LB/RB chuyển mục, View nâng bình. Trong kho dùng phím hướng lên để di dời, xuống để thu hồi, trái để chế tạo, phải để mua.
 
 ## Thông số thử nghiệm
 
-Khởi đầu với 100 xu và 12 đơn vị vật liệu chung. Hiện chỉ gieo lúa, không giới hạn hạt. Lúa cần 3 ngày đủ ẩm. Mỗi ô gặt được 6 xu, lần gặt thứ ba tặng đèn và mở mẫu. Bình bắt đầu với 20 đơn vị, mỗi cấp thêm 20, tối đa 5 cấp. Vùng tưới lần lượt là 1×1, 1×3, 3×3, 3×5 và 5×5. Dùng một đơn vị vật liệu chung cho chế tạo. Các mẻ sản xuất dùng chung thời gian 6 giờ. Chuồng chứa tối đa 4 bò hoặc 4 gà. Vịt ở ao là cảnh vật. Khách đi từ nhà tới giếng theo thời gian và trú mưa, chưa có hội thoại. Màu viền, nền giao diện và chữ được vẽ bằng Ebitengine. Cảnh, nhân vật và vật thể lấy từ PNG cục bộ.
+Khởi đầu với 100 xu và 12 đơn vị vật liệu chung. Có 28 loại cây, 12 hạt lúa và 9 khẩu phần ban đầu. Gieo hợp lệ tiêu một hạt. Lúa cần 3 ngày đủ ẩm; mỗi lúa giao bán nhận 6 xu. Lần gặt thứ ba tặng đèn và mở mẫu. Bình bắt đầu với 20 đơn vị, mỗi cấp thêm 20, tối đa 5 cấp. Vùng tưới lần lượt là 1×1, 1×3, 3×3, 3×5 và 5×5. Dùng một đơn vị vật liệu chung cho chế tạo. Mẻ vật liệu kiểu cũ dùng 6 giờ; công thức nông sản ở Xưởng đổi lúa thành cám/bột, sữa thành phô mai. Chuồng chứa tối đa 4 bò hoặc 4 gà. Vịt ở ao là cảnh vật. Khách đi từ nhà tới giếng theo thời gian và trú mưa, chưa có hội thoại. Màu viền, nền giao diện và chữ được vẽ bằng Ebitengine. Cảnh, nhân vật và vật thể lấy từ PNG cục bộ.
 
 ## Kiểm tra
 
-Chạy go test -count=1 ./... rồi build.ps1. Trong thư mục tạm riêng, chạy EXE với --river-check --assets và đường dẫn tuyệt đối đến assets của bản Go. Chế độ này tạo hồ sơ tạm mới và tự thoát. Chạy thêm --self-test, --smoke --smoke-scene farm và --smoke --smoke-scene town-art. Không chạy hồ sơ thật khi kiểm thử.
+Chạy go test -count=1 ./... rồi build.ps1. Trong thư mục tạm riêng, chạy EXE với --river-check --assets và đường dẫn tuyệt đối đến assets của bản Go. Chế độ này tạo hồ sơ tạm mới và tự thoát. Chạy thêm --self-test. Dùng --river-debug --growth 60 để chơi thử tăng trưởng nhanh trong bộ nhớ; --scene crop, coop, barn hoặc shipping để kiểm tra các màn. Không chạy hồ sơ thật khi kiểm thử.
 
 ## Chuyển động nhân vật
 
@@ -39,4 +39,4 @@ Không cấp, mua, chế tạo, gắn phím nhanh, đặt hay di dời tile Lố
 
 ## Phạm vi canh tác
 
-Chỉ cuốc và gieo trên ô cỏ trống ngoài vành 1 ô (16 px, gồm góc chéo) quanh toàn bộ nền các công trình tương tác. Luống cũ trong vùng cấm vẫn được chăm và thu hoạch. Kiểm tra Level Design và Ebitengine Game tại phiên bản ghim về giới hạn địa hình và tách logic khỏi Draw. Dùng chung Targets cho xem trước và thực thi. Test Go kiểm tra cả hai lượt cuốc, gieo, góc chuồng, ô thứ hai và thu hoạch cũ. Windows River kiểm tra lưu và mở lại bằng dữ liệu tạm.
+Chỉ cuốc và gieo trên ô cỏ trống ngoài vành 1 ô (16 px, gồm góc chéo) quanh toàn bộ nền các công trình tương tác. Luống cũ trong vùng cấm vẫn được chăm và thu hoạch. Kiểm tra Level Design và Ebitengine Game tại phiên bản ghim về giới hạn địa hình và tách logic khỏi Draw. Dùng chung Targets cho xem trước và thực thi. Test Go kiểm tra cuốc một lần là có thể gieo, góc chuồng, ô thứ hai và thu hoạch cũ. Windows River kiểm tra lưu và mở lại bằng dữ liệu tạm.

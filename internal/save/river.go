@@ -20,6 +20,7 @@ func OpenRiver(path string) (*river.State, error) {
 	if e = json.Unmarshal(b, &s); e != nil {
 		return nil, e
 	}
+	s.MigrateFarm()
 	if e = s.Validate(); e != nil {
 		return nil, e
 	}
@@ -49,5 +50,54 @@ func SaveRiver(path string, s *river.State) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	return os.Rename(f.Name(), path)
+	if s.LegacyEconomyLoaded {
+		if err := backupLegacyRiver(path); err != nil {
+			return err
+		}
+	}
+	if err := os.Rename(f.Name(), path); err != nil {
+		return err
+	}
+	s.LegacyEconomyLoaded = false
+	return nil
+}
+
+// Back up the original file without replacing a prior backup; a failed backup blocks the upgrade.
+func backupLegacyRiver(path string) error {
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var version struct {
+		E json.RawMessage `json:"farmEconomy"`
+	}
+	if err = json.Unmarshal(raw, &version); err != nil {
+		return err
+	}
+	if len(version.E) > 0 && string(version.E) != "null" {
+		return nil
+	}
+	dst := path + ".pre-farm-economy.bak"
+	f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if errors.Is(err, os.ErrExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(raw)
+	if err == nil {
+		err = f.Sync()
+	}
+	closeErr := f.Close()
+	if err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		os.Remove(dst)
+	}
+	return err
 }

@@ -1,0 +1,301 @@
+package desktop
+
+import (
+	"bytes"
+	"fmt"
+	"image/color"
+	"math"
+	"os"
+	"path/filepath"
+
+	r "cozyfarm.local/golang/internal/world/river"
+	e "github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/text/v2"
+	"golang.org/x/image/font/gofont/goregular"
+)
+
+// riverFarmQA uses the same world, controls and renderer as River, but owns
+// only a fresh, in-memory State. It never passes a save filename to riverGame.
+type riverFarmQA struct {
+	*riverGame
+	capture, scene string
+	done           bool
+	err            error
+}
+
+func RunRiverFarmDebug(root, scene, capture string, width, height, growth int) error {
+	if growth < 1 || growth > 120 {
+		return fmt.Errorf("river-debug: growth must be 1–120")
+	}
+	if (width != 1280 || height != 720) && (width != 960 || height != 600) {
+		return fmt.Errorf("river-debug: unsupported window size")
+	}
+	s := r.New()
+	s.DebugGrowth = growth
+	font := goregular.TTF
+	if f, err := os.ReadFile(filepath.Join(os.Getenv("WINDIR"), "Fonts", "segoeui.ttf")); err == nil {
+		font = f
+	}
+	face, err := text.NewGoTextFaceSource(bytes.NewReader(font))
+	if err != nil {
+		return err
+	}
+	g := &riverGame{
+		s: s, ui: &Game{font: face}, dir: r.At(0, 1), moving: -1, kind: r.Fence, tool: r.Sow,
+		view: e.NewImage(641, 361), foreground: e.NewImage(641, 361), playerLayer: e.NewImage(64, 64),
+	}
+	g.route = s.VisitorRoute()
+	if err := g.loadRiver(root); err != nil {
+		return err
+	}
+	if err := g.prepareRiverFarmQAScene(scene); err != nil {
+		return err
+	}
+	e.SetWindowTitle(fmt.Sprintf("Cozy Farm • River debug • Sinh trưởng ×%d, không lưu", growth))
+	// WindowSize is in device-independent pixels. Capture the requested
+	// physical viewport even on a high-DPI monitor (e.g. Windows 125%).
+	windowW, windowH := width, height
+	if capture != "" {
+		if monitor := e.Monitor(); monitor != nil {
+			scale := monitor.DeviceScaleFactor()
+			windowW = int(math.Round(float64(width) / scale))
+			windowH = int(math.Round(float64(height) / scale))
+		}
+	}
+	e.SetWindowSize(windowW, windowH)
+	e.SetWindowClosingHandled(true)
+	if capture == "" {
+		e.SetWindowResizingMode(e.WindowResizingModeEnabled)
+	} else {
+		e.SetRunnableOnUnfocused(true)
+	}
+	qa := &riverFarmQA{riverGame: g, capture: capture, scene: scene}
+	if err := e.RunGame(qa); err != nil {
+		return err
+	}
+	if capture != "" && !qa.done {
+		return fmt.Errorf("river-debug: window closed before a frame could be captured")
+	}
+	return qa.err
+}
+
+func (q *riverFarmQA) Update() error {
+	if q.done || e.IsWindowBeingClosed() {
+		return e.Termination
+	}
+	if q.capture != "" {
+		return nil // Hold exactly the prepared frame until GPU readback completes.
+	}
+	return q.riverGame.Update()
+}
+
+func (q *riverFarmQA) DrawFinalScreen(screen e.FinalScreen, offscreen *e.Image, geoM e.GeoM) {
+	e.DefaultDrawFinalScreen(screen, offscreen, geoM)
+	if q.capture == "" || q.done {
+		return
+	}
+	b := screen.Bounds()
+	frame := e.NewImage(b.Dx(), b.Dy())
+	frame.Fill(color.Black)
+	// Capture the real Windows viewport, including pillar/letterbox space.
+	// Match Ebitengine's default filtering at the actual framebuffer scale.
+	op := &e.DrawImageOptions{GeoM: geoM}
+	scale := geoM.Element(0, 0)
+	if scale < 1 {
+		op.Filter = e.FilterLinear
+	} else if scale != float64(int(scale)) {
+		op.Filter = e.FilterPixelated
+	}
+	frame.DrawImage(offscreen, op)
+	q.err = (&riverCropReview{capture: q.capture}).write(frame)
+	frame.Deallocate()
+	q.done = true
+	if q.err == nil {
+		fmt.Printf("PASS: River %s rendered to %d×%d viewport\n", q.scene, b.Dx(), b.Dy())
+	}
+}
+
+func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
+	s := g.s
+	switch scene {
+	case "":
+		g.say("Bản debug • Gieo lúa mì rồi tưới • Không lưu tiến độ")
+		return nil
+	case "rocks":
+		// Use real generated shore objects, in daylight, without a save file.
+		land, water, ok := riverRockShore(s)
+		if !ok {
+			return fmt.Errorf("river-debug: no clear view of a land rock and a water shoal")
+		}
+		s.Advance(4 * 60)
+		// Stand beside the rock so both surfaces remain in the normal frame.
+		for _, p := range []r.Cell{land.Add(1, -2), land.Add(1, -1), land.Add(1, 0), land.Add(-1, -1), land.Add(0, -2)} {
+			if s.Fits(p.Center()) {
+				s.Player = p.Center()
+				camera := g.cameraPixels()
+				x := func(c r.Cell) int { return 2*(c.Col*r.Tile+r.Tile/2) - camera.x }
+				y := func(c r.Cell) int { return 2*(c.Row*r.Tile+r.Tile/2) - camera.y }
+				fmt.Printf("River rocks: land %v at (%d,%d), water %v at (%d,%d)\n", land, x(land), y(land), water, x(water), y(water))
+				return nil
+			}
+		}
+		return fmt.Errorf("river-debug: no walkable shore near land rock")
+	case "crop":
+		ripe := r.At(59, 96)
+		focus := r.At(59, 94)
+		fresh := r.At(60, 95)
+		// Prepare all stages using real seeding, watering, and time advance.
+		if err := qaSow(s, ripe); err != nil {
+			return err
+		}
+		if err := qaGrow(s, ripe, 1); err != nil {
+			return err
+		}
+		if err := qaSow(s, focus); err != nil {
+			return err
+		}
+		if err := qaGrow(s, focus, .62); err != nil {
+			return err
+		}
+		if err := qaSow(s, fresh); err != nil {
+			return err
+		}
+		// Show an otherwise identical plot requiring water, regardless of
+		// which weather event the debug clock crossed while setting up.
+		p := s.Fields[focus.ID()]
+		p.Moist = 28
+		s.Fields[focus.ID()] = p
+		g.tool, g.aim = r.Pour, focus
+		return nil
+	case "coop", "barn", "shipping":
+		barn, coop := -1, -1
+		for i, o := range s.Objects {
+			switch o.Kind {
+			case r.Barn:
+				barn = i
+			case r.Coop:
+				coop = i
+			}
+		}
+		if barn < 0 || coop < 0 || s.FeedPen(barn) != 3 || s.FeedPen(coop) != 6 {
+			return fmt.Errorf("river-debug: could not prepare the starter pens")
+		}
+		s.Advance(r.Day)
+		if s.Objects[barn].Herd[0].Goods != 1 || s.Objects[coop].Herd[0].Goods != 1 || s.Objects[coop].Herd[1].Goods != 1 {
+			return fmt.Errorf("river-debug: starter herd did not produce one item per animal")
+		}
+		// Move the clock to daylight for evidence; the next settlement is unchanged.
+		s.Advance(4 * 60)
+		if scene == "shipping" {
+			if !s.CollectPen(coop) || !s.CollectPen(barn) || !s.Ship(r.EggItem, 2) || !s.Ship(r.MilkItem, 1) || s.ShipmentValue() != 18 {
+				return fmt.Errorf("river-debug: shipment fixture did not yield 2 eggs + 1 milk = 18 coins")
+			}
+			for _, o := range s.Objects {
+				if o.Kind == r.House {
+					s.Player = o.Door().Center()
+					break
+				}
+			}
+			g.openFarmPanel(farmShipping, -1)
+			for i, item := range g.farmPouch() {
+				if item == r.EggItem {
+					b := farmCellBox(i)
+					hit := g.farmHit(b.x+b.w/2, b.y+b.h/2)
+					if hit != fCell+i {
+						return fmt.Errorf("river-debug: shipment item hitbox does not match its slot")
+					}
+					g.farmActivate(hit)
+					break
+				}
+			}
+			if g.farmPanel.item != r.EggItem {
+				return fmt.Errorf("river-debug: shipment item could not receive focus")
+			}
+			return nil
+		}
+		idx := coop
+		if scene == "barn" {
+			idx = barn
+		}
+		s.Player = s.Objects[idx].Door().Center()
+		g.dir, g.aim = r.At(-1, 0), s.Objects[idx].Foot
+		if err := g.stepRiver(riverInput{act: true}, 0, 0, false); err != nil {
+			return err
+		}
+		if !g.farmPanel.open || g.farmPanel.mode != farmPen || g.farmPanel.object != idx {
+			return fmt.Errorf("river-debug: door interaction did not open the expected pen")
+		}
+		return nil
+	default:
+		return fmt.Errorf("river-debug: unknown scene %q", scene)
+	}
+}
+
+// riverRockShore finds a clear pairing of an actual generated land object and
+// the existing procedural Rock_3 water decoration. It never inserts objects.
+func riverRockShore(s *r.State) (land, water r.Cell, ok bool) {
+	best := 99
+	for _, o := range s.Objects {
+		p := o.Foot
+		if o.Kind != r.Rock || r.Land(p) != r.Grass || p.Row < 16 || p.Row > 86 || p.Col < 152 || p.Col > 188 {
+			continue
+		}
+		clear := true
+		for dr := 0; dr <= 3; dr++ {
+			for dc := -1; dc <= 1; dc++ {
+				i := s.Index(p.Add(dr, dc))
+				if i >= 0 && s.Objects[i].Kind >= r.Oak && s.Objects[i].Kind <= r.Spruce {
+					clear = false
+				}
+			}
+		}
+		if !clear {
+			continue
+		}
+		for dr := -3; dr <= 3; dr++ {
+			for dc := -7; dc <= 7; dc++ {
+				q := p.Add(dr, dc)
+				n := r.Hash(q.ID())
+				dist := absRiver(dr) + absRiver(dc)
+				if dist >= best || q.Row >= 54 && q.Row <= 58 || r.Land(q) != r.Water || n%7 == 0 || n%17 != 0 {
+					continue
+				}
+				shallow, edge := false, false
+				for _, d := range []r.Cell{r.At(1, 0), r.At(-1, 0), r.At(0, 1), r.At(0, -1)} {
+					edge = edge || r.Land(q.Add(d.Row, d.Col)) != r.Water
+					shallow = shallow || r.Land(q.Add(2*d.Row, 2*d.Col)) != r.Water
+				}
+				if shallow && !edge {
+					best, land, water, ok = dist, p, q, true
+				}
+			}
+		}
+	}
+	return
+}
+
+func qaSow(s *r.State, q r.Cell) error {
+	s.SelectedCrop = r.CropWheat
+	dir := r.At(0, 1)
+	if s.Use(r.Sow, q, dir, 0) != 1 || s.Use(r.Pour, q, dir, 0) != 1 {
+		return fmt.Errorf("river-debug: could not sow and water cell %v", q)
+	}
+	return nil
+}
+
+func qaGrow(s *r.State, q r.Cell, target float64) error {
+	for i := 0; i < 14*r.Day; i++ {
+		f := s.Fields[q.ID()]
+		if f.Growth >= target {
+			return nil
+		}
+		if f.Moist < 60 {
+			s.Can = s.Capacity()
+			if s.Use(r.Pour, q, r.At(0, 1), 0) != 1 {
+				break
+			}
+		}
+		s.Advance(1)
+	}
+	return fmt.Errorf("river-debug: crop at %v did not reach %.0f%%", q, target*100)
+}

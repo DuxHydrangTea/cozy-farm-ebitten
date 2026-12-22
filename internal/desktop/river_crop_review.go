@@ -69,6 +69,12 @@ func (p *riverCropReview) plant(s *r.State) error {
 	s.Minutes = 12 * 60
 	for i, k := range p.rows {
 		s.SelectedCrop = k
+		// This review runs in a fresh, disposable farm. Supply its demo seeds
+		// via the real shop, never by modifying a user's save or inventory.
+		s.Coins += r.SeedPrice(k) * len(riverReviewGrowth)
+		if !s.BuySeeds(k, len(riverReviewGrowth)) {
+			return fmt.Errorf("crop review: cannot stock %s", k.Name())
+		}
 		for j, growth := range riverReviewGrowth {
 			q := p.cell(i, j)
 			s.Fields[q.ID()] = r.Plot{Moist: 90}

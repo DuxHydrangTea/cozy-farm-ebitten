@@ -16,7 +16,10 @@ func runRiver(args []string, out io.Writer) error {
 	f.SetOutput(out)
 	assets := f.String("assets", "", "local assets directory")
 	page := f.Int("page", 0, "crop review page (1-based)")
-	capture := f.String("capture", "", "crop review: new PNG in a TEMP subdirectory")
+	capture := f.String("capture", "", "crop review or river debug: new PNG in a TEMP subdirectory")
+	growth := f.Int("growth", 120, "river debug: growth multiplier (1–120)")
+	scene := f.String("scene", "", "river debug: crop, coop, barn, shipping, or rocks")
+	size := f.String("size", "1280x720", "river debug window: 1280x720 or 960x600")
 	if len(args) > 0 {
 		if err := f.Parse(args[1:]); err != nil {
 			return err
@@ -25,9 +28,39 @@ func runRiver(args []string, out io.Writer) error {
 	if f.NArg() != 0 {
 		return errors.New("unexpected river arguments")
 	}
+	debug := len(args) > 0 && args[0] == "--river-debug"
+	debugFlags := false
+	f.Visit(func(flag *flag.Flag) {
+		if flag.Name == "growth" || flag.Name == "scene" || flag.Name == "size" {
+			debugFlags = true
+		}
+	})
+	if debugFlags && !debug {
+		return errors.New("--growth/--scene/--size require --river-debug")
+	}
 	root, err := artDirectory(*assets, false)
 	if err != nil {
 		return err
+	}
+	if debug {
+		if *page != 0 || *capture != "" && *scene == "" {
+			return errors.New("--river-debug: --capture requires --scene and does not use --page")
+		}
+		width, height := 1280, 720
+		switch *size {
+		case "1280x720":
+		case "960x600":
+			width, height = 960, 600
+		default:
+			return errors.New("--river-debug: --size must be 1280x720 or 960x600")
+		}
+		if *capture != "" {
+			*capture, err = captureTarget(*capture)
+			if err != nil {
+				return err
+			}
+		}
+		return desktop.RunRiverFarmDebug(root, *scene, *capture, width, height, *growth)
 	}
 	if len(args) > 0 && args[0] == "--river-crops" {
 		if *page == 0 {
@@ -42,7 +75,7 @@ func runRiver(args []string, out io.Writer) error {
 		return desktop.RunRiverCropReview(root, *page, *capture)
 	}
 	if *page != 0 || *capture != "" {
-		return errors.New("--page/--capture require --river-crops")
+		return errors.New("--page/--capture require --river-crops or a --river-debug scene")
 	}
 	if len(args) > 0 && args[0] == "--river-preview" {
 		return desktop.RunRiver(root, "", false)

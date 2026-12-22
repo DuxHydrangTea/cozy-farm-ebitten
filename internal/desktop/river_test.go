@@ -55,8 +55,9 @@ func TestRiverActions(t *testing.T) {
 	}
 	for _, p := range []r.Cell{r.At(0, 0), r.At(0, 199), r.At(127, 0), r.At(127, 199)} {
 		s.Player = p.Center()
-		x, y := g.origin()
-		if x < 0 || x > 2560 || y < 0 || y > 1688 {
+		cam := g.cameraPixels()
+		x, y := cam.x, cam.y
+		if x < 0 || x > 5120 || y < 0 || y > 3376 {
 			t.Fatal(x, y)
 		}
 	}
@@ -70,20 +71,20 @@ func TestRiverPlayerPixelAndGait(t *testing.T) {
 			s.Player = r.At(72, 92).Center()
 			for n := 0; n < 24; n++ {
 				g.stepRiver(in, 0, 0, run)
-				x, y := g.playerPixel()
-				ox, oy := g.origin()
-				if x-ox != 320 || y-oy != 180 {
-					t.Fatalf("foot drift at tick %d: %d %d", n, x-ox, y-oy)
+				cam := g.cameraPixels()
+				if absRiver(cam.px-cam.x-640) > 28 || absRiver(cam.py-cam.y-360) > 28 {
+					t.Fatalf("foot drift at tick %d: %d %d", n, cam.px-cam.x, cam.py-cam.y)
 				}
 			}
 		}
 	}
 	s := r.New()
 	g := riverGame{s: s, moving: -1}
-	// The path runs straight south, with no obstacles.
+	// Start on the southbound road, away from the fenced garden.
+	s.Player = r.At(54, 92).Center()
 	for n := 1; n <= 72; n++ {
 		g.stepRiver(riverInput{dy: 1}, 0, 0, false)
-		if !g.walk || int(g.playerTime()*9)%6 != (2+n/6)%6 {
+		if !g.walk || int(g.playerTime()*9)%6 != (2+max(0, n-2)/6)%6 {
 			t.Fatalf("tick %d time %f", n, g.playerTime())
 		}
 	}
@@ -123,7 +124,7 @@ func TestRiverSwing(t *testing.T) {
 	step(riverInput{use: true})
 	for i := 1; i <= 6*poseTicks; i++ {
 		step(riverInput{})
-		if s.Fields[p.ID()].Bare != (i >= poseTicks) {
+		if f, exists := s.Fields[p.ID()]; exists != (i >= poseTicks) || f.Bare {
 			t.Fatal("incorrect hoe impact", i)
 		}
 	}
@@ -191,7 +192,7 @@ func TestRiverCropGestures(t *testing.T) {
 				t.Fatalf("tool %v tick %d planted %t", tc.tool, i, got)
 			}
 		}
-		if tc.tool == r.Reap && (s.Harvest != harvest+1 || s.Coins != coins+6) {
+		if tc.tool == r.Reap && (s.Harvest != harvest+1 || s.Coins != coins || s.BagQty(r.ProduceItem(r.CropWheat)) != 1) {
 			t.Fatal("reward must happen once")
 		}
 		step(riverInput{use: true})
@@ -268,6 +269,71 @@ func TestClearEffectSnapshot(t *testing.T) {
 		}
 		if len(g.effects) > 0 {
 			t.Fatal("effect persisted", kind)
+		}
+	}
+}
+
+func TestPenPerimeterOnlyOpensAtFront(t *testing.T) {
+	for _, kind := range []r.Kind{r.Barn, r.Coop} {
+		o := r.Object{Kind: kind, Foot: r.At(65, 80)}
+		spec := r.Catalog[kind]
+		count := 0
+		for p := range o.Cells {
+			_, rail := penRail(o, p)
+			edge := false
+			for _, d := range []r.Cell{r.At(-1, 0), r.At(1, 0), r.At(0, -1), r.At(0, 1)} {
+				if !o.Covers(p.Add(d.Row, d.Col)) {
+					edge = true
+				}
+			}
+			if rail != (edge && p != o.Foot) {
+				t.Fatalf("pen %v at %v rail=%v", kind, p, rail)
+			}
+			if rail {
+				count++
+			}
+		}
+		if count != 2*(spec.Width+spec.Depth)-5 {
+			t.Fatal(kind, count)
+		}
+		if (o.Foot.Row-spec.Depth+2)*r.Tile >= groundY(o) {
+			t.Fatal("rear fence must draw behind building")
+		}
+	}
+}
+
+func TestRiverDiagonalCamera(t *testing.T) {
+	for _, run := range []bool{false, true} {
+		lo := 2
+		if run {
+			lo = 4
+		}
+		for _, dx := range []int{-1, 1} {
+			for _, dy := range []int{-1, 1} {
+				g := riverGame{s: r.New(), moving: -1}
+				// Isolate travel from tree and building collisions.
+				g.s = &r.State{Player: r.At(74, 92).Center()}
+				g.s.Player.X += 0.3
+				g.s.Player.Y += 0.8
+				prev := g.cameraPixels()
+				for tick := 0; tick < 120; tick++ {
+					g.stepRiver(riverInput{dx: float64(dx), dy: float64(dy)}, 0, 0, run)
+					cam := g.cameraPixels()
+					x, y := (cam.x-prev.x)*dx, (cam.y-prev.y)*dy
+					if x < 0 || y < 0 || x > lo+1 || y > lo+1 || tick >= 40 && (x < lo || y < lo) {
+						t.Fatalf("tick %d run=%t delta=(%d,%d)", tick, run, x, y)
+					}
+					if absRiver(cam.px-cam.x-640) > 28 || absRiver(cam.py-cam.y-360) > 28 {
+						t.Fatal("unstable player anchor")
+					}
+					p := r.Locate(g.s.Player)
+					sx, sy := p.Col*32-cam.x, p.Row*32-cam.y
+					if r.Locate(cam.worldAt(sx, sy)) != p || r.Locate(cam.worldAt(sx-1, sy-1)) != p.Add(-1, -1) {
+						t.Fatal("pointer/overlay mismatch")
+					}
+					prev = cam
+				}
+			}
 		}
 	}
 }

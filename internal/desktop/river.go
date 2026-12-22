@@ -30,6 +30,9 @@ type toolSwing struct {
 }
 
 type riverGame struct {
+	farmPanel                                   riverFarmPanel
+	velocity                                    world.Vec
+	follow                                      riverFollow
 	inv                                         riverInventory
 	cropPicker                                  bool
 	cropFocus                                   int
@@ -51,7 +54,7 @@ type riverGame struct {
 	animals                                     *animalart.Art
 	crop                                        *cropart.RiverArt
 	cropReview                                  *riverCropReview
-	view, ghost                                 *e.Image
+	view, ghost, foreground, playerLayer        *e.Image
 	frame, held, moving, mouseX, mouseY, notice int
 	msg                                         string
 	dir, aim                                    r.Cell
@@ -89,7 +92,7 @@ func runRiverGame(root, path string, check bool, review *riverCropReview) error 
 	if err != nil {
 		return err
 	}
-	g := &riverGame{cropReview: review, s: s, ui: &Game{font: face}, path: path, check: check, dir: r.At(1, 0), moving: -1, kind: r.Fence, tool: r.Sow, view: e.NewImage(640, 360)}
+	g := &riverGame{cropReview: review, s: s, ui: &Game{font: face}, path: path, check: check, dir: r.At(1, 0), moving: -1, kind: r.Fence, tool: r.Sow, view: e.NewImage(641, 361), foreground: e.NewImage(641, 361), playerLayer: e.NewImage(64, 64)}
 	g.route = s.VisitorRoute()
 	if err = g.loadRiver(root); err != nil {
 		return err
@@ -114,7 +117,13 @@ func runRiverGame(root, path string, check bool, review *riverCropReview) error 
 	e.SetWindowResizingMode(e.WindowResizingModeEnabled)
 	e.SetWindowClosingHandled(true)
 
-	g.say("Chọn công cụ rồi nhấp vào ô đất gần bạn để làm vườn")
+	if s.Minutes == 360 && s.Harvest == 0 && s.Player == r.StarterPosition().Center() && s.SelectedCrop == r.CropWheat {
+		g.dir = r.At(0, 1)
+		g.say("Nhấp luống nâu bên phải để gieo lúa mì, rồi chọn Tưới (3).")
+		g.notice = 600
+	} else {
+		g.say("Chọn công cụ rồi nhấp vào ô đất gần bạn để làm vườn")
+	}
 	err = e.RunGame(g)
 	if err == nil && review != nil {
 		return review.err
@@ -126,15 +135,48 @@ func (g *riverGame) say(msg string)             { g.msg = msg; g.notice = 195 }
 
 // Round once in world space. The camera and the player's feet must agree
 // even when the simulation moves by a fractional pixel each tick.
-func (g *riverGame) playerPixel() (int, int) {
-	return int(math.Round(g.s.Player.X)), int(math.Round(g.s.Player.Y))
+// Two cascaded low-pass filters ease both starts and stops without overshoot.
+// Keep their state at world precision and round only the final view.
+type riverFollow struct {
+	goal, center, last world.Vec
+	ready              bool
 }
-func (g *riverGame) origin() (int, int) {
-	if g.cropReview != nil {
-		return g.cropReview.origin()
+
+func (f *riverFollow) reset(p world.Vec) {
+	*f = riverFollow{goal: p, center: p, last: p, ready: true}
+}
+
+func (f *riverFollow) advance(p world.Vec) {
+	const alpha = .30
+	f.last = p
+	f.goal = f.goal.Add(p.Sub(f.goal).Scale(alpha))
+	f.center = f.center.Add(f.goal.Sub(f.center).Scale(alpha))
+	if world.Dist2(f.center, p) < .0001 && world.Dist2(f.goal, p) < .0001 {
+		f.reset(p)
 	}
-	x, y := g.playerPixel()
-	return max(0, min(r.Cols*16-640, x-320)), max(0, min(r.Rows*16-360, y-180))
+}
+
+// Quantize after 2x scaling. The low bit scrolls the native scene by
+// one display pixel without filtering the pixel art.
+type riverCamera struct{ x, y, px, py int }
+
+func (g *riverGame) cameraPixels() riverCamera {
+	px, py := int(math.Round(2*g.s.Player.X)), int(math.Round(2*g.s.Player.Y))
+	center := g.s.Player
+	if g.follow.ready && g.follow.last == g.s.Player {
+		center = g.follow.center
+	}
+	x := max(0, min(2*r.Cols*r.Tile-1280, int(math.Round(2*center.X))-640))
+	y := max(0, min(2*r.Rows*r.Tile-720, int(math.Round(2*center.Y))-360))
+	if g.cropReview != nil {
+		ox, oy := g.cropReview.origin()
+		x, y = 2*ox, 2*oy
+	}
+	return riverCamera{x, y, px, py}
+}
+
+func (c riverCamera) worldAt(mx, my int) world.Vec {
+	return world.Vec{X: float64(mx+c.x) / 2, Y: float64(my+c.y) / 2}
 }
 func (g *riverGame) animateStep(before world.Vec) {
 	distance := math.Sqrt(world.Dist2(before, g.s.Player))
@@ -213,8 +255,19 @@ func riverControls() riverInput {
 }
 func (g *riverGame) charge() int { return min(g.s.Level, g.held/24) }
 func (g *riverGame) Update() error {
+	if g.inv.open || g.cropPicker || g.help || g.farmPanel.open {
+		g.velocity = world.Vec{}
+	}
 	if p := g.cropReview; p != nil {
 		return g.updateCropReview()
+	}
+	if g.farmPanel.open {
+		if e.IsWindowBeingClosed() {
+			g.farmActivate(fClose)
+		} else {
+			g.farmPanelInput()
+			return nil
+		}
 	}
 	if g.inv.open {
 		if e.IsWindowBeingClosed() {
@@ -236,6 +289,10 @@ func (g *riverGame) Update() error {
 		g.openCropPicker()
 		return nil
 	}
+	if farmToggleTap() && !g.help && !g.build && g.moving < 0 && g.swing == nil && g.held == 0 {
+		g.openFarmPanel(farmShipping, -1)
+		return nil
+	}
 	openBag := inpututil.IsKeyJustPressed(e.KeyI)
 	for _, id := range e.AppendGamepadIDs(nil) {
 		if e.IsStandardGamepadLayoutAvailable(id) && inpututil.IsStandardGamepadButtonJustPressed(id, e.StandardGamepadButtonCenterRight) {
@@ -250,7 +307,9 @@ func (g *riverGame) Update() error {
 	g.frame++
 	g.notice--
 	if g.frame%120 == 0 {
+		previous := g.s.Economy.LastPaidDay
 		g.s.Advance(1)
+		g.farmPaymentNotice(previous)
 	}
 	if g.check {
 		return g.probe()
@@ -260,6 +319,10 @@ func (g *riverGame) Update() error {
 	mx, my := e.CursorPosition()
 	left := e.MouseButtonLeft
 	over, cmd := g.routeMouse(&in, mx, my, inpututil.IsMouseButtonJustPressed(left), e.IsMouseButtonPressed(left), inpututil.IsMouseButtonJustReleased(left))
+	if cmd == rhFarm && !g.help && !g.build && g.moving < 0 && g.swing == nil && g.held == 0 {
+		g.openFarmPanel(farmShipping, -1)
+		return nil
+	}
 	if cmd == rhInventory && !g.help && g.moving < 0 && g.swing == nil {
 		g.openRiverBag()
 		return nil
@@ -315,6 +378,10 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 	if in.cancel || in.build || in.cycle != 0 || in.number > 0 {
 		g.armedHUD = 0
 	}
+	if !g.follow.ready || g.follow.last != g.s.Player {
+		g.follow.reset(g.s.Player)
+		g.velocity = world.Vec{}
+	}
 	g.advanceEffects()
 	if a := g.swing; a != nil {
 		a.tick++
@@ -327,17 +394,21 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 		}
 		if in.cancel && a.tick <= impact {
 			g.swing = nil
+			g.follow.advance(g.s.Player)
 			return nil
 		}
 		if a.tick == impact {
 			g.applyTool(a.level)
 		}
 		if a.tick < 6*poseTicks {
+			g.follow.advance(g.s.Player)
 			return nil
 		}
 		g.swing = nil
 	}
 	if in.cancel {
+		g.velocity = world.Vec{}
+		g.follow.advance(g.s.Player)
 		g.animateStep(g.s.Player)
 		switch {
 		case g.held > 0:
@@ -381,24 +452,20 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 	}
 	before := g.s.Player
 	if in.dx != 0 || in.dy != 0 {
-		speed := 1.75
-		if run {
-			speed = 2.9
-		}
-		if g.held > 0 {
-			speed = .7
-		}
-		scale := speed / math.Hypot(in.dx, in.dy)
-		g.s.Move(in.dx*scale, in.dy*scale)
 		g.dir = riverDirection(in.dx, in.dy)
 	}
+	// Commit a stationary action on the tile the player aimed at, without coasting.
+	if in.dx == 0 && in.dy == 0 && (in.use || in.act || in.move || in.remove) {
+		g.velocity = world.Vec{}
+	}
+	g.velocity = g.s.MoveWithInertia(g.velocity, world.Vec{X: in.dx, Y: in.dy}, run, g.held > 0)
+	g.follow.advance(g.s.Player)
 	g.animateStep(before)
 	p := r.Locate(g.s.Player)
 	g.aim = p.Add(g.dir.Row, g.dir.Col)
 	subR, subC := 0, 0
 	if g.pointer {
-		x, y := g.origin()
-		v := world.Vec{X: float64(mx/2 + x), Y: float64(my/2 + y)}
+		v := g.cameraPixels().worldAt(mx, my)
 		if world.Dist2(v, g.s.Player) <= 64*64 {
 			g.aim = r.Locate(v)
 			g.dir = riverDirection(v.X-g.s.Player.X, v.Y-g.s.Player.Y)
@@ -411,6 +478,16 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 		g.construction(in, subR, subC)
 		return nil
 	}
+	if g.held == 0 && (in.act || (g.pointer && in.use)) {
+		if idx, near := g.farmBinAt(g.aim); idx >= 0 {
+			if near {
+				g.openFarmPanel(farmShipping, idx)
+			} else {
+				g.say("Đến gần giỏ giao hàng cạnh cửa nhà")
+			}
+			return nil
+		}
+	}
 	if in.act && g.held == 0 {
 		if i := g.s.Nearby(g.aim); i >= 0 && g.s.Objects[i].Kind == r.Shed {
 			if ref, ok := g.s.InventoryShedRef(i); ok {
@@ -420,7 +497,22 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 			}
 			return nil
 		}
+		if i := g.s.Nearby(g.aim); i >= 0 {
+			switch g.s.Objects[i].Kind {
+			case r.Barn, r.Coop:
+				g.openFarmPanel(farmPen, i)
+				return nil
+			case r.Stall:
+				g.openFarmPanel(farmShipping, i)
+				return nil
+			case r.Mill, r.Windmill:
+				g.openFarmPanel(farmWorkshop, i)
+				return nil
+			}
+		}
+		previous := g.s.Economy.LastPaidDay
 		g.say(g.s.Interact(g.aim))
+		g.farmPaymentNotice(previous)
 		return nil
 	}
 	if in.use && g.held == 0 {
@@ -435,6 +527,7 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 			if a, ok := g.toolAction(); ok {
 				for _, target := range g.s.Targets(g.tool, g.aim, g.dir, level) {
 					if target.Status == r.Ready {
+						g.velocity = world.Vec{}
 						g.swing = &toolSwing{action: a, level: level, crop: g.s.Fields[target.ID()].Crop}
 						g.animateStep(g.s.Player)
 						g.notice = 0
@@ -454,6 +547,10 @@ func (g *riverGame) applyTool(level int) {
 		g.effects = g.effects[:start]
 		if (g.tool == r.Hoe || g.tool == r.Sow) && g.aim.Valid() && !g.s.CanCultivate(g.aim) {
 			g.say("Chọn đất cỏ trống, chừa 1 ô quanh công trình")
+		} else if g.tool == r.Sow && g.s.BagQty(r.SeedItem(g.s.SelectedCrop)) == 0 {
+			g.say("Hết hạt · Mở Nông vụ (F2) để mua thêm")
+		} else if p, ok := g.s.Fields[g.aim.ID()]; g.tool == r.Reap && ok && p.Planted && p.Growth >= 1 && !g.s.CanCarry(r.ProduceItem(p.Crop), 1) {
+			g.say("Túi đầy · Cây chín vẫn ở trên ruộng")
 		} else {
 			g.say("Kiểm tra mục tiêu hoặc lượng nước")
 		}
@@ -581,7 +678,7 @@ func (g *riverGame) probe() error {
 		g.help = false
 		g.s.Player = r.At(56, 170).Center()
 	case 36:
-		if !g.walk || g.s.Player.X != r.At(56, 170).Center().X+42 {
+		if !g.walk || math.Abs(g.s.Player.X-r.At(56, 170).Center().X-38.5) > 1e-6 {
 			return fmt.Errorf("walking across bridge")
 		}
 		if err := save.SaveRiver(g.path, g.s); err != nil {

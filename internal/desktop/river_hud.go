@@ -12,7 +12,7 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 	bg := rgb{24, 43, 45, 245}
 	panel := func(x, y, w, h float64) { fill(dst, x, y, w, h, bg); fill(dst, x, y, 4, h, maize) }
 	tile := func(p r.Cell, c rgb) {
-		x, y := float64(2*(p.Col*16-ox)), float64(2*(p.Row*16-oy))
+		x, y := float64(p.Col*32-ox), float64(p.Row*32-oy)
 		fill(dst, x, y, 32, 32, rgb{c.R / 4, c.G / 4, c.B / 4, 64})
 		border(dst, x, y, 32, 32, 2, c)
 	}
@@ -33,7 +33,7 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 			g.view = g.ghost
 			g.riverObject(o, int(v.X)-112, int(v.Y)-208, 1)
 			g.view = old
-			op.GeoM.Translate(2*(v.X-float64(ox)-112), 2*(v.Y-float64(oy)-208))
+			op.GeoM.Translate(2*(v.X-112)-float64(ox), 2*(v.Y-208)-float64(oy))
 			dst.DrawImage(g.ghost, &op)
 			c := mint
 			if g.problem != "" {
@@ -52,6 +52,7 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 			tile(q.Cell, c)
 		}
 	}
+	g.drawFarmFieldHUD(dst, ox, oy)
 	g.riverStatus(dst)
 	if g.build {
 		panel(22, 112, 267, 419)
@@ -80,12 +81,12 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 	}
 	msg := ""
 	if f, ok := s.Fields[g.aim.ID()]; ok && g.aim.Valid() {
-		msg = fmt.Sprintf("Độ ẩm %.0f%%     •     Sinh trưởng %.0f%%", f.Moist, f.Growth*100)
+		msg = fmt.Sprintf("Luống trống   •   Độ ẩm %.0f%%", f.Moist)
 		if f.Planted {
-			msg = f.Crop.Name() + "   •   " + msg
+			msg = ""
 		}
 		if f.Bare {
-			msg = "Đất thường • Cuốc thêm lần nữa để gieo hạt"
+			msg = "Đất trống • Cuốc để chuẩn bị gieo"
 		}
 	}
 	if i := s.Index(g.aim); i >= 0 {
@@ -101,10 +102,18 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 	if !g.build {
 		if i := s.Nearby(g.aim); i >= 0 {
 			o := s.Objects[i]
-			action := [9]string{"Ngủ đến 06:00", "Mở kho", "Châm nước", "Thêm bò / bán sữa", "Thêm gà / bán trứng", "Sản xuất / bán", "Sản xuất / bán", "Sản xuất / bán", "Bán vật liệu"}
+			action := [9]string{"Ngủ đến 06:00", "Mở kho", "Châm nước", "Mở bảng chuồng bò", "Mở bảng chuồng gà", "Sản xuất / bán", "Chế biến", "Chế biến", "Mở thùng giao hàng"}
 			msg = "E    " + r.Catalog[o.Kind].Name + "    •    " + action[o.Kind]
 			if o.Kind == r.Shed {
 				msg += fmt.Sprintf("    (%d)", o.Stored)
+			}
+		}
+	}
+	if !g.build {
+		if i, near := g.farmBinAt(g.aim); i >= 0 {
+			msg = "Giỏ giao hàng · Đến gần để mở"
+			if near {
+				msg = "Giỏ giao hàng  •  Nhấp hoặc E để mở. Thanh toán 06:00."
 			}
 		}
 	}
@@ -122,13 +131,13 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 			"WASD / phím mũi tên   Đi     •     Shift   Chạy     •     1–5   Chọn công cụ",
 			"Space hoặc chuột trái để dùng. Giữ để mở rộng vùng tưới, thả để tưới.",
 			"Esc / chuột phải   Hủy      •      Ô cam thiếu nước, xanh lam đã đủ nước.",
-			"Dọn bằng 5. Cuốc 2 lần, chọn 2 để gieo. G mở bảng giống (tay cầm: nhấn cần phải).",
-			"Tưới mỗi ngày. Cây chín thu hoạch lấy xu. Sau 3 ô, nhận đèn và mở khóa mẫu.",
-			"I mở túi. E mở kho, ngủ cạnh nhà hoặc châm bình cạnh giếng / bờ nước.",
+			"Cuốc một lần trên cỏ trống, chọn 2 để gieo. G chọn giống (tay cầm: nhấn cần phải).",
+			"Tưới để cây lớn nhanh. Gặt vào túi, chọn Nông vụ (F2) để giao hoặc chế biến.",
+			"I mở túi. F2 / nhấn cần trái mở sổ nông vụ. E ở nhà để ngủ hoặc cạnh giếng để châm nước.",
 			"B   Kho xây dựng. P mua, C chế tạo. Dùng chuột để căn trang trí theo bước 4 px.",
 			"M tại vật thể rồi đi đến nơi mới. Đặt bằng Space / chuột trái. R cất trang trí.",
-			"E ở chuồng để mua con (10 xu) hoặc bán sản phẩm. Quầy hàng bán vật liệu.",
-			"E ở cối xay / xưởng / nhà kính để dùng 2 vật liệu, quay lại sau 6 giờ để bán thành phẩm.",
+			"E ở cửa chuồng: nạp máng, thu hàng, mua thêm. Đồng hồ 06:00 chốt chi trả và sản xuất.",
+			"Sổ nông vụ: mua hạt, làm cám, xay bột, làm phô mai và rút món chưa giao.",
 			"Tay cầm: cần trái đi, A dùng, B hủy, X tương tác, Y xây, LB/RB chọn, View nâng bình.",
 			"D-pad: ↑ di dời    ↓ thu hồi    ← chế tạo    → mua. Tự lưu mỗi phút và khi đóng.",
 		}

@@ -51,7 +51,7 @@ func (g *riverGame) loadRiver(path string) error {
 		{"bench", dec + "Benches", 0, 0, 32, 32}, {"lamp", dec + "Lanter_Posts", 0, 0, 16, 48},
 		{"oak", "Trees/Big_Oak_Tree", 75, 9, 41, 63}, {"birch", "Trees/Big_Birch_Tree", 33, 1, 30, 69}, {"spruce", "Trees/Big_Spruce_tree", 78, 3, 36, 69},
 		{"flowers", dec + "Flowers", 0, 0, 160, 160}, {"details", dec + "Outdoor_Decor", 0, 0, 144, 416},
-		{"rock", dec + "Outdoor_Decor", 80, 64, 16, 16}, {"weed", dec + "Outdoor_Decor", 32, 0, 16, 16},
+		{"rock", dec + "Outdoor_Decor", 48, 96, 16, 16}, {"weed", dec + "Outdoor_Decor", 32, 0, 16, 16},
 		{"grass", "Tiles/Grass/Grass_3_Middle", 0, 0, 16, 16}, {"path", "Tiles/Grass/Path_Middle", 0, 0, 16, 16},
 		{"edge", "Tiles/Grass/Grass_Tiles_3", 0, 80, 48, 80}, {"spots", "Tiles/Grass/Path_Decoration", 0, 0, 48, 16},
 		{"splash", "Weather effects/Rain_Drop_Impact", 0, 0, 112, 16},
@@ -160,14 +160,10 @@ func (g *riverGame) riverObject(o r.Object, ox, oy int, alpha float32) {
 			x--
 		}
 	case r.Fence:
-		index := 0
-		for bit, d := range []r.Cell{r.At(-1, 0), r.At(0, 1), r.At(1, 0), r.At(0, -1)} {
-			i := g.s.Index(o.Foot.Add(d.Row, d.Col))
-			if i >= 0 && (g.s.Objects[i].Kind == r.Fence || g.s.Objects[i].Kind == r.Gate) {
-				index |= 1 << bit
-			}
-		}
-		tile := [16]int{12, 8, 1, 13, 0, 4, 5, 9, 3, 15, 2, 14, 7, 11, 6, 10}[index]
+		tile := railTile(o.Foot, func(p r.Cell) bool {
+			i := g.s.Index(p)
+			return i >= 0 && (g.s.Objects[i].Kind == r.Fence || g.s.Objects[i].Kind == r.Gate)
+		})
 		im = cutRiver(im, tile%4*16, tile/4*16, 16, 16)
 	case r.Bloom:
 		im = cutRiver(im, int(r.Hash(o.Foot.ID())%4)*16, 32, 16, 16)
@@ -184,6 +180,11 @@ func (g *riverGame) riverObject(o r.Object, ox, oy int, alpha float32) {
 		}
 	}
 	blitRiver(g.view, im, x-im.Bounds().Dx()/2, y-im.Bounds().Dy(), alpha)
+	if o.Kind == r.House && a["basket"] != nil {
+		// The bin is part of the porch art. No extra map cell or save ID;
+		// dragging an existing house also moves the bin.
+		blitRiver(g.view, a["basket"], x+8, y-16, alpha)
+	}
 	if o.Kind == r.Picnic {
 		blitRiver(g.view, a["basket"], x-16, y-34, alpha)
 	}
@@ -222,11 +223,29 @@ func groundY(o r.Object) int {
 	}
 	return y + 8
 }
-func penRail(o r.Object, p r.Cell) (int, bool) {
-	if absRiver(p.Col-o.Foot.Col) == r.Catalog[o.Kind].Width/2 {
-		return 4, true
+
+// Pen boundaries use the same north/east/south/west mask as standalone fences.
+func railTile(p r.Cell, connected func(r.Cell) bool) int {
+	mask := 0
+	for bit, d := range [...]r.Cell{r.At(-1, 0), r.At(0, 1), r.At(1, 0), r.At(0, -1)} {
+		if connected(p.Add(d.Row, d.Col)) {
+			mask |= 1 << bit
+		}
 	}
-	return 1, p.Row == o.Foot.Row && p.Col != o.Foot.Col
+	return [16]int{12, 8, 1, 13, 0, 4, 5, 9, 3, 15, 2, 14, 7, 11, 6, 10}[mask]
+}
+func penRail(o r.Object, p r.Cell) (int, bool) {
+	spec := r.Catalog[o.Kind]
+	back := o.Foot.Row - spec.Depth + 1
+	onRail := func(q r.Cell) bool {
+		return o.Covers(q) && (q.Row == back ||
+			absRiver(q.Col-o.Foot.Col) == spec.Width/2 ||
+			q.Row == o.Foot.Row && q.Col != o.Foot.Col)
+	}
+	if !onRail(p) {
+		return 0, false
+	}
+	return railTile(p, onRail), true
 }
 func absRiver(x int) int { return max(-x, x) }
 func (g *riverGame) Draw(screen *e.Image) {
@@ -243,9 +262,19 @@ func (g *riverGame) Draw(screen *e.Image) {
 }
 func (g *riverGame) drawRiverFrame(screen *e.Image) {
 	g.drawn = true
-	ox, oy := g.origin()
-	for row := oy / 16; row <= min(r.Rows-1, (oy+359)/16); row++ {
-		for col := ox / 16; col <= min(r.Cols-1, (ox+639)/16); col++ {
+	cam := g.cameraPixels()
+	ox, oy := cam.x/2, cam.y/2
+	base := g.view
+	clouds := g.s.Clouds()
+	var op e.DrawImageOptions
+	op.Filter = e.FilterNearest
+	op.GeoM.Scale(2, 2)
+	night := float32(math.Min(1, math.Max(0, math.Cos(g.s.Hour()*math.Pi/12)*2+.25)))
+	dim := float32(clouds) * .18
+	op.ColorScale.Scale(1-night*.56-dim, 1-night*.44-dim, 1-night*.20-dim, 1)
+	op.GeoM.Translate(-float64(cam.x%2), -float64(cam.y%2))
+	for row := oy / 16; row <= min(r.Rows-1, (oy+360)/16); row++ {
+		for col := ox / 16; col <= min(r.Cols-1, (ox+640)/16); col++ {
 			g.ground(r.At(row, col), col*16-ox, row*16-oy)
 		}
 	}
@@ -292,7 +321,7 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 			g.animals.Draw(g.view, farm.Duck, p.X-float64(ox)+16*math.Sin(t+float64(j)), p.Y-float64(oy), 1, t, j, true, 0, false)
 		})
 	}
-	px, py := g.playerPixel()
+	px, py := cam.px/2, cam.py/2
 	for i, o := range g.s.Objects {
 		v := o.Anchor()
 		x, y := int(v.X)-ox, int(v.Y)-oy
@@ -345,11 +374,25 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 		} else if g.dir.Col < 0 {
 			face = farm.West
 		}
-		if a := g.swing; a != nil && g.actors.DrawAction(g.view, float64(px-ox), float64(py-oy), face, a.action, a.tick/poseTicks) {
-			g.cropGesture(px-ox, py-oy, ox, oy, a)
-			return
+		// Composite at the player's depth so foreground trees and fences
+		// still occlude the actor. Keep the feet independent of scene rounding.
+		screen.DrawImage(base, &op)
+		g.view = g.foreground
+		g.view.Clear()
+		g.playerLayer.Clear()
+		a := g.swing
+		action := a != nil && g.actors.DrawAction(g.playerLayer, 32, 41, face, a.action, a.tick/poseTicks)
+		if !action {
+			g.actors.DrawPlayer(g.playerLayer, 32, 41, 1, face, g.walk, g.playerTime())
 		}
-		g.actors.DrawPlayer(g.view, float64(px-ox), float64(py-oy), 1, face, g.walk, g.playerTime())
+		playerOp := op
+		playerOp.GeoM.Reset()
+		playerOp.GeoM.Scale(2, 2)
+		playerOp.GeoM.Translate(float64(cam.px-cam.x-64), float64(cam.py-cam.y-82))
+		screen.DrawImage(g.playerLayer, &playerOp)
+		if action {
+			g.cropGesture(px-ox, py-oy, ox, oy, a)
+		}
 	})
 	for _, fx := range g.effects {
 		add((fx.cell.Row+1)*16, func() { g.drawEffect(fx, ox, oy) })
@@ -358,17 +401,11 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 	for _, z := range layers {
 		z.draw()
 	}
-	clouds := g.s.Clouds()
 	for i := 0; i < 6; i++ {
 		blitRiver(g.view, cutRiver(g.art["cloud"], 0, 0, 64, 64), (g.frame/5+i*247)%780-75, i*73%360, float32(clouds*.4))
 	}
-	var op e.DrawImageOptions
-	op.Filter = e.FilterNearest
-	op.GeoM.Scale(2, 2)
-	night := float32(math.Min(1, math.Max(0, math.Cos(g.s.Hour()*math.Pi/12)*2+.25)))
-	dim := float32(clouds) * .18
-	op.ColorScale.Scale(1-night*.56-dim, 1-night*.44-dim, 1-night*.20-dim, 1)
 	screen.DrawImage(g.view, &op)
+	g.view = base
 	for i := 0; i < int(g.s.Rain()*280); i++ {
 		n := int(r.Hash(i))
 		blitRiver(screen, g.art["rain"], (n+g.frame*2)%1300-16, (n/100+g.frame*8)%740-16, .92)
@@ -377,9 +414,10 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 		g.drawCropReview(screen, ox, oy)
 		return
 	}
-	g.riverHUD(screen, ox, oy)
+	g.riverHUD(screen, cam.x, cam.y)
 	g.drawCropPicker(screen)
 	g.drawRiverInventory(screen)
+	g.drawFarmPanel(screen)
 }
 
 // Keep the transient sprites on the actor's depth layer. The flight ends

@@ -38,6 +38,7 @@ const (
 	invBagTab
 	invShedTab
 	invUnbind
+	invFarmBag
 	invGrid  = 30
 	invCols  = 5
 	invGridN = 20
@@ -45,7 +46,8 @@ const (
 )
 
 var invBoxes = map[int]box{
-	invBagTab: {246, 158, 215, 40}, invShedTab: {470, 158, 215, 40}, invClose: {946, 95, 88, 36},
+	invFarmBag: {704, 96, 214, 35},
+	invBagTab:  {246, 158, 215, 40}, invShedTab: {470, 158, 215, 40}, invClose: {946, 95, 88, 36},
 	invDeposit: {725, 326, 143, 34}, invWithdraw: {878, 326, 144, 34},
 	invOne: {725, 371, 47, 33}, invFive: {778, 371, 47, 33}, invMax: {831, 371, 72, 33},
 	invMinus: {912, 371, 32, 33}, invPlus: {990, 371, 32, 33},
@@ -212,6 +214,10 @@ func (g *riverGame) invAction(action int) {
 		return
 	}
 	v := &g.inv
+	if action == invFarmBag && !v.review {
+		g.openFarmPanel(farmShipping, -1)
+		return
+	}
 	if action == invClose {
 		if v.dragging {
 			v.dragging = false
@@ -359,7 +365,7 @@ func (g *riverGame) invActions() []int {
 	if v.review {
 		return []int{invConfirm, invClose}
 	}
-	ids := []int{invBagTab, invShedTab}
+	ids := []int{invBagTab, invShedTab, invFarmBag}
 	for i, id := range g.invItems() {
 		if i == 0 || id != r.QuickEmpty {
 			ids = append(ids, invGrid+i)
@@ -530,6 +536,10 @@ func (g *riverGame) inventoryInput() {
 		g.invAction(invClose)
 		return
 	}
+	if !g.inv.review && farmToggleTap() {
+		g.openFarmPanel(farmShipping, -1)
+		return
+	}
 	if !g.inv.review && (tap(e.KeyTab) || hit(e.StandardGamepadButtonRightTop)) {
 		g.invTab(!g.inv.shedTab)
 		return
@@ -672,6 +682,9 @@ func (g *riverGame) drawRiverInventory(dst *e.Image) {
 		closeLabel = "Hủy"
 	}
 	g.invButton(dst, invClose, closeLabel, true, hover)
+	if !v.review {
+		g.invButton(dst, invFarmBag, "Túi nông sản · F2", true, hover)
+	}
 	g.invTabButton(dst, invBagTab, "Túi cá nhân", !v.shedTab, hover)
 	g.invTabButton(dst, invShedTab, "Kho nông trại", v.shedTab, hover)
 	items := g.invItems()

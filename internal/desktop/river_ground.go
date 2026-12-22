@@ -171,8 +171,8 @@ func (g *riverGame) plotLayer(p r.Cell, x, y int, key string) {
 }
 
 func (g *riverGame) fields(ox, oy int) {
-	for row := oy / 16; row <= (oy+359+8)/16; row++ {
-		for col := ox / 16; col <= (ox+639+8)/16; col++ {
+	for row := oy / 16; row <= (oy+360+8)/16; row++ {
+		for col := ox / 16; col <= (ox+640+8)/16; col++ {
 			mask := 0
 			for i := 0; i < 4; i++ {
 				p := r.At(row-1+i/2, col-1+i%2)
@@ -190,8 +190,8 @@ func (g *riverGame) fields(ox, oy int) {
 			}
 		}
 	}
-	for row := oy / 16; row <= min(r.Rows-1, (oy+359)/16); row++ {
-		for col := ox / 16; col <= min(r.Cols-1, (ox+639)/16); col++ {
+	for row := oy / 16; row <= min(r.Rows-1, (oy+360)/16); row++ {
+		for col := ox / 16; col <= min(r.Cols-1, (ox+640)/16); col++ {
 			p := r.At(row, col)
 			f, ok := g.s.Fields[p.ID()]
 			if !ok || f.Bare {

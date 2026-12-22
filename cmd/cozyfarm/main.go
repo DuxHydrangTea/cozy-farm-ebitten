@@ -27,7 +27,7 @@ func run(args []string, out, errOut io.Writer) error {
 		return runRiver(nil, errOut)
 	}
 	switch args[0] {
-	case "--river", "--play", "--river-preview", "--river-check", "--river-crops":
+	case "--river", "--play", "--river-preview", "--river-check", "--river-crops", "--river-debug":
 		return runRiver(args, errOut)
 	case "--self-test":
 		return runRiver(append([]string{"--river-check"}, args[1:]...), errOut)
@@ -37,7 +37,7 @@ func run(args []string, out, errOut io.Writer) error {
 		}
 		fmt.Fprintf(out, "%s | River | Go / Ebitengine | build %s\n", title, buildRevision)
 		if args[0] != "--version" {
-			fmt.Fprintln(out, "Double-click, --river or --play: riverside farm. --river-preview: fresh unsaved farm. --river-check or --self-test: temporary native test. --river-crops: crop review.")
+			fmt.Fprintln(out, "Double-click, --river or --play: riverside farm. --river-preview: fresh unsaved farm. --river-check or --self-test: temporary native test. --river-crops: crop review. --river-debug: fast growth, never saves.")
 		}
 		return nil
 	case "--demo", "--practice", "--recovery", "--smoke", "--review-local-scene":

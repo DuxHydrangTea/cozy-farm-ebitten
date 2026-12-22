@@ -116,7 +116,7 @@ func (g *riverGame) drawCropPicker(dst *e.Image) {
 			g.ui.center(dst, x+25, y+17, "•", 20, bark)
 		}
 		g.ui.fitLabel(dst, x+50, y+10, w-58, k.Name(), 18, bark)
-		g.ui.label(dst, x+50, y+35, fmt.Sprintf("%d xu khi chín", k.HarvestCoins()), 14, bark)
+		g.ui.fitLabel(dst, x+46, y+34, w-53, fmt.Sprintf("%d hạt · %d xu / vụ", g.s.BagQty(r.SeedItem(k)), k.HarvestCoins()), 14, bark)
 	}
-	g.ui.fitLabel(dst, 112, 568, 1045, "Nhấp hoặc dùng phím mũi tên / D-pad rồi Enter / A để chọn. Trò chơi tạm dừng.", 16, bark)
+	g.ui.fitLabel(dst, 112, 568, 1045, farmCropTiming(r.Crops()[g.cropFocus])+"   •   Enter / A hoặc nhấp để chọn. Mua thêm hạt trong Nông vụ (F2).", 16, bark)
 }

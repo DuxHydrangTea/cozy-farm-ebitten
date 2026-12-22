@@ -96,27 +96,24 @@ func TestDayWeather(t *testing.T) {
 func TestReclaimBeyondYard(t *testing.T) {
 	s := New()
 	dir := At(1, 0)
+	s.Economy.Bag[SeedItem(CropWheat)] = 700
 	for i := 0; i < 700; i++ {
 		p := At(15+i/70, 10+i%70)
 		s.Use(Clear, p, dir, 0)
-		if s.Use(Hoe, p, dir, 0) != 1 || s.Use(Hoe, p, dir, 0) != 1 || s.Use(Sow, p, dir, 0) != 1 {
+		if s.Use(Hoe, p, dir, 0) != 1 || s.Use(Hoe, p, dir, 0) != 0 || s.Use(Sow, p, dir, 0) != 1 {
 			t.Fatal(p)
 		}
 	}
-	if len(s.Fields) != 715 {
+	if len(s.Fields) != 712 {
 		t.Fatal(len(s.Fields))
 	}
 }
 
-func TestTwoHoePasses(t *testing.T) {
+func TestOneHoePass(t *testing.T) {
 	s := New()
 	p, d := At(59, 94), At(1, 0)
 	s.Use(Clear, p, d, 0)
-	water := s.Can
-	if s.Use(Hoe, p, d, 0) != 1 || !s.Fields[p.ID()].Bare || s.Use(Sow, p, d, 0) != 0 || s.Use(Pour, p, d, 0) != 0 || s.Can != water {
-		t.Fatal("first pass must only uncover soil")
-	}
-	if s.Use(Hoe, p, d, 0) != 1 || s.Fields[p.ID()].Bare || s.Use(Hoe, p, d, 0) != 0 || s.Use(Pour, p, d, 0) != 1 || s.Fields[p.ID()].Moist != 100 || s.Use(Sow, p, d, 0) != 1 {
-		t.Fatal("second pass must enable watering and planting")
+	if s.Use(Hoe, p, d, 0) != 1 || s.Fields[p.ID()].Bare || s.Use(Hoe, p, d, 0) != 0 || s.Use(Pour, p, d, 0) != 1 || s.Use(Sow, p, d, 0) != 1 {
+		t.Fatal("one hoe pass must enable planting")
 	}
 }

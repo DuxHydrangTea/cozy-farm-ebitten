@@ -51,7 +51,12 @@ func (s *State) Advance(minutes int) {
 				continue
 			}
 			if p.Planted && p.Growth < 1 {
-				p.growMinute()
+				for range max(1, min(120, s.DebugGrowth)) {
+					p.growMinute()
+					if p.Growth >= 1 {
+						break
+					}
+				}
 			}
 			p.Moist = min(100, max(0, p.Moist+rain*.8-loss))
 			s.Fields[id] = p
@@ -63,6 +68,9 @@ func (s *State) Advance(minutes int) {
 			s.Seed = Hash(int(s.Seed))
 			s.Remaining = duration[s.Phase] + int(s.Seed%uint32(duration[s.Phase]))
 		}
+		if s.Minutes%Day == 360 {
+			s.settleFarm()
+		}
 		if s.Minutes%60 == 0 {
 			for i := range s.Objects {
 				o := &s.Objects[i]
@@ -70,11 +78,6 @@ func (s *State) Advance(minutes int) {
 					o.Work--
 					if o.Work == 0 {
 						o.Stored += 3
-					}
-				}
-				if s.Minutes%Day == 360 {
-					for j := range o.Herd {
-						o.Herd[j].Goods++
 					}
 				}
 			}
@@ -137,7 +140,7 @@ func (s *State) Targets(t Tool, p, dir Cell, level int) []Target {
 						status = Ready
 					}
 				case Sow:
-					if ok && !f.Bare && !f.Planted && s.SelectedCrop.Valid() && s.CanCultivate(q) {
+					if ok && !f.Bare && !f.Planted && s.SelectedCrop.Valid() && s.BagQty(SeedItem(s.SelectedCrop)) > 0 && s.CanCultivate(q) {
 						status = Ready
 					}
 				case Pour:
@@ -148,7 +151,7 @@ func (s *State) Targets(t Tool, p, dir Cell, level int) []Target {
 						}
 					}
 				case Reap:
-					if ok && f.Planted && f.Growth >= 1 {
+					if ok && f.Planted && f.Growth >= 1 && s.CanCarry(ProduceItem(f.Crop), 1) {
 						status = Ready
 					}
 				case Clear:
@@ -196,18 +199,32 @@ func (s *State) Use(t Tool, p, dir Cell, level int) int {
 		f := s.Fields[id]
 		switch t {
 		case Clear:
+			idx := s.Index(q.Cell)
+			if idx >= 0 && s.Objects[idx].Kind == Weed {
+				if !s.exchange(0, 0, RationItem, 1) {
+					n--
+					continue
+				}
+			}
 			delete(s.Fields, id)
-			s.Remove(s.Index(q.Cell))
+			s.Remove(idx)
 			continue
 		case Hoe:
-			f.Bare = !f.Bare
+			f.Bare = false
 		case Sow:
+			if !s.exchange(SeedItem(s.SelectedCrop), 1, 0, 0) {
+				n--
+				continue
+			}
 			f.Planted, f.Crop, f.Growth = true, s.SelectedCrop, 0
 		case Pour:
 			f.Moist = 100
 			s.Can--
 		case Reap:
-			s.Coins += f.Crop.HarvestCoins()
+			if !s.exchange(0, 0, ProduceItem(f.Crop), 1) {
+				n--
+				continue
+			}
 			if f.Crop.Orchard() {
 				f.Growth = orchardFruitingStart
 			} else {
@@ -304,25 +321,7 @@ func (s *State) Interact(p Cell) string {
 			o.Stored = 0
 			return "Đã lấy vật liệu"
 		case Barn, Coop:
-			goods := 0
-			for j := range o.Herd {
-				goods += o.Herd[j].Goods
-				o.Herd[j].Goods = 0
-			}
-			if goods > 0 {
-				s.Coins += 5 * goods
-				return "Đã bán sản phẩm"
-			}
-			if len(o.Herd) >= 4 {
-				return "Đàn đã đủ • Thu sản phẩm lúc 6h"
-			}
-			if s.Coins < 10 {
-				return "Cần 10 xu để thêm vật nuôi"
-			}
-			s.Coins -= 10
-			s.NextAnimal++
-			o.Herd = append(o.Herd, Animal{ID: s.NextAnimal})
-			return "Đã thêm vật nuôi"
+			return "Mở bảng chuồng để nạp máng, thu sản phẩm hoặc mua con"
 		case Mill, Glass, Windmill:
 			if o.Stored > 0 {
 				s.Coins += o.Stored * 4

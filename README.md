@@ -13,6 +13,14 @@ Nhấp đúp **cozy_farm.exe** hoặc **play-vi.cmd**. Bản đồ 200 × 128 ô
 - **F5** lưu, tự lưu mỗi phút và khi đóng cửa sổ. Hồ sơ riêng nằm ở `%APPDATA%\CozyFarmGolang\river-v1.json`. Xem [hướng dẫn và kiểm thử màn mới](docs/river.md).
 - **--river** và **--play** đều mở Nông trại bên suối. Đây là màn chơi duy nhất. Game giữ nguyên dữ liệu cũ và không tự nhập vào River.
 
+## Trồng trọt và chăn nuôi River
+
+- Bắt đầu với 12 hạt lúa, 9 khẩu phần, 1 bò và 2 gà. Cuốc ô cỏ hợp lệ một lần, chọn hạt và gieo. Đất khô vẫn lớn chậm; mưa và tưới làm tăng tốc. Gặt để lấy **vật phẩm**, không nhận tiền ngay. Bốn cây ăn quả giữ gốc và cho quả lại.
+- Mở **Nông vụ** để xem hàng, mua giống, nạp hoặc rút hàng gửi bán, chế biến và xem giá. Khi đứng gần cửa chuồng, **Tương tác** mở bảng riêng cho nạp máng, thu sản phẩm và mua con.
+- Lúc **06:00**, hàng gửi được trả tiền đúng một lần. Một khẩu phần cho mỗi con tham gia sản xuất: gà cho trứng, bò cho sữa. Chuồng hết thức ăn thì nghỉ; sản phẩm đầy thì giữ lại. Túi đầy không làm mất cây hay sản phẩm. Dọn cỏ dại lấy thức ăn; thu thức ăn cơ bản từ Nông vụ tối đa một lần mỗi ngày.
+- Chơi thử nhanh: nhấp đúp **debug-river.cmd** (hoặc `./cozy_farm.exe --river-debug --growth 60`) dùng nông trại tạm trong bộ nhớ. Chỉ cây lớn nhanh hơn, không đổi giá hoặc nhịp 06:00. Mở game bình thường vẫn 1×. Không ghi vào save thật.
+- Lần đầu lưu từ hồ sơ cũ, game giữ bản gốc cạnh save dưới tên `river-v1.json.pre-farm-economy.bak`. Sản phẩm cũ bán được đúng 5 xu/món; không tự bán hoặc trả xu khi đọc lại. Không dùng EXE cũ để ghi đè hồ sơ đã nâng cấp.
+
 ## Build và kiểm tra
 
 Chạy `./build.ps1` trong PowerShell với Go và thư mục assets cục bộ. Script chạy test, build rồi kiểm tra River bằng dữ liệu tạm trước khi thay EXE. Dùng `./cozy_farm.exe --help` để xem các tùy chọn.

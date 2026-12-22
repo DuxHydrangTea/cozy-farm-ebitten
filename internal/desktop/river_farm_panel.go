@@ -1,0 +1,879 @@
+package desktop
+
+import (
+	"fmt"
+	"math"
+
+	"cozyfarm.local/golang/internal/world"
+	r "cozyfarm.local/golang/internal/world/river"
+	e "github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/inpututil"
+)
+
+// The ledger is an overlay of the normal game, not a second world simulation.
+// All mutations go through River's transactional API.
+type farmView uint8
+
+const (
+	farmShipping farmView = iota
+	farmShop
+	farmWorkshop
+	farmPen
+)
+
+var farmTabs = [...]string{"Giao hàng", "Hạt giống", "Chế biến", "Chuồng nuôi"}
+
+type riverFarmPanel struct {
+	open                         bool
+	mode                         farmView
+	object, page, focus, pressed int
+	item                         r.FarmItem
+	pick                         r.Crop
+	message                      string
+	confirm                      bool
+}
+
+const (
+	fTab   = 10
+	fCell  = 20
+	fAct   = 40
+	fPrev  = 51
+	fNext  = 52
+	fClose = 53
+)
+
+type farmButton struct {
+	id      int
+	b       box
+	label   string
+	enabled bool
+}
+
+var farmGreen = rgb{47, 77, 63, 255}
+var farmMuted = rgb{83, 96, 80, 255}
+var farmCream = rgb{249, 245, 224, 255}
+var farmLine = rgb{169, 178, 148, 255}
+var farmBlue = rgb{63, 138, 169, 255}
+var farmAmber = rgb{243, 196, 112, 255}
+
+func (g *riverGame) openFarmPanel(v farmView, object int) {
+	if v == farmPen && (object < 0 || object >= len(g.s.Objects) || !g.s.Objects[object].Kind.Pen()) {
+		return
+	}
+	if g.inv.open {
+		g.closeRiverInventory("")
+	}
+	g.cropPicker = false
+	g.farmPanel = riverFarmPanel{open: true, mode: v, object: object, focus: fCell, item: r.FarmItem(-1), pick: g.s.SelectedCrop}
+	if v == farmShop {
+		g.farmPanel.page = int(g.s.SelectedCrop) / 8
+	}
+	g.held, g.pressedHUD, g.armedHUD = 0, 0, 0
+	g.mouseWorld, g.pointer = false, false
+	g.build = false
+	g.farmSelectFirst()
+}
+func (g *riverGame) farmSelectFirst() {
+	p := &g.farmPanel
+	p.confirm = false
+	if p.mode == farmWorkshop || p.mode == farmPen {
+		p.focus = fClose
+		for _, b := range g.farmButtons() {
+			if b.id >= fAct && b.id < fPrev && b.enabled {
+				p.focus = b.id
+				break
+			}
+		}
+		return
+	}
+	if p.mode == farmShop {
+		p.focus = fCell + int(p.pick)%8
+		return
+	}
+	items := g.farmPouch()
+	if len(items) == 0 {
+		p.focus = fTab
+		p.item = -1
+		return
+	}
+	p.page = min(p.page, (len(items)-1)/8)
+	p.item = items[p.page*8]
+	p.focus = fCell
+}
+func (g *riverGame) farmPouch() []r.FarmItem {
+	var out []r.FarmItem
+	for id := r.FarmItem(0); id < r.FarmItemCount; id++ {
+		if g.s.BagQty(id) > 0 || g.s.ShipQty(id) > 0 {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+func (g *riverGame) farmPenInfo() (r.Object, bool) {
+	p := g.farmPanel
+	if p.object >= 0 && p.object < len(g.s.Objects) {
+		o := g.s.Objects[p.object]
+		return o, o.Kind.Pen()
+	}
+	return r.Object{}, false
+}
+func farmGoods(o r.Object) (int, int) {
+	n := 0
+	for _, a := range o.Herd {
+		n += a.Goods
+	}
+	return n, o.LegacyGoods
+}
+func (g *riverGame) farmPageCount() int {
+	switch g.farmPanel.mode {
+	case farmShipping:
+		return max(1, (len(g.farmPouch())+7)/8)
+	case farmShop:
+		return (len(r.Crops()) + 7) / 8
+	}
+	return 1
+}
+func farmCellBox(i int) box   { return box{150 + (i%4)*144, 252 + (i/4)*103, 134, 94} }
+func farmActionBox(i int) box { return box{754 + (i%2)*174, 355 + (i/2)*51, 164, 44} }
+func (g *riverGame) farmButtons() []farmButton {
+	p, s := g.farmPanel, g.s
+	a := []farmButton{{fClose, box{1048, 91, 81, 36}, "Đóng", true}}
+	_, pen := g.farmPenInfo()
+	for i, name := range farmTabs {
+		if farmView(i) == farmPen && !pen {
+			continue
+		}
+		a = append(a, farmButton{fTab + i, box{150 + int(i)*185, 154, 176, 44}, name, true})
+	}
+	add := func(i int, label string, on bool) { a = append(a, farmButton{fAct + i, farmActionBox(i), label, on}) }
+	switch p.mode {
+	case farmShop, farmShipping:
+		if p.mode == farmShipping && p.object >= 0 && p.object < len(s.Objects) && s.Objects[p.object].Kind == r.Stall {
+			a = append(a, farmButton{fAct + 4, box{310, 449, 225, 31}, "Bán vật liệu ở quầy", s.Wood > 0})
+		}
+		n := len(r.Crops())
+		if p.mode == farmShipping {
+			n = len(g.farmPouch())
+		}
+		for j := 0; j < 8 && 8*p.page+j < n; j++ {
+			a = append(a, farmButton{fCell + j, farmCellBox(j), "", true})
+		}
+		if g.farmPageCount() > 1 {
+			a = append(a, farmButton{fPrev, box{150, 477, 112, 36}, "‹ Trước", p.page > 0}, farmButton{fNext, box{591, 477, 124, 36}, "Tiếp ›", p.page+1 < g.farmPageCount()})
+		}
+		if p.mode == farmShop {
+			price := r.SeedPrice(p.pick)
+			add(0, fmt.Sprintf("Mua 1 · %d xu", price), s.Coins >= price && s.CanCarry(r.SeedItem(p.pick), 1))
+			add(1, fmt.Sprintf("Mua 5 · %d xu", 5*price), s.Coins >= 5*price && s.CanCarry(r.SeedItem(p.pick), 5))
+			add(2, "Chọn để gieo", s.BagQty(r.SeedItem(p.pick)) > 0)
+		} else if p.item >= 0 && p.item < r.FarmItemCount {
+			id := p.item
+			b, h := s.BagQty(id), s.ShipQty(id)
+			add(0, "Gửi 1", b > 0 && id.Price() > 0)
+			add(1, "Gửi tất cả", b > 0 && id.Price() > 0)
+			add(2, "Rút 1", h > 0 && s.CanCarry(id, 1))
+			add(3, "Rút tất cả", h > 0 && s.CanCarry(id, h))
+		}
+	case farmWorkshop:
+		if p.object >= 0 && p.object < len(s.Objects) && (s.Objects[p.object].Kind == r.Mill || s.Objects[p.object].Kind == r.Windmill) {
+			add(5, "Mẻ vật liệu cũ", true)
+		}
+		add(0, "Lúa → 3 cám", s.BagQty(r.ProduceItem(r.CropWheat)) > 0)
+		add(1, "Lúa → bột", s.BagQty(r.ProduceItem(r.CropWheat)) > 0)
+		add(2, "Sữa → phô mai", s.BagQty(r.MilkItem) > 0)
+		add(3, "Cắt cỏ lấy cám", true)
+		add(4, "Mua cám · 3 xu", s.Coins >= 3 && s.CanCarry(r.RationItem, 1))
+	case farmPen:
+		if o, ok := g.farmPenInfo(); ok {
+			n, legacy := farmGoods(o)
+			price := 84
+			if o.Kind == r.Coop {
+				price = 36
+			}
+			add(0, "Nạp máng", s.BagQty(r.RationItem) > 0 && o.Feed < 3*len(o.Herd))
+			add(1, "Thu sản phẩm", n+legacy > 0)
+			name := fmt.Sprintf("Mua con · %d xu", price)
+			if p.confirm {
+				name = "Xác nhận mua?"
+			}
+			add(2, name, len(o.Herd) < 4 && s.Coins >= price)
+		}
+	}
+	return a
+}
+func (g *riverGame) farmHit(mx, my int) int {
+	for _, b := range g.farmButtons() {
+		if b.b.contains(mx, my) {
+			return b.id
+		}
+	}
+	return 0
+}
+func (g *riverGame) farmNavigate(dx, dy int) {
+	a := g.farmButtons()
+	p := &g.farmPanel
+	var ox, oy int
+	found := false
+	for _, v := range a {
+		if v.id == p.focus {
+			ox, oy = v.b.x+v.b.w/2, v.b.y+v.b.h/2
+			found = true
+		}
+	}
+	if !found {
+		g.farmSelectFirst()
+		return
+	}
+	score := math.Inf(1)
+	best := p.focus
+	for _, v := range a {
+		if !v.enabled || v.id == p.focus {
+			continue
+		}
+		x, y := v.b.x+v.b.w/2-ox, v.b.y+v.b.h/2-oy
+		forward, across := x*dx+y*dy, x*dy-y*dx
+		if forward <= 0 {
+			continue
+		}
+		s := float64(forward*forward + across*across*4)
+		if s < score {
+			score = s
+			best = v.id
+		}
+	}
+	if best != p.focus {
+		p.confirm = false
+		p.focus = best
+		if best >= fCell && best < fCell+8 {
+			g.farmChoose(best - fCell)
+		}
+	}
+}
+func (g *riverGame) farmChoose(i int) {
+	p := &g.farmPanel
+	at := p.page*8 + i
+	if p.mode == farmShop {
+		c := r.Crops()
+		if at < len(c) {
+			p.pick = c[at]
+		}
+	} else if p.mode == farmShipping {
+		c := g.farmPouch()
+		if at < len(c) {
+			p.item = c[at]
+		}
+	}
+}
+func (g *riverGame) farmPage(delta int) {
+	p := &g.farmPanel
+	v := min(g.farmPageCount()-1, max(0, p.page+delta))
+	if v == p.page {
+		return
+	}
+	p.page = v
+	p.focus = fCell
+	g.farmChoose(0)
+	p.confirm = false
+}
+func (g *riverGame) farmActivate(id int) {
+	p := &g.farmPanel
+	if id == 0 {
+		return
+	}
+	if id == fClose {
+		g.farmPanel = riverFarmPanel{}
+		g.held, g.armedHUD, g.pressedHUD = 0, 0, 0
+		g.mouseWorld = false
+		return
+	}
+	if id >= fTab && id < fTab+len(farmTabs) {
+		g.openFarmPanel(farmView(id-fTab), p.object)
+		return
+	}
+	if id == fPrev {
+		g.farmPage(-1)
+		return
+	}
+	if id == fNext {
+		g.farmPage(1)
+		return
+	}
+	if id >= fCell && id < fCell+8 {
+		p.focus = id
+		p.confirm = false
+		g.farmChoose(id - fCell)
+		return
+	}
+	if id < fAct || id >= fAct+6 {
+		return
+	}
+	enabled := false
+	for _, b := range g.farmButtons() {
+		if b.id == id {
+			enabled = b.enabled
+			break
+		}
+	}
+	if !enabled {
+		p.message = "Chưa thể dùng · Kiểm tra số lượng, chỗ trống hoặc số xu."
+		p.confirm = false
+		return
+	}
+	i := id - fAct
+	p.focus = id
+	if p.mode != farmPen || i != 2 {
+		p.confirm = false
+	}
+	ok := false
+	success := "Đã cập nhật."
+	fail := "Không đủ chỗ hoặc nguyên liệu; không mất vật phẩm."
+	switch p.mode {
+	case farmShipping:
+		if i == 4 && p.object >= 0 && p.object < len(g.s.Objects) {
+			p.message = g.s.Interact(g.s.Objects[p.object].Foot)
+			return
+		}
+		if p.item < 0 || p.item >= r.FarmItemCount {
+			return
+		}
+		n := 1
+		if i == 1 {
+			n = g.s.BagQty(p.item)
+		} else if i == 3 {
+			n = g.s.ShipQty(p.item)
+		}
+		if i <= 1 {
+			ok = g.s.Ship(p.item, n)
+			success = fmt.Sprintf("Đã gửi %d · %s. Trả tiền lúc 06:00.", n, p.item.Name())
+		} else {
+			ok = g.s.WithdrawShip(p.item, n)
+			success = fmt.Sprintf("Đã mang %d · %s về túi.", n, p.item.Name())
+		}
+	case farmShop:
+		if i == 2 {
+			g.s.SelectedCrop = p.pick
+			g.tool = r.Sow
+			g.farmActivate(fClose)
+			g.say("Đang cầm hạt " + g.s.SelectedCrop.Name())
+			return
+		}
+		n := 1
+		if i == 1 {
+			n = 5
+		}
+		ok = g.s.BuySeeds(p.pick, n)
+		success = fmt.Sprintf("Đã thêm %d hạt %s vào túi.", n, p.pick.Name())
+	case farmWorkshop:
+		if i == 5 && p.object >= 0 && p.object < len(g.s.Objects) {
+			p.message = g.s.Interact(g.s.Objects[p.object].Foot)
+			return
+		}
+		if i < 3 {
+			ok = g.s.ProcessFarm(i)
+			success = "Đã chế biến. Thành phẩm ở trong túi."
+		} else if i == 3 {
+			ok = g.s.CutFodder()
+			success = "Đã cắt cỏ và thêm 3 phần cám."
+			fail = "Hôm nay đã cắt cỏ, hoặc túi không đủ chỗ."
+		} else {
+			ok = g.s.BuyFeed(1)
+			success = "Đã mua 1 phần cám."
+		}
+	case farmPen:
+		if _, valid := g.farmPenInfo(); !valid {
+			return
+		}
+		if i == 0 {
+			n := g.s.FeedPen(p.object)
+			ok = n > 0
+			success = fmt.Sprintf("Đã nạp %d phần ăn.", n)
+		} else if i == 1 {
+			ok = g.s.CollectPen(p.object)
+			success = "Đã đưa sản phẩm vào túi."
+			fail = "Túi thiếu chỗ · Sản phẩm vẫn ở chuồng."
+		} else if !p.confirm {
+			p.confirm = true
+			p.message = "Chọn lại nút mua để xác nhận chi xu."
+			return
+		} else {
+			ok = g.s.BuyAnimal(p.object)
+			p.confirm = false
+			success = "Đã đón thêm vật nuôi."
+		}
+	}
+	if ok {
+		p.message = success
+	} else {
+		p.message = fail
+	}
+}
+func farmPadTap(b e.StandardGamepadButton) bool {
+	for _, pad := range e.AppendGamepadIDs(nil) {
+		if e.IsStandardGamepadLayoutAvailable(pad) && inpututil.IsStandardGamepadButtonJustPressed(pad, b) {
+			return true
+		}
+	}
+	return false
+}
+func farmToggleTap() bool {
+	return inpututil.IsKeyJustPressed(e.KeyF2) || farmPadTap(e.StandardGamepadButtonLeftStick)
+}
+func (g *riverGame) farmPanelInput() {
+	p := &g.farmPanel
+	if !e.IsFocused() {
+		p.pressed = 0
+		p.confirm = false
+		return
+	}
+	key := inpututil.IsKeyJustPressed
+	if farmToggleTap() || key(e.KeyEscape) || farmPadTap(e.StandardGamepadButtonRightRight) || inpututil.IsMouseButtonJustPressed(e.MouseButtonRight) {
+		g.farmActivate(fClose)
+		return
+	}
+	if key(e.KeyTab) || farmPadTap(e.StandardGamepadButtonRightTop) {
+		n := 3
+		if _, ok := g.farmPenInfo(); ok {
+			n = 4
+		}
+		g.farmActivate(fTab + (int(p.mode)+1)%n)
+		return
+	}
+	if key(e.KeyPageUp) || farmPadTap(e.StandardGamepadButtonFrontTopLeft) {
+		g.farmPage(-1)
+		return
+	}
+	if key(e.KeyPageDown) || farmPadTap(e.StandardGamepadButtonFrontTopRight) {
+		g.farmPage(1)
+		return
+	}
+	for _, d := range []struct {
+		k    e.Key
+		b    e.StandardGamepadButton
+		x, y int
+	}{
+		{e.KeyArrowLeft, e.StandardGamepadButtonLeftLeft, -1, 0}, {e.KeyArrowRight, e.StandardGamepadButtonLeftRight, 1, 0}, {e.KeyArrowUp, e.StandardGamepadButtonLeftTop, 0, -1}, {e.KeyArrowDown, e.StandardGamepadButtonLeftBottom, 0, 1},
+	} {
+		if key(d.k) || farmPadTap(d.b) {
+			g.farmNavigate(d.x, d.y)
+			return
+		}
+	}
+	if key(e.KeyEnter) || key(e.KeySpace) || farmPadTap(e.StandardGamepadButtonRightBottom) {
+		g.farmActivate(p.focus)
+		return
+	}
+	x, y := e.CursorPosition()
+	g.farmPointer(x, y, inpututil.IsMouseButtonJustPressed(e.MouseButtonLeft), inpututil.IsMouseButtonJustReleased(e.MouseButtonLeft))
+}
+
+func (g *riverGame) farmPointer(x, y int, pressed, released bool) {
+	p := &g.farmPanel
+	h := g.farmHit(x, y)
+	if pressed {
+		p.pressed = h
+	}
+	if released {
+		prev := p.pressed
+		p.pressed = 0
+		if prev != 0 && prev == h {
+			g.farmActivate(h)
+		}
+	}
+}
+
+func farmName(id r.FarmItem) string {
+	if id < 0 || id >= r.FarmItemCount {
+		return "Chưa có vật phẩm"
+	}
+	return id.Name()
+}
+func (g *riverGame) farmIcon(dst *e.Image, id r.FarmItem, x, y float64) {
+	for _, c := range r.Crops() {
+		if id == r.SeedItem(c) || id == r.ProduceItem(c) {
+			if g.crop != nil && g.crop.DrawIcon(dst, c, id == r.SeedItem(c), x, y, 2) {
+				return
+			}
+			break
+		}
+	}
+	// Reuse the River hotbar's No Outline sheet and the verified itemart
+	// coordinates. Only fall back for items without a known sprite.
+	var im *e.Image
+	if sheet := g.art["hotbarFood"]; sheet != nil {
+		switch id {
+		case r.EggItem:
+			im = cutRiver(sheet, 96, 16, 16, 16)
+		case r.MilkItem:
+			im = cutRiver(sheet, 112, 144, 16, 16)
+		case r.CheeseItem:
+			im = cutRiver(sheet, 96, 128, 16, 16)
+		}
+	}
+	if id == r.RationItem {
+		im = g.art["hay"]
+	}
+	if im != nil {
+		op := e.DrawImageOptions{Filter: e.FilterNearest}
+		op.GeoM.Scale(2, 2)
+		op.GeoM.Translate(x-16, y-16)
+		dst.DrawImage(im, &op)
+		return
+	}
+	// Small geometric stamps are legible even without a corresponding atlas icon.
+	c, mark := farmGreen, "•"
+	switch id {
+	case r.MilkItem:
+		c, mark = farmBlue, "S"
+	case r.EggItem:
+		c, mark = rgb{180, 134, 69, 255}, "T"
+	case r.RationItem:
+		c, mark = moss, "C"
+	case r.FlourItem:
+		c, mark = oak, "B"
+	case r.CheeseItem:
+		c, mark = clay, "P"
+	case r.LegacyItem:
+		c, mark = oak, "L"
+	}
+	fill(dst, x-12, y-12, 24, 24, c)
+	g.ui.center(dst, x, y-10, mark, 15, white)
+}
+func (g *riverGame) drawFarmPanel(dst *e.Image) {
+	p := g.farmPanel
+	if !p.open {
+		return
+	}
+	s, u := g.s, g.ui
+	fill(dst, 0, 0, 1280, 720, rgb{15, 32, 25, 175})
+	fill(dst, 123, 80, 1046, 558, rgb{20, 33, 24, 128})
+	bevel(dst, 116, 72, 1046, 558, farmCream)
+	fill(dst, 126, 82, 1026, 62, farmGreen)
+	u.label(dst, 151, 88, "Sổ nông vụ", 30, farmCream)
+	u.label(dst, 323, 103, "NÔNG TRẠI BÊN SUỐI", 15, mint)
+	u.fitLabel(dst, 718, 99, 300, fmt.Sprintf("Ngày %d    ·    %d xu", s.Minutes/r.Day+1, s.Coins), 21, farmCream)
+	fill(dst, 145, 215, 581, 318, invField)
+	fill(dst, 746, 215, 385, 318, invLight)
+	border(dst, 145, 215, 581, 318, 1, farmLine)
+	border(dst, 746, 215, 385, 318, 1, farmLine)
+	u.label(dst, 159, 217, []string{"TÚI NÔNG SẢN   /   THÙNG GIAO", "GIỐNG CÂY   /   DANH MỤC", "SỔ TAY CHẾ BIẾN", "NHẬT KÝ CHUỒNG"}[p.mode], 15, farmGreen)
+	u.label(dst, 762, 218, []string{"PHIẾU GIAO HÀNG", "MUA HẠT GIỐNG", "BÀN CHẾ BIẾN", "CHĂM ĐÀN"}[p.mode], 15, farmGreen)
+	switch p.mode {
+	case farmShop:
+		c := p.pick
+		u.fitLabel(dst, 764, 254, 346, c.Name(), 27, bark)
+		u.fitLabel(dst, 764, 297, 350, fmt.Sprintf("Đang có %d hạt   ·   Bán %d xu / quả", s.BagQty(r.SeedItem(c)), r.ProduceItem(c).Price()), 17, bark)
+		u.fitLabel(dst, 764, 323, 349, farmCropTiming(c), 15, farmMuted)
+	case farmShipping:
+		id := p.item
+		u.fitLabel(dst, 763, 253, 344, farmName(id), 26, bark)
+		if id >= 0 && id < r.FarmItemCount {
+			info := fmt.Sprintf("Túi %d     •     Đã gửi %d", s.BagQty(id), s.ShipQty(id))
+			u.label(dst, 763, 293, info, 17, bark)
+			value := "Giữ lại để dùng, không giao bán."
+			if id.Price() > 0 {
+				value = fmt.Sprintf("Giá giao: %d xu / đơn vị", id.Price())
+			}
+			u.fitLabel(dst, 763, 318, 350, value, 15, farmMuted)
+		}
+		if len(g.farmPouch()) == 0 {
+			u.center(dst, 436, 319, "Túi nông sản đang trống", 23, bark)
+			u.center(dst, 436, 356, "Gặt cây chín hoặc thu sản phẩm ở chuồng.", 16, farmMuted)
+		}
+		fill(dst, 757, 465, 362, 52, farmGreen)
+		u.fitLabel(dst, 771, 478, 337, fmt.Sprintf("Chuyến 06:00   •   Dự kiến %d xu", s.ShipmentValue()), 20, white)
+	case farmWorkshop:
+		u.label(dst, 166, 257, "Từ vườn vào chuồng", 26, bark)
+		g.farmInfoRow(dst, 166, 310, "01", "1 lúa mì", "3 phần cám")
+		g.farmInfoRow(dst, 166, 361, "02", "1 lúa mì", "1 bột mì")
+		g.farmInfoRow(dst, 166, 412, "03", "1 sữa", "1 phô mai")
+		u.fitLabel(dst, 167, 485, 538, "Cắt cỏ: 3 cám/ngày. Dọn cỏ dại trên bản đồ: 1 cám/bụi.", 16, farmMuted)
+		u.label(dst, 763, 258, "Nguyên liệu trong túi", 23, bark)
+		u.fitLabel(dst, 763, 300, 350, fmt.Sprintf("Lúa mì %d    ·    Sữa %d    ·    Cám %d", s.BagQty(r.ProduceItem(r.CropWheat)), s.BagQty(r.MilkItem), s.BagQty(r.RationItem)), 17, farmMuted)
+	case farmPen:
+		if o, ok := g.farmPenInfo(); ok {
+			species, good := "Bò", "sữa"
+			if o.Kind == r.Coop {
+				species, good = "Gà", "trứng"
+			}
+			n, legacy := farmGoods(o)
+			u.label(dst, 164, 251, r.Catalog[o.Kind].Name, 28, bark)
+			u.fitLabel(dst, 165, 299, 543, fmt.Sprintf("%d / 4 con   •   Ngày mai đủ thức ăn cho %d / %d con", len(o.Herd), min(len(o.Herd), o.Feed), len(o.Herd)), 19, bark)
+			for j, a := range o.Herd {
+				x := 164. + float64(j*137)
+				fill(dst, x, 348, 127, 103, farmCream)
+				border(dst, x, 348, 127, 103, 1, farmLine)
+				u.fitLabel(dst, x+9, 356, 110, fmt.Sprintf("%s #%d", species, a.ID), 19, farmGreen)
+				u.fitLabel(dst, x+9, 393, 109, fmt.Sprintf("%d %s", a.Goods, good), 17, bark)
+			}
+			u.fitLabel(dst, 165, 485, 542, "Có ăn hôm trước thì cho sản phẩm lúc 06:00.", 16, farmMuted)
+			u.fitLabel(dst, 762, 249, 348, fmt.Sprintf("Sẵn sàng: %d %s", n, good), 25, bark)
+			u.fitLabel(dst, 763, 292, 350, fmt.Sprintf("Trong máng: %d phần   ·   Cám trong túi: %d", o.Feed, s.BagQty(r.RationItem)), 16, farmMuted)
+			if legacy > 0 {
+				u.fitLabel(dst, 763, 319, 352, fmt.Sprintf("+ %d sản phẩm từ nông trại cũ", legacy), 15, bark)
+			}
+		}
+	}
+	mx, my := e.CursorPosition()
+	items := g.farmPouch()
+	crops := r.Crops()
+	for _, c := range g.farmButtons() {
+		b := c.b
+		x, y, w, h := float64(b.x), float64(b.y), float64(b.w), float64(b.h)
+		isItem := c.id >= fCell && c.id < fCell+8
+		bg := paper
+		fg := bark
+		if c.id >= fTab && c.id < fTab+4 && c.id == fTab+int(p.mode) {
+			bg = farmGreen
+			fg = white
+		}
+		if isItem {
+			bg = farmCream
+		}
+		if !c.enabled {
+			bg = invField
+			fg = farmMuted
+		}
+		if c.id == fClose {
+			bg = invGreen
+			fg = white
+		}
+		fill(dst, x, y, w, h, bg)
+		border(dst, x, y, w, h, 1, farmLine)
+		if isItem {
+			at := p.page*8 + c.id - fCell
+			var id r.FarmItem
+			var selected bool
+			name, detail := "", ""
+			if p.mode == farmShop {
+				crop := crops[at]
+				id = r.SeedItem(crop)
+				name = crop.Name()
+				selected = crop == p.pick
+				detail = fmt.Sprintf("Có %d · %d xu", s.BagQty(id), r.SeedPrice(crop))
+			} else {
+				id = items[at]
+				name = id.Name()
+				selected = id == p.item
+				detail = fmt.Sprintf("Túi %d · Gửi %d", s.BagQty(id), s.ShipQty(id))
+			}
+			if selected {
+				fill(dst, x+1, y+1, w-2, h-2, rgb{235, 230, 179, 255})
+				fill(dst, x+2, y+2, 5, h-4, farmGreen)
+			}
+			g.farmIcon(dst, id, x+w/2, y+22)
+			u.fitLabel(dst, x+10, y+43, w-18, name, 17, bark)
+			u.fitLabel(dst, x+10, y+69, w-18, detail, 14, farmMuted)
+		} else {
+			u.center(dst, x+w/2, y+(h-23)/2, c.label, 17, fg)
+		}
+		if p.focus == c.id {
+			border(dst, x+2, y+2, w-4, h-4, 3, farmGreen)
+			if bg == farmGreen {
+				border(dst, x+3, y+3, w-6, h-6, 1, farmAmber)
+			}
+		} else if c.enabled && b.contains(mx, my) {
+			border(dst, x+2, y+2, w-4, h-4, 2, oak)
+		}
+	}
+	if p.mode == farmShop || p.mode == farmShipping {
+		u.center(dst, 433, 482, fmt.Sprintf("%d / %d", p.page+1, g.farmPageCount()), 17, bark)
+	}
+	msg := p.message
+	if msg == "" {
+		switch p.mode {
+		case farmShipping:
+			msg = "Đồ đã gửi có thể rút lại trước 06:00."
+		case farmShop:
+			msg = "Chọn giống, mua hạt rồi gieo trên ô đất đã cuốc."
+		case farmWorkshop:
+			msg = "Chọn công thức. Thành phẩm được đưa vào túi."
+		case farmPen:
+			msg = "Thu sản phẩm và mua thêm vật nuôi là hai thao tác riêng."
+		}
+	}
+	fill(dst, 146, 545, 985, 40, invGreen)
+	u.fitLabel(dst, 160, 552, 956, msg, 18, white)
+	u.fitLabel(dst, 151, 593, 969, "Phím mũi tên / D-pad: chọn   ·   Enter / A: dùng   ·   Tab / Y: đổi mục   ·   PgUp/PgDn / LB/RB: lật trang   ·   Esc / B: đóng", 15, farmMuted)
+}
+func (g *riverGame) farmInfoRow(dst *e.Image, x, y float64, n, from, to string) {
+	fill(dst, x, y, 539, 40, farmCream)
+	g.ui.label(dst, x+10, y+9, n, 15, farmMuted)
+	g.ui.label(dst, x+67, y+7, from, 18, bark)
+	g.ui.label(dst, x+326, y+7, "→   "+to, 18, farmGreen)
+}
+func farmCropTiming(c r.Crop) string {
+	d := c.WetDays()
+	if c.Orchard() {
+		return fmt.Sprintf("Khoảng %.1f ngày đủ ẩm · hái nhiều vụ", 1.3*d)
+	}
+	return fmt.Sprintf("%g ngày đủ ẩm · thu một vụ", d)
+}
+func farmCardBox(tx, ty int) box {
+	const w, h = 280, 145
+	x := tx + 42
+	if x+w > 1264 {
+		x = tx - w - 10
+	}
+	return box{max(12, x), max(153, min(ty-43, 547-h)), w, h}
+}
+func farmWorldBadge(dst *e.Image, x, y float64, ripe bool) {
+	if ripe {
+		fill(dst, x-6, y-17, 13, 13, bark)
+		fill(dst, x-4, y-15, 9, 9, farmAmber)
+		fill(dst, x-3, y-12, 2, 3, farmGreen)
+		fill(dst, x-1, y-10, 2, 2, farmGreen)
+		fill(dst, x+1, y-13, 2, 4, farmGreen)
+	} else {
+		fill(dst, x-1, y-18, 3, 3, white)
+		fill(dst, x-3, y-15, 7, 4, white)
+		fill(dst, x-4, y-11, 9, 4, farmBlue)
+		fill(dst, x-2, y-8, 5, 2, farmBlue)
+	}
+}
+func (g *riverGame) drawFarmFieldHUD(dst *e.Image, ox, oy int) {
+	if g.help || g.build || g.inv.open || g.cropPicker || g.farmPanel.open {
+		return
+	}
+	for row := max(0, oy/32); row <= min(r.Rows-1, (oy+598)/32); row++ {
+		for col := max(0, ox/32); col <= min(r.Cols-1, (ox+1279)/32); col++ {
+			f, ok := g.s.Fields[r.At(row, col).ID()]
+			if !ok || !f.Planted {
+				continue
+			}
+			if f.Growth >= 1 || (g.tool == r.Pour && f.Moist < 60) {
+				farmWorldBadge(dst, float64(col*32-ox+23), float64(row*32-oy+18), f.Growth >= 1)
+			}
+		}
+	}
+	for _, o := range g.s.Objects {
+		if o.Kind == r.House {
+			q := farmBinCell(o)
+			if world.Dist2(q.Center(), g.s.Player) <= 72*72 {
+				x, y := q.Col*32-ox, q.Row*32-oy
+				fill(dst, float64(x-14), float64(y-24), 62, 22, farmGreen)
+				g.ui.center(dst, float64(x+17), float64(y-22), "Giao hàng", 12, farmCream)
+			}
+		}
+		if !o.Kind.Pen() {
+			continue
+		}
+		c := o.Door()
+		x, y := c.Col*32-ox, c.Row*32-oy
+		if x < 0 || x > 1243 || y < 122 || y > 555 {
+			continue
+		}
+		n, l := farmGoods(o)
+		if n+l == 0 && o.Feed >= len(o.Herd) {
+			continue
+		}
+		label := "!"
+		bg := farmAmber
+		if n+l > 0 {
+			label = fmt.Sprint(n + l)
+			bg = mint
+		}
+		fill(dst, float64(x+3), float64(y-4), 24, 23, bark)
+		fill(dst, float64(x+5), float64(y-2), 20, 19, bg)
+		g.ui.center(dst, float64(x+15), float64(y-4), label, 15, bark)
+	}
+	// Inspection has no range limit; the tool still obeys its own reach in stepRiver.
+	target := g.farmInspectTarget(ox, oy)
+	if !target.Valid() || g.hoveredHUD != 0 {
+		return
+	}
+	f, ok := g.s.Fields[target.ID()]
+	if !ok || !f.Planted {
+		return
+	}
+	tx, ty := target.Col*32-ox, target.Row*32-oy
+	if tx < 0 || tx > 1248 || ty < 95 || ty > 562 {
+		return
+	}
+	b := farmCardBox(tx, ty)
+	x, y := float64(b.x), float64(b.y)
+	fill(dst, x+4, y+4, 280, 145, rgb{17, 28, 21, 130})
+	fill(dst, x, y, 280, 145, deep)
+	border(dst, x, y, 280, 145, 2, farmGreen)
+	fill(dst, x, y, 5, 145, farmAmber)
+	stage := "Nảy mầm"
+	if f.Growth >= 1 {
+		stage = "Chín · thu hoạch"
+	} else if f.Growth >= .8 && f.Crop.Orchard() {
+		stage = "Đang kết quả"
+	} else if f.Growth >= .5 {
+		stage = "Đang lớn"
+	} else if f.Growth >= .25 {
+		stage = "Cây non"
+	}
+	g.ui.fitLabel(dst, x+15, y+7, 250, f.Crop.Name()+"  ·  "+stage, 19, farmCream)
+	bar := func(dy float64, label string, frac float64, tint rgb) {
+		frac = min(1., max(0., frac))
+		g.ui.label(dst, x+15, y+dy, label, 15, paper)
+		g.ui.fitLabel(dst, x+221, y+dy, 44, fmt.Sprintf("%d%%", int(frac*100)), 15, paper)
+		fill(dst, x+15, y+dy+21, 247, 6, farmMuted)
+		if frac > 0 {
+			fill(dst, x+15, y+dy+21, math.Max(1, math.Floor(frac*247)), 6, tint)
+		}
+	}
+	bar(33, "Sinh trưởng", f.Growth, mint)
+	moisture := "Độ ẩm · đủ"
+	if f.Moist < 60 {
+		moisture = "Độ ẩm · khô"
+	}
+	bar(70, moisture, f.Moist/100, rgb{117, 196, 225, 255})
+	tip := "Sẵn sàng thu hoạch"
+	if f.Growth < 1 {
+		rem := 1 - f.Growth
+		if f.Crop.Orchard() {
+			rem = max(0., .8-f.Growth) + 2.5*min(.2, 1-f.Growth)
+		}
+		tip = farmRemaining(rem*f.Crop.WetDays(), g.s.DebugGrowth)
+	}
+	g.ui.fitLabel(dst, x+15, y+111, 248, tip, 15, farmAmber)
+}
+
+func (g *riverGame) farmPaymentNotice(previous int) {
+	if g.s.Economy.LastPaidDay != previous && g.s.Economy.LastPayment > 0 {
+		g.say(fmt.Sprintf("Chuyến hàng 06:00 · Đã nhận %d xu", g.s.Economy.LastPayment))
+	}
+}
+
+func (g *riverGame) farmInspectTarget(ox, oy int) r.Cell {
+	if g.pointer && g.held == 0 && g.swing == nil {
+		return r.Locate((riverCamera{x: ox, y: oy}).worldAt(g.mouseX, g.mouseY))
+	}
+	return g.aim
+}
+
+func farmRemaining(wetDays float64, speed int) string {
+	mul := max(1, min(120, speed))
+	mins := max(1, int(math.Ceil(wetDays*float64(r.Day)/float64(mul))))
+	var dur string
+	if mins >= r.Day {
+		dur = fmt.Sprintf("%d ngày %d giờ", mins/r.Day, mins%r.Day/60)
+	} else if mins >= 60 {
+		dur = fmt.Sprintf("%d giờ %d phút", mins/60, mins%60)
+	} else {
+		dur = fmt.Sprintf("%d phút", mins)
+	}
+	if mul > 1 {
+		return fmt.Sprintf("~%s đủ ẩm · debug ×%d", dur, mul)
+	}
+	return "~" + dur + " nếu giữ đủ ẩm"
+}
+
+func farmBinCell(o r.Object) r.Cell { return r.Locate(o.Anchor().Add(world.Vec{X: r.Tile})) }
+func (g *riverGame) farmBinAt(q r.Cell) (int, bool) {
+	if !q.Valid() {
+		return -1, false
+	}
+	i := g.s.Index(q)
+	if i < 0 {
+		return -1, false
+	}
+	o := g.s.Objects[i]
+	if o.Kind != r.House || farmBinCell(o) != q {
+		return -1, false
+	}
+	return i, world.Dist2(q.Center(), g.s.Player) <= 32*32
+}

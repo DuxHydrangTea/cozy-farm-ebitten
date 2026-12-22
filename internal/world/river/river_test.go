@@ -35,7 +35,7 @@ func TestPlacement(t *testing.T) {
 	s.Stock[Barn] = 1
 	for i := len(s.Objects) - 1; i >= 0; i-- {
 		o := s.Objects[i]
-		if o.Kind.Natural() && o.Foot.Col >= 108 && o.Foot.Col <= 116 {
+		if o.Kind.Natural() && o.Foot.Col >= 108 && o.Foot.Col <= 117 {
 			s.Remove(i)
 		}
 	}
@@ -51,7 +51,7 @@ func TestPlacement(t *testing.T) {
 	}
 	i := len(s.Objects) - 1
 	s.Objects[i].Herd = []Animal{{1, 2}, {2, 1}, {3, 0}, {4, 0}}
-	if m := try(Barn, At(62, 112), i); m != "" {
+	if m := try(Barn, At(62, 113), i); m != "" {
 		t.Fatal(m)
 	}
 	data, _ := json.Marshal(s)

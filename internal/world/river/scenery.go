@@ -20,9 +20,9 @@ func (s *State) dressYard(add func(Kind, int, int)) {
 	add(Bench, 92, 139)
 	add(Bench, 32, 46)
 	add(Picnic, 62, 86)
-	add(Barrel, 61, 83)
+	add(Barrel, 59, 85)
 	add(Planter, 61, 89)
-	for _, col := range []int{82, 83, 84, 88, 89} {
+	for _, col := range []int{85, 86, 88, 89} {
 		add(Fence, 63, col)
 	}
 	add(Picnic, 90, 134)

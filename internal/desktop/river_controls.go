@@ -20,6 +20,7 @@ const (
 	rhCancel
 	rhInventory
 	rhCrop
+	rhFarm
 	rhRow = 30
 )
 
@@ -65,8 +66,9 @@ func (g *riverGame) controlsHUD() []riverControl {
 		{rhUpgrade, box{680, 658, 311, 40}, "Nâng bình  ·  25 xu", "U"},
 		{rhHelp, box{997, 658, 150, 40}, "Trợ giúp", "F1"},
 	}
+	a = append(a, riverControl{rhFarm, box{1050, 157, 155, 40}, "Nông vụ", "F2"})
 	if g.tool == r.Sow {
-		a = append(a, riverControl{rhCrop, box{22, 100, 260, 38}, "Hạt: " + g.s.SelectedCrop.Name(), "G"})
+		a = append(a, riverControl{rhCrop, box{22, 100, 260, 38}, fmt.Sprintf("%s · %d hạt", g.s.SelectedCrop.Name(), g.s.BagQty(r.SeedItem(g.s.SelectedCrop))), "G"})
 	}
 	if g.s.Level >= 4 {
 		a[4].label = "Bình đã tối đa"
@@ -165,7 +167,7 @@ func (g *riverGame) routeMouse(in *riverInput, x, y int, press, down, release bo
 		in.cancel = true
 	case rhMove, rhRemove:
 		g.armedHUD = hit
-	case rhHelp, rhSave, rhInventory, rhCrop:
+	case rhHelp, rhSave, rhInventory, rhCrop, rhFarm:
 		return true, hit
 	default:
 		if hit >= rhRow {
@@ -225,6 +227,16 @@ func (g *riverGame) riverButton(dst *e.Image, c riverControl) {
 		u.center(dst, x+w/2, y+56, c.label, size, bark)
 		fill(dst, x+5, y+5, 20, 21, bark)
 		u.center(dst, x+15, y+5, c.key, 14, paper)
+		if c.id == 2 || c.id == 3 {
+			n := g.s.Can
+			if c.id == 2 {
+				n = g.s.BagQty(r.SeedItem(g.s.SelectedCrop))
+			}
+			label := fmt.Sprint(n)
+			ww := max(19., u.measure(label, 13)+6)
+			fill(dst, x+w-ww-3, y+4, ww, 20, farmGreen)
+			u.center(dst, x+w-ww/2-3, y+5, label, 13, white)
+		}
 	} else {
 		kw := max(24., u.measure(c.key, 13)+12)
 		fill(dst, x+w-kw-9, y+8, kw, 22, bark)
@@ -265,7 +277,7 @@ func (g *riverGame) riverDock(dst *e.Image) {
 		fill(dst, 338, 554, 329, 36, deep)
 		g.ui.center(dst, 502, 558, hint, 16, paper)
 	} else if id := g.hoverHUD(); id >= 1 && id <= 5 {
-		hint := [5]string{"Cuốc hai lần để chuẩn bị đất", "Gieo hạt trên đất đã cuốc", "Giữ chuột để tưới nhiều ô", "Thu hoạch cây chín và bán tự động", "Dọn cây và đá để lấy vật liệu"}[id-1]
+		hint := [5]string{"Cuốc đất cỏ trống để gieo hạt", "Gieo hạt trên đất đã cuốc", "Giữ chuột để tưới nhiều ô", "Thu hoạch cây chín và cất vào túi", "Dọn cây và đá để lấy vật liệu"}[id-1]
 		fill(dst, 136, 560, 534, 36, deep)
 		g.ui.center(dst, 403, 565, hint, 17, paper)
 	}

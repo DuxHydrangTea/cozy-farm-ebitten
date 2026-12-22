@@ -28,6 +28,7 @@ func TestRiversideCropLoop(t *testing.T) {
 				t.Fatalf("invalid or duplicate crop: %d %q", c, c.Name())
 			}
 			known[c], names[c.Name()] = true, true
+			s.Economy.Bag[river.SeedItem(c)] = 1
 
 			s.SelectedCrop = c
 			s.Fields[p.ID()] = river.Plot{}
@@ -49,7 +50,7 @@ func TestRiversideCropLoop(t *testing.T) {
 			if s.Fields[p.ID()].Growth != 1 || s.Use(river.Reap, p, d, 0) != 1 {
 				t.Fatalf("could not harvest fully grown crop: %+v", s.Fields[p.ID()])
 			}
-			if s.Coins != beforeCoins+c.HarvestCoins() || s.Harvest != beforeHarvest+1 || s.Use(river.Reap, p, d, 0) != 0 {
+			if s.Coins != beforeCoins || s.BagQty(river.ProduceItem(c)) != 1 || s.Harvest != beforeHarvest+1 || s.Use(river.Reap, p, d, 0) != 0 {
 				t.Fatal("incorrect payout, count, or allowed duplicate harvest")
 			}
 			f := s.Fields[p.ID()]

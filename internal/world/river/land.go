@@ -127,6 +127,7 @@ type Object struct {
 	SubRow, SubCol      int
 	Herd                []Animal
 	Stored, Work, Level int
+	Feed, LegacyGoods   int
 }
 
 func (o Object) Door() Cell { return o.Foot.Add(1, 0) }
@@ -154,6 +155,9 @@ func (o Object) Solid() bool {
 }
 
 type State struct {
+	LegacyEconomyLoaded                          bool         `json:"-"`
+	Economy                                      *FarmEconomy `json:"farmEconomy,omitempty"`
+	DebugGrowth                                  int          `json:"-"`
 	Version                                      int
 	Player                                       world.Vec
 	Objects                                      []Object
@@ -166,8 +170,11 @@ type State struct {
 	grid                                         [Size]int
 }
 
+func StarterPosition() Cell { return At(59, 93) }
+
 func New() *State {
-	s := &State{Version: 1, Player: At(54, 92).Center(), Fields: map[int]Plot{}, Coins: 100, Wood: 12, Can: 20, Minutes: 360, Seed: 123456, Remaining: 300}
+	s := &State{Version: 1, Player: StarterPosition().Center(), Fields: map[int]Plot{}, Coins: 100, Wood: 12, Can: 20, Minutes: 360, Seed: 123456, Remaining: 300}
+	s.Economy = starterEconomy(s.Minutes)
 	s.Stock[Fence] = 14
 	s.Stock[Bloom] = 6
 	add := func(k Kind, r, c int) {
@@ -179,11 +186,11 @@ func New() *State {
 	add(Shed, 51, 100)
 	add(Well, 51, 85)
 	for r := 59; r < 62; r++ {
-		for c := 94; c < 99; c++ {
+		for c := 94; c < 98; c++ {
 			s.Fields[At(r, c).ID()] = Plot{Moist: 80}
 		}
 	}
-	for _, p := range []Cell{{49, 81}, {46, 86}, {45, 97}, {47, 105}, {52, 77}, {53, 108}, {64, 104}, {65, 80}, {60, 80}} {
+	for _, p := range []Cell{{49, 81}, {46, 86}, {45, 97}, {47, 105}, {52, 77}, {53, 108}, {64, 110}, {67, 86}, {60, 72}} {
 		add(Oak, p.Row, p.Col)
 	}
 	for _, p := range []Cell{{51, 89}, {51, 95}, {54, 83}, {54, 101}, {59, 90}, {59, 101}} {
@@ -191,6 +198,19 @@ func New() *State {
 	}
 	add(Bench, 51, 97)
 	s.dressYard(add)
+	// Standard pens own their rails and gate. Reserve the full footprint
+	// before scattering wild objects so the starter animals can roam inside.
+	for _, pen := range []struct {
+		kind         Kind
+		col, animals int
+	}{{Barn, 80, 1}, {Coop, 105, 2}} {
+		add(pen.kind, 65, pen.col)
+		o := &s.Objects[len(s.Objects)-1]
+		for range pen.animals {
+			s.NextAnimal++
+			o.Herd = append(o.Herd, Animal{ID: s.NextAnimal})
+		}
+	}
 	// Sparse clearings between irregular groves. Keep the main yard open.
 	for i := 0; i < Size; i++ {
 		p := From(i)
@@ -246,6 +266,7 @@ func (s *State) Index(p Cell) int {
 	}
 	return s.grid[p.ID()] - 1
 }
+
 // CanCultivate checks terrain and occupancy independently of the plot stage.
 // The spatial index covers every footprint cell, so the eight neighbors include
 // corners of large buildings and follow them when they move.
@@ -420,6 +441,9 @@ func (s *State) Remove(i int) bool {
 	return true
 }
 func (s *State) Validate() error {
+	if err := s.ValidateEconomy(); err != nil {
+		return err
+	}
 	bad := fmt.Errorf("dữ liệu nông trại không hợp lệ")
 	if len(s.Objects) < 3 || s.Objects[0].Kind != House || s.Objects[1].Kind != Shed || s.Objects[2].Kind != Well {
 		return bad
