@@ -482,6 +482,8 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 		return fmt.Errorf("river-debug: starter coop missing")
 	case "gate-orientation":
 		return g.prepareRiverGateArt()
+	case "build-mouse-buy-ready", "build-mouse-buy-fresh":
+		return g.prepareRiverBuildMouseAcquireQA(scene == "build-mouse-buy-fresh")
 	case "build-buy-preview", "build-buy-placed":
 		return g.prepareRiverBuyPreview(scene == "build-buy-placed")
 	case "build-fence", "build-sealed":

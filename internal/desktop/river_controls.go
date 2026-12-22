@@ -135,10 +135,27 @@ func (g *riverGame) routeRiverAim(in riverInput, x, y int, over, press, down, sp
 	}
 }
 
+// A purchase button targets the selected catalog row, not the screen rectangle.
+type riverMouseAcquirePress struct {
+	source *r.State
+	kind   r.Kind
+}
+
+func (g *riverGame) disarmRiverMouseAcquire() {
+	g.mouseAcquire = riverMouseAcquirePress{}
+	if g.pressedHUD == rhBuy || g.pressedHUD == rhCraft {
+		g.pressedHUD = 0
+	}
+}
+
 func (g *riverGame) routeMouse(in *riverInput, x, y int, press, down, release bool) (bool, int) {
 	hit := g.hitHUD(x, y)
 	if press {
 		g.pressedHUD = hit
+		g.mouseAcquire = riverMouseAcquirePress{}
+		if hit == rhBuy || hit == rhCraft {
+			g.mouseAcquire = riverMouseAcquirePress{source: g.s, kind: g.kind}
+		}
 		g.mouseWorld = hit == 0
 		if g.mouseWorld {
 			switch g.armedHUD {
@@ -161,10 +178,16 @@ func (g *riverGame) routeMouse(in *riverInput, x, y int, press, down, release bo
 	if !release {
 		return over, 0
 	}
-	prev := g.pressedHUD
-	g.pressedHUD = 0
+	prev, acquisition := g.pressedHUD, g.mouseAcquire
+	g.pressedHUD, g.mouseAcquire = 0, riverMouseAcquirePress{}
 	g.mouseWorld = false
 	if hit <= 0 || prev != hit {
+		return over, 0
+	}
+	// The wheel or a keyboard/controller catalog change can arrive on the very
+	// frame of release, before stepRiver applies the new row.
+	if (hit == rhBuy || hit == rhCraft) && (acquisition.source != g.s ||
+		acquisition.kind != g.kind || in.cycle != 0 || in.number > 0 || in.build || in.cancel) {
 		return over, 0
 	}
 	if hit == rhCancel && g.armedHUD != 0 {

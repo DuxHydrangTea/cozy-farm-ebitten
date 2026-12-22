@@ -52,6 +52,7 @@ type riverGame struct {
 	quickOwner                                  *r.State
 	quickActive                                 int
 	hoveredHUD, pressedHUD, armedHUD            int
+	mouseAcquire                                riverMouseAcquirePress
 	mouseWorld, inspectMouse                    bool
 	effects                                     []fieldEffect
 	swing                                       *toolSwing
@@ -440,6 +441,9 @@ func (g *riverGame) riverHelpFrame(toggle, cancel bool) bool {
 
 func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 	padQuick := g.routeRiverPadDpad(&in)
+	if in.cancel || in.build || in.cycle != 0 || in.number > 0 || in.buy || in.craft || in.move || in.remove {
+		g.disarmRiverMouseAcquire()
+	}
 	if in.cancel || in.build || in.cycle != 0 || in.number != 0 || in.move || in.buy || in.craft || in.dx != 0 || in.dy != 0 || in.use && !in.remove {
 		g.pathReclaim = riverPathReclaim{}
 	}
