@@ -254,46 +254,7 @@ func (s *State) BuyAnimal(i int) bool {
 	o.Herd = append(o.Herd, Animal{ID: s.NextAnimal})
 	return true
 }
-func (s *State) CollectPen(i int) bool {
-	o := s.pen(i)
-	if o == nil || s.Economy == nil {
-		return false
-	}
-	n := 0
-	for _, a := range o.Herd {
-		n += a.Goods
-	}
-	g := EggItem
-	if o.Kind == Barn {
-		g = MilkItem
-	}
-	legacy := o.LegacyGoods
-	// Old saves may contain more legacy goods than fit in an empty bag. Collect those in safe batches.
-	if legacy > 0 {
-		available := (BagSlots - usedSlots(s.Economy.Bag)) * StackLimit
-		if old := s.BagQty(LegacyItem); old%StackLimit != 0 {
-			available += StackLimit - old%StackLimit
-		}
-		if n > 0 {
-			available -= max(0, slotCount(s.BagQty(g)+n)-slotCount(s.BagQty(g))) * StackLimit
-		}
-		legacy = min(legacy, max(0, available))
-	}
-	if n+legacy <= 0 || n > 0 && !s.exchange(0, 0, g, n) {
-		return false
-	}
-	if legacy > 0 && !s.exchange(0, 0, LegacyItem, legacy) {
-		if n > 0 {
-			s.exchange(g, n, 0, 0)
-		}
-		return false
-	}
-	for j := range o.Herd {
-		o.Herd[j].Goods = 0
-	}
-	o.LegacyGoods -= legacy
-	return true
-}
+func (s *State) CollectPen(i int) bool { return s.CollectPenYield(i).Taken() > 0 }
 func (s *State) settleFarm() {
 	if s.Economy == nil {
 		return

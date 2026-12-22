@@ -288,13 +288,13 @@ func (g *riverGame) farmButtons() []farmButton {
 		add(0, label, s.CanFulfillLocalOrder(offer.Sequence))
 	case farmPen:
 		if o, ok := g.farmPenInfo(); ok {
-			n, legacy := farmGoods(o)
+			collect := s.PenCollection(p.object)
 			price := 84
 			if o.Kind == r.Coop {
 				price = 36
 			}
 			add(0, "Nạp máng", s.BagQty(r.RationItem) > 0 && o.Feed < 3*len(o.Herd))
-			add(1, "Thu sản phẩm", n+legacy > 0)
+			add(1, farmPenCollectLabel(collect), collect.Taken() > 0)
 			name := fmt.Sprintf("Mua con · %d xu", price)
 			if p.confirm {
 				name = "Xác nhận mua?"
@@ -306,6 +306,9 @@ func (g *riverGame) farmButtons() []farmButton {
 }
 func (g *riverGame) farmHit(mx, my int) int {
 	for _, b := range g.farmButtons() {
+		if g.farmPanel.mode == farmPen && b.id == fAct+1 && !b.enabled {
+			continue
+		}
 		if b.b.contains(mx, my) {
 			return b.id
 		}
@@ -410,6 +413,10 @@ func (g *riverGame) farmActivate(id int) {
 	}
 	if id >= fTab && id < fTab+len(farmTabs) {
 		mode := farmView(id - fTab)
+		if mode == farmPen && p.mode == mode && p.focus == id {
+			// An extra confirmation after Collect must not jump to Feed/Buy.
+			return
+		}
 		if g.farmTabVisible(mode) {
 			g.openFarmPanel(mode, p.object)
 		}
@@ -454,6 +461,9 @@ func (g *riverGame) farmActivate(id int) {
 			if !g.s.LocalOrder().Available {
 				p.message = "Đã giao hôm nay. Quay lại sau mốc 06:00 kế tiếp."
 			}
+		}
+		if p.mode == farmPen && id == fAct+1 {
+			p.message = farmPenCollectHint(g.s.PenCollection(p.object))
 		}
 		if p.mode == farmWorkshop && id < fAct+r.FarmRecipeCount {
 			p.message = workshopBatchFeedback(g.workshopBatchPlan(id-fAct)) + ". Không mất nguyên liệu."
@@ -559,9 +569,15 @@ func (g *riverGame) farmActivate(id int) {
 			ok = n > 0
 			success = fmt.Sprintf("Đã nạp %d phần ăn.", n)
 		} else if i == 1 {
-			ok = g.s.CollectPen(p.object)
-			success = "Đã đưa sản phẩm vào túi."
-			fail = "Túi thiếu chỗ · Sản phẩm vẫn ở chuồng."
+			collect := g.s.CollectPenYield(p.object)
+			ok = collect.Taken() > 0
+			success = fmt.Sprintf("Đã thu %d sản phẩm vào túi; còn %d ở chuồng.", collect.Taken(), collect.Left())
+			fail = farmPenCollectHint(collect)
+			if ok && g.s.PenCollection(p.object).Taken() == 0 {
+				// Keep focus on the current tab rather than a disabled action,
+				// a purchase, or feeding on a repeated confirmation.
+				p.focus = fTab + int(farmPen)
+			}
 		} else if !p.confirm {
 			p.confirm = true
 			p.message = "Chọn lại nút mua để xác nhận chi xu."
@@ -809,6 +825,7 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 			if legacy > 0 {
 				u.fitLabel(dst, 763, 319, 352, fmt.Sprintf("+ %d sản phẩm từ nông trại cũ", legacy), 15, bark)
 			}
+			u.fitLabel(dst, 763, 466, 352, farmPenCollectHint(s.PenCollection(p.object)), 16, farmMuted)
 		}
 	}
 	mx, my := e.CursorPosition()

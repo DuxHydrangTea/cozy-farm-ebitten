@@ -244,6 +244,37 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			return fmt.Errorf("river-debug: sleep targeting did not preserve explicit intention")
 		}
 		return nil
+	case "coop-collect", "coop-collect-after":
+		s.Advance(4 * 60)
+		for i := range s.Objects {
+			o := &s.Objects[i]
+			if o.Kind != r.Coop || len(o.Herd) != 2 {
+				continue
+			}
+			s.Player = o.Door().Add(1, 0).Center()
+			g.dir = r.At(-1, 0)
+			o.Herd[0].Goods, o.Herd[1].Goods = 3, 3
+			s.Economy.Bag = map[r.FarmItem]int{r.SeedItem(r.CropWheat): (r.BagSlots - 1) * r.StackLimit, r.EggItem: r.StackLimit - 2}
+			if err := g.stepRiver(riverInput{act: true}, 0, 0, false); err != nil {
+				return err
+			}
+			if !g.farmPanel.open || g.farmPanel.mode != farmPen || g.farmPanel.object != i {
+				return fmt.Errorf("river-debug: normal coop door interaction did not open the pen")
+			}
+			p := s.PenCollection(i)
+			if p.Taken() != 2 || p.Left() != 4 || g.farmPanel.focus != fAct+1 {
+				return fmt.Errorf("river-debug: exact partial collect quote unavailable")
+			}
+			if scene == "coop-collect-after" {
+				b := farmActionBox(1)
+				g.farmActivate(g.farmHit(b.x+1, b.y+1))
+				if still := s.PenCollection(i); still.Taken() != 0 || still.Left() != 4 || s.BagQty(r.EggItem) != r.StackLimit || g.farmHit(b.x+1, b.y+1) != 0 {
+					return fmt.Errorf("river-debug: partial take or full-bag disable failed")
+				}
+			}
+			return nil
+		}
+		return fmt.Errorf("river-debug: starter coop missing")
 	case "build-fence", "build-sealed":
 		s.Advance(4 * 60)
 		g.build, g.kind = true, r.Fence

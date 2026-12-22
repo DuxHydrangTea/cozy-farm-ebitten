@@ -120,7 +120,12 @@ func TestFarmPanelPlacePenActions(t *testing.T) {
 	if o.Feed != 6 || g.s.Coins != coins {
 		t.Fatal("feed")
 	}
-	farmClick(t, g, fAct+1)
+	b := farmActionBox(1)
+	hit := g.farmHit(b.x+1, b.y+1)
+	if hit != 0 {
+		t.Fatal("empty collect should not receive a mouse hit")
+	}
+	g.farmActivate(hit)
 	if g.s.Coins != coins || len(o.Herd) != 2 {
 		t.Fatal("empty collect bought animal")
 	}
