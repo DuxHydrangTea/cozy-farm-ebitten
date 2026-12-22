@@ -14,6 +14,12 @@ type Plot struct {
 	Bare          bool // Missing in older saves, whose plots are already tilled.
 }
 
+// CanUproot is the shared Clear check for annual crops, never orchard trees.
+// A ripe annual is harvest-only. An unripe plant has no harvest or refund.
+func (p Plot) CanUproot() bool {
+	return p.Planted && !p.Bare && p.Crop.Valid() && !p.Crop.Orchard() && p.Growth >= 0 && p.Growth < 1
+}
+
 const Day = 1440
 
 var Weather = [...]string{"Nắng", "Mây", "Mưa nhẹ", "Mưa lớn", "Mưa thưa", "Mây tan"}
@@ -138,8 +144,14 @@ func (s *State) Targets(t Tool, p, dir Cell, level int) []Target {
 						}
 					}
 				case Clear:
+					if f.Planted {
+						if f.Crop.Orchard() || f.CanUproot() {
+							status = Ready
+						}
+						break
+					}
 					i := s.Index(q)
-					if ok && (!f.Planted || f.Crop.Orchard()) || i >= 0 && s.Objects[i].Kind.Natural() {
+					if ok || i >= 0 && s.Objects[i].Kind.Natural() {
 						status = Ready
 						if i >= 0 && s.Objects[i].Kind == Weed && !s.CanCarry(RationItem, 1) {
 							status = BagFull
@@ -185,6 +197,11 @@ func (s *State) Use(t Tool, p, dir Cell, level int) int {
 		f := s.Fields[id]
 		switch t {
 		case Clear:
+			if f.CanUproot() {
+				f.Planted, f.Crop, f.Growth = false, CropWheat, 0
+				s.Fields[id] = f // Preserve moisture and the prepared soil for a new seed.
+				continue
+			}
 			idx := s.Index(q.Cell)
 			if idx >= 0 && s.Objects[idx].Kind == Weed {
 				if !s.exchange(0, 0, RationItem, 1) {

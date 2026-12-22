@@ -33,9 +33,9 @@ func TestRiverToolFeedbackUsesActualFailureReason(t *testing.T) {
 			g.s.Fields[p.ID()] = r.Plot{Planted: true, Crop: r.CropWheat, Growth: 1}
 			g.s.Economy.Bag = map[r.FarmItem]int{r.EggItem: r.StackLimit * r.BagSlots}
 		}, "Túi đầy"},
-		{"protect ordinary crops", r.Clear, func(g *riverGame, p r.Cell) {
-			g.s.Fields[p.ID()] = r.Plot{Planted: true, Crop: r.CropWheat, Growth: .4}
-		}, "không dọn được"},
+		{"protect ripe annual", r.Clear, func(g *riverGame, p r.Cell) {
+			g.s.Fields[p.ID()] = r.Plot{Planted: true, Crop: r.CropWheat, Growth: 1}
+		}, "Thu hoạch (4)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := farmCheckGame()

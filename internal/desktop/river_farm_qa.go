@@ -792,6 +792,8 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			}
 		}
 		return nil
+	case "annual-uproot-quote", "annual-uproot-replant":
+		return g.prepareAnnualUprootProof(scene == "annual-uproot-replant")
 	case "orchard", "orchard-clear":
 		focus, dir := r.At(59, 94), r.At(0, 1)
 		s.Advance(4 * 60)
@@ -815,7 +817,7 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			if err := g.stepRiver(riverInput{use: true}, 0, 0, false); err != nil {
 				return err
 			}
-			if !g.orchardClear.active || !s.Fields[focus.ID()].Planted || g.swing != nil {
+			if !g.plantClear.active || !s.Fields[focus.ID()].Planted || g.swing != nil {
 				return fmt.Errorf("river-debug: first Clear did not leave the orchard intact")
 			}
 		}
@@ -1082,4 +1084,75 @@ func qaGrow(s *r.State, q r.Cell, target float64) error {
 		s.Advance(1)
 	}
 	return fmt.Errorf("river-debug: crop at %v did not reach %.0f%%", q, target*100)
+}
+
+// Native proof runs the desktop press/hold/release path against fresh soil.
+func (g *riverGame) prepareAnnualUprootProof(replant bool) error {
+	s := g.s
+	focus, dir := r.At(59, 94), r.At(0, 1)
+	s.Advance(4 * 60)
+	s.SelectedCrop = r.CropWheat
+	if s.Use(r.Sow, focus, dir, 0) != 1 || !s.BuySeeds(r.CropTomato, 1) {
+		return fmt.Errorf("river-debug: could not prepare wrong seed and a replacement")
+	}
+	f := s.Fields[focus.ID()]
+	f.Moist, f.Growth = 68, .44
+	s.Fields[focus.ID()] = f
+	wheat, tomato := r.SeedItem(r.CropWheat), r.SeedItem(r.CropTomato)
+	wheatBefore, tomatoBefore, coins, harvest := s.BagQty(wheat), s.BagQty(tomato), s.Coins, s.Harvest
+	g.tool, g.dir = r.Clear, dir
+	step := func(in riverInput) error { return g.stepRiver(in, 0, 0, false) }
+	pressRelease := func() error {
+		if err := step(riverInput{use: true, down: true}); err != nil {
+			return err
+		}
+		for range 6 {
+			if err := step(riverInput{down: true}); err != nil {
+				return err
+			}
+		}
+		return step(riverInput{})
+	}
+	if err := pressRelease(); err != nil {
+		return err
+	}
+	if !g.plantClear.active || g.swing != nil || s.Fields[focus.ID()] != f || s.BagQty(wheat) != wheatBefore {
+		return fmt.Errorf("river-debug: first action must only warn")
+	}
+	if !replant {
+		return nil
+	}
+	if err := pressRelease(); err != nil {
+		return err
+	}
+	if g.plantClear.active || g.swing == nil || s.Fields[focus.ID()] != f {
+		return fmt.Errorf("river-debug: second release must schedule exactly one uproot")
+	}
+	for range 6 * poseTicks {
+		if err := step(riverInput{}); err != nil {
+			return err
+		}
+	}
+	if s.Fields[focus.ID()] != (r.Plot{Moist: f.Moist}) || s.Coins != coins ||
+		s.Harvest != harvest || s.BagQty(wheat) != wheatBefore || s.BagQty(r.ProduceItem(r.CropWheat)) != 0 {
+		return fmt.Errorf("river-debug: confirmed annual clear changed soil, harvest, coins or old seed balance")
+	}
+	s.SelectedCrop = r.CropTomato
+	if err := step(riverInput{number: int(r.Sow) + 1}); err != nil {
+		return err
+	}
+	if err := pressRelease(); err != nil {
+		return err
+	}
+	for range 7 * poseTicks {
+		if err := step(riverInput{}); err != nil {
+			return err
+		}
+	}
+	want := r.Plot{Moist: f.Moist, Planted: true, Crop: r.CropTomato}
+	if s.Fields[focus.ID()] != want || s.BagQty(tomato) != tomatoBefore-1 {
+		return fmt.Errorf("river-debug: different seed did not replant on the same wet tile")
+	}
+	g.say("Đã gieo lại cà chua trên cùng luống; độ ẩm giữ nguyên.")
+	return nil
 }

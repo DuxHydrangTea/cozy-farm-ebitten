@@ -67,15 +67,15 @@ func (g *riverGame) riverToolFailure(level int) string {
 			return "Túi đầy. Cây chín vẫn ở trên ruộng."
 		}
 	case r.Clear:
-		if f.Planted && !f.Crop.Orchard() {
-			return "Cây trồng này không dọn được. Dùng Thu hoạch (4) khi đã chín."
+		if f.Planted && !f.Crop.Orchard() && f.Growth >= 1 {
+			return "Cây đã chín. Chọn Thu hoạch (4) để giữ nông sản."
 		}
 		if i := s.Index(p); i >= 0 {
 			switch k := s.Objects[i].Kind; {
 			case k == r.Weed && !s.CanCarry(r.RationItem, 1):
 				return "Túi đầy nên chưa nhặt được cám. Bụi cỏ vẫn còn."
 			case !k.Natural():
-				return "Dọn chỉ dùng cho cây, đá, cỏ dại và luống trống."
+				return "Dọn không gỡ công trình. Chọn cây, đá, cỏ hoặc luống."
 			}
 		}
 	}

@@ -21,21 +21,21 @@ func TestRiverOrchardClearWarnsCancelsAndExpires(t *testing.T) {
 	}
 	use := riverInput{use: true}
 	step(use)
-	if !g.orchardClear.active || !g.s.Fields[p.ID()].Planted || g.swing != nil || !strings.Contains(g.msg, "bỏ cả gốc") {
+	if !g.plantClear.active || !g.s.Fields[p.ID()].Planted || g.swing != nil || !strings.Contains(g.msg, "bỏ cả gốc") {
 		t.Fatal("first action must warn without cutting", g.msg)
 	}
 	step(riverInput{cancel: true})
-	if g.orchardClear.active || !g.s.Fields[p.ID()].Planted {
+	if g.plantClear.active || !g.s.Fields[p.ID()].Planted {
 		t.Fatal("cancellation discarded tree or kept the confirmation")
 	}
 	step(use)
-	g.frame = g.orchardClear.expires
+	g.frame = g.plantClear.expires
 	step(use)
-	if !g.orchardClear.active || g.swing != nil || !g.s.Fields[p.ID()].Planted {
+	if !g.plantClear.active || g.swing != nil || !g.s.Fields[p.ID()].Planted {
 		t.Fatal("expired confirmation accepted")
 	}
 	step(use)
-	if g.swing == nil || g.orchardClear.active {
+	if g.swing == nil || g.plantClear.active {
 		t.Fatal("repeat on the same tree did not start safe tool action")
 	}
 	for range poseTicks {
@@ -55,7 +55,7 @@ func TestRiverOrchardClearDoesNotAffectOrdinaryPlots(t *testing.T) {
 	if err := g.stepRiver(riverInput{use: true}, 0, 0, false); err != nil {
 		t.Fatal(err)
 	}
-	if g.swing == nil || g.orchardClear.active {
+	if g.swing == nil || g.plantClear.active {
 		t.Fatal("empty plot should still clear from one action")
 	}
 	for range poseTicks {

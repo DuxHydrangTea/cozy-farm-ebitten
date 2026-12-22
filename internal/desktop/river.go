@@ -27,6 +27,7 @@ type toolSwing struct {
 	action      actors.Action
 	tick, level int
 	crop        r.Crop
+	uproot      riverAnnualUproot
 }
 
 type riverGame struct {
@@ -37,7 +38,7 @@ type riverGame struct {
 	saveRevision                                save.RiverRevision
 	saveConflict                                bool
 	saveExit                                    riverSaveExit
-	orchardClear                                riverOrchardClear
+	plantClear                                  riverPlantClear
 	pathReclaim                                 riverPathReclaim
 	guideOpen, guidePaid, mapOpen               bool
 	mapTexture                                  *e.Image
@@ -298,6 +299,7 @@ func (g *riverGame) Update() error {
 	}
 	g.trackRiverInputHints()
 	if g.saveExit.open {
+		g.plantClear = riverPlantClear{}
 		if g.updateRiverSaveExit() {
 			return e.Termination
 		}
@@ -308,7 +310,7 @@ func (g *riverGame) Update() error {
 		return saveErr
 	}
 	if g.mapOpen || g.help || g.build || g.inv.open || g.cropPicker || g.farmPanel.open {
-		g.orchardClear = riverOrchardClear{}
+		g.plantClear = riverPlantClear{}
 	}
 	if g.mapOpen {
 		g.updateRiverMap()
@@ -431,7 +433,7 @@ func (g *riverGame) riverHelpFrame(toggle, cancel bool) bool {
 		g.help = !g.help && !cancel
 		g.mouseWorld = false
 		g.pressedHUD, g.armedHUD, g.held = 0, 0, 0
-		g.orchardClear = riverOrchardClear{}
+		g.plantClear = riverPlantClear{}
 	}
 	g.velocity = world.Vec{}
 	return true
@@ -443,7 +445,7 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 		g.pathReclaim = riverPathReclaim{}
 	}
 	if in.cancel || in.build || in.cycle != 0 || (in.number > 0 && in.number != int(r.Clear)+1) {
-		g.orchardClear = riverOrchardClear{}
+		g.plantClear = riverPlantClear{}
 	}
 	if in.cancel || in.build || in.cycle != 0 || in.number > 0 {
 		g.armedHUD = 0
@@ -468,7 +470,16 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 			return nil
 		}
 		if a.tick == impact {
-			g.applyTool(a.level)
+			if a.uproot.farm == nil {
+				g.applyTool(a.level)
+			} else if a.uproot.ready(g) {
+				g.applyTool(a.level)
+				g.say("Đã nhổ cây. Giữ luống và độ ẩm. Chọn Gieo hạt (2) để trồng lại.")
+			} else if a.uproot.samePlant(g) {
+				g.say(g.riverToolFailure(a.level))
+			} else {
+				g.say("Cây đã thay đổi. Nhắm lại trước khi dọn.")
+			}
 		}
 		if a.tick < 6*poseTicks {
 			g.follow.advance(g.s.Player)
@@ -549,8 +560,8 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 			g.aim = r.At(-10, -10)
 		}
 	}
-	if !g.orchardClearMatches() {
-		g.orchardClear = riverOrchardClear{}
+	if !g.plantClearMatches() {
+		g.plantClear = riverPlantClear{}
 	}
 	if g.build {
 		g.construction(in, subR, subC)
@@ -619,15 +630,20 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 		} else {
 			level := g.charge()
 			g.held = 0
-			if g.tool == r.Clear && g.askRiverOrchardClear() {
-				g.velocity = world.Vec{}
-				return nil
+			var uproot riverAnnualUproot
+			if g.tool == r.Clear {
+				var warned bool
+				warned, uproot = g.askRiverPlantClear()
+				if warned {
+					g.velocity = world.Vec{}
+					return nil
+				}
 			}
 			if a, ok := g.toolAction(); ok {
 				for _, target := range g.s.Targets(g.tool, g.aim, g.dir, level) {
 					if target.Status == r.Ready {
 						g.velocity = world.Vec{}
-						g.swing = &toolSwing{action: a, level: level, crop: g.s.Fields[target.ID()].Crop}
+						g.swing = &toolSwing{action: a, level: level, crop: g.s.Fields[target.ID()].Crop, uproot: uproot}
 						g.animateStep(g.s.Player)
 						g.notice = 0
 						return nil
