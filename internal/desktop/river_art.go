@@ -170,12 +170,16 @@ func (g *riverGame) riverObjectWithLamp(o r.Object, ox, oy int, alpha float32, l
 		case "oak":
 			x--
 		}
-	case r.Fence:
-		tile := railTile(o.Foot, func(p r.Cell) bool {
+	case r.Fence, r.Gate:
+		mask := riverRailMask(o.Foot, func(p r.Cell) bool {
 			i := g.s.Index(p)
 			return i >= 0 && (g.s.Objects[i].Kind == r.Fence || g.s.Objects[i].Kind == r.Gate)
 		})
-		im = cutRiver(im, tile%4*16, tile/4*16, 16, 16)
+		tile := riverRailTiles[mask]
+		if o.Kind == r.Gate {
+			tile = riverGateTile(mask)
+		}
+		im = cutRiver(a["rail"], tile%4*r.Tile, tile/4*r.Tile, r.Tile, r.Tile)
 	case r.Bloom:
 		im = cutRiver(im, int(r.Hash(o.Foot.ID())%4)*16, 32, 16, 16)
 	case r.Bench:
@@ -237,14 +241,9 @@ func groundY(o r.Object) int {
 
 // Pen boundaries use the same north/east/south/west mask as standalone fences.
 func railTile(p r.Cell, connected func(r.Cell) bool) int {
-	mask := 0
-	for bit, d := range [...]r.Cell{r.At(-1, 0), r.At(0, 1), r.At(1, 0), r.At(0, -1)} {
-		if connected(p.Add(d.Row, d.Col)) {
-			mask |= 1 << bit
-		}
-	}
-	return [16]int{12, 8, 1, 13, 0, 4, 5, 9, 3, 15, 2, 14, 7, 11, 6, 10}[mask]
+	return riverRailTiles[riverRailMask(p, connected)]
 }
+
 func penRail(o r.Object, p r.Cell) (int, bool) {
 	spec := r.Catalog[o.Kind]
 	back := o.Foot.Row - spec.Depth + 1

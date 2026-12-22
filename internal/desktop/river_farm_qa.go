@@ -457,6 +457,8 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			return nil
 		}
 		return fmt.Errorf("river-debug: starter coop missing")
+	case "gate-orientation":
+		return g.prepareRiverGateArt()
 	case "build-fence", "build-sealed":
 		s.Advance(4 * 60)
 		g.build, g.kind = true, r.Fence
