@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 
 	"cozyfarm.local/golang/internal/farm"
 	"cozyfarm.local/golang/internal/world"
@@ -1087,11 +1088,14 @@ func (g *riverGame) farmInfoRow(dst *e.Image, x, y float64, n, from, to string) 
 	g.ui.label(dst, x+326, y+7, "→   "+to, 18, farmGreen)
 }
 func farmCropTiming(c r.Crop) string {
-	d := c.WetDays()
-	if c.Orchard() {
-		return fmt.Sprintf("Khoảng %.1f ngày đủ ẩm · hái nhiều vụ", 1.3*d)
+	days := func(d float64) string {
+		return strings.ReplaceAll(strings.TrimSuffix(fmt.Sprintf("%.1f", d), ".0"), ".", ",")
 	}
-	return fmt.Sprintf("%g ngày đủ ẩm · thu một vụ", d)
+	schedule := c.IdealHarvestSchedule()
+	if schedule.RecurringWetDays > 0 {
+		return fmt.Sprintf("Đủ ẩm: lứa đầu ~%s ngày · lứa sau ~%s ngày", days(schedule.FirstWetDays), days(schedule.RecurringWetDays))
+	}
+	return fmt.Sprintf("Đủ ẩm: ~%s ngày · thu một vụ", days(schedule.FirstWetDays))
 }
 func farmCardBox(tx, ty int) box {
 	const w, h = 280, 145

@@ -150,6 +150,26 @@ type CropTiming struct {
 	WetDaysLeft float64
 }
 
+// HarvestSchedule is expressed in game days of continuous ideal moisture.
+// RecurringWetDays is zero when the plant is harvested only once.
+type HarvestSchedule struct {
+	FirstWetDays, RecurringWetDays float64
+}
+
+// IdealHarvestSchedule uses the simulation's existing canopy and fruit phases
+// and the same reset point as Reap. It does not predict weather or a date.
+func (c Crop) IdealHarvestSchedule() HarvestSchedule {
+	if !c.Valid() {
+		return HarvestSchedule{}
+	}
+	first := Plot{Crop: c}.Timing().WetDaysLeft
+	var recurring float64
+	if c.Orchard() {
+		recurring = Plot{Crop: c, Growth: orchardFruitingStart}.Timing().WetDaysLeft
+	}
+	return HarvestSchedule{FirstWetDays: first, RecurringWetDays: recurring}
+}
+
 func (p Plot) Timing() CropTiming {
 	progress := min(1., max(0., p.Growth))
 	out := CropTiming{Phase: CropCycleAnnual, Fraction: progress, WetDaysLeft: (1 - progress) * p.Crop.WetDays()}

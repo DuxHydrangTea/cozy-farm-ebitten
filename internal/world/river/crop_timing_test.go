@@ -55,3 +55,49 @@ func TestCropTimingAfterActualOrchardHarvest(t *testing.T) {
 		t.Fatal("next crop didn't progress", timing)
 	}
 }
+
+func TestIdealHarvestScheduleMatchesRealGrowAndReap(t *testing.T) {
+	for _, c := range river.Crops() {
+		t.Run(c.Name(), func(t *testing.T) {
+			s := river.New()
+			q, dir := river.At(59, 94), river.At(0, 1)
+			s.SelectedCrop = c
+			if !s.BuySeeds(c, 1) || s.Use(river.Sow, q, dir, 0) != 1 {
+				t.Fatal("seed fixture failed")
+			}
+			s.Fields = map[int]river.Plot{q.ID(): s.Fields[q.ID()]}
+			plan := c.IdealHarvestSchedule()
+			ripe := func(wetDays float64) {
+				t.Helper()
+				want := wetDays * float64(river.Day)
+				ticks := 0
+				for s.Fields[q.ID()].Growth < 1 && ticks < int(math.Ceil(want))+3 {
+					f := s.Fields[q.ID()]
+					f.Moist = 60 // Explicit ideal moisture, normal 1× tick speed.
+					s.Fields[q.ID()] = f
+					s.Advance(1)
+					ticks++
+				}
+				if s.Fields[q.ID()].Growth != 1 || math.Abs(float64(ticks)-want) > 2 {
+					t.Fatalf("ideal schedule %.3f min vs %d actual ticks; crop=%+v", want, ticks, s.Fields[q.ID()])
+				}
+			}
+			ripe(plan.FirstWetDays)
+			before := s.Coins
+			if s.Use(river.Reap, q, dir, 0) != 1 || s.Coins != before || s.BagQty(river.ProduceItem(c)) != 1 {
+				t.Fatal("forecast modified harvest accounting")
+			}
+			if !c.Orchard() {
+				if plan.RecurringWetDays != 0 || s.Fields[q.ID()].Planted {
+					t.Fatal("annual incorrectly advertised as recurring")
+				}
+				return
+			}
+			after := s.Fields[q.ID()]
+			if !after.Planted || plan.RecurringWetDays <= 0 || after.Timing().WetDaysLeft != plan.RecurringWetDays {
+				t.Fatal("orchard repeat schedule mismatched actual Reap")
+			}
+			ripe(plan.RecurringWetDays)
+		})
+	}
+}
