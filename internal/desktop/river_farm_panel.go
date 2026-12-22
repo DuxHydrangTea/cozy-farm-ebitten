@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 	"math"
+	"slices"
 
 	"cozyfarm.local/golang/internal/farm"
 	"cozyfarm.local/golang/internal/world"
@@ -25,9 +26,20 @@ const (
 
 var farmTabs = [...]string{"Giao hàng", "Hạt giống", "Chế biến", "Chuồng nuôi", "Biên nhận"}
 
+type shippingFilter uint8
+
+const (
+	shipAll shippingFilter = iota
+	shipAvailable
+	shipQueued
+)
+
+var shipFilterLabels = [...]string{"Tất cả", "Có thể gửi", "Trong giỏ"}
+
 type riverFarmPanel struct {
 	open                         bool
 	mode                         farmView
+	shipFilter                   shippingFilter
 	object, page, focus, pressed int
 	item                         r.FarmItem
 	pick                         r.Crop
@@ -36,12 +48,13 @@ type riverFarmPanel struct {
 }
 
 const (
-	fTab   = 10
-	fCell  = 20
-	fAct   = 40
-	fPrev  = 51
-	fNext  = 52
-	fClose = 53
+	fTab        = 10
+	fCell       = 20
+	fAct        = 40
+	fPrev       = 51
+	fNext       = 52
+	fClose      = 53
+	fShipFilter = 60
 )
 
 type farmButton struct {
@@ -74,6 +87,15 @@ func (g *riverGame) openFarmPanel(v farmView, object int) {
 	g.mouseWorld, g.pointer = false, false
 	g.build = false
 	g.farmSelectFirst()
+	if v == farmShipping {
+		items := g.farmGridItems()
+		for i, id := range items {
+			if id.Price() > 0 && (g.s.BagQty(id) > 0 || g.s.ShipQty(id) > 0) {
+				g.selectShippingItem(items, i)
+				break
+			}
+		}
+	}
 }
 func (g *riverGame) farmSelectFirst() {
 	p := &g.farmPanel
@@ -93,6 +115,10 @@ func (g *riverGame) farmSelectFirst() {
 		return
 	}
 	items := g.farmGridItems()
+	if p.mode == farmShipping {
+		g.selectShippingItem(items, p.page*8)
+		return
+	}
 	if len(items) == 0 {
 		p.focus = fTab + int(p.mode)
 		p.item = -1
@@ -113,7 +139,20 @@ func (g *riverGame) farmPouch() []r.FarmItem {
 }
 func (g *riverGame) farmGridItems() []r.FarmItem {
 	if g.farmPanel.mode != farmReceipt {
-		return g.farmPouch()
+		items := g.farmPouch()
+		if g.farmPanel.mode == farmShipping {
+			switch g.farmPanel.shipFilter {
+			case shipAvailable:
+				return slices.DeleteFunc(items, func(id r.FarmItem) bool {
+					return id.Price() <= 0 || g.s.BagQty(id) == 0
+				})
+			case shipQueued:
+				return slices.DeleteFunc(items, func(id r.FarmItem) bool {
+					return g.s.ShipQty(id) == 0
+				})
+			}
+		}
+		return items
 	}
 	var out []r.FarmItem
 	if receipt := g.s.Economy.LatestReceipt; receipt != nil {
@@ -122,6 +161,26 @@ func (g *riverGame) farmGridItems() []r.FarmItem {
 		}
 	}
 	return out
+}
+
+func (g *riverGame) selectShippingItem(items []r.FarmItem, at int) {
+	p := &g.farmPanel
+	if len(items) == 0 {
+		p.page, p.item, p.focus = 0, -1, fShipFilter+int(p.shipFilter)
+		return
+	}
+	at = max(0, min(at, len(items)-1))
+	p.page, p.item, p.focus = at/8, items[at], fCell+at%8
+}
+
+func (g *riverGame) selectShippingFilter(filter shippingFilter) {
+	p := &g.farmPanel
+	item := p.item
+	p.shipFilter = filter
+	items := g.farmGridItems()
+	g.selectShippingItem(items, slices.Index(items, item))
+	p.focus = fShipFilter + int(filter)
+	p.confirm, p.message = false, ""
 }
 
 func (g *riverGame) farmPenInfo() (r.Object, bool) {
@@ -148,8 +207,9 @@ func (g *riverGame) farmPageCount() int {
 	}
 	return 1
 }
-func farmCellBox(i int) box   { return box{150 + (i%4)*144, 252 + (i/4)*103, 134, 94} }
-func farmActionBox(i int) box { return box{754 + (i%2)*174, 355 + (i/2)*51, 164, 44} }
+func farmCellBox(i int) box       { return box{150 + (i%4)*144, 252 + (i/4)*103, 134, 94} }
+func farmActionBox(i int) box     { return box{754 + (i%2)*174, 355 + (i/2)*51, 164, 44} }
+func shippingFilterBox(i int) box { return box{151 + i*171, 220, 162, 27} }
 func (g *riverGame) farmButtons() []farmButton {
 	p, s := g.farmPanel, g.s
 	a := []farmButton{{fClose, box{1048, 91, 81, 36}, "Đóng", true}}
@@ -165,6 +225,11 @@ func (g *riverGame) farmButtons() []farmButton {
 	add := func(i int, label string, on bool) { a = append(a, farmButton{fAct + i, farmActionBox(i), label, on}) }
 	switch p.mode {
 	case farmShop, farmShipping, farmReceipt:
+		if p.mode == farmShipping {
+			for i, label := range shipFilterLabels {
+				a = append(a, farmButton{fShipFilter + i, shippingFilterBox(i), label, true})
+			}
+		}
 		if p.mode == farmShipping && p.object >= 0 && p.object < len(s.Objects) && s.Objects[p.object].Kind == r.Stall {
 			a = append(a, farmButton{fAct + 4, box{310, 449, 225, 31}, "Bán vật liệu ở quầy", s.Wood > 0})
 		}
@@ -229,6 +294,21 @@ func (g *riverGame) farmHit(mx, my int) int {
 func (g *riverGame) farmNavigate(dx, dy int) {
 	a := g.farmButtons()
 	p := &g.farmPanel
+	if p.mode == farmShipping && dy == 0 && dx != 0 {
+		if p.focus >= fShipFilter && p.focus < fShipFilter+len(shipFilterLabels) {
+			p.focus = max(fShipFilter, min(fShipFilter+len(shipFilterLabels)-1, p.focus+dx))
+			return
+		}
+		if p.focus >= fTab && p.focus < fTab+len(farmTabs) {
+			for next := p.focus + dx; next >= fTab && next < fTab+len(farmTabs); next += dx {
+				if slices.ContainsFunc(a, func(b farmButton) bool { return b.id == next && b.enabled }) {
+					p.focus = next
+					break
+				}
+			}
+			return
+		}
+	}
 	var ox, oy int
 	found := false
 	for _, v := range a {
@@ -307,6 +387,10 @@ func (g *riverGame) farmActivate(id int) {
 		g.openFarmPanel(farmView(id-fTab), p.object)
 		return
 	}
+	if p.mode == farmShipping && id >= fShipFilter && id < fShipFilter+len(shipFilterLabels) {
+		g.selectShippingFilter(shippingFilter(id - fShipFilter))
+		return
+	}
 	if id == fPrev {
 		g.farmPage(-1)
 		return
@@ -350,7 +434,8 @@ func (g *riverGame) farmActivate(id int) {
 			p.message = g.s.Interact(g.s.Objects[p.object].Foot)
 			return
 		}
-		if p.item < 0 || p.item >= r.FarmItemCount {
+		at := slices.Index(g.farmGridItems(), p.item)
+		if at < 0 {
 			return
 		}
 		n := 1
@@ -365,6 +450,16 @@ func (g *riverGame) farmActivate(id int) {
 		} else {
 			ok = g.s.WithdrawShip(p.item, n)
 			success = fmt.Sprintf("Đã mang %d · %s về túi.", n, p.item.Name())
+		}
+		if ok {
+			items := g.farmGridItems()
+			if next := slices.Index(items, p.item); next < 0 {
+				// Focus the card, never the old transaction key, when this
+				// item drops out of the filter and a different one replaces it.
+				g.selectShippingItem(items, at)
+			} else if (i <= 1 && g.s.BagQty(p.item) == 0) || (i >= 2 && g.s.ShipQty(p.item) == 0) {
+				g.selectShippingItem(items, next)
+			}
 		}
 	case farmShop:
 		if i == 2 {
@@ -577,7 +672,9 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 	fill(dst, 746, 215, 385, 318, invLight)
 	border(dst, 145, 215, 581, 318, 1, farmLine)
 	border(dst, 746, 215, 385, 318, 1, farmLine)
-	u.label(dst, 159, 217, []string{"TÚI NÔNG SẢN   /   THÙNG GIAO", "GIỐNG CÂY   /   DANH MỤC", "SỔ TAY CHẾ BIẾN", "NHẬT KÝ CHUỒNG", "HÀNG ĐÃ GIAO"}[p.mode], 15, farmGreen)
+	if p.mode != farmShipping {
+		u.label(dst, 159, 217, []string{"", "GIỐNG CÂY   /   DANH MỤC", "SỔ TAY CHẾ BIẾN", "NHẬT KÝ CHUỒNG", "HÀNG ĐÃ GIAO"}[p.mode], 15, farmGreen)
+	}
 	u.label(dst, 762, 218, []string{"PHIẾU GIAO HÀNG", "MUA HẠT GIỐNG", "BÀN CHẾ BIẾN", "CHĂM ĐÀN", "BIÊN NHẬN GẦN NHẤT"}[p.mode], 15, farmGreen)
 	switch p.mode {
 	case farmShop:
@@ -589,7 +686,7 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 		id := p.item
 		u.fitLabel(dst, 763, 253, 344, farmName(id), 26, bark)
 		if id >= 0 && id < r.FarmItemCount {
-			info := fmt.Sprintf("Túi %d     •     Đã gửi %d", s.BagQty(id), s.ShipQty(id))
+			info := fmt.Sprintf("Trong túi %d     •     Trong giỏ %d", s.BagQty(id), s.ShipQty(id))
 			u.label(dst, 763, 293, info, 17, bark)
 			value := "Giữ lại để dùng, không giao bán."
 			if id.Price() > 0 {
@@ -597,9 +694,16 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 			}
 			u.fitLabel(dst, 763, 318, 350, value, 15, farmMuted)
 		}
-		if len(g.farmPouch()) == 0 {
-			u.center(dst, 436, 319, "Túi nông sản đang trống", 23, bark)
-			u.center(dst, 436, 356, "Gặt cây chín hoặc thu sản phẩm ở chuồng.", 16, farmMuted)
+		if len(g.farmGridItems()) == 0 {
+			title, hint := "Chưa có vật phẩm", "Gặt cây chín hoặc thu sản phẩm ở chuồng."
+			switch p.shipFilter {
+			case shipAvailable:
+				title, hint = "Trong túi chưa có món bán được", "Chọn Trong giỏ để xem hàng đang chờ chuyến."
+			case shipQueued:
+				title, hint = "Giỏ đang trống", "Chọn Có thể gửi để thêm hàng cho chuyến 06:00."
+			}
+			u.center(dst, 436, 319, title, 23, bark)
+			u.center(dst, 436, 356, hint, 16, farmMuted)
 		}
 		fill(dst, 757, 465, 362, 52, farmGreen)
 		u.fitLabel(dst, 771, 478, 337, fmt.Sprintf("Chuyến 06:00   •   Dự kiến %d xu", s.ShipmentValue()), 20, white)
@@ -657,7 +761,7 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 		isItem := c.id >= fCell && c.id < fCell+8
 		bg := paper
 		fg := bark
-		if c.id >= fTab && c.id < fTab+len(farmTabs) && c.id == fTab+int(p.mode) {
+		if c.id >= fTab && c.id < fTab+len(farmTabs) && c.id == fTab+int(p.mode) || p.mode == farmShipping && c.id == fShipFilter+int(p.shipFilter) {
 			bg = farmGreen
 			fg = white
 		}
@@ -694,7 +798,7 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 				id = items[at]
 				name = id.Name()
 				selected = id == p.item
-				detail = fmt.Sprintf("Túi %d · Gửi %d", s.BagQty(id), s.ShipQty(id))
+				detail = fmt.Sprintf("Túi %d · Giỏ %d", s.BagQty(id), s.ShipQty(id))
 			}
 			if selected {
 				fill(dst, x+1, y+1, w-2, h-2, rgb{235, 230, 179, 255})

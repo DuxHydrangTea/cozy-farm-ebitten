@@ -232,7 +232,7 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			return fmt.Errorf("river-debug: coop interaction did not open the forecast")
 		}
 		return nil
-	case "coop", "barn", "shipping", "receipt":
+	case "coop", "barn", "shipping", "shipping-filter", "receipt":
 		barn, coop := -1, -1
 		for i, o := range s.Objects {
 			switch o.Kind {
@@ -251,7 +251,7 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 		}
 		// Move the clock to daylight for evidence; the next settlement is unchanged.
 		s.Advance(4 * 60)
-		if scene == "shipping" || scene == "receipt" {
+		if scene == "shipping" || scene == "shipping-filter" || scene == "receipt" {
 			if !s.CollectPen(coop) || !s.CollectPen(barn) || !s.Ship(r.EggItem, 2) || !s.Ship(r.MilkItem, 1) || s.ShipmentValue() != 18 {
 				return fmt.Errorf("river-debug: shipment fixture did not yield 2 eggs + 1 milk = 18 coins")
 			}
@@ -271,6 +271,20 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 				mode = farmReceipt
 			}
 			g.openFarmPanel(mode, -1)
+			if scene == "shipping-filter" {
+				if !s.BuyFeed(1) || len(g.farmGridItems()) != 4 {
+					return fmt.Errorf("river-debug: expected seed, ration, eggs, and milk in all items")
+				}
+				b := shippingFilterBox(int(shipQueued))
+				button := g.farmHit(b.x+b.w/2, b.y+b.h/2)
+				if button != fShipFilter+int(shipQueued) {
+					return fmt.Errorf("river-debug: shipping filter hitbox mismatch")
+				}
+				g.farmActivate(button)
+				if len(g.farmGridItems()) != 2 {
+					return fmt.Errorf("river-debug: pending filter included unshippable items")
+				}
+			}
 			for i, item := range g.farmGridItems() {
 				if item == r.EggItem {
 					b := farmCellBox(i)
