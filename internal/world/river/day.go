@@ -310,10 +310,9 @@ func (s *State) Interact(p Cell) string {
 		o := &s.Objects[i]
 		switch o.Kind {
 		case House:
-			wait := (Day + 360 - s.Minutes%Day) % Day
-			if wait == 0 {
-				wait = Day
-			}
+			// Compute the delay from the same calendar day the input and
+			// shipping preview promise, without multiplying an absolute day.
+			wait := (s.NextDawnDay()-s.Minutes/Day)*Day + 360 - s.Minutes%Day
 			s.Advance(wait)
 			s.Player = o.Door().Center()
 			return "Chào buổi sáng"

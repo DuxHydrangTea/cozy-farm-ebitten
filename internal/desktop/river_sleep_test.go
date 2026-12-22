@@ -273,3 +273,181 @@ func TestRiverHUDMouseSleepStaysBoundToOneHouseTile(t *testing.T) {
 		t.Fatal("same building but different targeted tile reused the old press", g.aim, g.msg)
 	}
 }
+
+// Match the real Update order instead of calling stepRiver on a frozen clock.
+func stepRiverDawnFrame(t *testing.T, g *riverGame, in riverInput, press, down, release bool) {
+	t.Helper()
+	const x, y = 860, 634
+	over, _ := g.routeMouse(&in, x, y, press, down, release)
+	g.advanceRiverInputFrame(&in)
+	g.routeRiverAim(in, x, y, over, press, down, false)
+	if err := g.stepRiver(in, x, y, false); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func prepareRiverDawnTest(t *testing.T, earlyLegacy bool) (*riverGame, r.Cell, int) {
+	t.Helper()
+	g := farmCheckGame()
+	s := g.s
+	if earlyLegacy {
+		s.Minutes, s.Economy = 0, nil
+		s.MigrateFarm()
+		if err := s.Validate(); err != nil || s.NextDawnDay() != 0 {
+			t.Fatal("fixture must be a valid early legacy farm", err)
+		}
+		s.Advance(359)
+	} else {
+		s.Advance(r.Day - 1)
+	}
+	if s.Minutes%r.Day != 359 {
+		t.Fatal("display must show 05:59")
+	}
+	door := s.Objects[0].Door()
+	s.Player, g.dir = door.Add(1, 0).Center(), r.At(-1, 0)
+	s.Economy.Bag[r.EggItem] = 1
+	if !s.Ship(r.EggItem, 1) {
+		t.Fatal("must queue one egg")
+	}
+	for i, o := range s.Objects {
+		if o.Kind == r.Coop {
+			if s.FeedPen(i) != 6 {
+				t.Fatal("need six real rations for two hens")
+			}
+			return g, door, i
+		}
+	}
+	t.Fatal("missing coop")
+	return nil, r.Cell{}, -1
+}
+
+func TestRiverSleepNaturalDawnOnlySettlesOnceAtDisplayed0559(t *testing.T) {
+	for _, early := range []bool{false, true} {
+		era := "normal day"
+		if early {
+			era = "valid first legacy morning"
+		}
+		for _, source := range []string{"fresh E/X before clock", "HUD release on dawn frame", "held HUD through dawn frame", "fresh E/X overrides held HUD on dawn"} {
+			t.Run(era+"/"+source, func(t *testing.T) {
+				g, door, coop := prepareRiverDawnTest(t, early)
+				s := g.s
+				start, day, coins, player := s.Minutes, s.NextDawnDay(), s.Coins, s.Player
+				if early && day != 0 || !early && day != 1 || start%r.Day != 359 {
+					t.Fatal("not the displayed intended morning")
+				}
+				if source == "fresh E/X before clock" {
+					g.frame = 119
+					stepRiverDawnFrame(t, g, riverInput{act: true}, false, false, false)
+				} else {
+					g.frame = 118
+					stepRiverDawnFrame(t, g, riverInput{}, true, true, false)
+					if s.Minutes != start || g.mouseSleep.source != s || g.mouseSleep.aim != door || g.mouseSleep.dawn != day {
+						t.Fatal("stable mouse target failed to witness the 05:59 display", g.mouseSleep)
+					}
+					if source == "held HUD through dawn frame" {
+						stepRiverDawnFrame(t, g, riverInput{}, false, true, false)
+						if s.Minutes != start+1 || g.mouseSleep.dawn != day || g.mouseSleep.source != s {
+							t.Fatal("the clock crossing must not erase the original plan before release")
+						}
+					}
+					stepRiverDawnFrame(t, g, riverInput{act: source == "fresh E/X overrides held HUD on dawn"}, false, false, true)
+				}
+				receipt := s.Economy.LatestReceipt
+				if s.Minutes != start+1 || s.Economy.LastPaidDay != day || s.ShipQty(r.EggItem) != 0 || s.Player != player ||
+					s.Coins != coins+r.EggItem.Price() || s.Economy.LastPayment != r.EggItem.Price() || receipt == nil ||
+					s.PenCollection(coop).Stored() != 2 || s.Objects[coop].Feed != 4 || !strings.Contains(g.msg, "Đã nhận 5 xu") {
+					t.Fatal("old planned wake caused another day, changed position, or erased real first-dawn feedback", s.Minutes, g.msg)
+				}
+				for _, hen := range s.Objects[coop].Herd {
+					if hen.Goods != 1 {
+						t.Fatal("each hen should produce and consume exactly once")
+					}
+				}
+				// The user now sees 06:00 and explicitly chooses a new morning.
+				stepRiverDawnFrame(t, g, riverInput{act: true}, false, false, false)
+				if s.Minutes != start+1+r.Day || s.Player != door.Center() || s.Economy.LastPaidDay != day+1 ||
+					s.Coins != coins+r.EggItem.Price() || s.Economy.LastPayment != 0 || s.Economy.LatestReceipt != receipt ||
+					s.PenCollection(coop).Stored() != 4 || s.Objects[coop].Feed != 2 {
+					t.Fatal("a fresh action at visible 06:00 should advance once without a second payout", s.Minutes, g.msg)
+				}
+			})
+		}
+	}
+}
+
+func TestRiverSleepMidnightDoesNotChangeThePromisedDawn(t *testing.T) {
+	for _, mouse := range []bool{false, true} {
+		g := farmCheckGame()
+		s := g.s
+		s.Advance(r.Day - 1 - s.Minutes) // 23:59, before this frame ticks to midnight.
+		door := s.Objects[0].Door()
+		s.Player, g.dir = door.Add(1, 0).Center(), r.At(-1, 0)
+		if s.Minutes != r.Day-1 || s.NextDawnDay() != 1 {
+			t.Fatal("not the same pre-midnight planned morning")
+		}
+		g.frame = 119
+		if mouse {
+			g.frame = 118
+			stepRiverDawnFrame(t, g, riverInput{}, true, true, false)
+			stepRiverDawnFrame(t, g, riverInput{}, false, false, true)
+		} else {
+			stepRiverDawnFrame(t, g, riverInput{act: true}, false, false, false)
+		}
+		if s.Minutes != r.Day+360 || s.Player != door.Center() || s.Economy.LastPaidDay != 1 {
+			t.Fatal("midnight cancellation or wrong wake day", mouse, s.Minutes, g.msg)
+		}
+	}
+}
+
+func TestRiverSleepLegacyMinuteZeroStillWaitsUntilFirstMorning(t *testing.T) {
+	g := farmCheckGame()
+	s := g.s
+	s.Minutes, s.Economy = 0, nil
+	s.MigrateFarm()
+	if err := s.Validate(); err != nil || s.NextDawnDay() != 0 {
+		t.Fatal("legal first-day save fixture", err)
+	}
+	door := s.Objects[0].Door()
+	s.Player, g.dir = door.Add(1, 0).Center(), r.At(-1, 0)
+	stepRiverDawnFrame(t, g, riverInput{act: true}, false, false, false)
+	if s.Minutes != 360 || s.Economy.LastPaidDay != 0 || s.Player != door.Center() {
+		t.Fatal("legacy midnight must still wake at the first day’s 06:00", s.Minutes, g.msg)
+	}
+}
+
+func TestRiverSleepNaturalDawnDoesNotSwallowOtherInteractions(t *testing.T) {
+	for _, name := range []string{"empty porch", "coop", "well"} {
+		t.Run(name, func(t *testing.T) {
+			g, _, coop := prepareRiverDawnTest(t, false)
+			s := g.s
+			q := farmBinCell(s.Objects[0])
+			if name == "coop" {
+				q = s.Objects[coop].Door()
+			}
+			if name == "well" {
+				q = s.Objects[2].Door()
+				s.Can = 1
+			}
+			s.Player, g.dir = q.Add(1, 0).Center(), r.At(-1, 0)
+			g.frame = 119
+			stepRiverDawnFrame(t, g, riverInput{act: true}, false, false, false)
+			if s.Minutes != r.Day+360 || s.Coins != 100+r.EggItem.Price() {
+				t.Fatal("unrelated interaction advanced additional time")
+			}
+			switch name {
+			case "empty porch":
+				if !g.farmPanel.open || g.farmPanel.mode != farmShipping {
+					t.Fatal("porch did not open shipping")
+				}
+			case "coop":
+				if !g.farmPanel.open || g.farmPanel.mode != farmPen {
+					t.Fatal("coop did not open after dawn")
+				}
+			case "well":
+				if s.Can != s.Capacity() {
+					t.Fatal("well interaction blocked at dawn")
+				}
+			}
+		})
+	}
+}

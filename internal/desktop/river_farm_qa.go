@@ -436,6 +436,8 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			return fmt.Errorf("river-debug: busy close altered the existing synthetic profile: %v", err)
 		}
 		return nil
+	case "sleep-dawn-key", "sleep-dawn-hud", "sleep-dawn-fresh":
+		return g.prepareRiverSleepDawnQA(scene)
 	case "sleep-hud-stale", "sleep-hud-fresh":
 		return g.prepareRiverHUDSleepQA(scene == "sleep-hud-fresh")
 	case "sleep-aim", "sleep-door":
@@ -1346,6 +1348,76 @@ func (g *riverGame) prepareRiverHUDSleepQA(fresh bool) error {
 	}
 	if s.Minutes != r.Day+360 || s.Coins != coins+price || s.Economy.LatestReceipt != receipt {
 		return fmt.Errorf("river-debug: repeated old release ran Sleep again")
+	}
+	return nil
+}
+
+// Use the real input-frame clock and house interaction against a fresh farm.
+func (g *riverGame) prepareRiverSleepDawnQA(scene string) error {
+	s := g.s
+	s.Advance(r.Day - 1)
+	expectedDawn := s.NextDawnDay()
+	door := s.Objects[0].Door()
+	s.Player, g.dir = door.Add(1, 0).Center(), r.At(-1, 0)
+	g.follow.reset(s.Player)
+	s.Economy.Bag[r.EggItem] = 1
+	coop := -1
+	for i, o := range s.Objects {
+		if o.Kind == r.Coop {
+			coop = i
+			break
+		}
+	}
+	if !s.Ship(r.EggItem, 1) || coop < 0 || s.FeedPen(coop) != 6 {
+		return fmt.Errorf("river-debug: could not prepare the shipment and both hens")
+	}
+	coins, price := s.Coins, r.EggItem.Price()
+	const x, y = 860, 634
+	tick := func(in riverInput, press, down, release bool) error {
+		over, _ := g.routeMouse(&in, x, y, press, down, release)
+		g.advanceRiverInputFrame(&in)
+		g.routeRiverAim(in, x, y, over, press, down, false)
+		return g.stepRiver(in, x, y, false)
+	}
+	if scene == "sleep-dawn-key" {
+		g.frame = 119
+		if err := tick(riverInput{act: true}, false, false, false); err != nil {
+			return err
+		}
+	} else {
+		g.frame = 118
+		if err := tick(riverInput{}, true, true, false); err != nil {
+			return err
+		}
+		if g.mouseSleep.source != s || g.mouseSleep.dawn != expectedDawn {
+			return fmt.Errorf("river-debug: valid 05:59 mouse press did not witness that morning")
+		}
+		if err := tick(riverInput{}, false, true, false); err != nil {
+			return err
+		}
+		if err := tick(riverInput{}, false, false, true); err != nil {
+			return err
+		}
+	}
+	receipt := s.Economy.LatestReceipt
+	if s.Minutes != r.Day+360 || s.Economy.LastPaidDay != expectedDawn || s.ShipQty(r.EggItem) != 0 ||
+		s.Coins != coins+price || s.Economy.LastPayment != price || receipt == nil ||
+		s.PenCollection(coop).Stored() != 2 || s.Objects[coop].Feed != 4 {
+		return fmt.Errorf("river-debug: natural dawn must deliver the egg and feed both hens once")
+	}
+	if scene != "sleep-dawn-fresh" {
+		return nil
+	}
+	if err := tick(riverInput{}, true, true, false); err != nil {
+		return err
+	}
+	if err := tick(riverInput{}, false, false, true); err != nil {
+		return err
+	}
+	if s.Minutes != 2*r.Day+360 || s.Economy.LastPaidDay != expectedDawn+1 ||
+		s.PenCollection(coop).Stored() != 4 || s.Objects[coop].Feed != 2 ||
+		s.Coins != coins+price || s.Economy.LastPayment != 0 || s.Economy.LatestReceipt != receipt {
+		return fmt.Errorf("river-debug: fresh click at visible 06:00 must sleep once without repaying")
 	}
 	return nil
 }

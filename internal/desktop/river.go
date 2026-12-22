@@ -221,6 +221,7 @@ type riverInput struct {
 	padDpad                                                          riverPadDpad
 	mouseAct                                                         bool
 	mouseSleep                                                       riverMouseSleepPress
+	keyDawn                                                          riverDawnPlan
 }
 
 // Convert the stick's circular deadzone to a proportional 0–1 input.
@@ -395,7 +396,7 @@ func (g *riverGame) Update() error {
 	if tap(e.KeyF6) {
 		g.toggleRiverTileGrid()
 	}
-	g.advanceRiverFrame()
+	g.advanceRiverInputFrame(&in)
 	if cmd == rhMap && !g.help && !g.build && g.moving < 0 && g.swing == nil && g.held == 0 {
 		g.showRiverMap()
 		return nil
@@ -420,6 +421,16 @@ func (g *riverGame) Update() error {
 	g.hoveredHUD = g.hitHUD(mx, my)
 	g.routeRiverAim(in, mx, my, over, leftPress, leftDown, tap(e.KeySpace))
 	return g.stepRiver(in, mx, my, e.IsKeyPressed(e.KeyShift))
+}
+
+// Bind a fresh E/X to the morning visible at input, before the regular
+// gameplay tick can reach that dawn. A mouse release already owns the day
+// it observed when the button was pressed.
+func (g *riverGame) advanceRiverInputFrame(in *riverInput) {
+	if in.act && !in.mouseAct {
+		in.keyDawn = riverDawnPlan{day: g.s.NextDawnDay(), observed: true}
+	}
+	g.advanceRiverFrame()
 }
 
 // advanceRiverFrame is the play clock, not a menu/UI clock. Call it
@@ -592,7 +603,7 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 	if !g.plantClearMatches() {
 		g.plantClear = riverPlantClear{}
 	}
-	if g.mouseSleep.source != nil && (g.mouseSleep.aim != g.aim || g.mouseSleep != g.riverMouseSleepAt(g.aim)) {
+	if g.mouseSleep.source != nil && (g.mouseSleep.aim != g.aim || !g.mouseSleep.sameTarget(g.riverMouseSleepAt(g.aim))) {
 		g.mouseSleep = riverMouseSleepPress{}
 	}
 	if g.build {
@@ -634,8 +645,16 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 					g.say(riverSleepHint)
 					return nil
 				}
-				if in.mouseAct && in.mouseSleep != (riverMouseSleepPress{source: g.s, house: o.Foot, aim: g.aim}) {
-					g.say(riverSleepRetry)
+				wake := in.keyDawn
+				if in.mouseAct {
+					if !in.mouseSleep.sameTarget(riverMouseSleepPress{source: g.s, house: o.Foot, aim: g.aim}) {
+						g.say(riverSleepRetry)
+						return nil
+					}
+					wake = riverDawnPlan{day: in.mouseSleep.dawn, observed: true}
+				}
+				if wake.observed && wake.day != g.s.NextDawnDay() {
+					g.riverSleepDawnReached(wake.day)
 					return nil
 				}
 			case r.Barn, r.Coop:
