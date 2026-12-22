@@ -486,6 +486,8 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 		return g.prepareRiverBuildMouseAcquireQA(scene == "build-mouse-buy-fresh")
 	case "build-buy-preview", "build-buy-placed":
 		return g.prepareRiverBuyPreview(scene == "build-buy-placed")
+	case "build-cultivation-blocked", "build-cultivation-placed":
+		return g.prepareRiverBuildCultivation(scene == "build-cultivation-placed")
 	case "build-fence", "build-sealed":
 		s.Advance(4 * 60)
 		g.build, g.kind = true, r.Fence

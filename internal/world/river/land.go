@@ -268,21 +268,50 @@ func (s *State) Index(p Cell) int {
 	return s.grid[p.ID()] - 1
 }
 
+// cultivationNeighborhood is the shared one-cell clearance around a plot or
+// footprint cell, including diagonals. The relation is symmetric.
+func (p Cell) cultivationNeighborhood(yield func(Cell) bool) {
+	for dr := -1; dr <= 1; dr++ {
+		for dc := -1; dc <= 1; dc++ {
+			q := p.Add(dr, dc)
+			if q.Valid() && !yield(q) {
+				return
+			}
+		}
+	}
+}
+
 // CanCultivate checks terrain and occupancy independently of the plot stage.
-// The spatial index covers every footprint cell, so the eight neighbors include
-// corners of large buildings and follow them when they move.
+// The spatial index covers the whole footprint, including corners.
 func (s *State) CanCultivate(p Cell) bool {
 	if !p.Valid() || Land(p) != Grass || s.Index(p) >= 0 {
 		return false
 	}
-	for dr := -1; dr <= 1; dr++ {
-		for dc := -1; dc <= 1; dc++ {
-			if i := s.Index(p.Add(dr, dc)); i >= 0 && s.Objects[i].Kind.Interactive() {
-				return false
-			}
+	for q := range p.cultivationNeighborhood {
+		if i := s.Index(q); i >= 0 && s.Objects[i].Kind.Interactive() {
+			return false
 		}
 	}
 	return true
+}
+
+const preparedPlotClearance = "Chặn luống đã cuốc • Chừa 1 ô quanh luống"
+
+// Check the prospective footprint alone, against the actual previous grid.
+// This protects newly blocked soil but preserves legacy blocked pairs and
+// lets the player move a blocker away. No preview mutation or whole-map scan.
+func (s *State) blocksPreparedPlot(o Object) bool {
+	if !o.Kind.Interactive() || len(s.Fields) == 0 {
+		return false
+	}
+	for occupied := range o.Cells {
+		for p := range occupied.cultivationNeighborhood {
+			if f, ok := s.Fields[p.ID()]; ok && !f.Bare && !o.Covers(p) && s.CanCultivate(p) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (s *State) Walkable(p Cell) bool {
@@ -408,6 +437,9 @@ func (s *State) Place(o Object, moving int, commit bool) string {
 	}
 	if len(o.Herd) > 4 {
 		return "Không đủ chỗ cho đàn"
+	}
+	if s.blocksPreparedPlot(o) {
+		return preparedPlotClearance
 	}
 	i := moving
 	var old Object
