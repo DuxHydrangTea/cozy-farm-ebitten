@@ -556,15 +556,7 @@ func (g *riverGame) applyTool(level int) {
 	g.captureEffects(level)
 	if g.s.Use(g.tool, g.aim, g.dir, level) == 0 {
 		g.effects = g.effects[:start]
-		if (g.tool == r.Hoe || g.tool == r.Sow) && g.aim.Valid() && !g.s.CanCultivate(g.aim) {
-			g.say("Chọn đất cỏ trống, chừa 1 ô quanh công trình")
-		} else if g.tool == r.Sow && g.s.BagQty(r.SeedItem(g.s.SelectedCrop)) == 0 {
-			g.say("Hết hạt · Mở Nông vụ (F2) để mua thêm")
-		} else if p, ok := g.s.Fields[g.aim.ID()]; g.tool == r.Reap && ok && p.Planted && p.Growth >= 1 && !g.s.CanCarry(r.ProduceItem(p.Crop), 1) {
-			g.say("Túi đầy · Cây chín vẫn ở trên ruộng")
-		} else {
-			g.say("Kiểm tra mục tiêu hoặc lượng nước")
-		}
+		g.say(g.riverToolFailure(level))
 	} else {
 		g.notice = 0
 	}

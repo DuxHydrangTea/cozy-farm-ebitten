@@ -215,6 +215,20 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			}
 		}
 		return fmt.Errorf("river-debug: crop purchase fixture could not find apple")
+	case "tool-hint":
+		focus := r.At(59, 94)
+		if err := qaSow(s, focus); err != nil {
+			return err
+		}
+		plot := s.Fields[focus.ID()]
+		plot.Moist = 42
+		s.Fields[focus.ID()], s.Can = plot, 0
+		g.tool, g.aim = r.Pour, focus
+		g.applyTool(0)
+		if g.notice == 0 || s.Fields[focus.ID()].Moist != 42 || s.Can != 0 {
+			return fmt.Errorf("river-debug: water failure changed the plot or omitted feedback")
+		}
+		return nil
 	case "crop":
 		ripe := r.At(59, 96)
 		focus := r.At(59, 94)
