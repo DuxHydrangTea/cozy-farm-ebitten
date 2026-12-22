@@ -1178,7 +1178,15 @@ func farmWorldBadge(dst *e.Image, x, y float64, ripe bool) {
 		fill(dst, x-2, y-8, 5, 2, farmBlue)
 	}
 }
-func (g *riverGame) drawFarmFieldHUD(dst *e.Image, ox, oy int) {
+func farmCropCardAvoidGrid(b, grid box) box {
+	if grid.w > 0 && b.x < grid.x+grid.w && b.x+b.w > grid.x &&
+		b.y < grid.y+grid.h && b.y+b.h > grid.y {
+		b.y = grid.y + grid.h + 6
+	}
+	return b
+}
+
+func (g *riverGame) drawFarmFieldHUD(dst *e.Image, ox, oy int, reservedGrid box) {
 	if g.help || g.build || g.inv.open || g.cropPicker || g.farmPanel.open {
 		return
 	}
@@ -1241,7 +1249,7 @@ func (g *riverGame) drawFarmFieldHUD(dst *e.Image, ox, oy int) {
 	if tx < 0 || tx > 1248 || ty < 95 || ty > 562 {
 		return
 	}
-	b := farmCardBox(tx, ty)
+	b := farmCropCardAvoidGrid(farmCardBox(tx, ty), reservedGrid)
 	if g.riverGuideVisible() {
 		b = guideAvoidCard(b)
 	}

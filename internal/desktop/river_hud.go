@@ -7,9 +7,40 @@ import (
 	e "github.com/hajimehoshi/ebiten/v2"
 )
 
-func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
+const (
+	riverWorldNoticeY = 21
+	riverWorldNoticeH = 42
+	riverTileInfoY    = 74
+	riverNoticeGap    = 8
+)
+
+type riverTopNoticeLayout struct {
+	text          string
+	worldY, gridY float64
+}
+
+func (g *riverGame) riverHUDAimedVisitor() bool {
+	return !g.build && !g.help && !g.mapOpen && !g.inv.open && !g.cropPicker && !g.farmPanel.open && g.aimedRiverVisitor()
+}
+
+func (g *riverGame) layoutRiverTopNotice(msg string) riverTopNoticeLayout {
+	out := riverTopNoticeLayout{text: msg, worldY: riverWorldNoticeY, gridY: riverTileInfoY}
+	if msg == "" || !g.riverSaveToastVisible() {
+		return out
+	}
+	// Save keeps its original reserved spot, including during paused screens.
+	// The underlying world strip isn't part of a modal and must not cross its header.
+	if g.help || g.mapOpen || g.inv.open || g.cropPicker || g.farmPanel.open {
+		out.text = ""
+		return out
+	}
+	out.worldY = riverSaveToastY + riverSaveToastH + riverNoticeGap
+	out.gridY += out.worldY - riverWorldNoticeY
+	return out
+}
+
+func (g *riverGame) riverHUD(dst *e.Image, ox, oy int, visitor bool, top riverTopNoticeLayout, reservedGrid box) {
 	ui, s := g.ui, g.s
-	visitor := !g.build && !g.help && !g.mapOpen && !g.inv.open && !g.cropPicker && !g.farmPanel.open && g.aimedRiverVisitor()
 	bg := rgb{24, 43, 45, 245}
 	panel := func(x, y, w, h float64) { fill(dst, x, y, w, h, bg); fill(dst, x, y, 4, h, maize) }
 	tile := func(p r.Cell, c rgb) (float64, float64) {
@@ -65,7 +96,7 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 			drawRiverTargetMark(dst, x, y, cue)
 		}
 	}
-	g.drawFarmFieldHUD(dst, ox, oy)
+	g.drawFarmFieldHUD(dst, ox, oy, reservedGrid)
 	g.riverStatus(dst)
 	if g.build {
 		panel(22, 112, 267, 419)
@@ -93,6 +124,46 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 		g.riverDock(dst)
 		g.drawRiverGuide(dst)
 	}
+	if top.text != "" {
+		panel(342, top.worldY, 598, riverWorldNoticeH)
+		ui.fitLabel(dst, 359, top.worldY+8, 565, top.text, 17, cream)
+	}
+	if g.help {
+		panel(208, 82, 864, 546)
+		ui.label(dst, 246, 106, "Nông trại bên suối", 32, maize)
+		paused := "Thời gian tạm dừng"
+		if g.path != "" {
+			paused += g.riverHint(" · F5 lưu", " · Lưu trong Túi")
+		} else {
+			paused += " · Không lưu"
+		}
+		ui.fitLabel(dst, 770, 113, 265, paused, 17, maize)
+		lines := []string{
+			"WASD / phím mũi tên   Đi     •     Shift   Chạy     •     1–5   Chọn công cụ",
+			"Space hoặc chuột trái để dùng. Giữ để mở rộng vùng tưới, thả để tưới.",
+			"Esc / chuột phải   Hủy.",
+			"Ô ngắm: + dùng được, × không hợp lệ, ! bình thiếu nước, = đất đủ ẩm, □ túi đầy.",
+			"Cuốc một lần trên cỏ trống, chọn 2 để gieo. G chọn giống (tay cầm: nhấn cần phải).",
+			"Tưới để cây lớn nhanh. Gặt vào túi, chọn Nông vụ (F2) để giao hoặc chế biến.",
+			"I mở túi. F2 / nhấn cần trái mở sổ nông vụ. E ở nhà để ngủ hoặc cạnh giếng để châm nước.",
+			"B   Kho xây dựng. P mua, C chế tạo. Dùng chuột để căn trang trí theo bước 4 px.",
+			"M tại vật thể rồi đi đến nơi mới. Đặt bằng Space / chuột trái. R cất trang trí.",
+			"E ở cửa chuồng: nạp máng, thu hàng, mua thêm. Đồng hồ 06:00 chốt chi trả và sản xuất.",
+			"Sổ nông vụ: mua hạt, làm cám, xay bột, làm phô mai và rút món chưa giao.",
+			"Tay cầm: cần trái đi, A dùng, B hủy, X tương tác, Y xây, LB/RB chọn, View nâng bình.",
+			"D-pad ngoài xây: ← ↑ → dùng ô 6–8. Khi xây: ↑ di dời · ↓ thu hồi · ← chế · → mua.",
+		}
+		for i, line := range g.riverHelpLines(lines) {
+			ui.fitLabel(dst, 246, 163+float64(i*31), 790, line, 17, cream)
+		}
+		ui.label(dst, 246, 581, g.riverHint("F3 bật hoặc ẩn chỉ dẫn làm quen", "RT bật hoặc ẩn chỉ dẫn làm quen"), 17, maize)
+		g.riverButton(dst, riverGuideHelp)
+		g.riverButton(dst, g.riverHelpBack())
+	}
+}
+
+func (g *riverGame) riverHUDText(visitor bool) string {
+	s := g.s
 	msg := ""
 	if f, ok := s.Fields[g.aim.ID()]; ok && g.aim.Valid() {
 		msg = fmt.Sprintf("Luống trống   •   Độ ẩm %.0f%%", f.Moist)
@@ -145,40 +216,5 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 	} else if g.notice > 0 {
 		msg = g.riverDisplayedNotice()
 	}
-	if msg != "" {
-		panel(342, 21, 598, 42)
-		ui.fitLabel(dst, 359, 29, 565, msg, 17, cream)
-	}
-	if g.help {
-		panel(208, 82, 864, 546)
-		ui.label(dst, 246, 106, "Nông trại bên suối", 32, maize)
-		paused := "Thời gian tạm dừng"
-		if g.path != "" {
-			paused += g.riverHint(" · F5 lưu", " · Lưu trong Túi")
-		} else {
-			paused += " · Không lưu"
-		}
-		ui.fitLabel(dst, 770, 113, 265, paused, 17, maize)
-		lines := []string{
-			"WASD / phím mũi tên   Đi     •     Shift   Chạy     •     1–5   Chọn công cụ",
-			"Space hoặc chuột trái để dùng. Giữ để mở rộng vùng tưới, thả để tưới.",
-			"Esc / chuột phải   Hủy.",
-			"Ô ngắm: + dùng được, × không hợp lệ, ! bình thiếu nước, = đất đủ ẩm, □ túi đầy.",
-			"Cuốc một lần trên cỏ trống, chọn 2 để gieo. G chọn giống (tay cầm: nhấn cần phải).",
-			"Tưới để cây lớn nhanh. Gặt vào túi, chọn Nông vụ (F2) để giao hoặc chế biến.",
-			"I mở túi. F2 / nhấn cần trái mở sổ nông vụ. E ở nhà để ngủ hoặc cạnh giếng để châm nước.",
-			"B   Kho xây dựng. P mua, C chế tạo. Dùng chuột để căn trang trí theo bước 4 px.",
-			"M tại vật thể rồi đi đến nơi mới. Đặt bằng Space / chuột trái. R cất trang trí.",
-			"E ở cửa chuồng: nạp máng, thu hàng, mua thêm. Đồng hồ 06:00 chốt chi trả và sản xuất.",
-			"Sổ nông vụ: mua hạt, làm cám, xay bột, làm phô mai và rút món chưa giao.",
-			"Tay cầm: cần trái đi, A dùng, B hủy, X tương tác, Y xây, LB/RB chọn, View nâng bình.",
-			"D-pad ngoài xây: ← ↑ → dùng ô 6–8. Khi xây: ↑ di dời · ↓ thu hồi · ← chế · → mua.",
-		}
-		for i, line := range g.riverHelpLines(lines) {
-			ui.fitLabel(dst, 246, 163+float64(i*31), 790, line, 17, cream)
-		}
-		ui.label(dst, 246, 581, g.riverHint("F3 bật hoặc ẩn chỉ dẫn làm quen", "RT bật hoặc ẩn chỉ dẫn làm quen"), 17, maize)
-		g.riverButton(dst, riverGuideHelp)
-		g.riverButton(dst, g.riverHelpBack())
-	}
+	return msg
 }

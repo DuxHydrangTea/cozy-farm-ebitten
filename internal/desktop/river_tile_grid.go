@@ -156,9 +156,9 @@ func (t *riverTileSourceTrace) sourceLabels(aim r.Cell, paths map[string]string)
 	return base, overlay
 }
 
-func (g *riverGame) drawRiverTileGrid(dst *e.Image, cam riverCamera, trace *riverTileSourceTrace) {
+func (g *riverGame) drawRiverTileGrid(dst *e.Image, cam riverCamera, trace *riverTileSourceTrace, y float64) box {
 	if !g.riverTileGridVisible() {
-		return
+		return box{}
 	}
 	tint := rgb{17, 26, 19, 65}
 	// Use the same snapped logical camera used by the terrain and target tiles.
@@ -172,7 +172,7 @@ func (g *riverGame) drawRiverTileGrid(dst *e.Image, cam riverCamera, trace *rive
 	base, overlay := trace.sourceLabels(g.aim, g.artSourcePaths)
 	rock, folder := trace.rockLabels(g.aim, g.artSourcePaths)
 	folder, subfolder := riverTileRockFolderLines(folder)
-	const x, y, w = 340, 74, 600
+	const x, w = 340, 600
 	h := 34.
 	if base != "" {
 		h += 18
@@ -210,6 +210,12 @@ func (g *riverGame) drawRiverTileGrid(dst *e.Image, cam riverCamera, trace *rive
 			g.ui.fitLabel(dst, x+24, rockY+36, w-36, subfolder, 15, cream)
 		}
 	}
+	// Only the displaced inspector can invalidate existing crop card geometry.
+	// Return its actual size (base + overlays), never a guessed fixed height.
+	if y > riverTileInfoY {
+		return box{x, int(y), w, int(h)}
+	}
+	return box{}
 }
 
 // The actual native fixture holds the same scene with the grid both on and off,

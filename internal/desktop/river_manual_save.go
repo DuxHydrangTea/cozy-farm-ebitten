@@ -92,20 +92,27 @@ func (f *riverSaveFrame) save(g *riverGame, manual, auto, closing bool, write ri
 	return nil
 }
 
+const riverSaveToastY, riverSaveToastH = 13, 42
+
+func (g *riverGame) riverSaveToastVisible() bool {
+	n := g.saveNotice
+	return !g.saveExit.open && (n.ticks > 0 || g.saveConflict) && n.text != ""
+}
+
 func (g *riverGame) drawRiverSaveNotice(dst *e.Image) {
 	n := g.saveNotice
 	if g.saveExit.open {
 		g.drawRiverSaveExit(dst)
 		return
 	}
-	if (n.ticks <= 0 && !g.saveConflict) || n.text == "" {
+	if !g.riverSaveToastVisible() {
 		return
 	}
 	tint := mint
 	if n.failed {
 		tint = farmAmber
 	}
-	fill(dst, 394, 13, 492, 42, deep)
-	border(dst, 394, 13, 492, 42, 2, tint)
-	g.ui.fitLabel(dst, 407, 23, 465, n.text, 19, tint)
+	fill(dst, 394, riverSaveToastY, 492, riverSaveToastH, deep)
+	border(dst, 394, riverSaveToastY, 492, riverSaveToastH, 2, tint)
+	g.ui.fitLabel(dst, 407, riverSaveToastY+10, 465, n.text, 19, tint)
 }

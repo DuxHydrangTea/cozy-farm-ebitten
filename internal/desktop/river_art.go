@@ -471,8 +471,10 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 	if aimedRock != nil && aimedRock.key != "" {
 		tileTrace.rock = riverTileRockTrace{part: *aimedRock}
 	}
-	g.drawRiverTileGrid(screen, cam, &tileTrace)
-	g.riverHUD(screen, cam.x, cam.y)
+	visitor := g.riverHUDAimedVisitor()
+	topNotices := g.layoutRiverTopNotice(g.riverHUDText(visitor))
+	reservedGrid := g.drawRiverTileGrid(screen, cam, &tileTrace, topNotices.gridY)
+	g.riverHUD(screen, cam.x, cam.y, visitor, topNotices, reservedGrid)
 	g.drawCropPicker(screen)
 	g.drawRiverInventory(screen)
 	g.drawFarmPanel(screen)

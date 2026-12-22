@@ -252,6 +252,8 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			return nil
 		}
 		return fmt.Errorf("river-debug: warehouse not found")
+	case "notice-stack-pair", "notice-stack-grid", "notice-stack-grid-edge", "notice-stack-grid-edge-plain", "notice-stack-save", "notice-stack-world", "notice-stack-bag", "notice-stack-exit":
+		return g.prepareRiverNoticeStack(scene)
 	case "save-notice-io":
 		return g.prepareRiverSaveNoticeIO()
 	case "save-modal":
