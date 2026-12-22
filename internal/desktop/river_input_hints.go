@@ -172,6 +172,7 @@ var riverPadHelp = [...]string{
 	"X: tương tác   ·   Y: mở/đóng kho xây   ·   View: nâng bình nước",
 	"R3 (nhấn cần phải): chọn giống   ·   Giữ A để tưới nhiều ô, thả để tưới",
 	"Cuốc trên cỏ trống rồi gieo. Tưới để cây lớn nhanh; gặt cây chín vào túi.",
+	"Ô ngắm: + dùng được, × không hợp lệ, ! bình thiếu nước, = đất đủ ẩm, □ túi đầy.",
 	"Menu mở túi; R3 trong túi mở màn này. B trở về.",
 	"L3 (nhấn cần trái): sổ nông vụ, mua giống, chế biến và giao hàng.",
 	"LT: bản đồ · A ghim tại con trỏ · X bỏ ghim · Y chọn điểm đến.",

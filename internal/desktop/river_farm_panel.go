@@ -1139,6 +1139,10 @@ func (g *riverGame) drawFarmFieldHUD(dst *e.Image, ox, oy int) {
 		fill(dst, float64(x+5), float64(y-2), 20, 19, bg)
 		g.ui.center(dst, float64(x+15), float64(y-4), label, 15, bark)
 	}
+	// Leave the whole area-of-effect readable during a watering charge.
+	if g.riverWaterPreviewIsWide() {
+		return
+	}
 	// Inspection has no range limit; the tool still obeys its own reach in stepRiver.
 	target := g.farmInspectTarget(ox, oy)
 	if !target.Valid() {
@@ -1193,11 +1197,7 @@ func (g *riverGame) drawFarmFieldHUD(dst *e.Image, ox, oy int) {
 		moisture = "Độ ẩm · khô"
 	}
 	bar(70, moisture, f.Moist/100, rgb{117, 196, 225, 255})
-	tip := "Sẵn sàng thu hoạch"
-	if f.Growth < 1 {
-		tip = farmRemaining(timing.WetDaysLeft, g.s.DebugGrowth)
-	}
-	g.ui.fitLabel(dst, x+15, y+111, 248, tip, 15, farmAmber)
+	g.ui.fitLabel(dst, x+15, y+111, 248, g.riverFarmCardTip(f), 15, farmAmber)
 }
 
 func (g *riverGame) farmPaymentNotice(previous int) {

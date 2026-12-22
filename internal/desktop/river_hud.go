@@ -12,10 +12,11 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 	visitor := !g.build && !g.help && !g.mapOpen && !g.inv.open && !g.cropPicker && !g.farmPanel.open && g.aimedRiverVisitor()
 	bg := rgb{24, 43, 45, 245}
 	panel := func(x, y, w, h float64) { fill(dst, x, y, w, h, bg); fill(dst, x, y, 4, h, maize) }
-	tile := func(p r.Cell, c rgb) {
+	tile := func(p r.Cell, c rgb) (float64, float64) {
 		x, y := float64(p.Col*32-ox), float64(p.Row*32-oy)
 		fill(dst, x, y, 32, 32, rgb{c.R / 4, c.G / 4, c.B / 4, 64})
 		border(dst, x, y, 32, 32, 2, c)
+		return x, y
 	}
 	if g.build {
 		o := g.preview
@@ -51,8 +52,9 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 		tile(g.aim, mint)
 	} else {
 		for _, q := range s.Targets(g.tool, g.aim, g.dir, g.charge()) {
-			c := [4]rgb{{244, 106, 93, 255}, {153, 255, 173, 255}, {255, 183, 64, 255}, {108, 207, 247, 255}}[q.Status]
-			tile(q.Cell, c)
+			cue := riverCueFor(q.Status)
+			x, y := tile(q.Cell, cue.tint)
+			drawRiverTargetMark(dst, x, y, cue)
 		}
 	}
 	g.drawFarmFieldHUD(dst, ox, oy)
@@ -150,7 +152,8 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 		lines := []string{
 			"WASD / phím mũi tên   Đi     •     Shift   Chạy     •     1–5   Chọn công cụ",
 			"Space hoặc chuột trái để dùng. Giữ để mở rộng vùng tưới, thả để tưới.",
-			"Esc / chuột phải   Hủy      •      Ô cam thiếu nước, xanh lam đã đủ nước.",
+			"Esc / chuột phải   Hủy.",
+			"Ô ngắm: + dùng được, × không hợp lệ, ! bình thiếu nước, = đất đủ ẩm, □ túi đầy.",
 			"Cuốc một lần trên cỏ trống, chọn 2 để gieo. G chọn giống (tay cầm: nhấn cần phải).",
 			"Tưới để cây lớn nhanh. Gặt vào túi, chọn Nông vụ (F2) để giao hoặc chế biến.",
 			"I mở túi. F2 / nhấn cần trái mở sổ nông vụ. E ở nhà để ngủ hoặc cạnh giếng để châm nước.",
@@ -162,7 +165,7 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 			"D-pad ngoài xây: ← ↑ → dùng ô 6–8. Khi xây: ↑ di dời · ↓ thu hồi · ← chế · → mua.",
 		}
 		for i, line := range g.riverHelpLines(lines) {
-			ui.fitLabel(dst, 246, 163+float64(i*33), 790, line, 17, cream)
+			ui.fitLabel(dst, 246, 163+float64(i*31), 790, line, 17, cream)
 		}
 		ui.label(dst, 246, 581, g.riverHint("F3 bật hoặc ẩn chỉ dẫn làm quen", "RT bật hoặc ẩn chỉ dẫn làm quen"), 17, maize)
 		g.riverButton(dst, riverGuideHelp)

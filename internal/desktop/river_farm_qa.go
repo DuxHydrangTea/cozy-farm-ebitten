@@ -12,6 +12,7 @@ import (
 	"cozyfarm.local/golang/internal/world"
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/colorm"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 	"golang.org/x/image/font/gofont/goregular"
 )
@@ -132,7 +133,13 @@ func (q *riverFarmQA) DrawFinalScreen(screen e.FinalScreen, offscreen *e.Image, 
 	} else if scale != float64(int(scale)) {
 		op.Filter = e.FilterPixelated
 	}
-	frame.DrawImage(offscreen, op)
+	if q.scene == "tool-footprint-gray" {
+		var grayscale colorm.ColorM
+		grayscale.ChangeHSV(0, 0, 1)
+		colorm.DrawImage(frame, offscreen, grayscale, &colorm.DrawImageOptions{GeoM: geoM, Filter: op.Filter})
+	} else {
+		frame.DrawImage(offscreen, op)
+	}
 	q.err = (&riverCropReview{capture: q.capture}).write(frame)
 	frame.Deallocate()
 	q.done = true
@@ -626,6 +633,40 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			if s.BagQty(r.ProduceItem(r.CropWheat)) != 7 || s.BagQty(r.RationItem) != 24 || s.Coins != 100 {
 				return fmt.Errorf("river-debug: selecting the milling action did not apply exactly one chosen batch")
 			}
+		}
+		return nil
+	case "tool-footprint", "tool-footprint-gray":
+		s.Minutes, s.Level, s.Can = 720, 2, 2
+		g.tool, g.held, g.dir, g.aim = r.Pour, 48, r.At(0, 1), r.At(60, 94)
+		s.Player = r.At(60, 93).Center()
+		for _, p := range []r.Cell{r.At(59, 94), r.At(60, 94), r.At(60, 95), r.At(61, 96)} {
+			s.Fields[p.ID()] = r.Plot{Crop: r.CropWheat, Planted: true, Growth: .72, Moist: 25}
+		}
+		f := s.Fields[r.At(59, 94).ID()]
+		f.Moist = 100
+		s.Fields[r.At(59, 94).ID()] = f
+		s.Fields[r.At(61, 95).ID()] = r.Plot{Bare: true}
+		var counts [r.BagFull + 1]int
+		for _, target := range s.Targets(g.tool, g.aim, g.dir, g.charge()) {
+			counts[target.Status]++
+		}
+		if counts[r.Invalid] != 1 || counts[r.Full] != 1 || counts[r.Ready] != 2 || counts[r.DryCan] != 5 {
+			return fmt.Errorf("river-debug: expected four watering states: %v", counts)
+		}
+		g.say("+ dùng được · × ô không hợp lệ · ! bình thiếu nước · = đất đủ ẩm")
+		return nil
+	case "tool-full-bag":
+		s.Minutes = 720
+		g.tool, g.dir, g.aim = r.Reap, r.At(0, 1), r.At(59, 94)
+		s.Player = r.At(59, 93).Center()
+		s.Fields[g.aim.ID()] = r.Plot{Crop: r.CropWheat, Planted: true, Growth: 1, Moist: 80}
+		s.Economy.Bag = map[r.FarmItem]int{r.EggItem: r.StackLimit * r.BagSlots}
+		if err := g.stepRiver(riverInput{use: true}, 0, 0, false); err != nil {
+			return err
+		}
+		if g.swing != nil || len(g.effects) != 0 || g.notice <= 0 || !s.Fields[g.aim.ID()].Planted ||
+			s.Targets(g.tool, g.aim, g.dir, 0)[0].Status != r.BagFull {
+			return fmt.Errorf("river-debug: full bag tried to harvest or did not explain the block: %s", g.msg)
 		}
 		return nil
 	case "tool-hint":

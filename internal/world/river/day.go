@@ -93,6 +93,7 @@ const (
 	Ready
 	DryCan
 	Full
+	BagFull
 )
 
 type Target struct {
@@ -130,13 +131,19 @@ func (s *State) Targets(t Tool, p, dir Cell, level int) []Target {
 						}
 					}
 				case Reap:
-					if ok && f.Planted && f.Growth >= 1 && s.CanCarry(ProduceItem(f.Crop), 1) {
+					if ok && f.Planted && f.Growth >= 1 {
 						status = Ready
+						if !s.CanCarry(ProduceItem(f.Crop), 1) {
+							status = BagFull
+						}
 					}
 				case Clear:
 					i := s.Index(q)
 					if ok && (!f.Planted || f.Crop.Orchard()) || i >= 0 && s.Objects[i].Kind.Natural() {
 						status = Ready
+						if i >= 0 && s.Objects[i].Kind == Weed && !s.CanCarry(RationItem, 1) {
+							status = BagFull
+						}
 					}
 				}
 			}
