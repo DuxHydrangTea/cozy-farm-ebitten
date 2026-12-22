@@ -160,6 +160,26 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			}
 		}
 		return fmt.Errorf("river-debug: visitor could not be approached away from a doorway")
+	case "controller-night":
+		s.Advance(16 * 60)
+		start := r.At(56, 169).Center()
+		s.Player = start
+		var in riverInput
+		in.applyRiverStick(.62, 0)
+		for range 24 {
+			if err := g.stepRiver(in, 0, 0, false); err != nil {
+				return err
+			}
+		}
+		if math.Abs(g.velocity.X-.875) > 1e-6 ||
+			math.Abs((s.Player.X-start.X)-20.3) > 1e-6 ||
+			math.Abs(s.Player.Y-start.Y) > 1e-6 ||
+			!s.Fits(s.Player) || r.Land(r.Locate(s.Player)) != r.Bridge {
+			return fmt.Errorf("river-debug: analog bridge replay did not keep half speed and collision; x %.3f, velocity %.3f", s.Player.X-start.X, g.velocity.X)
+		}
+		g.aim = r.At(-10, -10)
+		g.say("Thử cần analog mô phỏng: giữ 50% tốc độ trên cầu.")
+		return nil
 	case "map":
 		g.showRiverMap()
 		return nil

@@ -17,7 +17,9 @@ func (s *State) MoveWithInertia(v, input world.Vec, run, aiming bool) world.Vec 
 	}
 	target := world.Vec{}
 	if n := math.Hypot(input.X, input.Y); n > 0 {
-		target = input.Scale(speed / n)
+		// Preserve the magnitude of an analog stick, but keep digital
+		// diagonals and full sticks within the same top-speed envelope.
+		target = input.Scale(speed / max(1., n))
 	}
 	accel := .35
 	if target == (world.Vec{}) {

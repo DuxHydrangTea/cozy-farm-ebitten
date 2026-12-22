@@ -207,6 +207,25 @@ type riverInput struct {
 	cycle, number                                                    int
 }
 
+// Convert the stick's circular deadzone to a proportional 0–1 input.
+// Digital diagonals are normalized later by the shared movement simulation.
+func riverStickAxes(x, y float64) (float64, float64) {
+	const deadzone = .24
+	length := math.Hypot(x, y)
+	if math.IsNaN(length) || math.IsInf(length, 0) || length <= deadzone {
+		return 0, 0
+	}
+	magnitude := (min(1., length) - deadzone) / (1 - deadzone)
+	return x / length * magnitude, y / length * magnitude
+}
+
+func (in *riverInput) applyRiverStick(x, y float64) {
+	if vx, vy := riverStickAxes(x, y); vx != 0 || vy != 0 {
+		// Do not combine one stick axis with a previously read keyboard axis.
+		in.dx, in.dy = vx, vy
+	}
+}
+
 func riverControls() riverInput {
 	key := e.IsKeyPressed
 	tap := inpututil.IsKeyJustPressed
@@ -246,12 +265,10 @@ func riverControls() riverInput {
 		x.buy = x.buy || hit(e.StandardGamepadButtonLeftRight)
 		x.craft = x.craft || hit(e.StandardGamepadButtonLeftLeft)
 		x.upgrade = x.upgrade || hit(e.StandardGamepadButtonCenterLeft)
-		if v := e.StandardGamepadAxisValue(id, e.StandardGamepadAxisLeftStickHorizontal); math.Abs(v) > .24 {
-			x.dx = v
-		}
-		if v := e.StandardGamepadAxisValue(id, e.StandardGamepadAxisLeftStickVertical); math.Abs(v) > .24 {
-			x.dy = v
-		}
+		x.applyRiverStick(
+			e.StandardGamepadAxisValue(id, e.StandardGamepadAxisLeftStickHorizontal),
+			e.StandardGamepadAxisValue(id, e.StandardGamepadAxisLeftStickVertical),
+		)
 		break
 	}
 	return x
