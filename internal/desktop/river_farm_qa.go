@@ -311,6 +311,14 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			return fmt.Errorf("river-debug: zero-resource seed shop lost its free-fodder hint")
 		}
 		return nil
+	case "seed-warehouse-hint", "seed-warehouse-bought":
+		dir, err := os.MkdirTemp("", "river-seed-warehouse-proof-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(dir)
+		_, err = g.prepareRiverSeedWarehouseQA(filepath.Join(dir, "synthetic-legacy.json"), scene == "seed-warehouse-bought")
+		return err
 	case "legacy-recovery-journey":
 		dir, err := os.MkdirTemp("", "river-legacy-recovery-")
 		if err != nil {

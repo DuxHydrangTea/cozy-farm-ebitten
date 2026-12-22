@@ -80,26 +80,37 @@ func (s *State) inventoryShedInRange(ref InventoryRef) (int, error) {
 	return i, nil
 }
 
+func (s *State) inventoryTransferAmountOK(stored int, direction InventoryDirection, amount int) bool {
+	if amount <= 0 || s.Wood < 0 || stored < 0 {
+		return false
+	}
+	maxInt := int(^uint(0) >> 1)
+	switch direction {
+	case InventoryDeposit:
+		return amount <= s.Wood && amount <= maxInt-stored
+	case InventoryWithdraw:
+		return amount <= stored && amount <= maxInt-s.Wood
+	default:
+		return false
+	}
+}
+
+// CanWithdrawAtInventoryDoor describes what the player could take upon
+// reaching this walkable entrance. It cannot authorize a transfer: preview
+// and commit still require the player to be physically in range.
+func (s *State) CanWithdrawAtInventoryDoor(ref InventoryRef, amount int) bool {
+	i, ok := s.InventoryShed(ref)
+	return ok && s.inventoryTransferAmountOK(s.Objects[i].Stored, InventoryWithdraw, amount) &&
+		s.Fits(s.Objects[i].Door().Center())
+}
+
 func (s *State) PreviewInventoryTransfer(ref InventoryRef, direction InventoryDirection, amount int) (InventoryQuote, error) {
 	i, err := s.inventoryShedInRange(ref)
 	if err != nil {
 		return InventoryQuote{}, err
 	}
 	o := s.Objects[i]
-	if amount <= 0 || s.Wood < 0 || o.Stored < 0 {
-		return InventoryQuote{}, ErrInventoryAmount
-	}
-	maxInt := int(^uint(0) >> 1)
-	switch direction {
-	case InventoryDeposit:
-		if amount > s.Wood || amount > maxInt-o.Stored {
-			return InventoryQuote{}, ErrInventoryAmount
-		}
-	case InventoryWithdraw:
-		if amount > o.Stored || amount > maxInt-s.Wood {
-			return InventoryQuote{}, ErrInventoryAmount
-		}
-	default:
+	if !s.inventoryTransferAmountOK(o.Stored, direction, amount) {
 		return InventoryQuote{}, ErrInventoryAmount
 	}
 	// A Shed normally has no herd, but copy the slice so a later in-place

@@ -44,6 +44,13 @@ func riverSeedRecoveryHint(s *r.State) string {
 			troughHasFeed = troughHasFeed || o.Feed > 0
 		}
 	}
+	// Leave real goods and pens that already have feed ahead of a new
+	// task. Otherwise, try supplies that are available without a new day.
+	if !hasAnimals || (!troughHasFeed && s.BagQty(r.RationItem) == 0) {
+		if hint := riverSeedMaterialsAtStall(s); hint != "" {
+			return hint
+		}
+	}
 	if !hasAnimals {
 		// Pre-economy River farms did not necessarily start with pens.
 		for _, o := range s.Objects {
@@ -51,7 +58,12 @@ func riverSeedRecoveryHint(s *r.State) string {
 				if s.Wood > 0 {
 					return "Bấm E ở Quầy hàng, chọn Bán vật liệu để lấy xu mua hạt."
 				}
-				return "Dọn cây/đá (5), rồi bấm E ở Quầy hàng để bán vật liệu."
+				for _, resource := range s.Objects {
+					if resource.Kind.Natural() && resource.Kind != r.Weed {
+						return "Dọn cây/đá (5), rồi bấm E ở Quầy hàng để bán vật liệu."
+					}
+				}
+				return "Không còn cây/đá để dọn. Kiểm tra túi và kho để tìm vật liệu bán."
 			}
 		}
 		if s.Stock[r.Stall] > 0 {
@@ -66,4 +78,40 @@ func riverSeedRecoveryHint(s *r.State) string {
 		return "Tới chuồng, bấm E để nạp cám; thu sản phẩm sau 06:00 rồi giao bán."
 	}
 	return "Chế biến → Cắt cỏ lấy cám (1 lần/ngày), cho đàn ăn rồi giao sản phẩm."
+}
+
+func riverSeedMaterialsAtStall(s *r.State) string {
+	const wheat = r.CropWheat
+	short := r.SeedPrice(wheat) - s.Coins
+	if short <= 0 || s.Coins < 0 || s.Wood < 0 || !s.CanCarry(r.SeedItem(wheat), 1) {
+		return ""
+	}
+	need := 1 + (short-1)/r.StallMaterialPrice
+	stall := -1
+	for i, o := range s.Objects {
+		if o.Kind == r.Stall && s.Fits(o.Door().Center()) {
+			stall = i
+			break
+		}
+	}
+	if stall < 0 {
+		return ""
+	}
+	if sale := s.PlanStallMaterialSale(stall, need); sale.Ready {
+		return fmt.Sprintf("Quầy hàng: bán %d vật liệu lấy %d xu, rồi mua 1 hạt lúa mì.", need, sale.Value)
+	}
+	missing := need - s.Wood
+	if missing <= 0 {
+		return ""
+	}
+	for i, o := range s.Objects {
+		if o.Kind != r.Shed || o.Stored < missing {
+			continue
+		}
+		if ref, ok := s.InventoryShedRef(i); ok && s.CanWithdrawAtInventoryDoor(ref, missing) {
+			return fmt.Sprintf("Kho: lấy %d vật liệu → Quầy hàng: bán %d lấy %d xu → mua 1 hạt lúa mì.",
+				missing, need, need*r.StallMaterialPrice)
+		}
+	}
+	return ""
 }

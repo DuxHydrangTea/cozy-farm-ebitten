@@ -1,10 +1,14 @@
 package desktop
 
 import (
+	"bytes"
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"cozyfarm.local/golang/internal/save"
 	r "cozyfarm.local/golang/internal/world/river"
 )
 
@@ -58,5 +62,94 @@ func TestRiverEndToEndRecoversLegacyFarmWithoutStarterAnimals(t *testing.T) {
 	g := farmCheckGame()
 	if err := qaRunLegacyRiverRecoveryJourney(g, filepath.Join(t.TempDir(), "legacy-v1.json")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRiverSeedWarehouseRecoveryUsesStockWithoutChangingAdviceState(t *testing.T) {
+	g := farmCheckGame()
+	if _, err := g.prepareRiverSeedWarehouseQA(filepath.Join(t.TempDir(), "legacy.json"), false); err != nil {
+		t.Fatal(err)
+	}
+	s := g.s
+	before, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hint := riverSeedRecoveryHint(s); !strings.Contains(hint, "Kho: lấy 1 vật liệu") ||
+		!strings.Contains(hint, "2 xu") || !strings.Contains(hint, "1 hạt lúa mì") || strings.Contains(hint, "Dọn cây") {
+		t.Fatal("missing immediate honest recovery route", hint)
+	}
+	after, err := json.Marshal(s)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatal("reading the hint must not change any saved state", err)
+	}
+	store := s.Index(r.At(51, 100))
+	s.Wood = 1
+	if hint := riverSeedRecoveryHint(s); !strings.Contains(hint, "bán 1 vật liệu lấy 2 xu") || strings.Contains(hint, "Kho:") {
+		t.Fatal("already carried material should skip the warehouse trip", hint)
+	}
+	s.Wood, s.Objects[store].Stored = 0, 0
+	if hint := riverSeedRecoveryHint(s); !strings.Contains(hint, "Không còn cây/đá") || strings.Contains(hint, "Kho: lấy") {
+		t.Fatal("empty warehouse must not fabricate a route", hint)
+	}
+	s.Objects = append(s.Objects, r.Object{Kind: r.Rock, Foot: r.At(64, 83)})
+	if err := s.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if hint := riverSeedRecoveryHint(s); !strings.Contains(hint, "Dọn cây/đá") {
+		t.Fatal("available natural materials should keep the older valid fallback", hint)
+	}
+	s.Objects[store].Stored = 12
+	s.Economy.Bag[r.EggItem] = 1
+	if hint := riverSeedRecoveryHint(s); !strings.Contains(hint, "Có đồ bán trong túi") {
+		t.Fatal("sellable goods in the bag lost their priority", hint)
+	}
+	if !s.Ship(r.EggItem, 1) {
+		t.Fatal("fixture shipping")
+	}
+	if hint := riverSeedRecoveryHint(s); !strings.Contains(hint, "Giỏ đã có hàng") {
+		t.Fatal("already queued payout lost its priority", hint)
+	}
+	if !s.WithdrawShip(r.EggItem, 1) {
+		t.Fatal("could not restore fixture bag")
+	}
+	delete(s.Economy.Bag, r.EggItem)
+	plot := r.At(59, 94).ID()
+	f := s.Fields[plot]
+	f.Growth = 1
+	s.Fields[plot] = f
+	if hint := riverSeedRecoveryHint(s); !strings.Contains(hint, "Có cây đã chín") {
+		t.Fatal("ripe crop lost its priority", hint)
+	}
+}
+
+func TestRiverSeedWarehouseRecoveryLegacyBackupAndActualUIFlow(t *testing.T) {
+	g := farmCheckGame()
+	path := filepath.Join(t.TempDir(), "legacy.json")
+	revision, err := g.prepareRiverSeedWarehouseQA(path, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := save.SaveRiverObserved(path, g.s, &revision); err != nil {
+		t.Fatal(err)
+	}
+	backup, err := os.ReadFile(path + ".pre-farm-economy.bak")
+	if err != nil || !bytes.Equal(before, backup) {
+		t.Fatal("legacy migration backup changed", err)
+	}
+	s, _, err := save.OpenRiverObserved(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shed := s.Index(r.At(51, 100))
+	if shed < 0 || s.Objects[shed].Stored != 11 || s.Wood != 0 || s.Coins != 0 || s.BagQty(r.SeedItem(r.CropWheat)) != 1 || s.ShipmentValue() != 0 {
+		t.Fatal("recovered seed or actual material spend did not survive guarded reopen")
+	}
+	if text := riverSeedRecoveryHint(s); text != "" {
+		t.Fatal("once one seed is owned, the recovery hint should disappear", text)
 	}
 }

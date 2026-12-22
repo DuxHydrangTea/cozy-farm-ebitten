@@ -173,3 +173,33 @@ func TestInventoryQuoteCannotBeEditedOrReused(t *testing.T) {
 		t.Fatalf("empty non-nil witness: %v", e)
 	}
 }
+
+func TestInventoryDoorWithdrawalIsAdviceNotRemoteAuthority(t *testing.T) {
+	s, ref := inventoryFixture(t)
+	quote, err := s.PreviewInventoryTransfer(ref, InventoryWithdraw, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i, _ := s.InventoryShed(ref)
+	s.Player = StarterPosition().Center()
+	at, oldWood, oldStored := s.Player, s.Wood, s.Objects[i].Stored
+	if !s.CanWithdrawAtInventoryDoor(ref, 1) || s.CanWithdrawAtInventoryDoor(ref, 9) || s.CanWithdrawAtInventoryDoor(ref, 0) {
+		t.Fatal("future warehouse advice did not reflect exact amount")
+	}
+	if _, err := s.PreviewInventoryTransfer(ref, InventoryWithdraw, 1); err != ErrInventoryRange {
+		t.Fatal("the real transfer still requires player in range", err)
+	}
+	if err := s.CommitInventoryTransfer(quote); err != ErrInventoryRange || s.Player != at || s.Wood != oldWood || s.Objects[i].Stored != oldStored {
+		t.Fatal("read-only advice allowed remote transfer or changed the world", err)
+	}
+	s.Wood = int(^uint(0) >> 1)
+	if s.CanWithdrawAtInventoryDoor(ref, 1) {
+		t.Fatal("advice missed the same overflow checked during an actual withdrawal")
+	}
+	s.Wood = oldWood
+	s.Objects = append(s.Objects, Object{Kind: Fence, Foot: s.Objects[i].Door()})
+	s.mark(len(s.Objects) - 1)
+	if s.CanWithdrawAtInventoryDoor(ref, 1) {
+		t.Fatal("advice promised a blocked warehouse entrance")
+	}
+}
