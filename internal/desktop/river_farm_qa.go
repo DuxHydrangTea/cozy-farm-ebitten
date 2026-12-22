@@ -825,6 +825,45 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			return fmt.Errorf("river-debug: right should select tomato without a purchase")
 		}
 		return nil
+	case "shipping-send", "shipping-send-after":
+		s.Minutes = r.Day + 359
+		item := r.ProduceItem(r.CropWheat)
+		s.Economy.Bag[item] = 23
+		g.openFarmPanel(farmShipping, -1)
+		g.farmActivate(fAct + 1)
+		if !g.farmPanel.send.open || g.farmPanel.send.quantity != 23 || s.ShipQty(item) != 0 {
+			return fmt.Errorf("river-debug: send review did not quote all without queueing")
+		}
+		for range 3 {
+			g.activateShippingSend(sendLess)
+		}
+		if g.farmPanel.send.quantity != 20 || s.BagQty(item) != 23 || s.Coins != 100 {
+			return fmt.Errorf("river-debug: send quantity selection spent goods")
+		}
+		if scene == "shipping-send-after" {
+			b := box{676, 457, 238, 46}
+			x, y := b.x+b.w/2, b.y+b.h/2
+			g.shippingSendPointer(x, y, true, false)
+			g.shippingSendPointer(x, y, false, true)
+			g.farmActivate(g.farmPanel.focus)
+			if s.BagQty(item) != 3 || s.ShipQty(item) != 20 || s.Coins != 100 || s.Economy.LatestReceipt != nil {
+				return fmt.Errorf("river-debug: partial send did not leave three wheat in the bag")
+			}
+			g.openFarmPanel(farmOrders, -1)
+			g.farmActivate(fAct)
+			g.farmActivate(fAct)
+			if s.Coins != 122 || s.BagQty(item) != 0 || s.ShipQty(item) != 20 {
+				return fmt.Errorf("river-debug: local order did not use only the retained wheat")
+			}
+			s.Advance(1)
+			s.Advance(1)
+			if got := s.Economy.LatestReceipt; got == nil || got.Total != 120 || len(got.Lines) != 1 ||
+				got.Lines[0].Item != item || got.Lines[0].Quantity != 20 || s.Coins != 242 || s.ShipQty(item) != 0 {
+				return fmt.Errorf("river-debug: receipt did not pay twenty wheat only once")
+			}
+			g.openFarmPanel(farmReceipt, -1)
+		}
+		return nil
 	case "shipping-withdraw", "shipping-withdraw-after":
 		s.Economy.Bag = map[r.FarmItem]int{r.ProduceItem(r.CropWheat): 35 * r.StackLimit, r.EggItem: r.StackLimit - 5}
 		s.Economy.Shipping[r.EggItem] = 20

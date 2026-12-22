@@ -51,6 +51,7 @@ type riverFarmPanel struct {
 	legacyStartArmed             bool
 	confirm                      bool
 	stall                        riverStallReview
+	send                         riverShippingSendReview
 }
 
 const (
@@ -281,15 +282,16 @@ func (g *riverGame) farmButtons() []farmButton {
 			add(2, "Chọn để gieo", s.BagQty(r.SeedItem(p.pick)) > 0)
 		} else if p.mode == farmShipping && p.item >= 0 && p.item < r.FarmItemCount {
 			id := p.item
-			b, h := s.BagQty(id), s.ShipQty(id)
+			h := s.ShipQty(id)
 			enabled := !p.shipNeedsChoice
+			canSend := enabled && s.MaxShip(id) > 0
 			giveBack := s.MaxWithdrawShip(id)
 			label := "Rút tất cả"
 			if giveBack > 0 && giveBack < h {
 				label = fmt.Sprintf("Rút tối đa · %d", giveBack)
 			}
-			add(0, "Gửi 1", enabled && b > 0 && id.Price() > 0)
-			add(1, "Gửi tất cả", enabled && b > 0 && id.Price() > 0)
+			add(0, "Gửi 1", canSend)
+			add(1, "Gửi số lượng", canSend)
 			add(2, "Rút 1", enabled && giveBack > 0)
 			add(3, label, enabled && giveBack > 0)
 		}
@@ -349,8 +351,11 @@ func (g *riverGame) farmHit(mx, my int) int {
 	return 0
 }
 func (g *riverGame) farmNavigate(dx, dy int) {
-	a := g.farmButtons()
 	p := &g.farmPanel
+	if p.send.open {
+		return
+	}
+	a := g.farmButtons()
 	if p.mode == farmWorkshop && dy == 0 && dx != 0 && p.focus >= fWorkshopBatch && p.focus < fWorkshopBatch+len(farmWorkshopSizes) {
 		p.focus = max(fWorkshopBatch, min(fWorkshopBatch+len(farmWorkshopSizes)-1, p.focus+dx))
 		return
@@ -446,7 +451,7 @@ func (g *riverGame) farmPage(delta int) {
 }
 func (g *riverGame) farmActivate(id int) {
 	p := &g.farmPanel
-	if p.stall.open {
+	if p.stall.open || p.send.open {
 		return
 	}
 	if id == 0 {
@@ -551,10 +556,12 @@ func (g *riverGame) farmActivate(id int) {
 		if at < 0 {
 			return
 		}
-		n := 1
 		if i == 1 {
-			n = g.s.BagQty(p.item)
-		} else if i == 3 {
+			g.openShippingSend(at)
+			return
+		}
+		n := 1
+		if i == 3 {
 			n = g.s.MaxWithdrawShip(p.item)
 		}
 		if i <= 1 {
@@ -683,6 +690,10 @@ func (g *riverGame) nextFarmTab() int {
 
 func (g *riverGame) farmPanelInput() {
 	p := &g.farmPanel
+	if p.send.open {
+		g.updateShippingSend()
+		return
+	}
 	if p.stall.open {
 		g.updateStallReview()
 		return
@@ -732,6 +743,9 @@ func (g *riverGame) farmPanelInput() {
 
 func (g *riverGame) farmPointer(x, y int, pressed, released bool) {
 	p := &g.farmPanel
+	if p.send.open {
+		return
+	}
 	h := g.farmHit(x, y)
 	if pressed {
 		if h != fLegacyStart {
@@ -820,6 +834,10 @@ func (g *riverGame) farmIcon(dst *e.Image, id r.FarmItem, x, y float64) {
 func (g *riverGame) drawFarmPanel(dst *e.Image) {
 	p := g.farmPanel
 	if !p.open {
+		return
+	}
+	if p.send.open {
+		g.drawShippingSend(dst)
 		return
 	}
 	if p.stall.open {

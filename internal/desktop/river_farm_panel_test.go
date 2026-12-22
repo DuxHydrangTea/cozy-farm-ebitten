@@ -82,6 +82,10 @@ func TestFarmPanelShippingSelectionAndDawn(t *testing.T) {
 		}
 	}
 	farmClick(t, g, fAct+1)
+	if !g.farmPanel.send.open || s.ShipmentValue() != 0 {
+		t.Fatal("opening send quote modified ledger")
+	}
+	g.activateShippingSend(sendConfirm)
 	if s.ShipmentValue() != 72 || s.Coins != 100 {
 		t.Fatal("deposit paid early")
 	}

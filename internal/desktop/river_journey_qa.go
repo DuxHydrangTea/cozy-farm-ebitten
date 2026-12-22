@@ -70,6 +70,10 @@ func qaShipRiverItem(g *riverGame, item r.FarmItem, count int) error {
 	}
 	g.farmActivate(fCell + at%8)
 	g.farmActivate(fAct + 1)
+	if !g.farmPanel.send.open || g.s.BagQty(item) != count {
+		return fmt.Errorf("river journey: expected read-only shipment review")
+	}
+	g.activateShippingSend(sendConfirm)
 	if g.s.ShipQty(item) != count || g.s.BagQty(item) != 0 {
 		return fmt.Errorf("river journey: wrong queued shipment quantity")
 	}

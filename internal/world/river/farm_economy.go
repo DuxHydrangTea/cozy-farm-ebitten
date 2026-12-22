@@ -202,6 +202,15 @@ func (s *State) CutFodder() bool {
 func (s *State) ProcessFarm(recipe int) bool {
 	return s.ProcessFarmBatch(recipe, 1)
 }
+
+// MaxShip is the quantity the player can currently move from this bag item to
+// the existing dawn ledger. Ship still validates and commits an exact quantity.
+func (s *State) MaxShip(i FarmItem) int {
+	if i.Price() <= 0 || s.Economy == nil || s.Economy.Shipping == nil {
+		return 0
+	}
+	return max(0, min(s.BagQty(i), ledgerLimit-s.ShipQty(i)))
+}
 func (s *State) Ship(i FarmItem, n int) bool {
 	if i.Price() <= 0 || n <= 0 || s.Economy == nil || s.ShipQty(i) > ledgerLimit-n || !s.exchange(i, n, 0, 0) {
 		return false

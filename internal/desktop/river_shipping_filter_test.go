@@ -77,6 +77,7 @@ func TestShippingFilterTransferClampsPageAndDisarmsRepeat(t *testing.T) {
 		t.Fatal("available filter did not find the withdrawn item")
 	}
 	farmClick(t, g, fAct+1)
+	g.activateShippingSend(sendConfirm)
 	if len(g.farmGridItems()) != 0 || g.farmPanel.item != -1 || g.farmPanel.focus != fShipFilter+int(shipAvailable) {
 		t.Fatalf("sending the last available item did not leave a safe empty state: %+v", g.farmPanel)
 	}
