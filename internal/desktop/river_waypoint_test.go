@@ -99,3 +99,149 @@ func TestRiverMapPinDpadOrKeyboardBearsWithoutAutoMovement(t *testing.T) {
 		t.Fatal("held cursor didn't accelerate inside bounds, or moved player")
 	}
 }
+
+func riverMapPointerEvent(q r.Cell, press bool) riverMapPinInput {
+	x, y := riverMapCellPoint(q)
+	return riverMapPinInput{x: int(x), y: int(y), press: press, release: !press}
+}
+
+func TestRiverMapPointerHeldMouseCannotUndoFreshControllerPin(t *testing.T) {
+	for _, simultaneous := range []bool{false, true} {
+		name := "separate release"
+		if simultaneous {
+			name = "same frame"
+		}
+		t.Run(name, func(t *testing.T) {
+			g := farmCheckGame()
+			g.showRiverMap()
+			q := g.mapPin.cursor
+			if !g.s.Fits(q.Center()) {
+				t.Fatal("fixture cursor is blocked")
+			}
+			g.stepRiverMapPin(riverMapPointerEvent(q, true))
+			release := riverMapPointerEvent(q, false)
+			if simultaneous {
+				release.set = true
+			} else {
+				g.stepRiverMapPin(riverMapPinInput{set: true})
+			}
+			g.stepRiverMapPin(release)
+			if !g.mapPin.hasPin || g.mapPin.pin != q || !g.mapPin.cursorVisible || g.mapPin.pointer != riverMapPointerNone ||
+				!strings.Contains(g.mapPin.note, "Đã ghim") {
+				t.Fatal("old mouse release undid deliberate controller pin", g.mapPin)
+			}
+			g.stepRiverMapPin(riverMapPointerEvent(q, false))
+			if !g.mapPin.hasPin {
+				t.Fatal("a second release without a fresh press undid the pin")
+			}
+			g.stepRiverMapPin(riverMapPointerEvent(q, true))
+			g.stepRiverMapPin(riverMapPointerEvent(q, false))
+			if g.mapPin.hasPin {
+				t.Fatal("a fresh mouse click should still toggle the same pin")
+			}
+		})
+	}
+}
+
+func TestRiverMapPointerCloseMustOwnOriginalPress(t *testing.T) {
+	g := farmCheckGame()
+	g.showRiverMap()
+	b := riverMapClose.b
+	x, y := b.x+b.w/2, b.y+b.h/2
+	closePress := riverMapPinInput{x: x, y: y, press: true}
+	closeRelease := riverMapPinInput{x: x, y: y, release: true}
+	q := g.mapPin.cursor
+	mapPress, mapRelease := riverMapPointerEvent(q, true), riverMapPointerEvent(q, false)
+	g.stepRiverMapPin(closeRelease)
+	g.stepRiverMapPin(mapPress)
+	g.stepRiverMapPin(closeRelease)
+	if !g.mapOpen || g.mapPin.hasPin {
+		t.Fatal("a bare or mixed release should not close")
+	}
+	g.stepRiverMapPin(closePress)
+	g.stepRiverMapPin(mapRelease)
+	if !g.mapOpen || g.mapPin.hasPin {
+		t.Fatal("Close-to-map drag should neither place nor close")
+	}
+	g.stepRiverMapPin(closePress)
+	g.stepRiverMapPin(riverMapPinInput{set: true})
+	g.stepRiverMapPin(closeRelease)
+	if !g.mapOpen || !g.mapPin.hasPin || g.mapPin.pin != q {
+		t.Fatal("held Close should not dismiss a fresh pad pin")
+	}
+	g.stepRiverMapPin(closePress)
+	g.stepRiverMapPin(closeRelease)
+	if g.mapOpen || !g.mapPin.hasPin {
+		t.Fatal("a deliberate fresh Close failed or dropped the pin")
+	}
+	g.showRiverMap()
+	g.stepRiverMapPin(mapRelease)
+	if !g.mapOpen || !g.mapPin.hasPin {
+		t.Fatal("old press followed a reopened map")
+	}
+	g.stepRiverMapPin(mapPress)
+	g.stepRiverMapPin(riverMapPinInput{close: true})
+	if g.mapOpen || g.mapPin.pointer != riverMapPointerNone || !g.mapPin.hasPin {
+		t.Fatal("F4/LT/Esc must close and discard the gesture only")
+	}
+}
+
+func TestRiverMapPointerClearsOrMovesWithoutLaterMouseAction(t *testing.T) {
+	for _, branch := range []string{"clear", "landmark", "left", "lost focus", "same-frame navigation"} {
+		t.Run(branch, func(t *testing.T) {
+			g := farmCheckGame()
+			g.showRiverMap()
+			q := g.mapPin.cursor
+			if !g.s.Fits(q.Center()) {
+				t.Fatal("blocked selection fixture")
+			}
+			g.stepRiverMapPin(riverMapPinInput{set: true})
+			g.stepRiverMapPin(riverMapPointerEvent(q, true))
+			release := riverMapPointerEvent(q, false)
+			switch branch {
+			case "clear":
+				g.stepRiverMapPin(riverMapPinInput{clear: true})
+			case "landmark":
+				g.stepRiverMapPin(riverMapPinInput{cycle: true})
+			case "left":
+				g.stepRiverMapPin(riverMapPinInput{dx: -1})
+			case "lost focus":
+				g.stepRiverMapPin(riverMapPinInput{lostFocus: true})
+			case "same-frame navigation":
+				release.dx = -1
+			}
+			g.stepRiverMapPin(release)
+			if !g.mapOpen || g.mapPin.hasPin != (branch != "clear") || g.mapPin.pointer != riverMapPointerNone {
+				t.Fatal("stale mouse release changed map state after deliberate input", g.mapPin)
+			}
+			if branch == "landmark" && g.mapPin.cursor != g.s.Objects[0].Door() {
+				t.Fatal("lost landmark selection")
+			}
+			if (branch == "left" || branch == "same-frame navigation") && g.mapPin.cursor != q.Add(0, -1) {
+				t.Fatal("lost deliberate direction")
+			}
+			if branch != "clear" && g.mapPin.pin != q {
+				t.Fatal("changing cursor/focus somehow moved the pin")
+			}
+		})
+	}
+}
+
+func TestRiverMapPointerDragSurvivesOnlyHarmlessHoverAndEdgeNoop(t *testing.T) {
+	g := farmCheckGame()
+	g.showRiverMap()
+	before, minutes, forecast := g.s.Player, g.s.Minutes, g.mapRain
+	first, target := r.At(57, 93), r.At(57, 96)
+	if !g.s.Fits(first.Center()) || !g.s.Fits(target.Center()) {
+		t.Fatal("fixture road is blocked")
+	}
+	g.mapPin.cursor = r.At(0, 0)
+	g.stepRiverMapPin(riverMapPointerEvent(first, true))
+	g.stepRiverMapPin(riverMapPinInput{dx: -1})     // Cannot move farther left.
+	g.stepRiverMapPin(riverMapPinInput{x: 4, y: 4}) // Harmless hover, no new input.
+	g.stepRiverMapPin(riverMapPointerEvent(target, false))
+	if !g.mapOpen || !g.mapPin.hasPin || g.mapPin.pin != target || g.mapPin.cursorVisible ||
+		g.s.Player != before || g.s.Minutes != minutes || g.mapRain != forecast {
+		t.Fatal("a legitimate map drag no longer sets its final cell, or mutated the paused farm", g.mapPin)
+	}
+}

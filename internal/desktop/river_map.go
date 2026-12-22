@@ -110,15 +110,18 @@ func (g *riverGame) showRiverMap() {
 }
 
 func (g *riverGame) updateRiverMap() {
-	x, y := e.CursorPosition()
-	if riverMapToggleTap() || riverControls().cancel ||
-		(riverMapClose.b.contains(x, y) && inpututil.IsMouseButtonJustReleased(e.MouseButtonLeft)) {
-		g.mapOpen = false
+	if !e.IsFocused() {
+		g.stepRiverMapPin(riverMapPinInput{lostFocus: true})
 		return
 	}
+	if riverMapToggleTap() || riverControls().cancel {
+		g.stepRiverMapPin(riverMapPinInput{close: true})
+		return
+	}
+	x, y := e.CursorPosition()
 	g.stepRiverMapPin(riverMapPinControls(x, y))
 	g.hoveredHUD = 0
-	if riverMapClose.b.contains(x, y) {
+	if g.mapOpen && riverMapClose.b.contains(x, y) {
 		g.hoveredHUD = rhMap
 	}
 }

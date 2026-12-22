@@ -325,6 +325,8 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			return fmt.Errorf("river-debug: could not open Help at 05:59")
 		}
 		return nil
+	case "map-pointer-pin", "map-pointer-close":
+		return g.prepareRiverMapPointerQA(scene == "map-pointer-close")
 	case "map-pin", "map-pin-world":
 		s.Advance(4 * 60)
 		g.showRiverMap()
@@ -1244,6 +1246,40 @@ func (g *riverGame) prepareFarmGestureQA(seed, fresh bool) error {
 	g.farmPointer(x, y, false, true)
 	if s.BagQty(wheat) != 5 || s.BagQty(r.FlourItem) != 5 || s.Coins != 100 {
 		return fmt.Errorf("river-debug: fresh click did not mill exactly five units")
+	}
+	return nil
+}
+
+func (g *riverGame) prepareRiverMapPointerQA(close bool) error {
+	s := g.s
+	at, minutes := s.Player, s.Minutes
+	g.showRiverMap()
+	g.stepRiverMapPin(riverMapPinInput{cycle: true})
+	target := g.mapPin.cursor
+	x, y := riverMapCellPoint(target)
+	click := riverMapPinInput{x: int(x), y: int(y), press: true}
+	g.stepRiverMapPin(click)
+	g.stepRiverMapPin(riverMapPinInput{set: true}) // Enter/A wins over the old mouse owner.
+	g.stepRiverMapPin(riverMapPinInput{x: click.x, y: click.y, release: true})
+	if !g.mapPin.hasPin || g.mapPin.pin != target {
+		return fmt.Errorf("river-debug: stale map release undid the controller pin")
+	}
+	b := riverMapClose.b
+	x2, y2 := b.x+b.w/2, b.y+b.h/2
+	g.stepRiverMapPin(click)
+	g.stepRiverMapPin(riverMapPinInput{x: x2, y: y2, release: true})
+	if !g.mapOpen || !g.mapPin.hasPin || g.mapPin.pin != target {
+		return fmt.Errorf("river-debug: map drag into Close changed the modal or pin")
+	}
+	if close {
+		g.stepRiverMapPin(riverMapPinInput{x: x2, y: y2, press: true})
+		g.stepRiverMapPin(riverMapPinInput{x: x2, y: y2, release: true})
+		if g.mapOpen || !g.mapPin.hasPin || g.riverMapPinBearing() == "" {
+			return fmt.Errorf("river-debug: a new deliberate Close failed or dropped the pin")
+		}
+	}
+	if s.Minutes != minutes || s.Player != at {
+		return fmt.Errorf("river-debug: map pointer advanced game time or moved the player")
 	}
 	return nil
 }

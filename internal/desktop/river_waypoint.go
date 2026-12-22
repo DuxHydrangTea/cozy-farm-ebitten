@@ -12,16 +12,26 @@ import (
 // A destination belongs to this play session, not to the farm save. It's
 // only a bearing/distance marker; it never moves the player or claims a route.
 type riverMapPinState struct {
-	pin, cursor                    r.Cell
-	hasPin, cursorVisible, pressed bool
-	axis                           r.Cell
-	held, landmark                 int
-	note                           string
+	pin, cursor           r.Cell
+	hasPin, cursorVisible bool
+	pointer               riverMapPointer
+	axis                  r.Cell
+	held, landmark        int
+	note                  string
 }
+
+type riverMapPointer uint8
+
+const (
+	riverMapPointerNone riverMapPointer = iota
+	riverMapPointerTerrain
+	riverMapPointerClose
+)
 
 type riverMapPinInput struct {
 	x, y, dx, dy                      int
 	press, release, set, clear, cycle bool
+	close, lostFocus                  bool
 }
 
 var riverMapPinInk = rgb{255, 157, 186, 255}
@@ -57,7 +67,7 @@ func (g *riverGame) riverMapSnapTarget(q r.Cell, x, y float64) r.Cell {
 func (g *riverGame) resetRiverMapPinInput() {
 	p := &g.mapPin
 	p.cursor = r.Locate(g.s.Player)
-	p.cursorVisible, p.pressed = false, false
+	p.cursorVisible, p.pointer = false, riverMapPointerNone
 	p.axis, p.held, p.landmark = r.Cell{}, 0, -1
 	p.note = ""
 }
@@ -80,26 +90,47 @@ func (g *riverGame) setRiverMapPin(q r.Cell) {
 	p.note = "Đã ghim. Chỉ báo hướng thẳng, không tự tìm đường."
 }
 
+func riverMapPointerAt(x, y int) riverMapPointer {
+	switch {
+	case riverMapArea.contains(x, y):
+		return riverMapPointerTerrain
+	case riverMapClose.b.contains(x, y):
+		return riverMapPointerClose
+	default:
+		return riverMapPointerNone
+	}
+}
+
+func (g *riverGame) closeRiverMap() {
+	g.mapOpen, g.hoveredHUD = false, 0
+	g.mapPin.pointer = riverMapPointerNone
+}
+
 func (g *riverGame) stepRiverMapPin(in riverMapPinInput) {
+	if !g.mapOpen {
+		return
+	}
 	p := &g.mapPin
+	if in.lostFocus {
+		p.pointer, p.axis, p.held = riverMapPointerNone, r.Cell{}, 0
+		g.hoveredHUD = 0
+		return
+	}
+	if in.close {
+		g.closeRiverMap()
+		return
+	}
 	if in.clear {
-		p.hasPin, p.pressed = false, false
+		p.hasPin, p.pointer = false, riverMapPointerNone
 		p.note = "Đã bỏ ghim."
 		return
 	}
 	if in.press {
-		p.pressed = riverMapArea.contains(in.x, in.y)
+		p.pointer = riverMapPointerAt(in.x, in.y)
 	}
-	if in.release {
-		fromMap := p.pressed
-		p.pressed = false
-		if q, ok := riverMapCellAt(in.x, in.y); fromMap && ok {
-			p.cursor, p.cursorVisible = q, false
-			p.axis, p.held = r.Cell{}, 0
-			g.setRiverMapPin(g.riverMapSnapTarget(q, float64(in.x), float64(in.y)))
-		}
-		return
-	}
+
+	// Give deliberate keyboard/controller actions priority over a release
+	// from the previous pointer owner, including when both arrive together.
 	if in.cycle {
 		p.axis, p.held = r.Cell{}, 0
 		markers := riverMapMarkers(g.s)
@@ -107,6 +138,7 @@ func (g *riverGame) stepRiverMapPin(in riverMapPinInput) {
 			p.landmark = (p.landmark + 1) % len(markers)
 			q := markers[p.landmark].target
 			if q.Valid() && g.s.Fits(q.Center()) {
+				p.pointer = riverMapPointerNone
 				p.cursor, p.cursorVisible = q, true
 				p.note = markers[p.landmark].name + " · Chọn để ghim cửa."
 				break
@@ -126,14 +158,18 @@ func (g *riverGame) stepRiverMapPin(in riverMapPinInput) {
 				if p.held >= 37 {
 					step = 4
 				}
-				p.cursor = r.At(max(0, min(r.Rows-1, p.cursor.Row+d.Row*step)),
+				q := r.At(max(0, min(r.Rows-1, p.cursor.Row+d.Row*step)),
 					max(0, min(r.Cols-1, p.cursor.Col+d.Col*step)))
-				p.cursorVisible, p.landmark = true, -1
+				if q != p.cursor {
+					p.pointer = riverMapPointerNone
+				}
+				p.cursor, p.cursorVisible, p.landmark = q, true, -1
 				p.note = ""
 			}
 		}
 	}
 	if in.set {
+		p.pointer = riverMapPointerNone
 		p.cursorVisible = true
 		target := p.cursor
 		if !g.s.Fits(target.Center()) {
@@ -141,6 +177,23 @@ func (g *riverGame) stepRiverMapPin(in riverMapPinInput) {
 			target = g.riverMapSnapTarget(target, x, y)
 		}
 		g.setRiverMapPin(target)
+		return
+	}
+	if in.release {
+		from := p.pointer
+		p.pointer = riverMapPointerNone
+		if from != riverMapPointerAt(in.x, in.y) {
+			return
+		}
+		switch from {
+		case riverMapPointerClose:
+			g.closeRiverMap()
+		case riverMapPointerTerrain:
+			q, _ := riverMapCellAt(in.x, in.y)
+			p.cursor, p.cursorVisible = q, false
+			p.axis, p.held = r.Cell{}, 0
+			g.setRiverMapPin(g.riverMapSnapTarget(q, float64(in.x), float64(in.y)))
+		}
 	}
 }
 
