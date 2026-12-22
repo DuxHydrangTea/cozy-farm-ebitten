@@ -25,7 +25,7 @@ Nhấp đúp **cozy_farm.exe** hoặc **play-vi.cmd**. Bản đồ 200 × 128 ô
 - **F5** lưu cả khi đang mở Túi, Sổ nông vụ, Hạt giống hoặc Bản đồ, không làm chạy thời gian hay đóng bảng. Bản xem thử vẫn không ghi save.
 - Lần đầu lưu từ hồ sơ cũ, game giữ bản gốc cạnh save dưới tên `river-v1.json.pre-farm-economy.bak`. Sản phẩm cũ bán được đúng 5 xu/món; không tự bán hoặc trả xu khi đọc lại. Không dùng EXE cũ để ghi đè hồ sơ đã nâng cấp.
 
-Cần trái tay cầm hỗ trợ đi chậm theo độ nghiêng; di chuyển bằng WASD giữ tốc độ cũ. Bấm **F4** / **LT** hoặc chọn **Bản đồ** để định vị nhà, giếng, chuồng và vị trí đang đứng. Bản đồ chỉ để xem; thời gian trong game tạm dừng đến khi đóng. Hướng về người khách đang đi dạo rồi bấm **E** / **X** để hỏi mẹo theo tình hình nông trại.
+Cần trái tay cầm hỗ trợ đi chậm theo độ nghiêng; di chuyển bằng WASD giữ tốc độ cũ. Bấm **F4** / **LT** hoặc chọn **Bản đồ** để định vị nhà, giếng, chuồng và vị trí đang đứng. Bản đồ chỉ để xem; thời gian trong game tạm dừng đến khi đóng. Cột **Dự báo** cho biết đang mưa hay không và lần mưa bắt đầu hoặc tạnh tiếp theo trong 12 giờ trong game. Mưa được tính khi cường độ thực lớn hơn 0, kể cả lúc chuyển pha; đây không phải dự báo độ ẩm của từng ô đất. Hướng về người khách đang đi dạo rồi bấm **E** / **X** để hỏi mẹo theo tình hình nông trại.
 
 ## Build và kiểm tra
 

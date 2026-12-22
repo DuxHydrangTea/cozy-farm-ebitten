@@ -17,35 +17,18 @@ type Plot struct {
 const Day = 1440
 
 var Weather = [...]string{"Nắng", "Mây", "Mưa nhẹ", "Mưa lớn", "Mưa thưa", "Mây tan"}
-var duration = [...]int{300, 100, 75, 50, 65, 100}
 
-func (s *State) Capacity() int { return 20 * (1 + s.Level) }
-func (s *State) Hour() float64 { return float64(s.Minutes%Day) / 60 }
-func (s *State) Rain() float64 {
-	peak := [6]float64{0, 0, .38, 1, .23, 0}
-	return peak[s.Phase] + (peak[s.nextPhase()]-peak[s.Phase])*max(0, 1-float64(s.Remaining)/30)
-}
-func (s *State) Clouds() float64 {
-	peak := [6]float64{0, .55, .8, 1, .75, .38}
-	return peak[s.Phase] + (peak[s.nextPhase()]-peak[s.Phase])*max(0, 1-float64(s.Remaining)/45)
-}
+func (s *State) Capacity() int     { return 20 * (1 + s.Level) }
+func (s *State) Hour() float64     { return float64(s.Minutes%Day) / 60 }
+func (s *State) Rain() float64     { return s.weather().rain() }
+func (s *State) Clouds() float64   { return s.weather().clouds() }
 func GrowthRate(m float64) float64 { return .25 + .75*min(1, max(0, m/60)) }
-func (s *State) nextPhase() int {
-	next := (s.Phase + 1) % 6
-	n := Hash(int(s.Seed))
-	if next == 2 && n%3 == 0 {
-		return 5
-	}
-	if next == 3 && n%2 == 0 {
-		return 4
-	}
-	return next
-}
 func (s *State) Advance(minutes int) {
+	w := s.weather()
 	for range minutes {
 		// A dry, clear 24-hour cycle averages exactly 40 points of evaporation.
-		loss := 40.0 / Day * (1 - .35*math.Cos(2*math.Pi*s.Hour()/24)) * (1 - .45*s.Clouds())
-		rain := s.Rain()
+		loss := 40.0 / Day * (1 - .35*math.Cos(2*math.Pi*s.Hour()/24)) * (1 - .45*w.clouds())
+		rain := w.rain()
 		for id, p := range s.Fields {
 			if p.Bare {
 				continue
@@ -62,12 +45,8 @@ func (s *State) Advance(minutes int) {
 			s.Fields[id] = p
 		}
 		s.Minutes++
-		s.Remaining--
-		if s.Remaining == 0 {
-			s.Phase = s.nextPhase()
-			s.Seed = Hash(int(s.Seed))
-			s.Remaining = duration[s.Phase] + int(s.Seed%uint32(duration[s.Phase]))
-		}
+		w.advance()
+		s.Phase, s.Remaining, s.Seed = w.phase, w.remaining, w.seed
 		if s.Minutes%Day == 360 {
 			s.settleFarm()
 		}

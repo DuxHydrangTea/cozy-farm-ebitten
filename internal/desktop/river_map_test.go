@@ -66,3 +66,30 @@ func TestRiverMapUsesCurrentLandmarksAndDoesNotMutateSave(t *testing.T) {
 		t.Fatal("map did not use moved world landmark", first, second)
 	}
 }
+
+func TestRiverMapShowsCachedForecastAndExplainsTwelveHourBound(t *testing.T) {
+	g := farmCheckGame()
+	g.s.Phase, g.s.Remaining, g.s.Seed = 1, 42, 123456
+	g.showRiverMap()
+	if now, next := riverMapRainLines(g.mapRain); now != "Hiện không mưa" || next != "Mưa sau 13 phút" {
+		t.Fatalf("onset: %q / %q", now, next)
+	}
+	g.mapOpen = false
+	g.s.Phase, g.s.Remaining = 4, 65
+	g.showRiverMap()
+	if now, next := riverMapRainLines(g.mapRain); now != "Đang mưa" || next != "Tạnh sau 1 giờ 5 phút" {
+		t.Fatalf("stop: %q / %q", now, next)
+	}
+	for _, tc := range []struct {
+		f          r.RainForecast
+		wantChange string
+	}{
+		{r.RainForecast{}, "Không mưa trong 12 giờ tới"},
+		{r.RainForecast{Raining: true}, "Chưa tạnh trong 12 giờ tới"},
+		{r.RainForecast{ChangeIn: 720}, "Mưa sau 12 giờ"},
+	} {
+		if _, next := riverMapRainLines(tc.f); next != tc.wantChange {
+			t.Errorf("%+v: %q, want %q", tc.f, next, tc.wantChange)
+		}
+	}
+}

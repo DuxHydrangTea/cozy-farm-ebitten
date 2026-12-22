@@ -101,6 +101,7 @@ func riverMapToggleTap() bool {
 }
 
 func (g *riverGame) showRiverMap() {
+	g.mapRain = g.s.ForecastRain() // The modal pauses the game clock.
 	g.mapOpen = true
 	g.velocity = world.Vec{}
 	g.held, g.pressedHUD, g.armedHUD = 0, 0, 0
@@ -118,6 +119,30 @@ func (g *riverGame) updateRiverMap() {
 	if riverMapClose.b.contains(x, y) {
 		g.hoveredHUD = rhMap
 	}
+}
+
+func riverMapRainLines(look r.RainForecast) (now, next string) {
+	now, next = "Hiện không mưa", "Không mưa trong 12 giờ tới"
+	if look.Raining {
+		now, next = "Đang mưa", "Chưa tạnh trong 12 giờ tới"
+	}
+	if look.ChangeIn == 0 {
+		return now, next
+	}
+	hours, minutes := look.ChangeIn/60, look.ChangeIn%60
+	var duration string
+	switch {
+	case hours == 0:
+		duration = fmt.Sprintf("%d phút", minutes)
+	case minutes == 0:
+		duration = fmt.Sprintf("%d giờ", hours)
+	default:
+		duration = fmt.Sprintf("%d giờ %d phút", hours, minutes)
+	}
+	if look.Raining {
+		return now, "Tạnh sau " + duration
+	}
+	return now, "Mưa sau " + duration
 }
 
 func (g *riverGame) drawRiverMap(dst *e.Image) {
@@ -177,13 +202,18 @@ func (g *riverGame) drawRiverMap(dst *e.Image) {
 		{"Đường và cầu", riverMapPalette[r.Road]},
 		{"Suối và ao", riverMapPalette[r.Water]},
 	} {
-		rowY := sideY + 57 + float64(i*37)
+		rowY := sideY + 53 + float64(i*30)
 		mark(sideX+22, rowY+11, 9, entry.ink)
 		g.ui.fitLabel(dst, sideX+37, rowY+1, 165, entry.name, 16, paper)
 	}
-	g.ui.fitLabel(dst, sideX+13, sideY+374, 192, "Khung sáng: vùng đang nhìn", 14, cream)
+	g.ui.fitLabel(dst, sideX+13, sideY+296, 192, "Khung sáng: vùng đang nhìn", 14, cream)
 	at := r.Locate(g.s.Player)
-	g.ui.fitLabel(dst, sideX+13, sideY+402, 192, fmt.Sprintf("Bạn ở hàng %d, cột %d", at.Row+1, at.Col+1), 15, paper)
+	g.ui.fitLabel(dst, sideX+13, sideY+318, 192, fmt.Sprintf("Bạn ở hàng %d, cột %d", at.Row+1, at.Col+1), 15, paper)
+	fill(dst, sideX+13, sideY+348, 187, 1, farmMuted)
+	g.ui.fitLabel(dst, sideX+13, sideY+358, 188, "Dự báo · 12 giờ tới", 15, cream)
+	now, next := riverMapRainLines(g.mapRain)
+	g.ui.fitLabel(dst, sideX+13, sideY+381, 188, now, 19, paper)
+	g.ui.fitLabel(dst, sideX+13, sideY+407, 188, next, 16, riverMapWell)
 	g.ui.fitLabel(dst, sideX+13, sideY+452, 188, "Thời gian tạm dừng", 16, mint)
 	g.ui.fitLabel(dst, sideX+13, sideY+477, 193, "F4 / LT / Esc để trở về", 14, farmAmber)
 }

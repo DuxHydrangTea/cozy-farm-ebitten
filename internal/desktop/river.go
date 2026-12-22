@@ -35,6 +35,7 @@ type riverGame struct {
 	orchardClear                                riverOrchardClear
 	guideOpen, guidePaid, mapOpen               bool
 	mapTexture                                  *e.Image
+	mapRain                                     r.RainForecast
 	velocity                                    world.Vec
 	follow                                      riverFollow
 	inv                                         riverInventory

@@ -227,6 +227,13 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 		g.aim = r.At(-10, -10)
 		g.say("Thử cần analog mô phỏng: giữ 50% tốc độ trên cầu.")
 		return nil
+	case "map-rain":
+		s.Minutes, s.Phase, s.Remaining, s.Seed = 23*60+54, 1, 42, 123456
+		g.showRiverMap()
+		if g.mapRain != (r.RainForecast{ChangeIn: 13}) || s.Minutes != 23*60+54 || s.Phase != 1 || s.Remaining != 42 || s.Seed != 123456 {
+			return fmt.Errorf("river-debug: rain forecast did not predict the overnight ramp without advancing")
+		}
+		return nil
 	case "map":
 		g.showRiverMap()
 		return nil
