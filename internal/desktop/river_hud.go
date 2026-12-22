@@ -106,7 +106,7 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 	if !g.build {
 		if i := s.Nearby(g.aim); i >= 0 {
 			o := s.Objects[i]
-			action := [9]string{"Ngủ đến 06:00", "Mở kho", "Châm nước", "Mở bảng chuồng bò", "Mở bảng chuồng gà", "Sản xuất / bán", "Chế biến", "Chế biến", "Mở thùng giao hàng"}
+			action := [9]string{"Ngủ đến 06:00", "Mở kho", "Châm nước", "Mở bảng chuồng bò", "Mở bảng chuồng gà", "Mở Nhà kính", "Chế biến", "Chế biến", "Mở thùng giao hàng"}
 			msg = "E    " + r.Catalog[o.Kind].Name + "    •    " + action[o.Kind]
 			if o.Kind == r.House && !riverSleepAim(o, g.aim) {
 				msg = riverSleepHint

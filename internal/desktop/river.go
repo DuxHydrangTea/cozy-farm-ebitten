@@ -581,6 +581,9 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 			case r.Stall:
 				g.openFarmPanel(farmShipping, i)
 				return nil
+			case r.Glass:
+				g.openFarmPanel(farmShop, i)
+				return nil
 			case r.Mill, r.Windmill:
 				g.openFarmPanel(farmWorkshop, i)
 				return nil

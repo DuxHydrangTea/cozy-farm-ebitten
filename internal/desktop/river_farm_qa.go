@@ -487,6 +487,25 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			}
 		}
 		return nil
+	case "greenhouse-seeds", "greenhouse-seeds-after":
+		_, err := qaOpenRiverGreenhouse(g)
+		if err != nil {
+			return err
+		}
+		s = g.s
+		seed, produce := r.SeedItem(r.CropWheat), r.ProduceItem(r.CropWheat)
+		count, coins, wood := s.BagQty(seed), s.Coins, s.Wood
+		g.farmActivate(fAct)
+		if !g.farmPanel.confirm || s.BagQty(seed) != count || s.BagQty(produce) != 1 || s.Coins != coins || s.Wood != wood {
+			return fmt.Errorf("river-debug: extractor preview spent something")
+		}
+		if scene == "greenhouse-seeds-after" {
+			g.farmActivate(fAct)
+			if s.BagQty(seed) != count+2 || s.BagQty(produce) != 0 || s.Coins != coins || s.Wood != wood || g.farmPanel.confirm {
+				return fmt.Errorf("river-debug: explicit greenhouse conversion failed")
+			}
+		}
+		return nil
 	case "workshop-batch", "workshop-made":
 		s.Economy.Bag[r.ProduceItem(r.CropWheat)] = 12
 		s.Economy.Bag[r.MilkItem] = 2

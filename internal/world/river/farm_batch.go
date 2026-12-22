@@ -42,7 +42,14 @@ type FarmBatchPlan struct {
 
 func (s *State) PlanFarmBatch(recipe, batches int) FarmBatchPlan {
 	r, ok := FarmRecipeAt(recipe)
-	if !ok || batches < 1 || batches > MaxFarmBatchSize || s.Economy == nil || s.Economy.Bag == nil {
+	if !ok {
+		return FarmBatchPlan{}
+	}
+	return s.planFarmExchange(r, batches)
+}
+
+func (s *State) planFarmExchange(r FarmRecipe, batches int) FarmBatchPlan {
+	if batches < 1 || batches > MaxFarmBatchSize || s.Economy == nil || s.Economy.Bag == nil {
 		return FarmBatchPlan{}
 	}
 	bag := s.Economy.Bag
