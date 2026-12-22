@@ -244,7 +244,7 @@ func (g *riverGame) riverStatus(dst *e.Image) {
 	s, u := g.s, g.ui
 	bevel(dst, 22, 20, 306, 70, paper)
 	u.label(dst, 39, 25, fmt.Sprintf("Ngày %02d     •     %02d:%02d", s.Minutes/r.Day+1, s.Minutes%r.Day/60, s.Minutes%60), 22, bark)
-	u.fitLabel(dst, 39, 55, 271, fmt.Sprintf("%s   /   %d xu   /   %d vật liệu", r.Weather[s.Phase], s.Coins, s.Wood), 16, bark)
+	u.fitLabel(dst, 39, 55, 271, fmt.Sprintf("%s   /   %d xu   /   %d vật liệu", riverHUDWeather(s), s.Coins, s.Wood), 16, bark)
 	bevel(dst, 972, 20, 285, 70, paper)
 	u.label(dst, 990, 28, fmt.Sprintf("Bình  %d / %d     •     Cấp %d", s.Can, s.Capacity(), s.Level+1), 19, bark)
 	fill(dst, 990, 60, 249, 14, bark)

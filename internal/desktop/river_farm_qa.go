@@ -554,6 +554,8 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 		g.aim = r.At(-10, -10)
 		g.say("Thử cần analog mô phỏng: giữ 50% tốc độ trên cầu.")
 		return nil
+	case "weather-onset-dry", "weather-onset-wet":
+		return g.prepareRiverWeatherHUD(scene == "weather-onset-wet")
 	case "map-rain":
 		s.Minutes, s.Phase, s.Remaining, s.Seed = 23*60+54, 1, 42, 123456
 		g.showRiverMap()
