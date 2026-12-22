@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
@@ -147,7 +146,7 @@ func (g *riverGame) openRiverInventoryHelp() bool {
 	}
 	// Keep the bag's tab, focus and selection under Help. Only the pointer
 	// transaction is dropped; a held or released drag cannot apply on return.
-	g.inv.pressed, g.inv.dragging, g.inv.dragged = 0, false, r.QuickEmpty
+	g.inv.cancelPointer()
 	return g.riverHelpFrame(true, false)
 }
 

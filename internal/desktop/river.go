@@ -301,6 +301,7 @@ func (g *riverGame) Update() error {
 	}
 	g.trackRiverInputHints()
 	if g.saveExit.open {
+		g.inv.cancelPointer()
 		g.plantClear = riverPlantClear{}
 		saveFirst := g.saveExit.saveBeforeExit
 		return g.finishRiverSaveExit(g.updateRiverSaveExit(), saveFirst, g.writeRiverObserved)

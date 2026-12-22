@@ -12,6 +12,7 @@ import (
 )
 
 type riverInventory struct {
+	pointerKey                                 riverInventoryPointerKey
 	mouseX, mouseY                             int
 	open, warehouse, review, shedTab, dragging bool
 	unfocusedBefore, saveTap                   bool
@@ -197,8 +198,7 @@ func (g *riverGame) invTab(shed bool) {
 		v.direction = r.InventoryWithdraw
 	}
 	v.amount = 1
-	v.pressed = 0
-	v.dragging = false
+	v.cancelPointer()
 	v.focus = invGrid
 	v.message = ""
 	g.invSelectInitial()
@@ -244,6 +244,7 @@ func (g *riverGame) invTransferEnabled(action, source int) bool {
 
 func (g *riverGame) invFinishTransferReview() {
 	v := &g.inv
+	v.cancelPointer()
 	source := g.invSource()
 	v.review = false
 	v.quote = r.InventoryQuote{}
@@ -262,9 +263,14 @@ func (g *riverGame) invAction(action int) {
 		return
 	}
 	v := &g.inv
+	// Mouse release consumes its own capture before invoking this function.
+	// Other controls may still change what the held button means.
+	if v.pressed != 0 {
+		defer g.cancelChangedInventoryPointer()
+	}
 	if action == invExit {
 		if !v.review && !v.dragging {
-			v.pressed = 0
+			v.cancelPointer()
 			g.saveExit = riverSaveExit{open: true, saveBeforeExit: true}
 		}
 		return
@@ -272,7 +278,7 @@ func (g *riverGame) invAction(action int) {
 	if action == invSave {
 		if g.riverBagSaveEnabled() {
 			v.saveTap = true
-			v.pressed = 0
+			v.cancelPointer()
 		}
 		return
 	}
@@ -286,8 +292,7 @@ func (g *riverGame) invAction(action int) {
 	}
 	if action == invClose {
 		if v.dragging {
-			v.dragging = false
-			v.pressed = 0
+			v.cancelPointer()
 			return
 		}
 		if v.review {
@@ -401,6 +406,7 @@ func (g *riverGame) quickAssign(slot int, item r.QuickItemID) bool {
 	if g.inv.shedTab || !g.quickLinks().Assign(g.s, slot, item) {
 		return false
 	}
+	g.inv.cancelPointer()
 	g.quickActive = 0
 	g.inv.message = fmt.Sprintf("Đã gắn %s vào ô %d.", riverInvName(item), slot+6)
 	return true
@@ -411,6 +417,7 @@ func (g *riverGame) inventoryUnbind() {
 	q := g.quickLinks()
 	if v.focus >= invQuick && v.focus < invQuick+len(*q) {
 		if q.Remove(v.focus - invQuick) {
+			v.cancelPointer()
 			v.message = fmt.Sprintf("Đã gỡ ô %d. Vật vẫn ở trong túi.", v.focus-invQuick+6)
 			g.quickActive = 0
 		}
@@ -419,6 +426,7 @@ func (g *riverGame) inventoryUnbind() {
 	for i, id := range q {
 		if id != r.QuickEmpty && id == v.selected {
 			q.Remove(i)
+			v.cancelPointer()
 			v.message = fmt.Sprintf("Đã gỡ ô %d. Vật vẫn ở trong túi.", i+6)
 			g.quickActive = 0
 			return
@@ -513,6 +521,7 @@ func (g *riverGame) invNavigate(dx, dy int) {
 	if best == 0 {
 		return
 	}
+	v.cancelPointer()
 	v.focus = best
 	if best >= invGrid && best < invGrid+invGridN {
 		g.invAction(best)
@@ -522,10 +531,29 @@ func (g *riverGame) invNavigate(dx, dy int) {
 func (g *riverGame) invPointer(x, y int, press, down, release bool) {
 	v := &g.inv
 	v.mouseX, v.mouseY = x, y
+	if !g.inventoryPointerHasOwner() {
+		v.cancelPointer()
+		return
+	}
+	if press {
+		v.cancelPointer()
+	} else {
+		if !down && !release {
+			// A different input may have consumed the physical release.
+			v.cancelPointer()
+			return
+		}
+		g.cancelChangedInventoryPointer()
+		if v.pressed == 0 {
+			return
+		}
+	}
 	hit := g.invHit(x, y)
 	if press {
+		if hit == 0 {
+			return
+		}
 		v.pressed, v.pressX, v.pressY = hit, x, y
-		v.dragged = r.QuickEmpty
 		if !v.review && !v.shedTab {
 			switch {
 			case hit >= invGrid && hit < invGrid+invGridN:
@@ -539,6 +567,7 @@ func (g *riverGame) invPointer(x, y int, press, down, release bool) {
 				v.dragged = g.quickLinks()[hit-invQuick]
 			}
 		}
+		v.pointerKey = g.riverInventoryPointerKey()
 	}
 	if (down || release) && v.dragged != r.QuickEmpty && (absInv(x-v.pressX) >= 5 || absInv(y-v.pressY) >= 5) {
 		v.dragging = true
@@ -547,7 +576,7 @@ func (g *riverGame) invPointer(x, y int, press, down, release bool) {
 		return
 	}
 	from, dragging, id := v.pressed, v.dragging, v.dragged
-	v.pressed, v.dragging, v.dragged = 0, false, r.QuickEmpty
+	v.cancelPointer()
 	if dragging {
 		switch {
 		case from >= invGrid && from < invGrid+invGridN && hit >= invQuick && hit < invQuick+r.QuickSlotCount:
@@ -597,7 +626,7 @@ func (g *riverGame) inventoryInput() {
 		if g.inv.review {
 			g.invFinishTransferReview()
 		}
-		g.inv.pressed, g.inv.dragging, g.inv.dragged = 0, false, r.QuickEmpty
+		g.inv.cancelPointer()
 		g.mouseWorld = false
 		g.pressedHUD, g.armedHUD, g.held = 0, 0, 0
 		return
