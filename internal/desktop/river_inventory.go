@@ -62,10 +62,12 @@ func invQuickBox(i int) box { return box{726 + i*102, 566, 92, 70} }
 func (g *riverGame) quickLinks() *r.QuickSlots {
 	if g.quickOwner != g.s {
 		g.quickOwner = g.s
-		g.quick = r.QuickSlots{}
 		g.quickActive = 0
 	}
-	return &g.quick
+	if g.s == nil {
+		return &r.QuickSlots{}
+	}
+	return &g.s.Hotbar
 }
 
 func (g *riverGame) openRiverBag() {
@@ -313,7 +315,7 @@ func (g *riverGame) invAction(action int) {
 			v.message = ""
 		}
 		return
-	case action >= invQuick && action < invQuick+len(g.quick):
+	case action >= invQuick && action < invQuick+r.QuickSlotCount:
 		if v.shedTab {
 			v.message = "Lấy vật liệu về túi trước khi gắn."
 			return
@@ -433,7 +435,7 @@ func (g *riverGame) invActions() []int {
 			}
 		}
 	}
-	for i := 0; i < len(g.quick); i++ {
+	for i := 0; i < r.QuickSlotCount; i++ {
 		ids = append(ids, invQuick+i)
 	}
 	return append(ids, invClose)
@@ -509,7 +511,7 @@ func (g *riverGame) invPointer(x, y int, press, down, release bool) {
 					v.focus = hit
 					v.message = ""
 				}
-			case hit >= invQuick && hit < invQuick+len(g.quick):
+			case hit >= invQuick && hit < invQuick+r.QuickSlotCount:
 				v.dragged = g.quickLinks()[hit-invQuick]
 			}
 		}
@@ -524,15 +526,15 @@ func (g *riverGame) invPointer(x, y int, press, down, release bool) {
 	v.pressed, v.dragging, v.dragged = 0, false, r.QuickEmpty
 	if dragging {
 		switch {
-		case from >= invGrid && from < invGrid+invGridN && hit >= invQuick && hit < invQuick+len(g.quick):
+		case from >= invGrid && from < invGrid+invGridN && hit >= invQuick && hit < invQuick+r.QuickSlotCount:
 			if g.quickAssign(hit-invQuick, id) {
 				v.focus = hit
 			}
-		case from >= invQuick && from < invQuick+len(g.quick) && hit >= invGrid && hit < invGrid+invGridN:
+		case from >= invQuick && from < invQuick+r.QuickSlotCount && hit >= invGrid && hit < invGrid+invGridN:
 			v.focus = from
 			g.inventoryUnbind()
 			v.selected = id
-		case from >= invQuick && from < invQuick+len(g.quick) && hit >= invQuick && hit < invQuick+len(g.quick):
+		case from >= invQuick && from < invQuick+r.QuickSlotCount && hit >= invQuick && hit < invQuick+r.QuickSlotCount:
 			if g.quickLinks().Move(from-invQuick, hit-invQuick) {
 				v.focus = hit
 				g.quickActive = 0
@@ -545,7 +547,7 @@ func (g *riverGame) invPointer(x, y int, press, down, release bool) {
 		return
 	}
 	v.focus = hit
-	if hit >= invQuick && hit < invQuick+len(g.quick) {
+	if hit >= invQuick && hit < invQuick+r.QuickSlotCount {
 		if !v.shedTab {
 			if item := g.quickLinks()[hit-invQuick]; item != r.QuickEmpty {
 				v.selected = item

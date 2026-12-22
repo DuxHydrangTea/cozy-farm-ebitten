@@ -164,6 +164,7 @@ type State struct {
 	Fields                                       map[int]Plot
 	SelectedCrop                                 Crop `json:"-"`
 	Stock                                        [Count]int
+	Hotbar                                       QuickSlots `json:"quickSlots,omitzero"`
 	Coins, Wood, Harvest, Can, Level, NextAnimal int
 	Minutes, Phase, Remaining                    int
 	Seed                                         uint32
@@ -511,5 +512,6 @@ func (s *State) Validate() error {
 	if msg := s.Routes(); msg != "" {
 		return fmt.Errorf("%s", msg)
 	}
+	s.Hotbar.normalize()
 	return nil
 }

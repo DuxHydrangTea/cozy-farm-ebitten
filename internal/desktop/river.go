@@ -46,7 +46,6 @@ type riverGame struct {
 	inv                                         riverInventory
 	cropPicker                                  bool
 	cropFocus                                   int
-	quick                                       r.QuickSlots
 	quickOwner                                  *r.State
 	quickActive                                 int
 	hoveredHUD, pressedHUD, armedHUD            int
@@ -718,6 +717,9 @@ func (g *riverGame) probe() error {
 	g.drawn = false
 	switch g.frame {
 	case 1:
+		if !g.quickLinks().Assign(g.s, 0, r.QuickConstruction(r.Fence)) {
+			return fmt.Errorf("river check: could not assign quick slot")
+		}
 		g.build = true
 		g.kind = r.Barn
 		g.s.Stock[r.Barn] = 1
@@ -766,10 +768,10 @@ func (g *riverGame) probe() error {
 		if err != nil {
 			return err
 		}
-		if loaded.Can != 19 || loaded.Index(r.At(55, 92)) < 0 {
+		if loaded.Can != 19 || loaded.Index(r.At(55, 92)) < 0 || loaded.Hotbar[0] != r.QuickConstruction(r.Fence) {
 			return fmt.Errorf("river save mismatch")
 		}
-		fmt.Println("PASS: River native draw, fence, watering, rain, bridge walk, help, save/reopen")
+		fmt.Println("PASS: River native draw, fence, watering, rain, bridge walk, help, save/reopen with quick slots")
 		return e.Termination
 	default:
 		if g.frame >= 12 {

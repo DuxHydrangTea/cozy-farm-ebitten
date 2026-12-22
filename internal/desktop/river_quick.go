@@ -44,7 +44,7 @@ func (g *riverGame) routeRiverPadDpad(in *riverInput) bool {
 }
 
 func (g *riverGame) selectRiverQuick(slot int) bool {
-	if slot < 0 || slot >= len(g.quick) || g.held > 0 || g.moving >= 0 || g.swing != nil {
+	if slot < 0 || slot >= r.QuickSlotCount || g.held > 0 || g.moving >= 0 || g.swing != nil {
 		return false
 	}
 	id := g.quickLinks()[slot]

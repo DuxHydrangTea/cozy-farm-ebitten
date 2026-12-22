@@ -32,37 +32,37 @@ func TestRiverGridDragInventoryAndHotbar(t *testing.T) {
 	beforeStock, beforeWood := s.Stock, s.Wood
 	g.testInvDrag(invGrid+1, invQuick)
 	g.testInvDrag(invGrid+2, invQuick+1)
-	if g.quick != (r.QuickSlots{wantFence, wantBloom, r.QuickEmpty}) {
-		t.Fatal(g.quick)
+	if (*g.quickLinks()) != (r.QuickSlots{wantFence, wantBloom, r.QuickEmpty}) {
+		t.Fatal((*g.quickLinks()))
 	}
 	g.testInvDrag(invQuick, invQuick+1)
-	if g.quick != (r.QuickSlots{wantBloom, wantFence, r.QuickEmpty}) {
-		t.Fatal("quick swap", g.quick)
+	if (*g.quickLinks()) != (r.QuickSlots{wantBloom, wantFence, r.QuickEmpty}) {
+		t.Fatal("quick swap", (*g.quickLinks()))
 	}
 	g.testInvDrag(invQuick+1, 0)
-	if g.quick[1] != wantFence {
+	if (*g.quickLinks())[1] != wantFence {
 		t.Fatal("invalid release must cancel")
 	}
 	g.testInvDrag(invQuick+1, invGrid+15)
-	if g.quick[1] != r.QuickEmpty || g.inv.selected != wantFence {
-		t.Fatal("return to grid", g.quick)
+	if (*g.quickLinks())[1] != r.QuickEmpty || g.inv.selected != wantFence {
+		t.Fatal("return to grid", (*g.quickLinks()))
 	}
 	g.invPointer(1100, 360, false, false, true)
 	if s.Stock != beforeStock || s.Wood != beforeWood || g.held != 0 || g.mouseWorld {
 		t.Fatal("drag changed stock / leaked into world")
 	}
 	g.testInvDrag(invGrid+15, invQuick+2)
-	if g.quick[2] != r.QuickEmpty {
+	if (*g.quickLinks())[2] != r.QuickEmpty {
 		t.Fatal("empty cell bound")
 	}
 	g.inv.selected = wantFence
 	g.inv.focus = invQuick + 2
 	g.invAction(g.inv.focus) // Arrow-focused pad A/Enter is equivalent to drag-to-bind.
-	if g.quick[2] != wantFence {
+	if (*g.quickLinks())[2] != wantFence {
 		t.Fatal("accessible bind")
 	}
 	g.inventoryUnbind()
-	if g.quick[2] != r.QuickEmpty {
+	if (*g.quickLinks())[2] != r.QuickEmpty {
 		t.Fatal("accessible unbind")
 	}
 }
@@ -93,7 +93,7 @@ func TestRiverGridWarehouseBlocksHotbarAndTransfersOnlyOnConfirm(t *testing.T) {
 	}
 	g.testInvDrag(invGrid, invQuick)
 	g.invAction(invQuick)
-	if g.quick[0] != r.QuickEmpty {
+	if (*g.quickLinks())[0] != r.QuickEmpty {
 		t.Fatal("warehouse item bound")
 	}
 	wood := s.Wood
@@ -108,7 +108,7 @@ func TestRiverGridWarehouseBlocksHotbarAndTransfersOnlyOnConfirm(t *testing.T) {
 	}
 	g.invAction(invBagTab)
 	g.testInvDrag(invGrid, invQuick)
-	if g.quick[0] != r.QuickMaterials || g.quick[0].Quantity(s) != wood+5 {
+	if (*g.quickLinks())[0] != r.QuickMaterials || (*g.quickLinks())[0].Quantity(s) != wood+5 {
 		t.Fatal("withdrawn materials can bind")
 	}
 }
@@ -158,6 +158,11 @@ func TestRiverHotbarActivateExactItemAndNeverUsesWorldClick(t *testing.T) {
 	if g.quickLinks()[0] != r.QuickEmpty {
 		t.Fatal("links leaked to a different farm")
 	}
+	g.s = s
+	g.quickActive = 8
+	if g.quickLinks()[0] != r.QuickConstruction(r.Bloom) || g.quickLinks()[0].Quantity(s) != 0 || g.quickActive != 0 {
+		t.Fatal("returning to original farm should restore depleted link but not active preview")
+	}
 }
 
 func TestRiverInventoryPadDirectionAndReviewFocusTrapped(t *testing.T) {
@@ -175,7 +180,7 @@ func TestRiverInventoryPadDirectionAndReviewFocusTrapped(t *testing.T) {
 		t.Fatal("D-pad right next quick slot", g.inv.focus)
 	}
 	g.invAction(g.inv.focus)
-	if g.quick[1] != r.QuickConstruction(r.Fence) {
+	if (*g.quickLinks())[1] != r.QuickConstruction(r.Fence) {
 		t.Fatal("A button should assign focused slot")
 	}
 }

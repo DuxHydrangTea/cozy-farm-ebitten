@@ -51,7 +51,7 @@ func (g *riverGame) controlsHUD() []riverControl {
 			{rhCancel, box{786, 651, 175, 43}, "Hủy", "Esc"},
 			{rhBuild, box{967, 651, 177, 43}, "Đóng kho", "B"},
 		}
-		for i := range g.quick {
+		for i := range r.QuickSlotCount {
 			a = append(a, riverControl{6 + i, box{135 + i*65, 544, 60, 54}, "", fmt.Sprint(6 + i)})
 		}
 		return a
@@ -83,7 +83,7 @@ func (g *riverGame) controlsHUD() []riverControl {
 	for i, name := range r.Tools {
 		a = append(a, riverControl{i + 1, box{134 + i*67, 614, 62, 83}, name, fmt.Sprint(i + 1)})
 	}
-	for i := range g.quick {
+	for i := range r.QuickSlotCount {
 		a = append(a, riverControl{6 + i, box{469 + i*67, 614, 62, 83}, "", fmt.Sprint(6 + i)})
 	}
 	return a

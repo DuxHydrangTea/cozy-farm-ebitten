@@ -1,6 +1,9 @@
 package river
 
-import "slices"
+import (
+	"encoding/json"
+	"slices"
+)
 
 // QuickItemID identifies an inventory entry independently of its quantity.
 type QuickItemID uint16
@@ -52,9 +55,38 @@ func (id QuickItemID) Quantity(s *State) int {
 	return 0
 }
 
-// QuickSlots are session-local references, not extra inventory or save fields.
+const QuickSlotCount = 3
+
+// QuickSlots are stable, per-farm shortcuts, not extra inventory.
 // Indexes 0–2 correspond to the three visible hotbar slots 6–8.
-type QuickSlots [3]QuickItemID
+type QuickSlots [QuickSlotCount]QuickItemID
+
+// UnmarshalJSON treats bad optional shortcut preferences as empty links rather
+// than preventing the rest of the farm from opening. A valid link does not
+// have to have current stock.
+func (q *QuickSlots) UnmarshalJSON(data []byte) error {
+	*q = QuickSlots{}
+	var slots []json.RawMessage
+	if err := json.Unmarshal(data, &slots); err != nil || len(slots) != QuickSlotCount {
+		return nil
+	}
+	for i, raw := range slots {
+		var id QuickItemID
+		if err := json.Unmarshal(raw, &id); err == nil {
+			q[i] = id
+		}
+	}
+	q.normalize()
+	return nil
+}
+
+func (q *QuickSlots) normalize() {
+	for i, id := range q {
+		if !id.valid() || slices.Contains(q[:i], id) {
+			q[i] = QuickEmpty
+		}
+	}
+}
 
 func (q *QuickSlots) containsIndex(slot int) bool {
 	return q != nil && slot >= 0 && slot < len(q)
