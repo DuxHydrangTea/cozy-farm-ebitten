@@ -191,6 +191,32 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			}
 		}
 		return fmt.Errorf("river-debug: visitor could not be approached away from a doorway")
+	case "order-journey":
+		dir, err := os.MkdirTemp("", "river-order-journey-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(dir)
+		return qaRunRiverOrderSaveJourney(g, filepath.Join(dir, "synthetic.json"))
+	case "recovery-journey":
+		return qaRunRiverZeroResourceJourney(g)
+	case "seed-recovery-hint":
+		if _, err := qaExhaustRiverStarterResources(g); err != nil {
+			return err
+		}
+		g.notice = 0
+		g.openFarmPanel(farmShop, -1)
+		if riverSeedRecoveryHint(g.s) == "" {
+			return fmt.Errorf("river-debug: zero-resource seed shop lost its free-fodder hint")
+		}
+		return nil
+	case "legacy-recovery-journey":
+		dir, err := os.MkdirTemp("", "river-legacy-recovery-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(dir)
+		return qaRunLegacyRiverRecoveryJourney(g, filepath.Join(dir, "legacy-v1.json"))
 	case "save-conflict":
 		dir, err := os.MkdirTemp("", "river-save-conflict-preview-")
 		if err != nil {

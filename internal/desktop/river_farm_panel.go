@@ -456,6 +456,11 @@ func (g *riverGame) farmActivate(id int) {
 	}
 	if !enabled {
 		p.message = "Chưa thể dùng · Kiểm tra số lượng, chỗ trống hoặc số xu."
+		if p.mode == farmShop {
+			if hint := riverSeedRecoveryHint(g.s); hint != "" {
+				p.message = hint
+			}
+		}
 		if p.mode == farmOrders && id == fAct {
 			p.message = "Chưa đủ món trong túi; hàng đã gửi trong giỏ không được lấy."
 			if !g.s.LocalOrder().Available {
@@ -910,7 +915,10 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 		case farmReceipt:
 			msg = "Lưu chuyến gần nhất có hàng. Xem biên nhận không thay đổi tiền hay túi đồ."
 		case farmShop:
-			msg = "Chọn giống, mua hạt rồi gieo trên ô đất đã cuốc."
+			msg = riverSeedRecoveryHint(s)
+			if msg == "" {
+				msg = "Chọn giống, mua hạt rồi gieo trên ô đất đã cuốc."
+			}
 		case farmOrders:
 			msg = "Chọn Giao đơn khi đủ đồ trong túi. Có thể để dành đơn cho ngày khác."
 		case farmWorkshop:
