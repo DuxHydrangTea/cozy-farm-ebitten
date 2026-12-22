@@ -153,7 +153,7 @@ func (q *riverFarmQA) DrawFinalScreen(screen e.FinalScreen, offscreen *e.Image, 
 	} else if scale != float64(int(scale)) {
 		op.Filter = e.FilterPixelated
 	}
-	if q.scene == "tool-footprint-gray" {
+	if q.scene == "tool-footprint-gray" || q.scene == "map-crops-gray" {
 		var grayscale colorm.ColorM
 		grayscale.ChangeHSV(0, 0, 1)
 		colorm.DrawImage(frame, offscreen, grayscale, &colorm.DrawImageOptions{GeoM: geoM, Filter: op.Filter})
@@ -539,6 +539,8 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			return fmt.Errorf("river-debug: rain forecast did not predict the overnight ramp without advancing")
 		}
 		return nil
+	case "map-crops", "map-crops-gray":
+		return g.prepareRiverCropMapQA()
 	case "map":
 		g.showRiverMap()
 		return nil

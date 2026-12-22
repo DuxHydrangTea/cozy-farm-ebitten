@@ -55,7 +55,6 @@ var riverMapHome = rgb{253, 231, 154, 255}
 var riverMapWell = rgb{181, 234, 253, 255}
 var riverMapPen = rgb{251, 164, 110, 255}
 var riverMapShed = rgb{223, 188, 239, 255}
-var riverMapCrop = rgb{213, 239, 130, 255}
 
 func riverMapMarkers(s *r.State) []riverMapMarker {
 	markers := make([]riverMapMarker, 0, 8)
@@ -172,10 +171,12 @@ func (g *riverGame) drawRiverMap(dst *e.Image) {
 		border(dst, px-size/2-1, py-size/2-1, size+2, size+2, 1, deep)
 		fill(dst, px-size/2, py-size/2, size, size, ink)
 	}
+	var cropCounts [len(riverMapCropLegend)]int
 	for id, p := range g.s.Fields {
-		if p.Planted && !p.Bare {
+		if status := riverMapCropState(p); status != riverMapNoCrop {
+			cropCounts[status]++
 			cell := r.From(id)
-			fill(dst, x+float64(cell.Col*riverMapScale), y+float64(cell.Row*riverMapScale), riverMapScale, riverMapScale, riverMapCrop)
+			drawRiverMapCrop(dst, x+float64(cell.Col*riverMapScale), y+float64(cell.Row*riverMapScale), 1, status)
 		}
 	}
 	cam := g.cameraPixels()
@@ -192,23 +193,25 @@ func (g *riverGame) drawRiverMap(dst *e.Image) {
 	sideX, sideY := x+float64(b.w)+22, y
 	fill(dst, sideX, sideY, 213, 512, deep)
 	g.ui.fitLabel(dst, sideX+13, sideY+12, 189, fmt.Sprintf("%d × %d ô đất", r.Cols, r.Rows), 22, maize)
-	for i, entry := range []struct {
-		name string
-		ink  rgb
-	}{
-		{"Bạn", mint},
-		{"Nhà / giỏ giao hàng", riverMapHome},
-		{"Giếng", riverMapWell},
-		{"Chuồng bò / chuồng gà", riverMapPen},
-		{"Kho", riverMapShed},
-		{"Cây đang trồng", riverMapCrop},
-		{"Đường và cầu", riverMapPalette[r.Road]},
-		{"Suối và ao", riverMapPalette[r.Water]},
-	} {
-		rowY := sideY + 53 + float64(i*30)
-		mark(sideX+22, rowY+11, 9, entry.ink)
-		g.ui.fitLabel(dst, sideX+37, rowY+1, 165, entry.name, 16, paper)
+	legendRow := func(row int, name string, ink rgb, crop riverMapCropStatus) {
+		rowY := sideY + 53 + float64(row*24)
+		if crop == riverMapNoCrop {
+			mark(sideX+22, rowY+11, 9, ink)
+		} else {
+			drawRiverMapCrop(dst, sideX+18, rowY+7, 2, crop)
+		}
+		g.ui.fitLabel(dst, sideX+37, rowY+1, 165, name, 16, paper)
 	}
+	legendRow(0, "Bạn", mint, riverMapNoCrop)
+	legendRow(1, "Nhà / giỏ giao hàng", riverMapHome, riverMapNoCrop)
+	legendRow(2, "Giếng", riverMapWell, riverMapNoCrop)
+	legendRow(3, "Chuồng bò / chuồng gà", riverMapPen, riverMapNoCrop)
+	legendRow(4, "Kho", riverMapShed, riverMapNoCrop)
+	for status := riverMapRipeCrop; status <= riverMapWetCrop; status++ {
+		legendRow(4+int(status), riverMapCropCaption(status, cropCounts[status]), rgb{}, status)
+	}
+	legendRow(8, "Đường và cầu", riverMapPalette[r.Road], riverMapNoCrop)
+	legendRow(9, "Suối và ao", riverMapPalette[r.Water], riverMapNoCrop)
 	g.ui.fitLabel(dst, sideX+13, sideY+296, 192, "Khung sáng: vùng đang nhìn", 14, cream)
 	at := r.Locate(g.s.Player)
 	g.ui.fitLabel(dst, sideX+13, sideY+318, 192, fmt.Sprintf("Bạn ở hàng %d, cột %d", at.Row+1, at.Col+1), 15, paper)
