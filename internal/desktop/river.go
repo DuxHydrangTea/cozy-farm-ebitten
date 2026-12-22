@@ -509,6 +509,10 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 		}
 	}
 	if in.act && g.held == 0 {
+		if g.s.CanRefillAt(g.aim) {
+			g.say(g.s.Interact(g.aim))
+			return nil
+		}
 		if g.aimedRiverVisitor() {
 			g.say("Khách: " + g.riverVisitorTip())
 			return nil
@@ -522,7 +526,13 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 			return nil
 		}
 		if i := g.s.Nearby(g.aim); i >= 0 {
-			switch g.s.Objects[i].Kind {
+			o := g.s.Objects[i]
+			switch o.Kind {
+			case r.House:
+				if !riverSleepAim(o, g.aim) {
+					g.say(riverSleepHint)
+					return nil
+				}
 			case r.Barn, r.Coop:
 				g.openFarmPanel(farmPen, i)
 				return nil

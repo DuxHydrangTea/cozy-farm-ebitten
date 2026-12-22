@@ -190,6 +190,23 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			}
 		}
 		return fmt.Errorf("river-debug: visitor could not be approached away from a doorway")
+	case "sleep-aim", "sleep-door":
+		s.Advance(7 * 60)
+		door := s.Objects[0].Door()
+		s.Player = door.Add(1, 0).Center()
+		g.dir = r.At(1, 0)
+		if scene == "sleep-door" {
+			g.dir = r.At(-1, 0)
+		}
+		before := s.Minutes
+		if err := g.stepRiver(riverInput{act: true}, 0, 0, false); err != nil {
+			return err
+		}
+		if scene == "sleep-aim" && (s.Minutes != before || g.msg != riverSleepHint) ||
+			scene == "sleep-door" && (s.Minutes != r.Day+360 || s.Player != door.Center()) {
+			return fmt.Errorf("river-debug: sleep targeting did not preserve explicit intention")
+		}
+		return nil
 	case "controller-night":
 		s.Advance(16 * 60)
 		start := r.At(56, 169).Center()

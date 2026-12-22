@@ -108,6 +108,9 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 			o := s.Objects[i]
 			action := [9]string{"Ngủ đến 06:00", "Mở kho", "Châm nước", "Mở bảng chuồng bò", "Mở bảng chuồng gà", "Sản xuất / bán", "Chế biến", "Chế biến", "Mở thùng giao hàng"}
 			msg = "E    " + r.Catalog[o.Kind].Name + "    •    " + action[o.Kind]
+			if o.Kind == r.House && !riverSleepAim(o, g.aim) {
+				msg = riverSleepHint
+			}
 			if o.Kind == r.Shed {
 				msg += fmt.Sprintf("    (%d)", o.Stored)
 			}
@@ -123,6 +126,9 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 	}
 	if visitor {
 		msg = "E / X    ·    Hỏi khách ghé thăm"
+	}
+	if !g.build && !g.help && s.CanRefillAt(g.aim) {
+		msg = "E / X    ·    Châm nước"
 	}
 	if g.notice > 0 {
 		msg = g.msg

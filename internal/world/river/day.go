@@ -292,8 +292,14 @@ func (s *State) Nearby(target Cell) int {
 	}
 	return best
 }
+
+// CanRefillAt reports whether an explicit water target is within refill reach.
+func (s *State) CanRefillAt(p Cell) bool {
+	return p.Valid() && Land(p) == Water && world.Dist2(p.Center(), s.Player) <= 76*76
+}
+
 func (s *State) Interact(p Cell) string {
-	if p.Valid() && Land(p) == Water && world.Dist2(p.Center(), s.Player) <= 76*76 {
+	if s.CanRefillAt(p) {
 		s.Can = s.Capacity()
 		return "Đã châm đầy bình"
 	}
