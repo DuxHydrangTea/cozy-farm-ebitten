@@ -34,18 +34,10 @@ func (s *State) PenCollection(i int) PenCollectPlan {
 	}
 
 	have := s.BagQty(p.Item)
-	p.ProductToBag = min(p.ProductOnHand, penStackRoom(have, freeSlots))
+	p.ProductToBag = min(p.ProductOnHand, farmStackRoom(have, freeSlots))
 	freeSlots -= slotCount(have+p.ProductToBag) - slotCount(have)
-	p.LegacyToBag = min(p.LegacyOnHand, penStackRoom(s.BagQty(LegacyItem), freeSlots))
+	p.LegacyToBag = min(p.LegacyOnHand, farmStackRoom(s.BagQty(LegacyItem), freeSlots))
 	return p
-}
-
-func penStackRoom(have, freeSlots int) int {
-	room := freeSlots * StackLimit
-	if rem := have % StackLimit; rem != 0 {
-		room += StackLimit - rem
-	}
-	return room
 }
 
 // CollectPenYield recomputes the plan at the point of collection, then applies

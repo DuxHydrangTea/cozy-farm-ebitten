@@ -18,7 +18,7 @@ func runRiver(args []string, out io.Writer) error {
 	page := f.Int("page", 0, "crop review page (1-based)")
 	capture := f.String("capture", "", "crop review or river debug: new PNG in a TEMP subdirectory")
 	growth := f.Int("growth", 120, "river debug: growth multiplier (1–120)")
-	scene := f.String("scene", "", "river debug: crop, crop-keyboard, crop-pad, workshop-batch, workshop-made, greenhouse-seeds, greenhouse-seeds-after, orders, orders-paid, tool-hint, seed-picker, seed-shop, orchard, orchard-clear, coop, coop-forecast, coop-collect, coop-collect-after, barn, shipping, shipping-filter, receipt, rocks, visitor, sleep-aim, sleep-door, build-fence, build-sealed, controller-night, pad-quick, pad-quick-help, warehouse-empty, map, map-rain, help-paused, help-resume, save-modal, save-conflict, order-journey, recovery-journey, seed-recovery-hint, legacy-recovery-journey, guide, or guide-grow")
+	scene := f.String("scene", "", "river debug: crop, crop-keyboard, crop-pad, workshop-batch, workshop-made, greenhouse-seeds, greenhouse-seeds-after, orders, orders-paid, tool-hint, seed-picker, seed-shop, orchard, orchard-clear, coop, coop-forecast, coop-collect, coop-collect-after, barn, shipping, shipping-filter, shipping-withdraw, shipping-withdraw-after, receipt, rocks, visitor, sleep-aim, sleep-door, build-fence, build-sealed, controller-night, pad-quick, pad-quick-help, warehouse-empty, map, map-rain, help-paused, help-resume, save-modal, save-conflict, order-journey, recovery-journey, seed-recovery-hint, legacy-recovery-journey, guide, or guide-grow")
 	size := f.String("size", "1280x720", "river debug window: 1280x720 or 960x600")
 	if len(args) > 0 {
 		if err := f.Parse(args[1:]); err != nil {

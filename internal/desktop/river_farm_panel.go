@@ -41,6 +41,8 @@ type riverFarmPanel struct {
 	open                         bool
 	mode                         farmView
 	shipFilter                   shippingFilter
+	shipPressedItem              r.FarmItem
+	shipNeedsChoice              bool
 	workshopSize, orderSequence  int
 	object, page, focus, pressed int
 	item                         r.FarmItem
@@ -171,6 +173,7 @@ func (g *riverGame) farmGridItems() []r.FarmItem {
 
 func (g *riverGame) selectShippingItem(items []r.FarmItem, at int) {
 	p := &g.farmPanel
+	p.shipNeedsChoice = false
 	if len(items) == 0 {
 		p.page, p.item, p.focus = 0, -1, fShipFilter+int(p.shipFilter)
 		return
@@ -276,10 +279,16 @@ func (g *riverGame) farmButtons() []farmButton {
 		} else if p.mode == farmShipping && p.item >= 0 && p.item < r.FarmItemCount {
 			id := p.item
 			b, h := s.BagQty(id), s.ShipQty(id)
-			add(0, "Gửi 1", b > 0 && id.Price() > 0)
-			add(1, "Gửi tất cả", b > 0 && id.Price() > 0)
-			add(2, "Rút 1", h > 0 && s.CanCarry(id, 1))
-			add(3, "Rút tất cả", h > 0 && s.CanCarry(id, h))
+			enabled := !p.shipNeedsChoice
+			giveBack := s.MaxWithdrawShip(id)
+			label := "Rút tất cả"
+			if giveBack > 0 && giveBack < h {
+				label = fmt.Sprintf("Rút tối đa · %d", giveBack)
+			}
+			add(0, "Gửi 1", enabled && b > 0 && id.Price() > 0)
+			add(1, "Gửi tất cả", enabled && b > 0 && id.Price() > 0)
+			add(2, "Rút 1", enabled && giveBack > 0)
+			add(3, label, enabled && giveBack > 0)
 		}
 	case farmWorkshop:
 		if p.object >= 0 && p.object < len(s.Objects) && (s.Objects[p.object].Kind == r.Mill || s.Objects[p.object].Kind == r.Windmill) {
@@ -319,9 +328,12 @@ func (g *riverGame) farmButtons() []farmButton {
 	}
 	return a
 }
+func farmShippingGoodsAction(id int) bool { return id >= fAct && id < fAct+4 }
+
 func (g *riverGame) farmHit(mx, my int) int {
+	p := &g.farmPanel
 	for _, b := range g.farmButtons() {
-		if g.farmPanel.mode == farmPen && b.id == fAct+1 && !b.enabled {
+		if !b.enabled && ((p.mode == farmPen && b.id == fAct+1) || (p.mode == farmShipping && farmShippingGoodsAction(b.id))) {
 			continue
 		}
 		if b.b.contains(mx, my) {
@@ -401,6 +413,7 @@ func (g *riverGame) farmChoose(i int) {
 		c := g.farmGridItems()
 		if at < len(c) {
 			p.item = c[at]
+			p.shipNeedsChoice = false
 		}
 	}
 }
@@ -519,7 +532,7 @@ func (g *riverGame) farmActivate(id int) {
 		if i == 1 {
 			n = g.s.BagQty(p.item)
 		} else if i == 3 {
-			n = g.s.ShipQty(p.item)
+			n = g.s.MaxWithdrawShip(p.item)
 		}
 		if i <= 1 {
 			ok = g.s.Ship(p.item, n)
@@ -527,14 +540,18 @@ func (g *riverGame) farmActivate(id int) {
 		} else {
 			ok = g.s.WithdrawShip(p.item, n)
 			success = fmt.Sprintf("Đã mang %d · %s về túi.", n, p.item.Name())
+			if left := g.s.ShipQty(p.item); ok && left > 0 {
+				success = fmt.Sprintf("Đã rút %d · %s; còn %d trong giỏ.", n, p.item.Name(), left)
+			}
 		}
 		if ok {
 			items := g.farmGridItems()
 			if next := slices.Index(items, p.item); next < 0 {
-				// Focus the card, never the old transaction key, when this
-				// item drops out of the filter and a different one replaces it.
+				// Focus the card when the previous item drops out, but require
+				// an explicit selection before another click can move goods.
 				g.selectShippingItem(items, at)
-			} else if (i <= 1 && g.s.BagQty(p.item) == 0) || (i >= 2 && g.s.ShipQty(p.item) == 0) {
+				p.shipNeedsChoice = p.item >= 0
+			} else if (i <= 1 && g.s.BagQty(p.item) == 0) || (i >= 2 && g.s.MaxWithdrawShip(p.item) == 0) {
 				g.selectShippingItem(items, next)
 			}
 		}
@@ -697,11 +714,17 @@ func (g *riverGame) farmPointer(x, y int, pressed, released bool) {
 			p.confirm = false
 		}
 		p.pressed = h
+		if p.mode == farmShipping && farmShippingGoodsAction(h) {
+			p.shipPressedItem = p.item
+		}
 	}
 	if released {
 		prev := p.pressed
 		p.pressed = 0
 		if prev != 0 && prev == h {
+			if p.mode == farmShipping && farmShippingGoodsAction(h) && p.shipPressedItem != p.item {
+				return
+			}
 			g.farmActivate(h)
 		}
 	}
@@ -809,6 +832,9 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 			value := "Giữ lại để dùng, không giao bán."
 			if id.Price() > 0 {
 				value = fmt.Sprintf("Giá giao: %d xu / đơn vị", id.Price())
+			}
+			if p.shipNeedsChoice {
+				value = "Chọn ô món hàng để thao tác tiếp."
 			}
 			u.fitLabel(dst, 763, 318, 350, value, 15, farmMuted)
 		}

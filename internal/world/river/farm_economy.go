@@ -134,6 +134,16 @@ func usedSlots(m map[FarmItem]int) int {
 	}
 	return k
 }
+
+// farmStackRoom counts both matching stack space and wholly empty bag slots.
+func farmStackRoom(have, freeSlots int) int {
+	room := freeSlots * StackLimit
+	if rem := have % StackLimit; rem != 0 {
+		room += StackLimit - rem
+	}
+	return room
+}
+
 func (s *State) CanCarry(i FarmItem, n int) bool {
 	if s.Economy == nil || !i.valid() || n <= 0 || n > BagSlots*StackLimit {
 		return false
@@ -199,6 +209,21 @@ func (s *State) Ship(i FarmItem, n int) bool {
 	s.Economy.Shipping[i] += n
 	return true
 }
+
+// MaxWithdrawShip returns exactly what can return to the bag now. It is a
+// preview only; WithdrawShip still verifies the exact transaction at use.
+func (s *State) MaxWithdrawShip(i FarmItem) int {
+	queued := s.ShipQty(i)
+	if i.Price() <= 0 || queued <= 0 || s.Economy == nil || s.Economy.Bag == nil {
+		return 0
+	}
+	free := BagSlots - usedSlots(s.Economy.Bag)
+	if free < 0 {
+		return 0
+	}
+	return min(queued, farmStackRoom(s.BagQty(i), free))
+}
+
 func (s *State) WithdrawShip(i FarmItem, n int) bool {
 	if i.Price() <= 0 || n <= 0 || s.ShipQty(i) < n || !s.exchange(0, 0, i, n) {
 		return false

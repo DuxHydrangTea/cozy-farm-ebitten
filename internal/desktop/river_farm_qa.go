@@ -656,6 +656,26 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			return fmt.Errorf("river-debug: coop interaction did not open the forecast")
 		}
 		return nil
+	case "shipping-withdraw", "shipping-withdraw-after":
+		s.Economy.Bag = map[r.FarmItem]int{r.ProduceItem(r.CropWheat): 35 * r.StackLimit, r.EggItem: r.StackLimit - 5}
+		s.Economy.Shipping[r.EggItem] = 20
+		g.openFarmPanel(farmShipping, -1)
+		g.selectShippingFilter(shipQueued)
+		if g.farmPanel.item != r.EggItem || s.MaxWithdrawShip(r.EggItem) != 5 {
+			return fmt.Errorf("river-debug: shipping must show room to retrieve five of twenty eggs")
+		}
+		if scene == "shipping-withdraw-after" {
+			b := farmActionBox(3)
+			x, y := b.x+b.w/2, b.y+b.h/2
+			g.farmPointer(x, y, true, false)
+			g.farmPointer(x, y, false, true)
+			g.farmActivate(g.farmPanel.focus)
+			if s.BagQty(r.EggItem) != r.StackLimit || s.ShipQty(r.EggItem) != 15 ||
+				s.ShipmentValue() != 75 || s.Coins != 100 || g.farmPanel.focus != fCell || s.Economy.LatestReceipt != nil {
+				return fmt.Errorf("river-debug: pickup did not leave exactly fifteen eggs queued with safe focus")
+			}
+		}
+		return nil
 	case "coop", "barn", "shipping", "shipping-filter", "receipt":
 		barn, coop := -1, -1
 		for i, o := range s.Objects {
