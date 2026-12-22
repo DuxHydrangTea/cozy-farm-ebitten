@@ -22,9 +22,10 @@ const (
 	farmWorkshop
 	farmPen
 	farmReceipt
+	farmOrders
 )
 
-var farmTabs = [...]string{"Giao hàng", "Hạt giống", "Chế biến", "Chuồng nuôi", "Biên nhận"}
+var farmTabs = [...]string{"Giao hàng", "Hạt giống", "Chế biến", "Chuồng nuôi", "Biên nhận", "Đơn khách"}
 
 type shippingFilter uint8
 
@@ -40,7 +41,7 @@ type riverFarmPanel struct {
 	open                         bool
 	mode                         farmView
 	shipFilter                   shippingFilter
-	workshopSize                 int
+	workshopSize, orderSequence  int
 	object, page, focus, pressed int
 	item                         r.FarmItem
 	pick                         r.Crop
@@ -113,6 +114,10 @@ func (g *riverGame) farmSelectFirst() {
 	}
 	if p.mode == farmShop {
 		p.focus = fCell + int(p.pick)%8
+		return
+	}
+	if p.mode == farmOrders {
+		p.focus, p.item = fTab+int(farmOrders), -1
 		return
 	}
 	items := g.farmGridItems()
@@ -211,13 +216,17 @@ func (g *riverGame) farmPageCount() int {
 func farmCellBox(i int) box       { return box{150 + (i%4)*144, 252 + (i/4)*103, 134, 94} }
 func farmActionBox(i int) box     { return box{754 + (i%2)*174, 355 + (i/2)*51, 164, 44} }
 func shippingFilterBox(i int) box { return box{151 + i*171, 220, 162, 27} }
+func (g *riverGame) farmTabVisible(view farmView) bool {
+	_, pen := g.farmPenInfo()
+	return !(view == farmPen && !pen || view == farmOrders && pen)
+}
+
 func (g *riverGame) farmButtons() []farmButton {
 	p, s := g.farmPanel, g.s
 	a := []farmButton{{fClose, box{1048, 91, 81, 36}, "Đóng", true}}
-	_, pen := g.farmPenInfo()
 	tab := 0
 	for i, name := range farmTabs {
-		if farmView(i) == farmPen && !pen {
+		if !g.farmTabVisible(farmView(i)) {
 			continue
 		}
 		a = append(a, farmButton{fTab + i, box{150 + tab*185, 154, 176, 44}, name, true})
@@ -270,6 +279,13 @@ func (g *riverGame) farmButtons() []farmButton {
 		}
 		add(3, "Cắt cỏ lấy cám", true)
 		add(4, "Mua cám · 3 xu", s.Coins >= 3 && s.CanCarry(r.RationItem, 1))
+	case farmOrders:
+		offer := s.LocalOrder()
+		label := "Giao đơn"
+		if p.confirm && p.orderSequence == offer.Sequence {
+			label = "Xác nhận giao"
+		}
+		add(0, label, s.CanFulfillLocalOrder(offer.Sequence))
 	case farmPen:
 		if o, ok := g.farmPenInfo(); ok {
 			n, legacy := farmGoods(o)
@@ -303,8 +319,8 @@ func (g *riverGame) farmNavigate(dx, dy int) {
 		p.focus = max(fWorkshopBatch, min(fWorkshopBatch+len(farmWorkshopSizes)-1, p.focus+dx))
 		return
 	}
-	if p.mode == farmShipping && dy == 0 && dx != 0 {
-		if p.focus >= fShipFilter && p.focus < fShipFilter+len(shipFilterLabels) {
+	if (p.mode == farmShipping || p.mode == farmOrders) && dy == 0 && dx != 0 {
+		if p.mode == farmShipping && p.focus >= fShipFilter && p.focus < fShipFilter+len(shipFilterLabels) {
 			p.focus = max(fShipFilter, min(fShipFilter+len(shipFilterLabels)-1, p.focus+dx))
 			return
 		}
@@ -393,7 +409,10 @@ func (g *riverGame) farmActivate(id int) {
 		return
 	}
 	if id >= fTab && id < fTab+len(farmTabs) {
-		g.openFarmPanel(farmView(id-fTab), p.object)
+		mode := farmView(id - fTab)
+		if g.farmTabVisible(mode) {
+			g.openFarmPanel(mode, p.object)
+		}
 		return
 	}
 	if p.mode == farmWorkshop && id >= fWorkshopBatch && id < fWorkshopBatch+len(farmWorkshopSizes) {
@@ -430,6 +449,12 @@ func (g *riverGame) farmActivate(id int) {
 	}
 	if !enabled {
 		p.message = "Chưa thể dùng · Kiểm tra số lượng, chỗ trống hoặc số xu."
+		if p.mode == farmOrders && id == fAct {
+			p.message = "Chưa đủ món trong túi; hàng đã gửi trong giỏ không được lấy."
+			if !g.s.LocalOrder().Available {
+				p.message = "Đã giao hôm nay. Quay lại sau mốc 06:00 kế tiếp."
+			}
+		}
 		if p.mode == farmWorkshop && id < fAct+r.FarmRecipeCount {
 			p.message = workshopBatchFeedback(g.workshopBatchPlan(id-fAct)) + ". Không mất nguyên liệu."
 		}
@@ -438,7 +463,7 @@ func (g *riverGame) farmActivate(id int) {
 	}
 	i := id - fAct
 	p.focus = id
-	if p.mode != farmPen || i != 2 {
+	if !(p.mode == farmPen && i == 2 || p.mode == farmOrders && i == 0) {
 		p.confirm = false
 	}
 	ok := false
@@ -508,6 +533,23 @@ func (g *riverGame) farmActivate(id int) {
 			ok = g.s.BuyFeed(1)
 			success = "Đã mua 1 phần cám."
 		}
+	case farmOrders:
+		offer := g.s.LocalOrder()
+		if i != 0 {
+			return
+		}
+		if !p.confirm || p.orderSequence != offer.Sequence {
+			p.confirm, p.orderSequence = true, offer.Sequence
+			p.message = fmt.Sprintf("Bấm Xác nhận giao để dùng các món trên và nhận %d xu.", offer.Reward)
+			return
+		}
+		p.confirm = false
+		ok = g.s.FulfillLocalOrder(offer.Sequence)
+		success = fmt.Sprintf("Đã giao đơn cho khách và nhận %d xu. Đơn kế tiếp mở lúc 06:00.", offer.Reward)
+		fail = "Đơn này chưa giao được. Không mất đồ trong túi."
+		if ok {
+			p.focus = fTab + int(farmOrders)
+		}
 	case farmPen:
 		if _, valid := g.farmPenInfo(); !valid {
 			return
@@ -548,12 +590,13 @@ func farmToggleTap() bool {
 	return inpututil.IsKeyJustPressed(e.KeyF2) || farmPadTap(e.StandardGamepadButtonLeftStick)
 }
 func (g *riverGame) nextFarmTab() int {
-	_, hasPen := g.farmPenInfo()
-	next := (int(g.farmPanel.mode) + 1) % len(farmTabs)
-	if next == int(farmPen) && !hasPen {
-		next = (next + 1) % len(farmTabs)
+	for step := 1; step <= len(farmTabs); step++ {
+		next := (int(g.farmPanel.mode) + step) % len(farmTabs)
+		if g.farmTabVisible(farmView(next)) {
+			return fTab + next
+		}
 	}
-	return fTab + next
+	return fTab
 }
 
 func (g *riverGame) farmPanelInput() {
@@ -604,6 +647,9 @@ func (g *riverGame) farmPointer(x, y int, pressed, released bool) {
 	p := &g.farmPanel
 	h := g.farmHit(x, y)
 	if pressed {
+		if p.mode == farmOrders && h != fAct {
+			p.confirm = false
+		}
 		p.pressed = h
 	}
 	if released {
@@ -690,9 +736,9 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 	border(dst, 145, 215, 581, 318, 1, farmLine)
 	border(dst, 746, 215, 385, 318, 1, farmLine)
 	if p.mode != farmShipping {
-		u.label(dst, 159, 217, []string{"", "GIỐNG CÂY   /   DANH MỤC", "SỔ TAY CHẾ BIẾN", "NHẬT KÝ CHUỒNG", "HÀNG ĐÃ GIAO"}[p.mode], 15, farmGreen)
+		u.label(dst, 159, 217, []string{"", "GIỐNG CÂY   /   DANH MỤC", "SỔ TAY CHẾ BIẾN", "NHẬT KÝ CHUỒNG", "HÀNG ĐÃ GIAO", "YÊU CẦU CỦA KHÁCH"}[p.mode], 15, farmGreen)
 	}
-	u.label(dst, 762, 218, []string{"PHIẾU GIAO HÀNG", "MUA HẠT GIỐNG", "BÀN CHẾ BIẾN", "CHĂM ĐÀN", "BIÊN NHẬN GẦN NHẤT"}[p.mode], 15, farmGreen)
+	u.label(dst, 762, 218, []string{"PHIẾU GIAO HÀNG", "MUA HẠT GIỐNG", "BÀN CHẾ BIẾN", "CHĂM ĐÀN", "BIÊN NHẬN GẦN NHẤT", "GIAO TRỰC TIẾP"}[p.mode], 15, farmGreen)
 	switch p.mode {
 	case farmShop:
 		c := p.pick
@@ -726,6 +772,8 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 		u.fitLabel(dst, 771, 478, 337, fmt.Sprintf("Chuyến 06:00   •   Dự kiến %d xu", s.ShipmentValue()), 20, white)
 	case farmReceipt:
 		g.drawLatestFarmReceipt(dst)
+	case farmOrders:
+		g.drawFarmOrders(dst)
 	case farmWorkshop:
 		g.drawFarmWorkshop(dst)
 	case farmPen:
@@ -846,6 +894,8 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 			msg = "Lưu chuyến gần nhất có hàng. Xem biên nhận không thay đổi tiền hay túi đồ."
 		case farmShop:
 			msg = "Chọn giống, mua hạt rồi gieo trên ô đất đã cuốc."
+		case farmOrders:
+			msg = "Chọn Giao đơn khi đủ đồ trong túi. Có thể để dành đơn cho ngày khác."
 		case farmWorkshop:
 			msg = "Chọn cỡ mẻ rồi bấm công thức. Không đủ nguyên liệu/chỗ thì không trừ đồ."
 		case farmPen:

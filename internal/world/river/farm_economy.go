@@ -80,7 +80,8 @@ type FarmEconomy struct {
 	Shipping                 map[FarmItem]int
 	LastPaidDay, LastPayment int
 	LastForageDay            int
-	LatestReceipt            *ShipmentReceipt `json:"latestReceipt,omitempty"`
+	LatestReceipt            *ShipmentReceipt    `json:"latestReceipt,omitempty"`
+	LocalOrders              *LocalOrderProgress `json:"localOrders,omitempty"`
 }
 
 func careDay(m int) int {
@@ -317,7 +318,7 @@ func (s *State) settleFarm() {
 func (s *State) ValidateEconomy() error {
 	bad := fmt.Errorf("dữ liệu hàng hóa hoặc máng ăn không hợp lệ")
 	e := s.Economy
-	if e == nil || e.Version != 1 || e.Bag == nil || e.Shipping == nil || e.LastPaidDay > careDay(s.Minutes) || e.LastPaidDay < -1 || e.LastForageDay > careDay(s.Minutes) || e.LastForageDay < -2 || e.LastPayment < 0 || !e.LatestReceipt.valid(e.LastPaidDay) {
+	if e == nil || e.Version != 1 || e.Bag == nil || e.Shipping == nil || e.LastPaidDay > careDay(s.Minutes) || e.LastPaidDay < -1 || e.LastForageDay > careDay(s.Minutes) || e.LastForageDay < -2 || e.LastPayment < 0 || !e.LatestReceipt.valid(e.LastPaidDay) || !e.LocalOrders.valid(careDay(s.Minutes)) {
 		return bad
 	}
 	for i, n := range e.Bag {

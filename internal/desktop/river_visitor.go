@@ -107,6 +107,9 @@ func (g *riverGame) riverVisitorTip() string {
 	if best >= 0 {
 		return fmt.Sprintf("%d cây đã chín. Gần nhất ở %s; dùng Thu hoạch (4).", ripe, bearing(r.From(best).Center()))
 	}
+	if s.LocalOrder().Available {
+		return "Có đơn tự chọn trong Nông vụ → Đơn khách. Không có hạn giao."
+	}
 	if len(s.Objects) > 0 {
 		return fmt.Sprintf("Nhà ở %s. Bấm E ở cửa để ngủ tới 06:00, hoặc F4 xem bản đồ.", bearing(s.Objects[0].Door().Center()))
 	}

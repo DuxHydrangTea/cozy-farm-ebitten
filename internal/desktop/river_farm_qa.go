@@ -215,6 +215,26 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			}
 		}
 		return fmt.Errorf("river-debug: crop purchase fixture could not find apple")
+	case "orders", "orders-paid":
+		offer := s.LocalOrder()
+		for _, line := range offer.Lines {
+			s.Economy.Bag[line.Item] = line.Quantity
+		}
+		g.openFarmPanel(farmOrders, -1)
+		if !offer.Available || !s.CanFulfillLocalOrder(offer.Sequence) || s.Coins != 100 {
+			return fmt.Errorf("river-debug: starter local order was not available")
+		}
+		if scene == "orders-paid" {
+			g.farmActivate(fAct)
+			if !g.farmPanel.confirm || s.Coins != 100 {
+				return fmt.Errorf("river-debug: local order did not require confirmation")
+			}
+			g.farmActivate(fAct)
+			if s.Coins != 100+offer.Reward || s.Economy.LatestReceipt != nil || s.LocalOrder().Available {
+				return fmt.Errorf("river-debug: local order did not reward once or altered shipping")
+			}
+		}
+		return nil
 	case "workshop-batch", "workshop-made":
 		s.Economy.Bag[r.ProduceItem(r.CropWheat)] = 12
 		s.Economy.Bag[r.MilkItem] = 2

@@ -45,8 +45,12 @@ func TestFarmReceiptTabsPagingAndReadOnly(t *testing.T) {
 		t.Fatal("receipt changed a transaction")
 	}
 	g.farmActivate(g.nextFarmTab())
+	if g.farmPanel.mode != farmOrders {
+		t.Fatal("receipt did not move to the new optional orders tab")
+	}
+	g.farmActivate(g.nextFarmTab())
 	if g.farmPanel.mode != farmShipping {
-		t.Fatal("receipt did not wrap to shipping")
+		t.Fatal("orders did not wrap to shipping")
 	}
 	g.openFarmPanel(farmWorkshop, -1)
 	g.farmActivate(g.nextFarmTab())
