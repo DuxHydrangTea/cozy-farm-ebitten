@@ -810,11 +810,17 @@ func (g *riverGame) drawFarmFieldHUD(dst *e.Image, ox, oy int) {
 	fill(dst, x, y, 280, 145, deep)
 	border(dst, x, y, 280, 145, 2, farmGreen)
 	fill(dst, x, y, 5, 145, farmAmber)
-	stage := "Nảy mầm"
+	timing := f.Timing()
+	stage, progress := "Nảy mầm", "Sinh trưởng"
+	if timing.Phase == r.CropCycleCanopy {
+		progress = "Tán cây"
+	} else if timing.Phase == r.CropCycleFruit {
+		progress = "Lứa quả"
+	}
 	if f.Growth >= 1 {
 		stage = "Chín · thu hoạch"
-	} else if f.Growth >= .8 && f.Crop.Orchard() {
-		stage = "Đang kết quả"
+	} else if timing.Phase == r.CropCycleFruit {
+		stage = "Quả đang lớn"
 	} else if f.Growth >= .5 {
 		stage = "Đang lớn"
 	} else if f.Growth >= .25 {
@@ -830,7 +836,7 @@ func (g *riverGame) drawFarmFieldHUD(dst *e.Image, ox, oy int) {
 			fill(dst, x+15, y+dy+21, math.Max(1, math.Floor(frac*247)), 6, tint)
 		}
 	}
-	bar(33, "Sinh trưởng", f.Growth, mint)
+	bar(33, progress, timing.Fraction, mint)
 	moisture := "Độ ẩm · đủ"
 	if f.Moist < 60 {
 		moisture = "Độ ẩm · khô"
@@ -838,11 +844,7 @@ func (g *riverGame) drawFarmFieldHUD(dst *e.Image, ox, oy int) {
 	bar(70, moisture, f.Moist/100, rgb{117, 196, 225, 255})
 	tip := "Sẵn sàng thu hoạch"
 	if f.Growth < 1 {
-		rem := 1 - f.Growth
-		if f.Crop.Orchard() {
-			rem = max(0., .8-f.Growth) + 2.5*min(.2, 1-f.Growth)
-		}
-		tip = farmRemaining(rem*f.Crop.WetDays(), g.s.DebugGrowth)
+		tip = farmRemaining(timing.WetDaysLeft, g.s.DebugGrowth)
 	}
 	g.ui.fitLabel(dst, x+15, y+111, 248, tip, 15, farmAmber)
 }

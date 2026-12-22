@@ -130,12 +130,49 @@ func (s *State) CycleCrop(dir int) Crop {
 func (c Crop) Orchard() bool { return c >= CropApple && c <= CropPear }
 
 const orchardFruitingStart = .8
+const orchardFruitSlowdown = 2.5
+
+// CropCyclePhase separates the canopy and fruiting parts of a perennial
+// crop's existing progress meter. It does not change saved growth units.
+type CropCyclePhase uint8
+
+const (
+	CropCycleAnnual CropCyclePhase = iota
+	CropCycleCanopy
+	CropCycleFruit
+)
+
+// CropTiming exposes a phase-local progress bar and an estimate to harvest
+// under ideal moisture. The same fruiting boundary and rate drive growMinute.
+type CropTiming struct {
+	Phase       CropCyclePhase
+	Fraction    float64
+	WetDaysLeft float64
+}
+
+func (p Plot) Timing() CropTiming {
+	progress := min(1., max(0., p.Growth))
+	out := CropTiming{Phase: CropCycleAnnual, Fraction: progress, WetDaysLeft: (1 - progress) * p.Crop.WetDays()}
+	if !p.Crop.Orchard() {
+		return out
+	}
+	if progress < orchardFruitingStart {
+		out.Phase = CropCycleCanopy
+		out.Fraction = progress / orchardFruitingStart
+	} else {
+		out.Phase = CropCycleFruit
+		out.Fraction = (progress - orchardFruitingStart) / (1 - orchardFruitingStart)
+	}
+	out.WetDaysLeft = p.Crop.WetDays() * (max(0., orchardFruitingStart-progress) +
+		orchardFruitSlowdown*(1-max(progress, orchardFruitingStart)))
+	return out
+}
 
 func (p *Plot) growMinute() {
 	duration := p.Crop.growMinutes()
 	if p.Crop.Orchard() && p.Growth >= orchardFruitingStart {
 		// Give both a fresh tree and a picked tree time to set and ripen fruit.
-		duration *= 2.5
+		duration *= orchardFruitSlowdown
 	}
 	p.Growth += GrowthRate(p.Moist) / duration
 	if p.Growth >= 1-1e-12 {

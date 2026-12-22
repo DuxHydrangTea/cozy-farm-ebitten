@@ -181,6 +181,25 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 		s.Fields[focus.ID()] = p
 		g.tool, g.aim = r.Pour, focus
 		return nil
+	case "orchard":
+		focus, dir := r.At(59, 94), r.At(0, 1)
+		s.Advance(4 * 60)
+		s.SelectedCrop = r.CropApple
+		if !s.BuySeeds(r.CropApple, 1) || s.Use(r.Sow, focus, dir, 0) != 1 || s.Use(r.Pour, focus, dir, 0) != 1 {
+			return fmt.Errorf("river-debug: could not plant the starter apple tree")
+		}
+		if err := qaGrow(s, focus, 1); err != nil {
+			return err
+		}
+		if s.Use(r.Reap, focus, dir, 0) != 1 {
+			return fmt.Errorf("river-debug: harvest did not pick one apple")
+		}
+		p := s.Fields[focus.ID()]
+		if !p.Planted || p.Timing().Phase != r.CropCycleFruit || p.Timing().Fraction != 0 || s.BagQty(r.ProduceItem(r.CropApple)) != 1 {
+			return fmt.Errorf("river-debug: harvest did not leave a mature tree with the next fruit batch at zero progress")
+		}
+		g.tool, g.aim = r.Reap, focus
+		return nil
 	case "coop-forecast":
 		barn, coop := -1, -1
 		for i, o := range s.Objects {
