@@ -1,0 +1,86 @@
+package river
+
+import "cozyfarm.local/golang/internal/world"
+
+const (
+	legacyBatchCost      = 2
+	legacyBatchTicks     = 6
+	legacyBatchOutput    = 3
+	legacyBatchUnitPrice = 4
+)
+
+type LegacyBatchState uint8
+
+const (
+	LegacyBatchUnavailable LegacyBatchState = iota
+	LegacyBatchIdle
+	LegacyBatchRunning
+	LegacyBatchReady
+)
+
+// LegacyBatchPlan reports the old hourly production without advancing the farm.
+// FinishMinute is a clock minute between 00:00 and 23:59 on FinishDaysAhead.
+type LegacyBatchPlan struct {
+	State                                      LegacyBatchState
+	Cost, Stored, Value                        int
+	MinutesLeft, FinishMinute, FinishDaysAhead int
+	Near, CanStart, CanSell                    bool
+}
+
+func (s *State) PlanLegacyBatch(i int) LegacyBatchPlan {
+	if i < 0 || i >= len(s.Objects) {
+		return LegacyBatchPlan{}
+	}
+	o := s.Objects[i]
+	switch o.Kind {
+	case Mill, Windmill, Glass:
+	default:
+		return LegacyBatchPlan{}
+	}
+	door := o.Door()
+	p := LegacyBatchPlan{
+		State: LegacyBatchIdle, Cost: legacyBatchCost, Stored: o.Stored,
+		Near: door.Valid() && world.Dist2(door.Center(), s.Player) <= 25*25,
+	}
+	const maxInt = int(^uint(0) >> 1)
+	if o.Work > 0 {
+		p.State = LegacyBatchRunning
+		// Work counts clock-hour crossings, not hours elapsed since pressing
+		// Start. One tick after 05:59 is already 06:00.
+		p.MinutesLeft = min(o.Work, maxInt/60)*60 - s.Minutes%60
+		clock := s.Minutes%Day + p.MinutesLeft%Day
+		p.FinishDaysAhead = p.MinutesLeft/Day + clock/Day
+		p.FinishMinute = clock % Day
+	}
+	if o.Stored > 0 {
+		p.State = LegacyBatchReady
+		if o.Stored <= maxInt/legacyBatchUnitPrice {
+			p.Value = o.Stored * legacyBatchUnitPrice
+			p.CanSell = p.Near && s.Coins <= maxInt-p.Value
+		}
+	}
+	p.CanStart = p.Near && p.State == LegacyBatchIdle && s.Wood >= p.Cost
+	return p
+}
+
+// StartLegacyBatch uses the exact nearby station. It cannot sell a ready batch.
+func (s *State) StartLegacyBatch(i int) bool {
+	p := s.PlanLegacyBatch(i)
+	if !p.CanStart {
+		return false
+	}
+	s.Wood -= p.Cost
+	s.Objects[i].Work = legacyBatchTicks
+	return true
+}
+
+// SellLegacyBatch returns the actual payout, or zero. It cannot start a batch.
+func (s *State) SellLegacyBatch(i int) int {
+	p := s.PlanLegacyBatch(i)
+	if !p.CanSell {
+		return 0
+	}
+	s.Coins += p.Value
+	s.Objects[i].Stored = 0
+	return p.Value
+}

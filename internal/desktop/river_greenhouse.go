@@ -34,32 +34,14 @@ func (g *riverGame) greenhouseSeedHint() string {
 	}
 }
 
-func (g *riverGame) greenhouseLegacyButton(o r.Object) (string, bool) {
-	switch {
-	case o.Stored > 0:
-		return "Bán mẻ vật liệu cũ", true
-	case o.Work > 0:
-		return "Mẻ cũ đang chạy", false
-	default:
-		return "Mẻ cũ · 2 vật liệu", g.s.Wood >= 2
-	}
-}
-
 func (g *riverGame) drawGreenhouseSeedDetails(dst *e.Image) {
 	p := g.farmPanel
-	o, _ := g.farmGlass()
 	quote := g.s.PlanGreenhouseSeed(p.object, p.pick)
 	u := g.ui
 	u.fitLabel(dst, 764, 254, 346, p.pick.Name(), 27, bark)
 	u.fitLabel(dst, 764, 295, 350, fmt.Sprintf("Có %d nông sản   ·   Có %d hạt", quote.Have, g.s.BagQty(r.SeedItem(p.pick))), 17, bark)
 	u.fitLabel(dst, 764, 322, 349, fmt.Sprintf("1 nông sản → %d hạt cùng giống · Không phí xu", r.GreenhouseSeedOutput), 15, farmMuted)
-	legacy := "Mẻ vật liệu cũ: chưa bắt đầu."
-	if o.Stored > 0 {
-		legacy = fmt.Sprintf("Mẻ cũ đã xong: bán được %d xu.", o.Stored*4)
-	} else if o.Work > 0 {
-		legacy = fmt.Sprintf("Mẻ cũ: còn %d giờ.", o.Work)
-	}
-	u.fitLabel(dst, 763, 466, 350, legacy, 16, farmMuted)
+	g.drawLegacyBatchStatus(dst, 466)
 }
 
 func (g *riverGame) greenhouseSeedAction(i int) {
@@ -85,12 +67,6 @@ func (g *riverGame) greenhouseSeedAction(i int) {
 		}
 		p.message = fmt.Sprintf("Đã dùng 1 × %s; nhận %d hạt cùng giống.", p.pick.Name(), quote.Give)
 		if s.PlanGreenhouseSeed(p.object, p.pick).Status != r.FarmBatchReady {
-			p.focus = fCell + int(p.pick)%8
-		}
-	case 1:
-		o, ok := g.farmGlass()
-		if ok {
-			p.message = s.Interact(o.Foot)
 			p.focus = fCell + int(p.pick)%8
 		}
 	case 2:

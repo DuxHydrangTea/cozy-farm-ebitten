@@ -56,7 +56,7 @@ func (s *State) Advance(minutes int) {
 				if o.Work > 0 {
 					o.Work--
 					if o.Work == 0 {
-						o.Stored += 3
+						o.Stored += legacyBatchOutput
 					}
 				}
 			}
@@ -308,20 +308,22 @@ func (s *State) Interact(p Cell) string {
 		case Barn, Coop:
 			return "Mở bảng chuồng để nạp máng, thu sản phẩm hoặc mua con"
 		case Mill, Glass, Windmill:
-			if o.Stored > 0 {
-				s.Coins += o.Stored * 4
-				o.Stored = 0
-				return "Đã bán sản phẩm"
-			}
-			if o.Work > 0 {
+			// Retain the world interaction used by older callers; the
+			// desktop uses explicit start and sell commands instead.
+			p := s.PlanLegacyBatch(i)
+			switch p.State {
+			case LegacyBatchReady:
+				if s.SellLegacyBatch(i) > 0 {
+					return "Đã bán sản phẩm"
+				}
+				return "Không thể bán mẻ này"
+			case LegacyBatchRunning:
 				return "Đang sản xuất"
 			}
-			if s.Wood < 2 {
-				return "Cần 2 vật liệu"
+			if s.StartLegacyBatch(i) {
+				return "Đã bắt đầu mẻ vật liệu"
 			}
-			s.Wood -= 2
-			o.Work = 6
-			return "Đã bắt đầu mẻ 6 giờ"
+			return "Cần 2 vật liệu"
 		case Stall:
 			if s.Wood == 0 {
 				return "Không có vật liệu"

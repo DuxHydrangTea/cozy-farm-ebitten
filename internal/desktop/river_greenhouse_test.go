@@ -19,9 +19,13 @@ func TestRiverGreenhouseRequiresConfirmationBoundToCropAndKeepsLegacyProduction(
 	s.Economy.Bag[tomato] = 1
 	wood, coins := s.Wood, s.Coins
 
-	farmClick(t, g, fAct+1)
+	farmClick(t, g, fLegacyStart)
+	if !g.farmPanel.legacyStartArmed || o.Work != 0 || o.Stored != 0 || s.Wood != wood || s.Coins != coins {
+		t.Fatal("legacy start should preview without changing resources")
+	}
+	farmClick(t, g, fLegacyStart)
 	if o.Work != 6 || o.Stored != 0 || s.Wood != wood-2 || s.Coins != coins {
-		t.Fatal("legacy action should start only when clicked")
+		t.Fatal("legacy action should start only after the explicit confirmation")
 	}
 	farmClick(t, g, fAct)
 	if !g.farmPanel.confirm || s.BagQty(wheat) != 1 || s.BagQty(tomato) != 1 {
@@ -53,7 +57,7 @@ func TestRiverGreenhouseRequiresConfirmationBoundToCropAndKeepsLegacyProduction(
 	if err := qaApproachRiverDoor(g, i); err != nil {
 		t.Fatal(err)
 	}
-	farmClick(t, g, fAct+1)
+	farmClick(t, g, fLegacySell)
 	if s.Coins != coins+legacyPay || o.Stored != 0 || s.BagQty(tomatoSeed) != 2 {
 		t.Fatal("finished legacy batch cannot be collected separately")
 	}

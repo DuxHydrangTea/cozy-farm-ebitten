@@ -69,6 +69,7 @@ func (g *riverGame) drawFarmWorkshop(dst *e.Image) {
 	u.fitLabel(dst, 166, 493, 533, "Cắt cỏ miễn phí: 3 cám/ngày. Dọn cỏ dại: 1 cám/bụi.", 16, farmMuted)
 	u.label(dst, 763, 258, "Nguyên liệu trong túi", 23, bark)
 	u.fitLabel(dst, 763, 300, 350, fmt.Sprintf("Lúa mì %d   ·   Sữa %d   ·   Cám %d", s.BagQty(r.ProduceItem(r.CropWheat)), s.BagQty(r.MilkItem), s.BagQty(r.RationItem)), 17, farmMuted)
+	g.drawLegacyBatchStatus(dst, 324)
 }
 
 func (g *riverGame) drawWorkshopBatchButton(dst *e.Image, c farmButton, focused, hovered bool) {

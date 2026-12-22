@@ -557,6 +557,45 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			}
 		}
 		return nil
+	case "legacy-start", "legacy-running", "legacy-sold":
+		s.Minutes = r.Day + 359
+		s.Acquire(r.Windmill, false)
+		i := -1
+		for row := 53; row <= 76 && i < 0; row++ {
+			for col := 72; col <= 121 && i < 0; col++ {
+				o := r.Object{Kind: r.Windmill, Foot: r.At(row, col)}
+				if s.Fits(o.Door().Center()) && s.Place(o, -1, false) == "" && s.Place(o, -1, true) == "" {
+					i = s.Index(o.Foot)
+				}
+			}
+		}
+		if i < 0 {
+			return fmt.Errorf("river-debug: could not buy/place a reachable windmill")
+		}
+		s.Player = s.Objects[i].Door().Center()
+		g.openFarmPanel(farmWorkshop, i)
+		wood, coins := s.Wood, s.Coins
+		g.farmActivate(fLegacyStart)
+		if !g.farmPanel.legacyStartArmed || s.Wood != wood || s.Objects[i].Work != 0 {
+			return fmt.Errorf("river-debug: start preview spent before confirmation")
+		}
+		if scene == "legacy-start" {
+			return nil
+		}
+		g.farmActivate(g.farmPanel.focus)
+		batch := s.PlanLegacyBatch(i)
+		if s.Wood != wood-2 || batch.MinutesLeft != 301 || batch.FinishMinute != 660 {
+			return fmt.Errorf("river-debug: legacy hourly quote not 05:59 → 11:00: %+v", batch)
+		}
+		if scene == "legacy-sold" {
+			s.Advance(301)
+			g.farmActivate(fLegacySell)
+			g.farmActivate(g.farmPanel.focus)
+			if s.Wood != wood-2 || s.Coins != coins+12 || s.Objects[i].Stored != 0 || s.Objects[i].Work != 0 {
+				return fmt.Errorf("river-debug: sell repeat started another batch or paid twice")
+			}
+		}
+		return nil
 	case "workshop-batch", "workshop-made":
 		s.Economy.Bag[r.ProduceItem(r.CropWheat)] = 12
 		s.Economy.Bag[r.MilkItem] = 2

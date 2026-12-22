@@ -48,6 +48,7 @@ type riverFarmPanel struct {
 	item                         r.FarmItem
 	pick, greenhouseCrop         r.Crop
 	message                      string
+	legacyStartArmed             bool
 	confirm                      bool
 	stall                        riverStallReview
 }
@@ -261,15 +262,16 @@ func (g *riverGame) farmButtons() []farmButton {
 			a = append(a, farmButton{fPrev, box{150, 477, 112, 36}, "‹ Trước", p.page > 0}, farmButton{fNext, box{591, 477, 124, 36}, "Tiếp ›", p.page+1 < g.farmPageCount()})
 		}
 		if p.mode == farmShop {
-			if glass, ok := g.farmGlass(); ok {
+			if _, ok := g.farmGlass(); ok {
 				quote := s.PlanGreenhouseSeed(p.object, p.pick)
 				label := "Tách giống"
 				if p.confirm && p.greenhouseCrop == p.pick {
 					label = "Xác nhận tách"
 				}
 				add(0, label, quote.Status == r.FarmBatchReady)
-				legacyLabel, legacyEnabled := g.greenhouseLegacyButton(glass)
-				add(1, legacyLabel, legacyEnabled)
+				if batch, ok := g.legacyBatchPanel(); ok {
+					a = append(a, g.legacyBatchButtons(batch)...)
+				}
 				add(2, "Chọn để gieo", s.BagQty(r.SeedItem(p.pick)) > 0)
 				break
 			}
@@ -292,8 +294,8 @@ func (g *riverGame) farmButtons() []farmButton {
 			add(3, label, enabled && giveBack > 0)
 		}
 	case farmWorkshop:
-		if p.object >= 0 && p.object < len(s.Objects) && (s.Objects[p.object].Kind == r.Mill || s.Objects[p.object].Kind == r.Windmill) {
-			add(5, "Mẻ vật liệu cũ", true)
+		if batch, ok := g.legacyBatchPanel(); ok {
+			a = append(a, g.legacyBatchButtons(batch)...)
 		}
 		for i, batches := range farmWorkshopSizes {
 			a = append(a, farmButton{fWorkshopBatch + i, workshopBatchBox(i), fmt.Sprintf("×%d", batches), true})
@@ -334,6 +336,9 @@ func farmShippingGoodsAction(id int) bool { return id >= fAct && id < fAct+4 }
 func (g *riverGame) farmHit(mx, my int) int {
 	p := &g.farmPanel
 	for _, b := range g.farmButtons() {
+		if !b.enabled && (b.id == fLegacyStart || b.id == fLegacySell) {
+			continue
+		}
 		if !b.enabled && ((p.mode == farmPen && b.id == fAct+1) || (p.mode == farmShipping && farmShippingGoodsAction(b.id))) {
 			continue
 		}
@@ -404,6 +409,7 @@ func (g *riverGame) farmNavigate(dx, dy int) {
 	}
 	if best != p.focus {
 		p.confirm = false
+		p.legacyStartArmed = false
 		p.focus = best
 		if best >= fCell && best < fCell+8 {
 			g.farmChoose(best - fCell)
@@ -436,6 +442,7 @@ func (g *riverGame) farmPage(delta int) {
 	p.focus = fCell
 	g.farmChoose(0)
 	p.confirm = false
+	p.legacyStartArmed = false
 }
 func (g *riverGame) farmActivate(id int) {
 	p := &g.farmPanel
@@ -445,6 +452,11 @@ func (g *riverGame) farmActivate(id int) {
 	if id == 0 {
 		return
 	}
+	if id == fLegacyStart || id == fLegacySell {
+		g.legacyBatchAction(id)
+		return
+	}
+	p.legacyStartArmed = false
 	if id == fClose {
 		g.farmPanel = riverFarmPanel{}
 		g.held, g.armedHUD, g.pressedHUD = 0, 0, 0
@@ -453,8 +465,9 @@ func (g *riverGame) farmActivate(id int) {
 	}
 	if id >= fTab && id < fTab+len(farmTabs) {
 		mode := farmView(id - fTab)
-		if mode == farmPen && p.mode == mode && p.focus == id {
-			// An extra confirmation after Collect must not jump to Feed/Buy.
+		_, localLegacy := g.legacyBatchPanel()
+		if (mode == farmPen || mode == farmWorkshop && localLegacy) && p.mode == mode && p.focus == id {
+			// A repeated confirmation after a physical action must not jump to another action.
 			return
 		}
 		if g.farmTabVisible(mode) {
@@ -500,8 +513,6 @@ func (g *riverGame) farmActivate(id int) {
 			if g.inGreenhouseSeedPanel() {
 				if id == fAct {
 					p.message = g.greenhouseSeedHint()
-				} else if id == fAct+1 {
-					p.message = "Mẻ vật liệu cần 2 vật liệu, hoặc đang chạy."
 				}
 			} else if hint := riverSeedRecoveryHint(g.s); hint != "" {
 				p.message = hint
@@ -586,10 +597,6 @@ func (g *riverGame) farmActivate(id int) {
 		ok = g.s.BuySeeds(p.pick, n)
 		success = fmt.Sprintf("Đã thêm %d hạt %s vào túi.", n, p.pick.Name())
 	case farmWorkshop:
-		if i == 5 && p.object >= 0 && p.object < len(g.s.Objects) {
-			p.message = g.s.Interact(g.s.Objects[p.object].Foot)
-			return
-		}
 		if i < r.FarmRecipeCount {
 			plan := g.workshopBatchPlan(i)
 			ok = g.s.ProcessFarmBatch(i, g.workshopBatchCount())
@@ -683,6 +690,7 @@ func (g *riverGame) farmPanelInput() {
 	if !e.IsFocused() {
 		p.pressed = 0
 		p.confirm = false
+		p.legacyStartArmed = false
 		return
 	}
 	key := inpututil.IsKeyJustPressed
@@ -726,6 +734,9 @@ func (g *riverGame) farmPointer(x, y int, pressed, released bool) {
 	p := &g.farmPanel
 	h := g.farmHit(x, y)
 	if pressed {
+		if h != fLegacyStart {
+			p.legacyStartArmed = false
+		}
 		if p.mode == farmOrders && h != fAct {
 			p.confirm = false
 		}
@@ -737,6 +748,9 @@ func (g *riverGame) farmPointer(x, y int, pressed, released bool) {
 	if released {
 		prev := p.pressed
 		p.pressed = 0
+		if prev == fLegacyStart && h != fLegacyStart {
+			p.legacyStartArmed = false
+		}
 		if prev != 0 && prev == h {
 			if p.mode == farmShipping && farmShippingGoodsAction(h) && p.shipPressedItem != p.item {
 				return
