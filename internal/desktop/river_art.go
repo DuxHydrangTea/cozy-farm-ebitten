@@ -443,6 +443,7 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 		g.drawCropReview(screen, ox, oy)
 		return
 	}
+	g.drawRiverTileGrid(screen, cam)
 	g.riverHUD(screen, cam.x, cam.y)
 	g.drawCropPicker(screen)
 	g.drawRiverInventory(screen)
