@@ -30,6 +30,11 @@ func (s *State) Rain() float64     { return s.weather().rain() }
 func (s *State) Clouds() float64   { return s.weather().clouds() }
 func GrowthRate(m float64) float64 { return .25 + .75*min(1, max(0, m/60)) }
 func (s *State) Advance(minutes int) {
+	// Keep the original map loop for ordinary playing ticks and small farms.
+	if minutes >= 60 && len(s.Fields) >= 64 {
+		s.advanceDenseFields(minutes)
+		return
+	}
 	w := s.weather()
 	for range minutes {
 		// A dry, clear 24-hour cycle averages exactly 40 points of evaporation.
@@ -57,14 +62,69 @@ func (s *State) Advance(minutes int) {
 			s.settleFarm()
 		}
 		if s.Minutes%60 == 0 {
-			for i := range s.Objects {
-				o := &s.Objects[i]
-				if o.Work > 0 {
-					o.Work--
-					if o.Work == 0 {
-						o.Stored += legacyBatchOutput
+			s.advanceWorkshopHour()
+		}
+	}
+}
+
+type riverAdvancePlot struct {
+	id int
+	p  Plot
+}
+
+func (s *State) advanceDenseFields(minutes int) {
+	// The same per-minute operations as Advance, but visit a dense slice
+	// rather than rewriting the plot map every minute. Dawn and hourly
+	// workshop work don't read plot values.
+	var local [256]riverAdvancePlot
+	dense := local[:0]
+	if len(s.Fields) > len(local) {
+		dense = make([]riverAdvancePlot, 0, len(s.Fields))
+	}
+	for id, p := range s.Fields {
+		if !p.Bare {
+			dense = append(dense, riverAdvancePlot{id: id, p: p})
+		}
+	}
+	w := s.weather()
+	growth := max(1, min(120, s.DebugGrowth))
+	for range minutes {
+		loss := 40.0 / Day * (1 - .35*math.Cos(2*math.Pi*s.Hour()/24)) * (1 - .45*w.clouds())
+		rain := w.rain()
+		for i := range dense {
+			p := &dense[i].p
+			if p.Planted && p.Growth < 1 {
+				for range growth {
+					p.growMinute()
+					if p.Growth >= 1 {
+						break
 					}
 				}
+			}
+			p.Moist = min(100, max(0, p.Moist+rain*.8-loss))
+		}
+		s.Minutes++
+		w.advance()
+		s.Phase, s.Remaining, s.Seed = w.phase, w.remaining, w.seed
+		if s.Minutes%Day == 360 {
+			s.settleFarm()
+		}
+		if s.Minutes%60 == 0 {
+			s.advanceWorkshopHour()
+		}
+	}
+	for _, e := range dense {
+		s.Fields[e.id] = e.p
+	}
+}
+
+func (s *State) advanceWorkshopHour() {
+	for i := range s.Objects {
+		o := &s.Objects[i]
+		if o.Work > 0 {
+			o.Work--
+			if o.Work == 0 {
+				o.Stored += legacyBatchOutput
 			}
 		}
 	}
