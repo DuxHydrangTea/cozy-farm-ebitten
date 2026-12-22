@@ -264,13 +264,35 @@ func (s *State) pen(i int) *Object {
 	}
 	return &s.Objects[i]
 }
-func (s *State) FeedPen(i int) int {
+
+// PenFeedPlan quotes only transfers from the owned ration bag. ForDawn
+// covers animals that can produce but still miss feed in the next real plan.
+type PenFeedPlan struct {
+	Trough, Capacity, Bag, ForDawn, ToMax int
+}
+
+func (s *State) PlanPenFeed(i int) PenFeedPlan {
 	o := s.pen(i)
 	if o == nil {
-		return 0
+		return PenFeedPlan{}
 	}
-	n := min(3*len(o.Herd)-o.Feed, s.BagQty(RationItem))
-	if n <= 0 || !s.exchange(RationItem, n, 0, 0) {
+	p := PenFeedPlan{Trough: o.Feed, Capacity: 3 * len(o.Herd), Bag: s.BagQty(RationItem)}
+	p.ToMax = max(0, min(p.Capacity-p.Trough, p.Bag))
+	p.ForDawn = min(p.ToMax, s.NextPenDawn(i).NeedsFeed)
+	return p
+}
+
+func (s *State) FeedPen(i int) int {
+	return s.feedPen(i, s.PlanPenFeed(i).ToMax)
+}
+
+func (s *State) FeedPenForDawn(i int) int {
+	return s.feedPen(i, s.PlanPenFeed(i).ForDawn)
+}
+
+func (s *State) feedPen(i, n int) int {
+	o := s.pen(i)
+	if o == nil || n <= 0 || !s.exchange(RationItem, n, 0, 0) {
 		return 0
 	}
 	o.Feed += n

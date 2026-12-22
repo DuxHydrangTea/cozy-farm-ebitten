@@ -865,6 +865,8 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			}
 		}
 		return nil
+	case "pen-feed-preview", "pen-feed-after":
+		return g.prepareRiverPenFeed(scene)
 	case "coop-forecast":
 		barn, coop := -1, -1
 		for i, o := range s.Objects {

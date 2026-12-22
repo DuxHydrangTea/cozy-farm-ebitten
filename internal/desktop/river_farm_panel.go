@@ -110,7 +110,12 @@ func (g *riverGame) farmSelectFirst() {
 	p.confirm = false
 	if p.mode == farmWorkshop || p.mode == farmPen {
 		p.focus = fClose
-		for _, b := range g.farmButtons() {
+		buttons := g.farmButtons()
+		if p.mode == farmPen && slices.ContainsFunc(buttons, func(b farmButton) bool { return b.id == fAct+3 && b.enabled }) {
+			p.focus = fAct + 3
+			return
+		}
+		for _, b := range buttons {
 			if b.id >= fAct && b.id < fPrev && b.enabled {
 				p.focus = b.id
 				break
@@ -326,8 +331,17 @@ func (g *riverGame) farmButtons() []farmButton {
 			if o.Kind == r.Coop {
 				price = 36
 			}
-			add(0, "Nạp máng", s.BagQty(r.RationItem) > 0 && o.Feed < 3*len(o.Herd))
+			feed := s.PlanPenFeed(p.object)
+			maxLabel, dawnLabel := "Nạp tối đa", "Nạp 06:00"
+			if feed.ToMax > 0 {
+				maxLabel = fmt.Sprintf("%s · %d", maxLabel, feed.ToMax)
+			}
+			if feed.ForDawn > 0 {
+				dawnLabel = fmt.Sprintf("%s · %d", dawnLabel, feed.ForDawn)
+			}
+			add(0, maxLabel, feed.ToMax > 0)
 			add(1, farmPenCollectLabel(collect), collect.Taken() > 0)
+			add(3, dawnLabel, feed.ForDawn > 0)
 			name := fmt.Sprintf("Mua con · %d xu", price)
 			if p.confirm {
 				name = "Xác nhận mua?"
@@ -345,7 +359,7 @@ func (g *riverGame) farmHit(mx, my int) int {
 		if !b.enabled && (b.id == fLegacyStart || b.id == fLegacySell) {
 			continue
 		}
-		if !b.enabled && ((p.mode == farmPen && b.id == fAct+1) || (p.mode == farmShipping && farmShippingGoodsAction(b.id))) {
+		if !b.enabled && ((p.mode == farmPen && b.id >= fAct && b.id < fAct+4) || (p.mode == farmShipping && farmShippingGoodsAction(b.id))) {
 			continue
 		}
 		if b.b.contains(mx, my) {
@@ -659,10 +673,21 @@ func (g *riverGame) farmActivate(id int) {
 		if _, valid := g.farmPenInfo(); !valid {
 			return
 		}
-		if i == 0 {
-			n := g.s.FeedPen(p.object)
+		if i == 0 || i == 3 {
+			var n int
+			if i == 3 {
+				n = g.s.FeedPenForDawn(p.object)
+			} else {
+				n = g.s.FeedPen(p.object)
+			}
 			ok = n > 0
-			success = fmt.Sprintf("Đã nạp %d phần ăn.", n)
+			feed := g.s.PlanPenFeed(p.object)
+			success = fmt.Sprintf("Đã nạp %d phần ăn · Máng %d/%d · Túi còn %d.", n, feed.Trough, feed.Capacity, feed.Bag)
+			fail = "Không cần nạp thêm hoặc túi đã hết cám."
+			if ok {
+				// A repeated confirm cannot pour any more or buy an animal.
+				p.focus = fTab + int(farmPen)
+			}
 		} else if i == 1 {
 			collect := g.s.CollectPenYield(p.object)
 			ok = collect.Taken() > 0
@@ -971,7 +996,8 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 			}
 			u.fitLabel(dst, 165, 485, 542, "Thứ tự ăn luân phiên. Con đã đầy không tốn cám.", 16, farmMuted)
 			u.fitLabel(dst, 762, 249, 348, fmt.Sprintf("Sẵn sàng: %d %s", n, good), 25, bark)
-			u.fitLabel(dst, 763, 292, 350, fmt.Sprintf("Trong máng: %d phần   ·   Cám trong túi: %d", o.Feed, s.BagQty(r.RationItem)), 16, farmMuted)
+			feed := s.PlanPenFeed(p.object)
+			u.fitLabel(dst, 763, 292, 350, fmt.Sprintf("Trong máng: %d/%d phần   ·   Cám trong túi: %d", feed.Trough, feed.Capacity, feed.Bag), 16, farmMuted)
 			if legacy > 0 {
 				u.fitLabel(dst, 763, 319, 352, fmt.Sprintf("+ %d sản phẩm từ nông trại cũ", legacy), 15, bark)
 			}
@@ -1077,7 +1103,7 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 		case farmWorkshop:
 			msg = "Chọn cỡ mẻ rồi bấm công thức. Không đủ nguyên liệu/chỗ thì không trừ đồ."
 		case farmPen:
-			msg = "Thu sản phẩm và mua thêm vật nuôi là hai thao tác riêng."
+			msg = "Nạp 06:00 chỉ bù phần thiếu. Nạp tối đa để dự trữ thêm."
 		}
 	}
 	fill(dst, 146, 545, 985, 40, invGreen)
