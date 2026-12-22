@@ -337,14 +337,8 @@ func (g *riverGame) Update() error {
 		g.openRiverBag()
 		return nil
 	}
-	g.frame++
-	g.notice--
-	if g.frame%120 == 0 {
-		previous := g.s.Economy.LastPaidDay
-		g.s.Advance(1)
-		g.farmPaymentNotice(previous)
-	}
 	if g.check {
+		g.advanceRiverFrame()
 		return g.probe()
 	}
 	tap := inpututil.IsKeyJustPressed
@@ -353,6 +347,16 @@ func (g *riverGame) Update() error {
 	left := e.MouseButtonLeft
 	leftPress, leftDown := inpututil.IsMouseButtonJustPressed(left), e.IsMouseButtonPressed(left)
 	over, cmd := g.routeMouse(&in, mx, my, leftPress, leftDown, inpututil.IsMouseButtonJustReleased(left))
+	helpTap := tap(e.KeyF1) || cmd == rhHelp
+	if g.help || helpTap {
+		if cmd == rhGuide || (riverGuideToggleTap() && (!g.build || g.help)) {
+			g.toggleRiverGuide()
+		}
+		g.riverHelpFrame(helpTap, in.cancel)
+		g.hoveredHUD = g.hitHUD(mx, my)
+		return saveFrame.save(g, cmd == rhSave, false, false, g.writeRiverObserved)
+	}
+	g.advanceRiverFrame()
 	if cmd == rhMap && !g.help && !g.build && g.moving < 0 && g.swing == nil && g.held == 0 {
 		g.showRiverMap()
 		return nil
@@ -374,24 +378,42 @@ func (g *riverGame) Update() error {
 	if cmd == rhGuide || (riverGuideToggleTap() && (!g.build || g.help)) {
 		g.toggleRiverGuide()
 	}
-	if tap(e.KeyF1) || cmd == rhHelp {
-		g.help = !g.help
-		g.mouseWorld = false
-		g.pressedHUD = 0
-		g.armedHUD = 0
-		g.held = 0
-	}
 	g.hoveredHUD = g.hitHUD(mx, my)
-	if g.help {
-		g.animateStep(g.s.Player)
-		if in.cancel {
-			g.help = false
-		}
-		return nil
-	}
 	g.routeRiverAim(in, mx, my, over, leftPress, leftDown, tap(e.KeySpace))
 	return g.stepRiver(in, mx, my, e.IsKeyPressed(e.KeyShift))
 }
+
+// advanceRiverFrame is the play clock, not a menu/UI clock. Call it
+// only after pause input is resolved, so 05:59 and an almost-complete
+// minute remain exactly where they were when opening a pause screen.
+func (g *riverGame) advanceRiverFrame() {
+	g.frame++
+	g.notice--
+	if g.frame%120 == 0 {
+		previous := g.s.Economy.LastPaidDay
+		g.s.Advance(1)
+		g.farmPaymentNotice(previous)
+	}
+}
+
+// Help consumes the opening and closing frames as other pause screens do.
+// A held tool is not yet committed; don't resume that charge after help.
+// An impact already scheduled by a released tool resumes on the next
+// gameplay frame instead of producing an extra or lost tool action.
+func (g *riverGame) riverHelpFrame(toggle, cancel bool) bool {
+	if !g.help && !toggle {
+		return false
+	}
+	if toggle || (g.help && cancel) {
+		g.help = !g.help && !cancel
+		g.mouseWorld = false
+		g.pressedHUD, g.armedHUD, g.held = 0, 0, 0
+		g.orchardClear = riverOrchardClear{}
+	}
+	g.velocity = world.Vec{}
+	return true
+}
+
 func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 	if in.cancel || in.build || in.cycle != 0 || (in.number > 0 && in.number != int(r.Clear)+1) {
 		g.orchardClear = riverOrchardClear{}

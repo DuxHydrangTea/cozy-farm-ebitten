@@ -19,9 +19,10 @@ import (
 // only a fresh State. Save QA uses disposable files, never a real profile.
 type riverFarmQA struct {
 	*riverGame
-	capture, scene string
-	done           bool
-	err            error
+	helpClockChecked bool
+	capture, scene   string
+	done             bool
+	err              error
 }
 
 func RunRiverFarmDebug(root, scene, capture string, width, height, growth int) error {
@@ -84,6 +85,29 @@ func (q *riverFarmQA) Update() error {
 	if q.done || e.IsWindowBeingClosed() {
 		return e.Termination
 	}
+	if (q.scene == "help-paused" || q.scene == "help-resume") && !q.helpClockChecked {
+		before := q.s.Minutes
+		for range 5 {
+			if err := q.riverGame.Update(); err != nil {
+				return err
+			}
+		}
+		if !q.help || q.frame != 3599 || q.s.Minutes != before || q.s.Coins != 100 || q.s.ShipQty(r.EggItem) != 1 {
+			return fmt.Errorf("river-debug: actual Help Update advanced the pre-dawn farm")
+		}
+		if q.scene == "help-resume" {
+			if !q.riverHelpFrame(true, false) || q.help || q.frame != 3599 {
+				return fmt.Errorf("river-debug: dismissing Help consumed the paused world tick")
+			}
+			if err := q.riverGame.Update(); err != nil {
+				return err
+			}
+			if q.frame != 3600 || q.s.Minutes != before+1 || q.s.Coins != 105 || q.s.ShipQty(r.EggItem) != 0 {
+				return fmt.Errorf("river-debug: resume did not settle exact next 06:00")
+			}
+		}
+		q.helpClockChecked = true
+	}
 	if q.capture != "" {
 		return nil // Hold exactly the prepared frame until GPU readback completes.
 	}
@@ -92,7 +116,7 @@ func (q *riverFarmQA) Update() error {
 
 func (q *riverFarmQA) DrawFinalScreen(screen e.FinalScreen, offscreen *e.Image, geoM e.GeoM) {
 	e.DefaultDrawFinalScreen(screen, offscreen, geoM)
-	if q.capture == "" || q.done {
+	if q.capture == "" || q.done || ((q.scene == "help-paused" || q.scene == "help-resume") && !q.helpClockChecked) {
 		return
 	}
 	b := screen.Bounds()
@@ -217,6 +241,17 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 		}
 		defer os.RemoveAll(dir)
 		return qaRunLegacyRiverRecoveryJourney(g, filepath.Join(dir, "legacy-v1.json"))
+	case "help-paused", "help-resume":
+		s.Advance(r.Day - 1)
+		s.Economy.Bag[r.EggItem] = 1
+		if !s.Ship(r.EggItem, 1) {
+			return fmt.Errorf("river-debug: could not queue the synthetic pre-dawn egg")
+		}
+		g.frame = 3599
+		if !g.riverHelpFrame(true, false) || !g.help {
+			return fmt.Errorf("river-debug: could not open Help at 05:59")
+		}
+		return nil
 	case "save-conflict":
 		dir, err := os.MkdirTemp("", "river-save-conflict-preview-")
 		if err != nil {

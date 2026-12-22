@@ -140,6 +140,11 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 	if g.help {
 		panel(208, 82, 864, 546)
 		ui.label(dst, 246, 106, "Nông trại bên suối", 32, maize)
+		paused := "Thời gian tạm dừng"
+		if g.path != "" {
+			paused += " · F5 lưu"
+		}
+		ui.fitLabel(dst, 770, 113, 265, paused, 17, maize)
 		lines := []string{
 			"WASD / phím mũi tên   Đi     •     Shift   Chạy     •     1–5   Chọn công cụ",
 			"Space hoặc chuột trái để dùng. Giữ để mở rộng vùng tưới, thả để tưới.",
@@ -152,7 +157,7 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 			"E ở cửa chuồng: nạp máng, thu hàng, mua thêm. Đồng hồ 06:00 chốt chi trả và sản xuất.",
 			"Sổ nông vụ: mua hạt, làm cám, xay bột, làm phô mai và rút món chưa giao.",
 			"Tay cầm: cần trái đi, A dùng, B hủy, X tương tác, Y xây, LB/RB chọn, View nâng bình.",
-			"D-pad: ↑ di dời    ↓ thu hồi    ← chế tạo    → mua. Tự lưu mỗi phút và khi đóng.",
+			"D-pad: ↑ di dời    ↓ thu hồi    ← chế tạo    → mua. Tự lưu mỗi phút chơi và khi đóng.",
 		}
 		if g.path == "" {
 			lines[len(lines)-1] = "D-pad: ↑ di dời    ↓ thu hồi    ← chế tạo    → mua. Bản xem thử không lưu."
