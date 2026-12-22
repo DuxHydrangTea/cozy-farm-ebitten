@@ -215,6 +215,22 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			}
 		}
 		return fmt.Errorf("river-debug: crop purchase fixture could not find apple")
+	case "workshop-batch", "workshop-made":
+		s.Economy.Bag[r.ProduceItem(r.CropWheat)] = 12
+		s.Economy.Bag[r.MilkItem] = 2
+		g.openFarmPanel(farmWorkshop, -1)
+		g.farmActivate(fWorkshopBatch + 1)
+		plan := g.workshopBatchPlan(0)
+		if plan.Need != 5 || plan.Give != 15 || plan.Status != r.FarmBatchReady || s.BagQty(r.RationItem) != 9 || s.Coins != 100 {
+			return fmt.Errorf("river-debug: workshop preview spent materials or reported the wrong batch")
+		}
+		if scene == "workshop-made" {
+			g.farmActivate(fAct)
+			if s.BagQty(r.ProduceItem(r.CropWheat)) != 7 || s.BagQty(r.RationItem) != 24 || s.Coins != 100 {
+				return fmt.Errorf("river-debug: selecting the milling action did not apply exactly one chosen batch")
+			}
+		}
+		return nil
 	case "tool-hint":
 		focus := r.At(59, 94)
 		if err := qaSow(s, focus); err != nil {

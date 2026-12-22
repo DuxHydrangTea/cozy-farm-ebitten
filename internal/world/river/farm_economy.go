@@ -189,15 +189,7 @@ func (s *State) CutFodder() bool {
 	return true
 }
 func (s *State) ProcessFarm(recipe int) bool {
-	switch recipe {
-	case 0:
-		return s.exchange(ProduceItem(CropWheat), 1, RationItem, 3)
-	case 1:
-		return s.exchange(ProduceItem(CropWheat), 1, FlourItem, 1)
-	case 2:
-		return s.exchange(MilkItem, 1, CheeseItem, 1)
-	}
-	return false
+	return s.ProcessFarmBatch(recipe, 1)
 }
 func (s *State) Ship(i FarmItem, n int) bool {
 	if i.Price() <= 0 || n <= 0 || s.Economy == nil || s.ShipQty(i) > ledgerLimit-n || !s.exchange(i, n, 0, 0) {

@@ -40,6 +40,7 @@ type riverFarmPanel struct {
 	open                         bool
 	mode                         farmView
 	shipFilter                   shippingFilter
+	workshopSize                 int
 	object, page, focus, pressed int
 	item                         r.FarmItem
 	pick                         r.Crop
@@ -260,9 +261,13 @@ func (g *riverGame) farmButtons() []farmButton {
 		if p.object >= 0 && p.object < len(s.Objects) && (s.Objects[p.object].Kind == r.Mill || s.Objects[p.object].Kind == r.Windmill) {
 			add(5, "Mẻ vật liệu cũ", true)
 		}
-		add(0, "Lúa → 3 cám", s.BagQty(r.ProduceItem(r.CropWheat)) > 0)
-		add(1, "Lúa → bột", s.BagQty(r.ProduceItem(r.CropWheat)) > 0)
-		add(2, "Sữa → phô mai", s.BagQty(r.MilkItem) > 0)
+		for i, batches := range farmWorkshopSizes {
+			a = append(a, farmButton{fWorkshopBatch + i, workshopBatchBox(i), fmt.Sprintf("×%d", batches), true})
+		}
+		for i, verb := range farmWorkshopVerbs {
+			plan := g.workshopBatchPlan(i)
+			add(i, verb, plan.Status == r.FarmBatchReady)
+		}
 		add(3, "Cắt cỏ lấy cám", true)
 		add(4, "Mua cám · 3 xu", s.Coins >= 3 && s.CanCarry(r.RationItem, 1))
 	case farmPen:
@@ -294,6 +299,10 @@ func (g *riverGame) farmHit(mx, my int) int {
 func (g *riverGame) farmNavigate(dx, dy int) {
 	a := g.farmButtons()
 	p := &g.farmPanel
+	if p.mode == farmWorkshop && dy == 0 && dx != 0 && p.focus >= fWorkshopBatch && p.focus < fWorkshopBatch+len(farmWorkshopSizes) {
+		p.focus = max(fWorkshopBatch, min(fWorkshopBatch+len(farmWorkshopSizes)-1, p.focus+dx))
+		return
+	}
 	if p.mode == farmShipping && dy == 0 && dx != 0 {
 		if p.focus >= fShipFilter && p.focus < fShipFilter+len(shipFilterLabels) {
 			p.focus = max(fShipFilter, min(fShipFilter+len(shipFilterLabels)-1, p.focus+dx))
@@ -387,6 +396,10 @@ func (g *riverGame) farmActivate(id int) {
 		g.openFarmPanel(farmView(id-fTab), p.object)
 		return
 	}
+	if p.mode == farmWorkshop && id >= fWorkshopBatch && id < fWorkshopBatch+len(farmWorkshopSizes) {
+		p.workshopSize, p.focus, p.message = id-fWorkshopBatch, id, ""
+		return
+	}
 	if p.mode == farmShipping && id >= fShipFilter && id < fShipFilter+len(shipFilterLabels) {
 		g.selectShippingFilter(shippingFilter(id - fShipFilter))
 		return
@@ -417,6 +430,9 @@ func (g *riverGame) farmActivate(id int) {
 	}
 	if !enabled {
 		p.message = "Chưa thể dùng · Kiểm tra số lượng, chỗ trống hoặc số xu."
+		if p.mode == farmWorkshop && id < fAct+r.FarmRecipeCount {
+			p.message = workshopBatchFeedback(g.workshopBatchPlan(id-fAct)) + ". Không mất nguyên liệu."
+		}
 		p.confirm = false
 		return
 	}
@@ -480,9 +496,10 @@ func (g *riverGame) farmActivate(id int) {
 			p.message = g.s.Interact(g.s.Objects[p.object].Foot)
 			return
 		}
-		if i < 3 {
-			ok = g.s.ProcessFarm(i)
-			success = "Đã chế biến. Thành phẩm ở trong túi."
+		if i < r.FarmRecipeCount {
+			plan := g.workshopBatchPlan(i)
+			ok = g.s.ProcessFarmBatch(i, g.workshopBatchCount())
+			success = fmt.Sprintf("Đã dùng %d %s, nhận %d %s vào túi.", plan.Need, plan.Input.Name(), plan.Give, workshopItemName(plan.Output))
 		} else if i == 3 {
 			ok = g.s.CutFodder()
 			success = "Đã cắt cỏ và thêm 3 phần cám."
@@ -710,13 +727,7 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 	case farmReceipt:
 		g.drawLatestFarmReceipt(dst)
 	case farmWorkshop:
-		u.label(dst, 166, 257, "Từ vườn vào chuồng", 26, bark)
-		g.farmInfoRow(dst, 166, 310, "01", "1 lúa mì", "3 phần cám")
-		g.farmInfoRow(dst, 166, 361, "02", "1 lúa mì", "1 bột mì")
-		g.farmInfoRow(dst, 166, 412, "03", "1 sữa", "1 phô mai")
-		u.fitLabel(dst, 167, 485, 538, "Cắt cỏ: 3 cám/ngày. Dọn cỏ dại trên bản đồ: 1 cám/bụi.", 16, farmMuted)
-		u.label(dst, 763, 258, "Nguyên liệu trong túi", 23, bark)
-		u.fitLabel(dst, 763, 300, 350, fmt.Sprintf("Lúa mì %d    ·    Sữa %d    ·    Cám %d", s.BagQty(r.ProduceItem(r.CropWheat)), s.BagQty(r.MilkItem), s.BagQty(r.RationItem)), 17, farmMuted)
+		g.drawFarmWorkshop(dst)
 	case farmPen:
 		if o, ok := g.farmPenInfo(); ok {
 			species, good, sprite := "Bò", "sữa", farm.Cow
@@ -757,6 +768,10 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 	crops := r.Crops()
 	for _, c := range g.farmButtons() {
 		b := c.b
+		if p.mode == farmWorkshop && c.id >= fWorkshopBatch && c.id < fWorkshopBatch+len(farmWorkshopSizes) {
+			g.drawWorkshopBatchButton(dst, c, p.focus == c.id, b.contains(mx, my))
+			continue
+		}
 		x, y, w, h := float64(b.x), float64(b.y), float64(b.w), float64(b.h)
 		isItem := c.id >= fCell && c.id < fCell+8
 		bg := paper
@@ -832,7 +847,7 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 		case farmShop:
 			msg = "Chọn giống, mua hạt rồi gieo trên ô đất đã cuốc."
 		case farmWorkshop:
-			msg = "Chọn công thức. Thành phẩm được đưa vào túi."
+			msg = "Chọn cỡ mẻ rồi bấm công thức. Không đủ nguyên liệu/chỗ thì không trừ đồ."
 		case farmPen:
 			msg = "Thu sản phẩm và mua thêm vật nuôi là hai thao tác riêng."
 		}
