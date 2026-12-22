@@ -90,6 +90,11 @@ func careDay(m int) int {
 	}
 	return (m - 360) / Day
 }
+
+// NextDawnDay returns the zero-based calendar day of the next 06:00
+// settlement. UI calendar labels add one, just as shipment receipts do.
+func (s *State) NextDawnDay() int { return careDay(s.Minutes) + 1 }
+
 func starterEconomy(m int) *FarmEconomy {
 	return &FarmEconomy{Version: 1, Bag: map[FarmItem]int{SeedItem(CropWheat): 12, RationItem: 9}, Shipping: make(map[FarmItem]int), LastPaidDay: careDay(m), LastForageDay: -2}
 }

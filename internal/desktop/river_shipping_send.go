@@ -266,6 +266,10 @@ func (g *riverGame) updateShippingSend() {
 	g.shippingSendPointer(x, y, inpututil.IsMouseButtonJustPressed(e.MouseButtonLeft), inpututil.IsMouseButtonJustReleased(e.MouseButtonLeft))
 }
 
+func riverShippingDeparture(s *r.State) string {
+	return fmt.Sprintf("06:00 ngày %d", s.NextDawnDay()+1)
+}
+
 func (g *riverGame) drawShippingSend(dst *e.Image) {
 	p := g.farmPanel.send
 	u := g.ui
@@ -273,7 +277,7 @@ func (g *riverGame) drawShippingSend(dst *e.Image) {
 	bevel(dst, 334, 191, 612, 363, farmCream)
 	u.fitLabel(dst, 364, 211, 552, "Gửi hàng · "+p.item.Name(), 28, bark)
 	if p.quantity > 0 {
-		u.label(dst, 364, 256, fmt.Sprintf("%d × %d xu = %d xu dự kiến lúc 06:00", p.quantity, p.shown.unit, p.quantity*p.shown.unit), 22, farmGreen)
+		u.fitLabel(dst, 364, 256, 552, fmt.Sprintf("%d × %d xu = %d xu · dự kiến %s", p.quantity, p.shown.unit, p.quantity*p.shown.unit, riverShippingDeparture(g.s)), 22, farmGreen)
 		u.fitLabel(dst, 364, 292, 552, fmt.Sprintf("Trong túi: %d → %d   ·   Trong giỏ: %d → %d",
 			p.shown.have, p.shown.have-p.quantity, p.shown.queued, p.shown.queued+p.quantity), 18, bark)
 	} else {

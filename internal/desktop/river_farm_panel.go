@@ -588,7 +588,7 @@ func (g *riverGame) farmActivate(id int) {
 		}
 		if i <= 1 {
 			ok = g.s.Ship(p.item, n)
-			success = fmt.Sprintf("Đã gửi %d · %s. Trả tiền lúc 06:00.", n, p.item.Name())
+			success = fmt.Sprintf("Đã gửi %d · %s. Trả tiền lúc %s.", n, p.item.Name(), riverShippingDeparture(g.s))
 		} else {
 			ok = g.s.WithdrawShip(p.item, n)
 			success = fmt.Sprintf("Đã mang %d · %s về túi.", n, p.item.Name())
@@ -929,13 +929,13 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 			case shipAvailable:
 				title, hint = "Trong túi chưa có món bán được", "Chọn Trong giỏ để xem hàng đang chờ chuyến."
 			case shipQueued:
-				title, hint = "Giỏ đang trống", "Chọn Có thể gửi để thêm hàng cho chuyến 06:00."
+				title, hint = "Giỏ đang trống", "Chọn Có thể gửi để thêm hàng cho chuyến "+riverShippingDeparture(g.s)+"."
 			}
 			u.center(dst, 436, 319, title, 23, bark)
 			u.center(dst, 436, 356, hint, 16, farmMuted)
 		}
 		fill(dst, 757, 465, 362, 52, farmGreen)
-		u.fitLabel(dst, 771, 478, 337, fmt.Sprintf("Chuyến 06:00   •   Dự kiến %d xu", s.ShipmentValue()), 20, white)
+		u.fitLabel(dst, 771, 478, 337, fmt.Sprintf("Chuyến %s   •   Dự kiến %d xu", riverShippingDeparture(g.s), s.ShipmentValue()), 20, white)
 	case farmReceipt:
 		g.drawLatestFarmReceipt(dst)
 	case farmOrders:
@@ -1060,7 +1060,7 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 	if msg == "" {
 		switch p.mode {
 		case farmShipping:
-			msg = "Đồ đã gửi có thể rút lại trước 06:00."
+			msg = "Có thể rút hàng trước " + riverShippingDeparture(g.s) + "."
 		case farmReceipt:
 			msg = "Lưu chuyến gần nhất có hàng. Xem biên nhận không thay đổi tiền hay túi đồ."
 		case farmShop:
@@ -1089,7 +1089,7 @@ func (g *riverGame) drawLatestFarmReceipt(dst *e.Image) {
 	receipt := economy.LatestReceipt
 	if receipt == nil {
 		u.center(dst, 436, 319, "Chưa lưu chi tiết chuyến nào", 23, bark)
-		u.center(dst, 436, 356, "Gửi hàng rồi chờ chuyến 06:00 tiếp theo.", 16, farmMuted)
+		u.center(dst, 436, 356, "Gửi hàng rồi chờ chuyến "+riverShippingDeparture(g.s)+".", 16, farmMuted)
 		if economy.LastPayment > 0 {
 			u.fitLabel(dst, 763, 260, 345, fmt.Sprintf("Đã nhận %d xu lúc 06:00", economy.LastPayment), 24, bark)
 			u.fitLabel(dst, 763, 303, 345, "Bản lưu cũ không có danh sách món.", 16, farmMuted)

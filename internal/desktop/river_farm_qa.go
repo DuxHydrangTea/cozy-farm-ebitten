@@ -908,6 +908,18 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			return fmt.Errorf("river-debug: right should select tomato without a purchase")
 		}
 		return nil
+	case "shipping-date-soon", "shipping-date-next":
+		wait, wantDay := r.Day-1, 1
+		if scene == "shipping-date-next" {
+			wait, wantDay = r.Day, 2
+		}
+		s.Advance(wait)
+		s.Economy.Bag[r.EggItem] = 2
+		if !s.Ship(r.EggItem, 2) || s.NextDawnDay() != wantDay || s.ShipmentValue() != 10 {
+			return fmt.Errorf("river-debug: unexpected queued shipment or next date")
+		}
+		g.openFarmPanel(farmShipping, -1)
+		return nil
 	case "shipping-send", "shipping-send-after":
 		s.Minutes = r.Day + 359
 		item := r.ProduceItem(r.CropWheat)
