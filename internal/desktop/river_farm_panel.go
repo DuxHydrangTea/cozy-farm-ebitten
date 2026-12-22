@@ -365,6 +365,14 @@ func (g *riverGame) farmNavigate(dx, dy int) {
 			return
 		}
 	}
+	if p.mode == farmShipping || p.mode == farmShop || p.mode == farmReceipt {
+		if next := farmGridNeighbor(a, p.focus, dx, dy); next != 0 {
+			p.confirm = false
+			p.focus = next
+			g.farmChoose(next - fCell)
+			return
+		}
+	}
 	var ox, oy int
 	found := false
 	for _, v := range a {

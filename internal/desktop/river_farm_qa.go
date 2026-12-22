@@ -707,6 +707,26 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			return fmt.Errorf("river-debug: coop interaction did not open the forecast")
 		}
 		return nil
+	case "shipping-grid-neighbor":
+		s.Advance(4 * 60)
+		s.Economy.Bag[r.EggItem], s.Economy.Bag[r.MilkItem] = 1, 1
+		g.openFarmPanel(farmShipping, -1)
+		g.farmActivate(fShipFilter + int(shipAvailable))
+		g.farmActivate(fCell)
+		g.farmNavigate(1, 0)
+		if g.farmPanel.focus != fCell+1 || g.farmPanel.item != r.MilkItem || s.BagQty(r.EggItem) != 1 || s.BagQty(r.MilkItem) != 1 {
+			return fmt.Errorf("river-debug: right should select Milk, without changing contents")
+		}
+		return nil
+	case "seed-grid-neighbor":
+		s.Advance(4 * 60)
+		g.openFarmPanel(farmShop, -1)
+		g.farmActivate(fCell)
+		g.farmNavigate(1, 0)
+		if g.farmPanel.focus != fCell+1 || g.farmPanel.pick != r.CropTomato || s.Coins != 100 {
+			return fmt.Errorf("river-debug: right should select tomato without a purchase")
+		}
+		return nil
 	case "shipping-withdraw", "shipping-withdraw-after":
 		s.Economy.Bag = map[r.FarmItem]int{r.ProduceItem(r.CropWheat): 35 * r.StackLimit, r.EggItem: r.StackLimit - 5}
 		s.Economy.Shipping[r.EggItem] = 20
