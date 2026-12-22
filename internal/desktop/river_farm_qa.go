@@ -157,6 +157,26 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			}
 		}
 		return fmt.Errorf("river-debug: no walkable shore near land rock")
+	case "seed-picker", "seed-shop":
+		g.tool = r.Hoe
+		before := s.Coins
+		if !g.tryOpenCropPicker(true) || g.tool != r.Hoe {
+			return fmt.Errorf("river-debug: could not open seed picker from Hoe")
+		}
+		for i, c := range r.Crops() {
+			if c == r.CropApple {
+				g.cropFocus = i
+				if scene == "seed-shop" {
+					g.confirmRiverCrop(i)
+					if g.farmPanel.mode != farmShop || !g.farmPanel.open || g.farmPanel.pick != c ||
+						g.farmPanel.page != i/8 || s.Coins != before || s.SelectedCrop != r.CropWheat || g.tool != r.Hoe {
+						return fmt.Errorf("river-debug: out-of-stock seed did not open its shop listing without purchase")
+					}
+				}
+				return nil
+			}
+		}
+		return fmt.Errorf("river-debug: crop purchase fixture could not find apple")
 	case "crop":
 		ripe := r.At(59, 96)
 		focus := r.At(59, 94)

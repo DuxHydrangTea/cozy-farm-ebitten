@@ -69,9 +69,11 @@ func (g *riverGame) controlsHUD() []riverControl {
 		{rhHelp, box{997, 658, 150, 40}, "Trợ giúp", "F1"},
 	}
 	a = append(a, riverControl{rhFarm, box{1050, 157, 155, 40}, "Nông vụ", "F2"}, riverControl{rhMap, box{1050, 204, 155, 40}, "Bản đồ", "F4"})
+	cropLabel := "Hạt giống"
 	if g.tool == r.Sow {
-		a = append(a, riverControl{rhCrop, box{22, 100, 260, 38}, fmt.Sprintf("%s · %d hạt", g.s.SelectedCrop.Name(), g.s.BagQty(r.SeedItem(g.s.SelectedCrop))), "G"})
+		cropLabel = fmt.Sprintf("%s · %d hạt", g.s.SelectedCrop.Name(), g.s.BagQty(r.SeedItem(g.s.SelectedCrop)))
 	}
+	a = append(a, riverControl{rhCrop, box{22, 100, 260, 38}, cropLabel, "G"})
 	if g.riverGuideVisible() {
 		a = append(a, riverGuideHide)
 	}

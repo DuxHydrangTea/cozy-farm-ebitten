@@ -292,14 +292,13 @@ func (g *riverGame) Update() error {
 	}
 	if g.cropPicker {
 		if e.IsWindowBeingClosed() {
-			g.cropPicker = false
+			g.closeCropPicker()
 		} else {
 			g.cropPickerInput()
 			return nil
 		}
 	}
-	if !g.help && !g.build && g.tool == r.Sow && g.held == 0 && g.swing == nil && riverCropPickerTap() {
-		g.openCropPicker()
+	if g.tryOpenCropPicker(riverCropPickerTap()) {
 		return nil
 	}
 	if riverMapToggleTap() && !g.help && !g.build && g.moving < 0 && g.swing == nil && g.held == 0 {
@@ -348,8 +347,7 @@ func (g *riverGame) Update() error {
 		g.openRiverBag()
 		return nil
 	}
-	if cmd == rhCrop && !g.help && !g.build && g.tool == r.Sow && g.held == 0 && g.swing == nil {
-		g.openCropPicker()
+	if g.tryOpenCropPicker(cmd == rhCrop) {
 		return nil
 	}
 	saveNow := tap(e.KeyF5) || cmd == rhSave

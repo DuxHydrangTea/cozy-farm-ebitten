@@ -29,10 +29,44 @@ func riverCropPickerTap() bool {
 	return false
 }
 
+func (g *riverGame) tryOpenCropPicker(requested bool) bool {
+	if !requested || g.help || g.build || g.mapOpen || g.inv.open ||
+		g.farmPanel.open || g.cropPicker || g.cropReview != nil ||
+		g.held != 0 || g.swing != nil || g.moving >= 0 {
+		return false
+	}
+	g.openCropPicker()
+	return true
+}
+
 func (g *riverGame) openCropPicker() {
 	g.cropPicker = true
 	g.cropFocus = max(0, slices.Index(r.Crops(), g.s.SelectedCrop))
 	g.pointer, g.mouseWorld, g.held, g.pressedHUD, g.armedHUD = false, false, 0, 0, 0
+}
+
+func (g *riverGame) closeCropPicker() {
+	g.cropPicker = false
+}
+
+func (g *riverGame) confirmRiverCrop(index int) {
+	crops := r.Crops()
+	if !g.cropPicker || index < 0 || index >= len(crops) {
+		return
+	}
+	crop := crops[index]
+	g.closeCropPicker()
+	if g.s.BagQty(r.SeedItem(crop)) == 0 {
+		// Browse the existing shop without changing the selected field tool,
+		// the chosen seed, or the player's stock and wallet.
+		g.openFarmPanel(farmShop, -1)
+		p := &g.farmPanel
+		p.pick, p.page, p.focus = crop, index/8, fCell+index%8
+		p.message = "Hết hạt " + crop.Name() + " · Chọn số lượng nếu muốn mua."
+		return
+	}
+	g.s.SelectedCrop, g.tool = crop, r.Sow
+	g.say("Hạt đang chọn: " + crop.Name())
 }
 
 func (g *riverGame) cropPickerInput() {
@@ -50,7 +84,7 @@ func (g *riverGame) cropPickerInput() {
 		return false
 	}
 	if riverCropPickerTap() || tap(e.KeyEscape, e.StandardGamepadButtonRightRight) || inpututil.IsMouseButtonJustPressed(e.MouseButtonRight) {
-		g.cropPicker = false
+		g.closeCropPicker()
 		return
 	}
 	col, row := g.cropFocus%riverCropPickerCols, g.cropFocus/riverCropPickerCols
@@ -73,7 +107,7 @@ func (g *riverGame) cropPickerInput() {
 	if inpututil.IsMouseButtonJustPressed(e.MouseButtonLeft) {
 		mx, my := e.CursorPosition()
 		if riverCropClose.contains(mx, my) {
-			g.cropPicker = false
+			g.closeCropPicker()
 			return
 		}
 		for i := range crops {
@@ -85,9 +119,7 @@ func (g *riverGame) cropPickerInput() {
 		}
 	}
 	if choose {
-		g.s.SelectedCrop = crops[g.cropFocus]
-		g.cropPicker = false
-		g.say("Hạt đang chọn: " + g.s.SelectedCrop.Name())
+		g.confirmRiverCrop(g.cropFocus)
 	}
 }
 
@@ -104,7 +136,11 @@ func (g *riverGame) drawCropPicker(dst *e.Image) {
 	for i, k := range r.Crops() {
 		b := riverCropBox(i)
 		x, y, w, h := float64(b.x), float64(b.y), float64(b.w), float64(b.h)
+		owned := g.s.BagQty(r.SeedItem(k))
 		bg := cream
+		if owned == 0 {
+			bg = invField
+		}
 		if i == g.cropFocus || b.contains(mx, my) {
 			bg = maize
 		}
@@ -116,7 +152,16 @@ func (g *riverGame) drawCropPicker(dst *e.Image) {
 			g.ui.center(dst, x+25, y+17, "•", 20, bark)
 		}
 		g.ui.fitLabel(dst, x+50, y+10, w-58, k.Name(), 18, bark)
-		g.ui.fitLabel(dst, x+46, y+34, w-53, fmt.Sprintf("%d hạt · %d xu / vụ", g.s.BagQty(r.SeedItem(k)), k.HarvestCoins()), 14, bark)
+		detail := fmt.Sprintf("%d hạt · Bán %d xu", owned, k.HarvestCoins())
+		if owned == 0 {
+			detail = fmt.Sprintf("Hết hạt · Quầy %d xu", r.SeedPrice(k))
+		}
+		g.ui.fitLabel(dst, x+46, y+34, w-53, detail, 14, bark)
 	}
-	g.ui.fitLabel(dst, 112, 568, 1045, farmCropTiming(r.Crops()[g.cropFocus])+"   •   Enter / A hoặc nhấp để chọn. Mua thêm hạt trong Nông vụ (F2).", 16, bark)
+	focus := r.Crops()[g.cropFocus]
+	action := "Enter / A hoặc nhấp: chọn hạt để gieo."
+	if g.s.BagQty(r.SeedItem(focus)) == 0 {
+		action = "Enter / A hoặc nhấp: mở quầy đúng giống, không tự mua."
+	}
+	g.ui.fitLabel(dst, 112, 568, 1045, farmCropTiming(focus)+"   •   "+action, 16, bark)
 }
