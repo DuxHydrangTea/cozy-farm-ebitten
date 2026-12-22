@@ -53,6 +53,7 @@ type riverGame struct {
 	quickActive                                 int
 	hoveredHUD, pressedHUD, armedHUD            int
 	mouseAcquire                                riverMouseAcquirePress
+	mouseSleep                                  riverMouseSleepPress
 	mouseWorld, inspectMouse                    bool
 	effects                                     []fieldEffect
 	swing                                       *toolSwing
@@ -217,6 +218,8 @@ type riverInput struct {
 	use, down, cancel, act, build, buy, craft, move, remove, upgrade bool
 	cycle, number                                                    int
 	padDpad                                                          riverPadDpad
+	mouseAct                                                         bool
+	mouseSleep                                                       riverMouseSleepPress
 }
 
 // Convert the stick's circular deadzone to a proportional 0–1 input.
@@ -303,6 +306,7 @@ func (g *riverGame) Update() error {
 	if g.saveExit.open {
 		g.inv.cancelPointer()
 		g.plantClear = riverPlantClear{}
+		g.mouseSleep = riverMouseSleepPress{}
 		saveFirst := g.saveExit.saveBeforeExit
 		return g.finishRiverSaveExit(g.updateRiverSaveExit(), saveFirst, g.writeRiverObserved)
 	}
@@ -312,6 +316,9 @@ func (g *riverGame) Update() error {
 	}
 	if g.mapOpen || g.help || g.build || g.inv.open || g.cropPicker || g.farmPanel.open {
 		g.plantClear = riverPlantClear{}
+		g.mouseSleep = riverMouseSleepPress{}
+	} else if g.mouseSleep.source != nil && !e.IsFocused() {
+		g.mouseSleep = riverMouseSleepPress{}
 	}
 	if g.mapOpen {
 		g.updateRiverMap()
@@ -435,6 +442,7 @@ func (g *riverGame) riverHelpFrame(toggle, cancel bool) bool {
 		g.mouseWorld = false
 		g.pressedHUD, g.armedHUD, g.held = 0, 0, 0
 		g.plantClear = riverPlantClear{}
+		g.mouseSleep = riverMouseSleepPress{}
 	}
 	g.velocity = world.Vec{}
 	return true
@@ -442,6 +450,10 @@ func (g *riverGame) riverHelpFrame(toggle, cancel bool) bool {
 
 func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 	padQuick := g.routeRiverPadDpad(&in)
+	if in.cancel || in.build || padQuick || in.use || g.swing != nil || in.act && !in.mouseAct {
+		g.mouseSleep = riverMouseSleepPress{}
+		in.mouseSleep = riverMouseSleepPress{}
+	}
 	if in.cancel || in.build || in.cycle != 0 || in.number > 0 || in.buy || in.craft || in.move || in.remove {
 		g.disarmRiverMouseAcquire()
 	}
@@ -567,6 +579,9 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 	if !g.plantClearMatches() {
 		g.plantClear = riverPlantClear{}
 	}
+	if g.mouseSleep.source != nil && (g.mouseSleep.aim != g.aim || g.mouseSleep != g.riverMouseSleepAt(g.aim)) {
+		g.mouseSleep = riverMouseSleepPress{}
+	}
 	if g.build {
 		g.construction(in, subR, subC)
 		return nil
@@ -604,6 +619,10 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 			case r.House:
 				if !riverSleepAim(o, g.aim) {
 					g.say(riverSleepHint)
+					return nil
+				}
+				if in.mouseAct && in.mouseSleep != (riverMouseSleepPress{source: g.s, house: o.Foot, aim: g.aim}) {
+					g.say(riverSleepRetry)
 					return nil
 				}
 			case r.Barn, r.Coop:

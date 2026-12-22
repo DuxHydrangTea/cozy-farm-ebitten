@@ -152,7 +152,13 @@ func (g *riverGame) routeMouse(in *riverInput, x, y int, press, down, release bo
 	hit := g.hitHUD(x, y)
 	if press {
 		g.pressedHUD = hit
-		g.mouseAcquire = riverMouseAcquirePress{}
+		g.mouseAcquire, g.mouseSleep = riverMouseAcquirePress{}, riverMouseSleepPress{}
+		if hit == rhAct {
+			// Hovering a HUD button removes free mouse aim. Bind the same
+			// facing tile the action would target at the start of this frame.
+			p := r.Locate(g.s.Player)
+			g.mouseSleep = g.riverMouseSleepAt(p.Add(g.dir.Row, g.dir.Col))
+		}
 		if hit == rhBuy || hit == rhCraft {
 			g.mouseAcquire = riverMouseAcquirePress{source: g.s, kind: g.kind}
 		}
@@ -178,8 +184,8 @@ func (g *riverGame) routeMouse(in *riverInput, x, y int, press, down, release bo
 	if !release {
 		return over, 0
 	}
-	prev, acquisition := g.pressedHUD, g.mouseAcquire
-	g.pressedHUD, g.mouseAcquire = 0, riverMouseAcquirePress{}
+	prev, acquisition, sleep := g.pressedHUD, g.mouseAcquire, g.mouseSleep
+	g.pressedHUD, g.mouseAcquire, g.mouseSleep = 0, riverMouseAcquirePress{}, riverMouseSleepPress{}
 	g.mouseWorld = false
 	if hit <= 0 || prev != hit {
 		return over, 0
@@ -209,6 +215,7 @@ func (g *riverGame) routeMouse(in *riverInput, x, y int, press, down, release bo
 		}
 		in.build = true
 	case rhAct:
+		in.mouseAct, in.mouseSleep = !in.act, sleep
 		in.act = true
 	case rhUpgrade:
 		in.upgrade = true

@@ -434,6 +434,8 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			return fmt.Errorf("river-debug: busy close altered the existing synthetic profile: %v", err)
 		}
 		return nil
+	case "sleep-hud-stale", "sleep-hud-fresh":
+		return g.prepareRiverHUDSleepQA(scene == "sleep-hud-fresh")
 	case "sleep-aim", "sleep-door":
 		s.Advance(7 * 60)
 		door := s.Objects[0].Door()
@@ -1280,6 +1282,56 @@ func (g *riverGame) prepareRiverMapPointerQA(close bool) error {
 	}
 	if s.Minutes != minutes || s.Player != at {
 		return fmt.Errorf("river-debug: map pointer advanced game time or moved the player")
+	}
+	return nil
+}
+
+func (g *riverGame) prepareRiverHUDSleepQA(fresh bool) error {
+	s := g.s
+	s.Advance(6 * 60)
+	door := s.Objects[0].Door()
+	s.Player, g.dir = door.Add(1, 0).Center(), r.At(1, 0)
+	g.follow.reset(s.Player)
+	s.Economy.Bag[r.EggItem] = 1
+	if !s.Ship(r.EggItem, 1) {
+		return fmt.Errorf("river-debug: could not queue one egg")
+	}
+	price, coins, minutes := r.EggItem.Price(), s.Coins, s.Minutes
+	const x, y = 860, 634
+	tick := func(in riverInput, press, down, release bool) error {
+		over, _ := g.routeMouse(&in, x, y, press, down, release)
+		g.routeRiverAim(in, x, y, over, press, down, false)
+		return g.stepRiver(in, x, y, false)
+	}
+	if err := tick(riverInput{}, true, true, false); err != nil {
+		return err
+	}
+	if err := tick(riverInput{dy: -1}, false, false, true); err != nil {
+		return err
+	}
+	if g.aim != door || s.Minutes != minutes || s.Coins != coins || s.ShipQty(r.EggItem) != 1 ||
+		s.Economy.LatestReceipt != nil || g.msg != riverSleepRetry {
+		return fmt.Errorf("river-debug: a stale HUD release skipped noon or settled the shipment")
+	}
+	if !fresh {
+		return nil
+	}
+	if err := tick(riverInput{}, true, true, false); err != nil {
+		return err
+	}
+	if err := tick(riverInput{}, false, false, true); err != nil {
+		return err
+	}
+	receipt := s.Economy.LatestReceipt
+	if s.Minutes != r.Day+360 || s.Coins != coins+price || s.ShipQty(r.EggItem) != 0 ||
+		receipt == nil || s.Economy.LastPayment != price {
+		return fmt.Errorf("river-debug: deliberate new sleep did not pay the dawn shipment exactly once")
+	}
+	if err := tick(riverInput{}, false, false, true); err != nil {
+		return err
+	}
+	if s.Minutes != r.Day+360 || s.Coins != coins+price || s.Economy.LatestReceipt != receipt {
+		return fmt.Errorf("river-debug: repeated old release ran Sleep again")
 	}
 	return nil
 }
