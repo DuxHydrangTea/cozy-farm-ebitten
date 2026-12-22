@@ -147,6 +147,28 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 		g.guideOpen = true
 		g.say("Bản debug • Gieo lúa mì rồi tưới • Không lưu tiến độ")
 		return nil
+	case "pad-quick", "pad-quick-help":
+		target := r.At(55, 92)
+		s.Player, g.aim, g.dir = r.At(55, 91).Center(), r.At(-10, -10), r.At(0, 1)
+		g.pointer, g.inspectMouse = true, true
+		for slot, item := range []r.QuickItemID{r.QuickConstruction(r.Fence), r.QuickConstruction(r.Bloom), r.QuickMaterials} {
+			if !g.quickLinks().Assign(s, slot, item) {
+				return fmt.Errorf("river-debug: could not bind a quick item")
+			}
+		}
+		stock, coins, wood, objs := s.Stock, s.Coins, s.Wood, len(s.Objects)
+		in := riverInput{padDpad: riverPadLeft, use: true, down: true}
+		if err := g.stepRiver(in, 0, 0, false); err != nil {
+			return err
+		}
+		if !g.build || g.quickActive != 6 || g.preview.Kind != r.Fence || g.problem != "" || g.aim != target ||
+			s.Stock != stock || s.Coins != coins || s.Wood != wood || len(s.Objects) != objs || s.Index(target) >= 0 {
+			return fmt.Errorf("river-debug: D-pad + A must select the fence preview without building or spending: %s", g.problem)
+		}
+		if scene == "pad-quick-help" {
+			g.riverHelpFrame(true, false)
+		}
+		return nil
 	case "warehouse-empty":
 		for i, o := range s.Objects {
 			if o.Kind != r.Shed {

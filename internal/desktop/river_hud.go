@@ -143,6 +143,8 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 		paused := "Thời gian tạm dừng"
 		if g.path != "" {
 			paused += " · F5 lưu"
+		} else {
+			paused += " · Không lưu"
 		}
 		ui.fitLabel(dst, 770, 113, 265, paused, 17, maize)
 		lines := []string{
@@ -157,10 +159,7 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int) {
 			"E ở cửa chuồng: nạp máng, thu hàng, mua thêm. Đồng hồ 06:00 chốt chi trả và sản xuất.",
 			"Sổ nông vụ: mua hạt, làm cám, xay bột, làm phô mai và rút món chưa giao.",
 			"Tay cầm: cần trái đi, A dùng, B hủy, X tương tác, Y xây, LB/RB chọn, View nâng bình.",
-			"D-pad: ↑ di dời    ↓ thu hồi    ← chế tạo    → mua. Tự lưu mỗi phút chơi và khi đóng.",
-		}
-		if g.path == "" {
-			lines[len(lines)-1] = "D-pad: ↑ di dời    ↓ thu hồi    ← chế tạo    → mua. Bản xem thử không lưu."
+			"D-pad ngoài xây: ← ↑ → dùng ô 6–8. Khi xây: ↑ di dời · ↓ thu hồi · ← chế · → mua.",
 		}
 		for i, line := range lines {
 			ui.fitLabel(dst, 246, 163+float64(i*33), 790, line, 17, cream)

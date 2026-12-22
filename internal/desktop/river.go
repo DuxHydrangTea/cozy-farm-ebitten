@@ -210,6 +210,7 @@ type riverInput struct {
 	dx, dy                                                           float64
 	use, down, cancel, act, build, buy, craft, move, remove, upgrade bool
 	cycle, number                                                    int
+	padDpad                                                          riverPadDpad
 }
 
 // Convert the stick's circular deadzone to a proportional 0–1 input.
@@ -265,10 +266,19 @@ func riverControls() riverInput {
 		x.act = x.act || hit(e.StandardGamepadButtonRightLeft)
 		x.build = x.build || hit(e.StandardGamepadButtonRightTop)
 		x.cycle += int(axis(hit(e.StandardGamepadButtonFrontTopRight), hit(e.StandardGamepadButtonFrontTopLeft)))
-		x.move = x.move || hit(e.StandardGamepadButtonLeftTop)
-		x.remove = x.remove || hit(e.StandardGamepadButtonLeftBottom)
-		x.buy = x.buy || hit(e.StandardGamepadButtonLeftRight)
-		x.craft = x.craft || hit(e.StandardGamepadButtonLeftLeft)
+		for _, d := range [...]struct {
+			button e.StandardGamepadButton
+			pad    riverPadDpad
+		}{
+			{e.StandardGamepadButtonLeftLeft, riverPadLeft},
+			{e.StandardGamepadButtonLeftTop, riverPadUp},
+			{e.StandardGamepadButtonLeftRight, riverPadRight},
+			{e.StandardGamepadButtonLeftBottom, riverPadDown},
+		} {
+			if hit(d.button) {
+				x.padDpad |= d.pad
+			}
+		}
 		x.upgrade = x.upgrade || hit(e.StandardGamepadButtonCenterLeft)
 		x.applyRiverStick(
 			e.StandardGamepadAxisValue(id, e.StandardGamepadAxisLeftStickHorizontal),
@@ -415,6 +425,7 @@ func (g *riverGame) riverHelpFrame(toggle, cancel bool) bool {
 }
 
 func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
+	padQuick := g.routeRiverPadDpad(&in)
 	if in.cancel || in.build || in.cycle != 0 || (in.number > 0 && in.number != int(r.Clear)+1) {
 		g.orchardClear = riverOrchardClear{}
 	}
@@ -465,6 +476,11 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 		return nil
 	}
 	if g.held == 0 && g.moving < 0 && in.number >= 6 && in.number <= 8 {
+		if padQuick {
+			// Preview the facing tile, not the stale cursor from before switching to a controller.
+			g.pointer, g.inspectMouse = false, false
+			g.aim = r.Locate(g.s.Player).Add(g.dir.Row, g.dir.Col)
+		}
 		g.selectRiverQuick(in.number - 6)
 		return nil
 	}

@@ -798,13 +798,13 @@ func (g *riverGame) drawRiverInventory(dst *e.Image) {
 	}
 	u.fitLabel(dst, 246, 523, 434, hint, 16, invInk)
 	fill(dst, 230, 554, 820, 101, invGreen)
-	u.label(dst, 246, 563, "Ô nhanh", 21, invLight)
+	u.fitLabel(dst, 246, 563, 455, "Ô nhanh · D-pad ← ↑ → ngoài chế độ xây", 21, invLight)
 	if v.shedTab {
 		u.label(dst, 246, 592, "Lấy đồ về túi trước khi gắn ô nhanh.", 15, invLight)
 	} else {
 		u.label(dst, 246, 591, "Kéo để gắn hoặc kéo ngược về lưới để gỡ.", 15, invLight)
 	}
-	u.label(dst, 246, 616, "Phím 6–8 / Tay cầm: chọn ô + A • Delete / X: gỡ", 13, invLight)
+	u.fitLabel(dst, 246, 616, 455, "6–8 hoặc chọn ô + A để gắn · Delete / X để gỡ", 13, invLight)
 	for i, id := range g.quickLinks() {
 		b := invQuickBox(i)
 		g.invSlot(dst, b, id, id.Quantity(g.s), fmt.Sprint(i+6), false, v.focus == invQuick+i, hover == invQuick+i)
