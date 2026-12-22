@@ -45,7 +45,7 @@ func RunRiverFarmDebug(root, scene, capture string, width, height, growth int) e
 		return err
 	}
 	g := &riverGame{
-		s: s, ui: &Game{font: face}, dir: r.At(0, 1), moving: -1, kind: r.Fence, tool: r.Sow,
+		s: s, ui: &Game{font: face, riverMetrics: &riverTextMetrics{}}, dir: r.At(0, 1), moving: -1, kind: r.Fence, tool: r.Sow,
 		view: e.NewImage(641, 361), foreground: e.NewImage(641, 361), playerLayer: e.NewImage(64, 64),
 	}
 	g.route = s.VisitorRoute()

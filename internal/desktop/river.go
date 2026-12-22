@@ -103,7 +103,7 @@ func runRiverGame(root, path string, check bool, review *riverCropReview) error 
 	if err != nil {
 		return err
 	}
-	g := &riverGame{cropReview: review, saveRevision: revision, s: s, ui: &Game{font: face}, path: path, check: check, dir: r.At(1, 0), moving: -1, kind: r.Fence, tool: r.Sow, view: e.NewImage(641, 361), foreground: e.NewImage(641, 361), playerLayer: e.NewImage(64, 64)}
+	g := &riverGame{cropReview: review, saveRevision: revision, s: s, ui: &Game{font: face, riverMetrics: &riverTextMetrics{}}, path: path, check: check, dir: r.At(1, 0), moving: -1, kind: r.Fence, tool: r.Sow, view: e.NewImage(641, 361), foreground: e.NewImage(641, 361), playerLayer: e.NewImage(64, 64)}
 	g.route = s.VisitorRoute()
 	if err = g.loadRiver(root); err != nil {
 		return err

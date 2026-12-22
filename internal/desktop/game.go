@@ -149,6 +149,7 @@ type Game struct {
 	padIDs                                            []ebiten.GamepadID
 	requireNeutral                                    bool
 	font                                              *text.GoTextFaceSource
+	riverMetrics                                      *riverTextMetrics
 	stage, bg                                         *ebiten.Image
 	bgArea                                            int
 	smokeReady                                        bool

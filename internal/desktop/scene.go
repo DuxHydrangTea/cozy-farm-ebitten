@@ -60,9 +60,12 @@ func (g *Game) label(s *ebiten.Image, x, y float64, str string, size float64, c 
 	o := &text.DrawOptions{}
 	o.GeoM.Translate(math.Round(x), math.Round(y))
 	o.ColorScale.ScaleWithColor(c)
-	text.Draw(s, str, &text.GoTextFace{Source: g.font, Size: size}, o)
+	text.Draw(s, str, g.labelFace(size), o)
 }
 func (g *Game) measure(str string, size float64) float64 {
+	if g.riverMetrics != nil {
+		return g.riverMetrics.width(g.font, str, size)
+	}
 	w, _ := text.Measure(str, &text.GoTextFace{Source: g.font, Size: size}, 0)
 	return w
 }
