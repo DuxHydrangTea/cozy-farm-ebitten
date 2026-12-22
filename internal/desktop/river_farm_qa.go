@@ -184,7 +184,7 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 		s.Fields[focus.ID()] = p
 		g.tool, g.aim = r.Pour, focus
 		return nil
-	case "orchard":
+	case "orchard", "orchard-clear":
 		focus, dir := r.At(59, 94), r.At(0, 1)
 		s.Advance(4 * 60)
 		s.SelectedCrop = r.CropApple
@@ -202,6 +202,15 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			return fmt.Errorf("river-debug: harvest did not leave a mature tree with the next fruit batch at zero progress")
 		}
 		g.tool, g.aim = r.Reap, focus
+		if scene == "orchard-clear" {
+			g.tool, g.dir = r.Clear, dir
+			if err := g.stepRiver(riverInput{use: true}, 0, 0, false); err != nil {
+				return err
+			}
+			if !g.orchardClear.active || !s.Fields[focus.ID()].Planted || g.swing != nil {
+				return fmt.Errorf("river-debug: first Clear did not leave the orchard intact")
+			}
+		}
 		return nil
 	case "coop-forecast":
 		barn, coop := -1, -1

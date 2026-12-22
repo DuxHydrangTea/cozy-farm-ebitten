@@ -31,6 +31,7 @@ type toolSwing struct {
 
 type riverGame struct {
 	farmPanel                                   riverFarmPanel
+	orchardClear                                riverOrchardClear
 	guideOpen, guidePaid, mapOpen               bool
 	mapTexture                                  *e.Image
 	velocity                                    world.Vec
@@ -256,6 +257,9 @@ func riverControls() riverInput {
 }
 func (g *riverGame) charge() int { return min(g.s.Level, g.held/24) }
 func (g *riverGame) Update() error {
+	if g.mapOpen || g.help || g.build || g.inv.open || g.cropPicker || g.farmPanel.open {
+		g.orchardClear = riverOrchardClear{}
+	}
 	if g.mapOpen {
 		if e.IsWindowBeingClosed() {
 			g.mapOpen = false
@@ -395,6 +399,9 @@ func (g *riverGame) Update() error {
 	return g.stepRiver(in, mx, my, e.IsKeyPressed(e.KeyShift))
 }
 func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
+	if in.cancel || in.build || in.cycle != 0 || (in.number > 0 && in.number != int(r.Clear)+1) {
+		g.orchardClear = riverOrchardClear{}
+	}
 	if in.cancel || in.build || in.cycle != 0 || in.number > 0 {
 		g.armedHUD = 0
 	}
@@ -494,6 +501,9 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 			g.aim = r.At(-10, -10)
 		}
 	}
+	if !g.orchardClearMatches() {
+		g.orchardClear = riverOrchardClear{}
+	}
 	if g.build {
 		g.construction(in, subR, subC)
 		return nil
@@ -544,6 +554,10 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 		} else {
 			level := g.charge()
 			g.held = 0
+			if g.tool == r.Clear && g.askRiverOrchardClear() {
+				g.velocity = world.Vec{}
+				return nil
+			}
 			if a, ok := g.toolAction(); ok {
 				for _, target := range g.s.Targets(g.tool, g.aim, g.dir, level) {
 					if target.Status == r.Ready {
