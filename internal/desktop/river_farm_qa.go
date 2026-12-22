@@ -53,9 +53,9 @@ func RunRiverFarmDebug(root, scene, capture string, width, height, growth int) e
 	if err := g.loadRiver(root); err != nil {
 		return err
 	}
-	if scene == "controller-save" {
+	if scene == "controller-save" || scene == "controller-exit" {
 		if capture == "" {
-			return fmt.Errorf("river-debug: controller-save requires --capture")
+			return fmt.Errorf("river-debug: %s requires --capture", scene)
 		}
 		dir, err := os.MkdirTemp("", "river-controller-save-")
 		if err != nil {
@@ -65,7 +65,11 @@ func RunRiverFarmDebug(root, scene, capture string, width, height, growth int) e
 		defer os.Remove(dir)
 		defer os.Remove(path)
 		defer os.Remove(filepath.Join(dir, ".synthetic.json.write.lock"))
-		if err := g.prepareRiverBagSaveQA(path); err != nil {
+		prepare := g.prepareRiverBagSaveQA
+		if scene == "controller-exit" {
+			prepare = g.prepareRiverBagExitQA
+		}
+		if err := prepare(path); err != nil {
 			return err
 		}
 	} else if err := g.prepareRiverFarmQAScene(scene); err != nil {

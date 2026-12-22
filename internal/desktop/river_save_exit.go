@@ -10,8 +10,9 @@ import (
 )
 
 type riverSaveExit struct {
-	open, discard bool
-	failure       riverSaveExitFailure
+	open, discard  bool // discard is focus on the right-hand action, never automatic.
+	saveBeforeExit bool
+	failure        riverSaveExitFailure
 }
 
 type riverSaveExitFailure uint8
@@ -127,15 +128,36 @@ func (g *riverGame) stepRiverSaveExit(in riverSaveExitInput) bool {
 	return false
 }
 
+func (g *riverGame) finishRiverSaveExit(chosen, saveFirst bool, write riverSaveWriter) error {
+	if !chosen {
+		return nil
+	}
+	if !saveFirst {
+		return e.Termination
+	} // Explicitly discard only on the failed-save screen.
+	var frame riverSaveFrame
+	// A failed save replaces the request with the existing safe-default dialog.
+	return frame.save(g, false, false, true, write)
+}
+
 func (g *riverGame) drawRiverSaveExit(dst *e.Image) {
 	fill(dst, 0, 0, 1280, 720, rgb{13, 25, 19, 156})
 	fill(dst, 342, 246, 596, 270, farmCream)
 	border(dst, 342, 246, 596, 270, 3, oak)
 	title, reason, next := g.saveExit.failure.labels()
+	detail, right := "Thoát sẽ bỏ thay đổi chưa lưu ở cửa sổ này.", "Thoát không lưu"
+	if g.saveExit.saveBeforeExit {
+		title, reason = "Thoát game?", "Tiến độ sẽ được lưu trước khi đóng."
+		next, detail, right = "Nếu lưu lỗi, game sẽ giữ cửa sổ mở.", "Chọn Ở lại để tiếp tục chơi.", "Lưu và thoát"
+		if g.path == "" {
+			title, reason = "Thoát bản xem thử?", "Bản xem thử không ghi tiến độ."
+			next, detail, right = "Chỉ đóng cửa sổ khi xác nhận.", "Chọn Ở lại để tiếp tục xem.", "Thoát xem thử"
+		}
+	}
 	g.ui.center(dst, 640, 266, title, 29, bark)
 	g.ui.center(dst, 640, 312, reason, 20, bark)
 	g.ui.center(dst, 640, 344, next, 18, farmMuted)
-	g.ui.center(dst, 640, 374, "Thoát sẽ bỏ thay đổi chưa lưu ở cửa sổ này.", 18, farmMuted)
+	g.ui.center(dst, 640, 374, detail, 18, farmMuted)
 	button := func(b box, chosen bool, title string) {
 		x, y, w, h := float64(b.x), float64(b.y), float64(b.w), float64(b.h)
 		paper, ink := deep, farmCream
@@ -151,6 +173,6 @@ func (g *riverGame) drawRiverSaveExit(dst *e.Image) {
 		g.ui.center(dst, x+w/2, y+15, title, 19, ink)
 	}
 	button(riverSaveStayBox, !g.saveExit.discard, "Ở lại")
-	button(riverSaveDiscardBox, g.saveExit.discard, "Thoát không lưu")
+	button(riverSaveDiscardBox, g.saveExit.discard, right)
 	g.ui.center(dst, 640, 484, "← / → hoặc D-pad chọn  ·  Enter/A xác nhận  ·  Esc/B quay lại", 15, farmMuted)
 }

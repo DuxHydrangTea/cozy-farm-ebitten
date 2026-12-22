@@ -41,6 +41,7 @@ const (
 	invFarmBag
 	invHelp
 	invSave
+	invExit
 	invGrid  = 30
 	invCols  = 5
 	invGridN = 20
@@ -51,6 +52,7 @@ var invBoxes = map[int]box{
 	invHelp:    {566, 96, 128, 35},
 	invFarmBag: {704, 96, 155, 35},
 	invSave:    {869, 96, 67, 35},
+	invExit:    {559, 514, 126, 34},
 	invBagTab:  {246, 158, 215, 40}, invShedTab: {470, 158, 215, 40}, invClose: {946, 95, 88, 36},
 	invDeposit: {725, 326, 143, 34}, invWithdraw: {878, 326, 144, 34},
 	invOne: {725, 371, 47, 33}, invFive: {778, 371, 47, 33}, invMax: {831, 371, 72, 33},
@@ -260,6 +262,13 @@ func (g *riverGame) invAction(action int) {
 		return
 	}
 	v := &g.inv
+	if action == invExit {
+		if !v.review && !v.dragging {
+			v.pressed = 0
+			g.saveExit = riverSaveExit{open: true, saveBeforeExit: true}
+		}
+		return
+	}
 	if action == invSave {
 		if g.riverBagSaveEnabled() {
 			v.saveTap = true
@@ -424,6 +433,9 @@ func (g *riverGame) invActions() []int {
 		return []int{invConfirm, invClose}
 	}
 	ids := []int{invBagTab, invShedTab, invFarmBag, invHelp}
+	if !v.dragging {
+		ids = append(ids, invExit)
+	}
 	if g.riverBagSaveEnabled() {
 		ids = append(ids, invSave)
 	}
@@ -821,7 +833,10 @@ func (g *riverGame) drawRiverInventory(dst *e.Image) {
 			hint = fmt.Sprintf("%s  •  %d", riverInvName(id), g.invQuantity(id))
 		}
 	}
-	u.fitLabel(dst, 246, 523, 434, hint, 16, invInk)
+	u.fitLabel(dst, 246, 523, 287, hint, 16, invInk)
+	if !v.review {
+		g.invButton(dst, invExit, "Thoát game", !v.dragging, hover)
+	}
 	fill(dst, 230, 554, 820, 101, invGreen)
 	u.fitLabel(dst, 246, 563, 455, "Ô nhanh · D-pad ← ↑ → ngoài chế độ xây", 21, invLight)
 	if v.shedTab {

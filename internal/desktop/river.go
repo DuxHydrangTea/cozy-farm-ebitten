@@ -301,10 +301,8 @@ func (g *riverGame) Update() error {
 	g.trackRiverInputHints()
 	if g.saveExit.open {
 		g.plantClear = riverPlantClear{}
-		if g.updateRiverSaveExit() {
-			return e.Termination
-		}
-		return nil
+		saveFirst := g.saveExit.saveBeforeExit
+		return g.finishRiverSaveExit(g.updateRiverSaveExit(), saveFirst, g.writeRiverObserved)
 	}
 	saveFrame, closing, saveErr := g.beginRiverSaveFrame(inpututil.IsKeyJustPressed(e.KeyF5), e.IsWindowBeingClosed(), g.writeRiverObserved)
 	if closing || saveErr != nil {
