@@ -11,6 +11,7 @@ const (
 	ReclaimNatural
 	ReclaimBuilding
 	ReclaimStockFull
+	ReclaimBlockedHinge
 )
 
 func (s *State) ReclaimBuilt(p Cell, allowRetirePath bool) BuildReclaim {
@@ -35,7 +36,9 @@ func (s *State) ReclaimBuilt(p Cell, allowRetirePath bool) BuildReclaim {
 	case s.Stock[k] == int(^uint(0)>>1):
 		return ReclaimStockFull
 	default:
-		s.Remove(i)
+		if !s.Remove(i) {
+			return ReclaimBlockedHinge
+		}
 		return ReclaimReturned
 	}
 }

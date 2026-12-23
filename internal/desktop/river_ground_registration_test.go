@@ -104,3 +104,46 @@ func TestRiverSoleDirectlyUnderNativeBoots(t *testing.T) {
 		}
 	}
 }
+
+// Measure the exact 48/70px source crops used in the renderer, rather than
+// assuming placement width equals the visible facade. Translucent shadow
+// never extends the registered front or side.
+func TestRiverBuildingFacadesRegisteredToNativeArt(t *testing.T) {
+	for _, c := range []struct {
+		k          r.Kind
+		file       string
+		x, y, w, h int
+	}{
+		{r.House, "Buildings/Buildings/Houses/Wood/House_1_Wood_Base_Red.png", 13, 1, 70, 114},
+		{r.Shed, "Buildings/Buildings/Unique_Buildings/Shed/Shed_Base_Red.png", 13, 6, 70, 92},
+		{r.Stall, "Buildings/Buildings/Unique_Buildings/Stalls/Market_Stalls.png", 0, 0, 48, 48},
+	} {
+		im := groundAsset(t, c.file)
+		o := r.Object{Kind: c.k, Foot: r.At(55, 126)}
+		s := r.New()
+		s.Objects = append(s.Objects, o)
+		var foot image.Rectangle
+		s.CollisionRects(len(s.Objects)-1, func(q image.Rectangle) bool {
+			a := o.Anchor()
+			foot = q.Sub(image.Pt(int(a.X), int(a.Y)))
+			return false
+		})
+		left, right, front := c.w, -1, -1
+		for yy := c.h - 8; yy < c.h; yy++ {
+			for xx := 0; xx < c.w; xx++ {
+				_, _, _, alpha := im.At(c.x+xx, c.y+yy).RGBA()
+				if alpha != 65535 {
+					continue
+				}
+				if yy == c.h-8 {
+					left = min(left, xx)
+					right = max(right, xx)
+				}
+				front = max(front, yy)
+			}
+		}
+		if foot.Min.X != left-c.w/2 || foot.Max.X != right+1-c.w/2 || foot.Max.Y != 8-c.h+front+1 {
+			t.Fatalf("kind %d: rendered sides/front %d %d %d, but shape %v", c.k, left, right, front, foot)
+		}
+	}
+}

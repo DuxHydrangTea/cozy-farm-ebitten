@@ -30,6 +30,8 @@ func (g *riverGame) reclaimRiverBuild() {
 		g.say("Thoát chế độ xây và dùng Dọn để lấy tài nguyên")
 	case r.ReclaimBuilding:
 		g.confirmRiverBuildingReturn(previous)
+	case r.ReclaimBlockedHinge:
+		g.say("Không thể thu hồi: bản lề cổng sẽ chặn lối đi")
 	case r.ReclaimStockFull:
 		g.say("Kho đầy • Vật thể vẫn ở trên bản đồ")
 	default:

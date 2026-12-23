@@ -162,15 +162,22 @@ func (g *riverGame) riverObjectWithLamp(o r.Object, ox, oy int, alpha float32, l
 		im = a[profile.Key]
 		x += profile.DrawDX
 		y += profile.DrawDY
-	case r.Fence, r.Gate:
+	case r.Gate:
+		hinge := g.s.GateGroundAt(o.Foot)
+		// Use only native pixels inside this gate cell: a shifted end cap
+		// cannot paint a fictitious beam into a neighboring empty tile.
+		cell := image.Rect(0, 0, r.Tile, r.Tile)
+		target := cell.Intersect(cell.Add(hinge.DrawShift))
+		src := target.Sub(hinge.DrawShift)
+		img := cutRiver(a["rail"], hinge.Tile%4*r.Tile+src.Min.X, hinge.Tile/4*r.Tile+src.Min.Y, src.Dx(), src.Dy())
+		blitRiver(g.view, img, x-r.Tile/2+target.Min.X, y-r.Tile+target.Min.Y, alpha)
+		return
+	case r.Fence:
 		mask := riverRailMask(o.Foot, func(p r.Cell) bool {
 			i := g.s.Index(p)
 			return i >= 0 && (g.s.Objects[i].Kind == r.Fence || g.s.Objects[i].Kind == r.Gate)
 		})
 		tile := riverRailTiles[mask]
-		if o.Kind == r.Gate {
-			tile = riverGateTile(mask)
-		}
 		im = cutRiver(a["rail"], tile%4*r.Tile, tile/4*r.Tile, r.Tile, r.Tile)
 	case r.Bloom:
 		im = cutRiver(im, int(r.Hash(o.Foot.ID())%4)*16, 32, 16, 16)

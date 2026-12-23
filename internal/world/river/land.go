@@ -151,7 +151,7 @@ func (o Object) Cells(yield func(Cell) bool) {
 	}
 }
 func (o Object) Solid() bool {
-	return o.Kind != Picnic && o.Kind != Gate && o.Kind != Path && o.Kind != Bloom && o.Kind != Weed
+	return o.Kind != Picnic && o.Kind != Path && o.Kind != Bloom && o.Kind != Weed
 }
 
 type State struct {
@@ -530,6 +530,28 @@ func (s *State) Remove(i int) bool {
 	o := s.Objects[i]
 	if o.Kind.Interactive() {
 		return false
+	}
+	// Removing a fence can move the hinge of an adjacent open gate. Check
+	// that prospective graph without changing the object, stock or epoch.
+	if o.Kind == Fence {
+		adjacentGate := false
+		for _, d := range [...]Cell{{-1, 0}, {0, 1}, {1, 0}, {0, -1}} {
+			j := s.Index(o.Foot.Add(d.Row, d.Col))
+			if j >= 0 && s.Objects[j].Kind == Gate {
+				adjacentGate = true
+				break
+			}
+		}
+		if adjacentGate {
+			id := o.Foot.ID()
+			stored := s.grid[id]
+			s.grid[id] = 0
+			blocked := s.Routes() != ""
+			s.grid[id] = stored
+			if blocked {
+				return false
+			}
+		}
 	}
 	if o.Kind.Natural() {
 		s.Wood += 2

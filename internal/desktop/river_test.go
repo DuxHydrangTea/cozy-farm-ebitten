@@ -89,7 +89,7 @@ func TestRiverPlayerPixelAndGait(t *testing.T) {
 		}
 	}
 	s.Player = s.Objects[0].Door().Center()
-	for range 8 {
+	for range 16 { // include the 2px strip now freed in front of the house
 		g.stepRiver(riverInput{dy: -1}, 0, 0, false)
 	}
 	if g.walk || g.stride != 0 {

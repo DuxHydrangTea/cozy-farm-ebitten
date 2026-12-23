@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"fmt"
-	"math/bits"
 	"slices"
 
 	r "cozyfarm.local/golang/internal/world/river"
@@ -28,21 +27,6 @@ func riverRailMask(p r.Cell, connected func(r.Cell) bool) uint8 {
 		}
 	}
 	return mask
-}
-
-func riverGateTile(mask uint8) int {
-	// The Big Gate atlases span three world cells even when open. Keep the
-	// existing one-cell gap and use a matching small fence endpoint instead.
-	if bits.OnesCount8(mask&(railNorth|railSouth)) > bits.OnesCount8(mask&(railEast|railWest)) {
-		if mask&railNorth != 0 {
-			return riverRailTiles[railNorth]
-		}
-		return riverRailTiles[railSouth]
-	}
-	if mask&railWest != 0 && mask&railEast == 0 {
-		return riverRailTiles[railWest]
-	}
-	return riverRailTiles[railEast]
 }
 
 func gateDemoSpot(s *r.State, origin, along, cross r.Cell) (r.Cell, bool) {

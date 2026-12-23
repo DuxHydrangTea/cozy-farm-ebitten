@@ -60,7 +60,7 @@ func TestRiverCoastAndSettle(t *testing.T) {
 func TestRiverSlideAlongWall(t *testing.T) {
 	s := r.New()
 	s.Player = s.Objects[0].Door().Center()
-	s.Player.Y -= 6 // 2px top sole touches the wall at this position
+	s.Player.Y -= 8 // front wall now ends at +6; the top of the sole touches it here
 	v := s.MoveWithInertia(world.Vec{X: 1, Y: -1}, world.Vec{X: 1, Y: -1}, false, false)
 	if v.Y != 0 || v.X <= 0 || !s.Fits(s.Player) {
 		t.Fatal("wall velocity", v)

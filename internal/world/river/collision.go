@@ -9,7 +9,7 @@ import (
 // CollisionRects yields physical ground-space rectangles, not construction
 // reservations or sprite bounds. Max is exclusive, in native world pixels.
 func (s *State) CollisionRects(index int, yield func(image.Rectangle) bool) {
-	s.collisionRects(index, false, yield)
+	s.collisionRects(index, currentGround, yield)
 }
 
 // Grounded trees use the very same art variant and draw registration as the
@@ -38,11 +38,19 @@ func (o Object) TreeGround() TreeGroundProfile {
 	return TreeGroundProfile{"oak", -1, 0, image.Rect(-6, -5, 5, 0)}
 }
 
-// prior is used only to recognize feet that were legally standing in a
-// pre-alignment save. Normal movement and F8 always request current shapes.
-func (s *State) collisionRects(index int, prior bool, yield func(image.Rectangle) bool) {
+// Decode-only snapshots let us recover a formerly legal standing position
+// without accidentally blessing an invalid position in a wall or water.
+type groundRevision uint8
+
+const (
+	currentGround  groundRevision = iota
+	preHingeGround                // 6x2 soles; grounded fences, pixel shore, empty gates
+	preSoleGround                 // 10x10 feet, older trees/fences and square water cells
+)
+
+func (s *State) collisionRects(index int, rev groundRevision, yield func(image.Rectangle) bool) {
 	o := s.Objects[index]
-	if !o.Solid() {
+	if !o.Solid() || o.Kind == Gate && rev != currentGround {
 		return
 	}
 	p := o.Anchor()
@@ -52,8 +60,18 @@ func (s *State) collisionRects(index int, prior bool, yield func(image.Rectangle
 	// grounded at rows 10..12 within its tile. Share the same projected
 	// ground line across independent rails, pen corners and endpoints.
 	railTop, railBottom := 2, 5
-	if prior {
+	if rev == preSoleGround {
 		railTop, railBottom = -2, 2
+	}
+	if rev == currentGround {
+		if f, ok := facadeGround[o.Kind]; ok {
+			yield(f.Add(image.Pt(x, y)))
+			return
+		}
+		if o.Kind == Gate {
+			yield(s.GateGroundAt(o.Foot).Ground.Add(image.Pt(x, y)))
+			return
+		}
 	}
 	switch o.Kind {
 	case Barn, Coop:
@@ -80,7 +98,7 @@ func (s *State) collisionRects(index int, prior bool, yield func(image.Rectangle
 		}
 		// Post / beams match the four central pixels in the fence atlas.
 		l, rr, t, b := -2, 2, 0, railBottom // upright post includes the opaque shaft above its base
-		if prior {
+		if rev == preSoleGround {
 			t, b = -2, 4
 		}
 		if joined(0, -1) {
@@ -100,7 +118,7 @@ func (s *State) collisionRects(index int, prior bool, yield func(image.Rectangle
 		}
 		box(-2, t, 2, b)
 	case Oak, Birch, Spruce:
-		if prior {
+		if rev == preSoleGround {
 			if o.Kind == Oak {
 				box(-5, 0, 4, 6)
 			} else {
@@ -145,10 +163,10 @@ const (
 // shape edge is legal; the leading max edge of the player counts as a probe.
 func (s *State) contactsFree(a, b world.Vec) bool {
 	return s.freeBounds(min(a.X, b.X)+soleLeft, max(a.X, b.X)+soleRight,
-		min(a.Y, b.Y)+soleTop, max(a.Y, b.Y)+soleBottom, false)
+		min(a.Y, b.Y)+soleTop, max(a.Y, b.Y)+soleBottom, currentGround)
 }
 
-func (s *State) freeBounds(l, rr, t, bb float64, prior bool) bool {
+func (s *State) freeBounds(l, rr, t, bb float64, rev groundRevision) bool {
 	if !(l >= 0 && t >= 0 && rr < Cols*Tile && bb < Rows*Tile) {
 		return false
 	}
@@ -164,7 +182,7 @@ func (s *State) freeBounds(l, rr, t, bb float64, prior bool) bool {
 				if land == Water || land == Falls {
 					// Preserve the pre-registration square rule solely when
 					// qualifying an older standing position during decode.
-					if prior || shoreOverlap(p, int(l), int(t), int(rr), int(bb)) {
+					if rev == preSoleGround || shoreOverlap(p, int(l), int(t), int(rr), int(bb)) {
 						return false
 					}
 				}
@@ -175,7 +193,7 @@ func (s *State) freeBounds(l, rr, t, bb float64, prior bool) bool {
 			}
 			last = i
 			hit := false
-			s.collisionRects(i, prior, func(s image.Rectangle) bool {
+			s.collisionRects(i, rev, func(s image.Rectangle) bool {
 				hit = l < float64(s.Max.X) && rr >= float64(s.Min.X) && t < float64(s.Max.Y) && bb >= float64(s.Min.Y)
 				return !hit
 			})
@@ -233,9 +251,13 @@ func (s *State) routeEdge(from, to world.Vec) bool {
 // legacyPositionWasFree is used only to qualify load-time recovery.
 func (s *State) legacyPositionWasFree() bool {
 	v := s.Player
-	// The immediately preceding release used 10x10 feet against per-object
-	// shapes; older releases used the four original +/-5 grid probes.
-	if s.freeBounds(v.X-oldPlayerHalf, v.X+oldPlayerHalf, v.Y-oldPlayerHalf, v.Y+oldPlayerHalf, true) {
+	// First check the exact last release, including its larger building
+	// reservations and its split bank mask, with the real 6x2 soles.
+	if s.freeBounds(v.X+soleLeft, v.X+soleRight, v.Y+soleTop, v.Y+soleBottom, preHingeGround) {
+		return true
+	}
+	// Earlier versions used 10x10 feet or four original +/-5 grid probes.
+	if s.freeBounds(v.X-oldPlayerHalf, v.X+oldPlayerHalf, v.Y-oldPlayerHalf, v.Y+oldPlayerHalf, preSoleGround) {
 		return true
 	}
 	for _, d := range [...]world.Vec{{X: -5, Y: -5}, {X: 5, Y: -5}, {X: 5, Y: 5}, {X: -5, Y: 5}} {
@@ -246,7 +268,7 @@ func (s *State) legacyPositionWasFree() bool {
 		}
 		i := s.Index(p)
 		land := Land(p)
-		if land == Water || land == Falls || i >= 0 && s.Objects[i].Solid() {
+		if land == Water || land == Falls || i >= 0 && s.Objects[i].Kind != Gate && s.Objects[i].Solid() {
 			return false
 		}
 	}
@@ -259,7 +281,7 @@ func (s *State) legacyPositionWasFree() bool {
 // legacy positions or writes made by a running session.
 func (s *State) recoverLegacyContact() {
 	v := s.Player
-	if s.Fits(v) || math.IsNaN(v.X) || math.IsNaN(v.Y) || v.X < oldPlayerHalf || v.Y < oldPlayerHalf || v.X >= Cols*Tile-oldPlayerHalf || v.Y >= Rows*Tile-oldPlayerHalf {
+	if s.Fits(v) || math.IsNaN(v.X) || math.IsNaN(v.Y) || v.X < 0 || v.Y < 0 || v.X >= Cols*Tile || v.Y >= Rows*Tile {
 		return
 	}
 	if !s.legacyPositionWasFree() {
