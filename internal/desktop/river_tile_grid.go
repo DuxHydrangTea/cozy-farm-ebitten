@@ -38,14 +38,69 @@ type riverTilePart struct {
 	bounds image.Rectangle
 }
 
-// Base and structures remain separate from the optional record of one
-// actually drawn dry rock or water shoal. Other decoration, farm plots,
-// objects, ghost sprites and colors are not part of this trace.
+// Base and structures remain separate from the actual drawn rock/soil
+// sources of the aimed cell. Decorative soil skirts, other objects,
+// ghost sprites and colors are not part of this trace.
 type riverTileSourceTrace struct {
 	base            [4]riverTilePart
 	overlays        [2]riverTilePart
 	baseN, overlayN int
 	rock            riverTileRockTrace
+	soil            riverTileSoilTrace
+}
+
+type riverTileSoilLayer struct {
+	key   string
+	parts [4]image.Rectangle
+}
+
+type riverTileSoilTrace struct{ dry, wet riverTileSoilLayer }
+
+func (l riverTileSoilLayer) source(paths map[string]string) (string, string) {
+	path := paths[l.key]
+	if path == "" {
+		return "", ""
+	}
+	for _, p := range l.parts {
+		if p.Dx() != 8 || p.Dy() != 8 {
+			return "", ""
+		}
+	}
+	a, b, c, d := l.parts[0].Min, l.parts[1].Min, l.parts[2].Min, l.parts[3].Min
+	return path, fmt.Sprintf("8×8 · TL %d,%d  TR %d,%d  BL %d,%d  BR %d,%d", a.X, a.Y, b.X, b.Y, c.X, c.Y, d.X, d.Y)
+}
+
+func (t *riverTileSourceTrace) soilLabels(aim r.Cell, paths map[string]string) (folder string, lines [4]string) {
+	if t == nil || !aim.Valid() || t.baseN == 0 {
+		return "", lines
+	}
+	dry, dryParts := t.soil.dry.source(paths)
+	wet, wetParts := t.soil.wet.source(paths)
+	dryDir, dryFile := pngpath.Split(dry)
+	wetDir, wetFile := pngpath.Split(wet)
+	folder = dryDir
+	if folder == "" {
+		folder = wetDir
+	}
+	// The real dry/wet PNGs share a directory. Show it just once in
+	// the header to keep the new rows above a reachable near-top target.
+	if folder != "" && (dry == "" || dryDir == folder) && (wet == "" || wetDir == folder) {
+		if dry != "" {
+			lines[0] = "Luống nền · " + dryFile + " · " + dryParts
+		}
+		if wet != "" {
+			lines[1] = "Phủ ướt · " + wetFile + " · " + wetParts
+		}
+		return folder, lines
+	}
+	// Unknown split layout: don't drop an actual directory to fit it.
+	if dry != "" {
+		lines[0], lines[1] = "Luống nền · "+dry, dryParts
+	}
+	if wet != "" {
+		lines[2], lines[3] = "Phủ ướt · "+wet, wetParts
+	}
+	return "", lines
 }
 
 type riverTileRockTrace struct {
@@ -189,8 +244,20 @@ func (g *riverGame) drawRiverTileGrid(dst *e.Image, cam riverCamera, trace *rive
 	if subfolder != "" {
 		h += 18
 	}
+	soilFolder, soil := trace.soilLabels(g.aim, g.artSourcePaths)
+	title := riverTileGridLabel(g.aim)
+	if soilFolder != "" {
+		title += "  ·  " + soilFolder
+	}
+	soilY := y + h - 7
+	priorH := h
+	for _, line := range soil {
+		if line != "" {
+			h += 18
+		}
+	}
 	fill(dst, x, y, w, h, rgb{25, 46, 37, 245})
-	g.ui.fitLabel(dst, x+12, y+5, w-24, riverTileGridLabel(g.aim), 17, cream)
+	g.ui.fitLabel(dst, x+12, y+5, w-24, title, 17, cream)
 	if base != "" {
 		g.ui.fitLabel(dst, x+12, y+27, w-24, base, 15, cream)
 	}
@@ -210,9 +277,15 @@ func (g *riverGame) drawRiverTileGrid(dst *e.Image, cam riverCamera, trace *rive
 			g.ui.fitLabel(dst, x+24, rockY+36, w-36, subfolder, 15, cream)
 		}
 	}
-	// Only the displaced inspector can invalidate existing crop card geometry.
-	// Return its actual size (base + overlays), never a guessed fixed height.
-	if y > riverTileInfoY {
+	for _, line := range soil {
+		if line != "" {
+			g.ui.fitLabel(dst, x+12, soilY, w-24, line, 15, cream)
+			soilY += 18
+		}
+	}
+	// A displaced strip or the extra soil rows can intersect the crop card.
+	// Use its actual drawn size, without changing ordinary F6/crop layout.
+	if y > riverTileInfoY || h > priorH {
 		return box{x, int(y), w, int(h)}
 	}
 	return box{}

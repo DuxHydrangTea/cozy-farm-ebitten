@@ -170,7 +170,7 @@ func (g *riverGame) meadowDetail(p r.Cell, x, y, n int) {
 	}
 }
 
-func (g *riverGame) plotLayer(p r.Cell, x, y int, key string) {
+func (g *riverGame) plotLayer(p r.Cell, x, y int, key string, trace *riverTileSoilLayer) {
 	joined := func(dc, dr int) bool {
 		q := p.Add(dr, dc)
 		if !q.Valid() {
@@ -180,11 +180,16 @@ func (g *riverGame) plotLayer(p r.Cell, x, y int, key string) {
 		return ok && !f.Bare && (key == "dry" || f.Moist > 0)
 	}
 	for i, pt := range landground.Farmland(joined) {
-		blitRiver(g.view, cutRiver(g.art[key], pt.X, pt.Y, 8, 8), x+i%2*8, y+i/2*8, 1)
+		src := cutRiver(g.art[key], pt.X, pt.Y, 8, 8)
+		blitRiver(g.view, src, x+i%2*8, y+i/2*8, 1)
+		if trace != nil {
+			trace.key = key
+			trace.parts[i] = src.Bounds()
+		}
 	}
 }
 
-func (g *riverGame) fields(ox, oy int) {
+func (g *riverGame) fields(ox, oy int, trace *riverTileSoilTrace) {
 	for row := oy / 16; row <= (oy+360+8)/16; row++ {
 		for col := ox / 16; col <= (ox+640+8)/16; col++ {
 			mask := 0
@@ -212,9 +217,13 @@ func (g *riverGame) fields(ox, oy int) {
 				continue
 			}
 			x, y := col*16-ox, row*16-oy
-			g.plotLayer(p, x, y, "dry")
+			var dry, wet *riverTileSoilLayer
+			if trace != nil && p == g.aim {
+				dry, wet = &trace.dry, &trace.wet
+			}
+			g.plotLayer(p, x, y, "dry", dry)
 			if f.Moist > 0 {
-				g.plotLayer(p, x, y, "wet")
+				g.plotLayer(p, x, y, "wet", wet)
 			}
 
 		}

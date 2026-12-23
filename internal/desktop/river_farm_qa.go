@@ -585,6 +585,8 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			g.tool, g.aim = r.Pour, focus
 		}
 		return nil
+	case "tile-atlas-soil-dry", "tile-atlas-soil-wet", "tile-atlas-soil-off", "tile-atlas-soil-bare", "tile-atlas-soil-edge":
+		return g.prepareRiverSoilAtlas(scene)
 	case "tile-atlas-land-rock", "tile-atlas-water-rock", "tile-atlas-water-rock-next":
 		return g.prepareRiverRockAtlasQA(scene)
 	case "rocks":
