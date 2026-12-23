@@ -163,6 +163,8 @@ type Sprites struct {
 	npc    [len(villagers)]sheet
 }
 
+var npcNativeFrame = image.Rect(16, 8, 48, 41)
+
 func upload(src *image.RGBA, npc bool) (s sheet) {
 	if src == nil {
 		return
@@ -173,7 +175,7 @@ func upload(src *image.RGBA, npc bool) (s sheet) {
 		for c := 0; c < columns; c++ {
 			rect := image.Rect(0, 0, 64, 64)
 			if npc {
-				rect = image.Rect(16, 8, 48, 41)
+				rect = npcNativeFrame
 			}
 			rect = rect.Add(image.Pt(c*cell, r*cell))
 			s.frames[r][c] = s.im.SubImage(rect).(*ebiten.Image)
@@ -257,11 +259,15 @@ func MerchantColumn(clock float64, index int) int {
 	return (int(max(0., min(clock, 600.))*4) + max(0, index)%columns) % columns
 }
 func (s *sheet) draw(dst *ebiten.Image, footX, footY, zoom float64, f frame, ax, ay float64) bool {
+	return s.drawOpacity(dst, footX, footY, zoom, f, ax, ay, 1)
+}
+func (s *sheet) drawOpacity(dst *ebiten.Image, footX, footY, zoom float64, f frame, ax, ay, opacity float64) bool {
 	if dst == nil || s.im == nil || !(zoom > 0 && zoom <= 16) || math.IsNaN(footX) || math.IsNaN(footY) || math.IsInf(footX, 0) || math.IsInf(footY, 0) {
 		return false
 	}
 	var op ebiten.DrawImageOptions
 	op.Filter = ebiten.FilterNearest
+	op.ColorScale.ScaleAlpha(float32(min(1, max(0, opacity))))
 	op.GeoM.Translate(-ax, -ay)
 	if f.mirror {
 		op.GeoM.Scale(-zoom, zoom)
@@ -302,6 +308,11 @@ func (s *Sprites) DrawAction(dst *ebiten.Image, x, y float64, facing int, action
 // is 32x33 at (16,8) within each 64x64 cell, keeping the same (32,41) feet.
 func (s *Sprites) DrawNPC(dst *ebiten.Image, id int, x, y, zoom float64, facing string, moving bool, col int) bool {
 	return s != nil && id >= 0 && id < len(s.npc) && s.npc[id].draw(dst, x, y, zoom, npcFrame(facing, moving, col), 16, 33)
+}
+
+// DrawNPCOpacity fades a resident only while walking through their authored doorway.
+func (s *Sprites) DrawNPCOpacity(dst *ebiten.Image, id int, x, y, zoom float64, facing string, moving bool, col int, opacity float64) bool {
+	return s != nil && id >= 0 && id < len(s.npc) && opacity > 0 && s.npc[id].drawOpacity(dst, x, y, zoom, npcFrame(facing, moving, col), 16, 33, opacity)
 }
 
 // Inspect applies the same bounded decoder and clothing validation as Load, but

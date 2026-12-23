@@ -111,7 +111,11 @@ func (g *riverGame) townAct() {
 			return
 		}
 	}
-	g.say("Đến gần người dân, quầy hàng hoặc lối về.")
+	if len(rc.Active().TownLife.Routines) != 0 {
+		g.say("Đến gần quầy hoặc biển lối về. Người đi dạo sẽ tự trò chuyện.")
+	} else {
+		g.say("Đến gần người dân, quầy hàng hoặc lối về.")
+	}
 }
 func (g *riverGame) stepTown(in riverInput, run bool) {
 	if g.townModalOpen() {

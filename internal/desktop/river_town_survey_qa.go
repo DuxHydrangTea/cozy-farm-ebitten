@@ -11,6 +11,8 @@ import (
 // map/square fixture walks this player through the real travel gate.
 func (g *riverGame) prepareTownSurveyQA(scene string) (bool, error) {
 	switch scene {
+	case "town-life-noon", "town-life-evening", "town-life-bubble", "town-life-plaza":
+		return true, g.prepareTownLifeQA(scene)
 	case "town-survey-native":
 		return true, g.prepareTownQA("town-map")
 	case "town-night":

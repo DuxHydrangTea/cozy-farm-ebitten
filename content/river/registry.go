@@ -27,21 +27,22 @@ const maxDocBytes = 2 << 20
 const maxDepth = 48
 const maxTokens = 256 << 10
 
-//go:embed objects.v1.json trees.v1.json terrain.v1.json town.v1.json
+//go:embed objects.v1.json trees.v1.json terrain.v1.json town.v1.json town-life.v1.json
 var bundledDocs embed.FS
 
-var filenames = [...]string{"objects.v1.json", "trees.v1.json", "terrain.v1.json", "town.v1.json"}
+var filenames = [...]string{"objects.v1.json", "trees.v1.json", "terrain.v1.json", "town.v1.json", "town-life.v1.json"}
 
 // Registry is one coherent, validated snapshot. Its documents and their slices
 // and maps are borrowed read-only. LoadDir/Bundled return independent versions;
 // Activate publishes a fresh copy, never the caller's mutable input.
 type Registry struct {
-	Objects ObjectDocument
-	Trees   TreeDocument
-	Terrain TerrainSpec
-	Town    TownSpec
-	digest  string
-	source  [len(filenames)][]byte
+	Objects  ObjectDocument
+	Trees    TreeDocument
+	Terrain  TerrainSpec
+	Town     TownSpec
+	TownLife TownLifeDocument
+	digest   string
+	source   [len(filenames)][]byte
 }
 
 // Digest identifies parsed, versioned gameplay AND art definitions. Whitespace,
@@ -56,13 +57,14 @@ func (r *Registry) Digest() string {
 
 func (r *Registry) contentDigest() (string, error) {
 	wire := struct {
-		Domain  string         `json:"domain"`
-		Schema  int            `json:"schema"`
-		Objects ObjectDocument `json:"objects"`
-		Trees   TreeDocument   `json:"trees"`
-		Terrain TerrainSpec    `json:"terrain"`
-		Town    TownSpec       `json:"town"`
-	}{"cozyfarm.river.content", SchemaVersion, r.Objects, r.Trees, r.Terrain, r.Town}
+		Domain   string           `json:"domain"`
+		Schema   int              `json:"schema"`
+		Objects  ObjectDocument   `json:"objects"`
+		Trees    TreeDocument     `json:"trees"`
+		Terrain  TerrainSpec      `json:"terrain"`
+		Town     TownSpec         `json:"town"`
+		TownLife TownLifeDocument `json:"town_life"`
+	}{"cozyfarm.river.content", SchemaVersion, r.Objects, r.Trees, r.Terrain, r.Town, r.TownLife}
 	b, err := json.Marshal(wire)
 	if err != nil {
 		return "", err
@@ -71,10 +73,16 @@ func (r *Registry) contentDigest() (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
+var errLegacyTownLife = errors.New("town life companion absent from earlier layout")
+
 func readDocs(open func(string) (fs.File, error)) (*Registry, error) {
 	var docs [len(filenames)][]byte
 	for i, name := range filenames {
 		f, err := open(name)
+		if i == 4 && errors.Is(err, errLegacyTownLife) {
+			docs[i] = []byte(`{"version":1,"routines":[]}`)
+			continue
+		}
 		if err != nil {
 			return nil, fmt.Errorf("river content %s: %w", name, err)
 		}
@@ -105,7 +113,7 @@ func readDocs(open func(string) (fs.File, error)) (*Registry, error) {
 
 func decodeDocs(docs [len(filenames)][]byte) (*Registry, error) {
 	r := &Registry{source: docs}
-	for i, target := range []any{&r.Objects, &r.Trees, &r.Terrain, &r.Town} {
+	for i, target := range []any{&r.Objects, &r.Trees, &r.Terrain, &r.Town, &r.TownLife} {
 		if e := decodeDocument(docs[i], target); e != nil {
 			return nil, fmt.Errorf("river content %s: %w", filenames[i], e)
 		}
@@ -127,6 +135,9 @@ func decodeDocs(docs [len(filenames)][]byte) (*Registry, error) {
 	}
 	if e := validateTown(&r.Town, &r.Objects, r.Terrain.PlayerSole); e != nil {
 		return nil, fmt.Errorf("river content %s: %w", filenames[3], e)
+	}
+	if e := validateTownLife(&r.TownLife, &r.Town, r.Terrain.PlayerSole); e != nil {
+		return nil, fmt.Errorf("river content %s: %w", filenames[4], e)
 	}
 	var e error
 	r.digest, e = r.contentDigest()
@@ -152,6 +163,20 @@ func LoadDir(dir string) (*Registry, error) {
 		if name == filenames[3] {
 			if _, e := root.Lstat(name); errors.Is(e, fs.ErrNotExist) {
 				return bundledDocs.Open(name)
+			} else if e != nil {
+				return nil, e
+			}
+		}
+		if name == filenames[4] {
+			if _, e := root.Lstat(name); errors.Is(e, fs.ErrNotExist) {
+				// Three-file packs receive the whole bundled town. Existing authored
+				// towns keep their own static cast until they opt in to a life schedule.
+				if _, te := root.Lstat(filenames[3]); errors.Is(te, fs.ErrNotExist) {
+					return bundledDocs.Open(name)
+				} else if te != nil {
+					return nil, te
+				}
+				return nil, errLegacyTownLife
 			} else if e != nil {
 				return nil, e
 			}

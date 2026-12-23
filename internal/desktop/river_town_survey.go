@@ -91,7 +91,8 @@ func (g *riverGame) townSurvey(t *c.TownSpec) *e.Image {
 			}
 		}
 	}
-	for _, l := range townLayers(t, int(g.s.Player.Y)) {
+	life := g.s.TownLife(g.frame%r.TownLifeTicksPerMinute, false)
+	for _, l := range townActorLayers(t, int(g.s.Player.Y), life) {
 		if l.player {
 			g.actors.DrawPlayer(dst, g.s.Player.X, g.s.Player.Y, 1, g.townFacing(), g.walk, g.playerTime())
 			continue
@@ -101,7 +102,7 @@ func (g *riverGame) townSurvey(t *c.TownSpec) *e.Image {
 			continue
 		}
 		if l.npc {
-			g.drawTownResident(dst, t.Residents[l.index], 0, 0)
+			g.townActor(dst, t, life, l.index, 0, 0)
 			continue
 		}
 		g.drawTownFixture(dst, t.Fixtures[l.index], 0, 0, 0)

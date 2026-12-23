@@ -23,7 +23,7 @@ Nhấp đúp **cozy_farm.exe** hoặc **play-vi.cmd**. Bản đồ 200 × 128 ô
 Trên đường làng gần nhà có biển **Phố Bến Sậy**. Tới gần, bấm **E / X** để qua phố. Nếu không thấy biển, vào **F2 → Hạt giống → Chỉ đường ra phố** để ghim cổng lên bản đồ. Trong phố, **F4 / LT** mở sơ đồ; **I / Menu** mở túi nông sản.
 
 - **Nhà Hạt Giống**: mua hạt và cám. **Chợ Nông Sản**: bán hàng từ túi, nhận xu ngay. Đến trước đúng quầy, bấm **E / X**, chọn món và số lượng, xem phiếu rồi xác nhận. Chợ không lấy hàng đã xếp vào giỏ giao tại nhà.
-- Đi ngang quảng trường và nhà hội để gặp cư dân. Quay về bằng biển ở lối vào. Thời gian nông trại vẫn trôi lúc dạo phố; mở bảng giao dịch thì tạm dừng. **F5** lưu vị trí ở từng khu. Save khi đang ở phố dùng phiên bản 2: EXE cũ từ chối mở thay vì nhầm tọa độ phố sang trại. Muốn dùng lại EXE cũ, về trại và lưu bằng bản mới trước. Bản chơi thử không đọc hay ghi save thật.
+- Phố rộng 52×40 ô, có 8 tòa nhà và 3 sạp quanh đài phun nước. Hai quầy mua/bán luôn mở. Năm cư dân còn lại có lịch đi dạo, đôi lúc hiện một câu thoại ngắn; bạn không cần bấm E. Quay về bằng biển ở lối vào. Thời gian nông trại vẫn trôi lúc dạo phố; mở bảng giao dịch thì tạm dừng. **F5** lưu vị trí ở từng khu. Save khi đang ở phố dùng phiên bản 2: EXE cũ từ chối mở thay vì nhầm tọa độ phố sang trại. Muốn dùng lại EXE cũ, về trại và lưu bằng bản mới trước. Bản chơi thử không đọc hay ghi save thật.
 - [Chỉnh phố bằng JSON, thêm quầy và cư dân](docs/river-town-content.md). Phố nằm trên bản đồ riêng nhưng **không** dùng ví, túi hay nông trại thứ hai.
 
 ## Trồng trọt và chăn nuôi River

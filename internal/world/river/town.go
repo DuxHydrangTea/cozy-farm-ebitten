@@ -195,6 +195,9 @@ func (s *State) NearbyResident() string {
 	id := ""
 	best := math.Inf(1)
 	for _, n := range t.Residents {
+		if rivercontent.Active().TownLife.Passive(n.ID) {
+			continue
+		}
 		p := townCell(n.Cell).Center()
 		d := world.Dist2(s.Player, p)
 		if d < best && townNear(s.Player, p) {
@@ -231,7 +234,7 @@ func (s *State) nearbyTownFixture() *rivercontent.TownFixture {
 		for _, n := range t.Residents {
 			// Only staff actually stationed at this front counter extend its
 			// service. Away from it they are ordinary conversation targets.
-			if n.Venue != f.ID {
+			if n.Venue != f.ID || rivercontent.Active().TownLife.Passive(n.ID) {
 				continue
 			}
 			p := townCell(n.Cell).Center()

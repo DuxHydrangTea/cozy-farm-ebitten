@@ -177,7 +177,8 @@ func (g *riverGame) drawTownFrame(screen *e.Image) {
 	op.ColorScale.Scale(red, green, blue, 1)
 	op.GeoM.Scale(2, 2)
 	op.GeoM.Translate(-float64(cam.x%2), -float64(cam.y%2))
-	for _, l := range townLayers(t, cam.py/2) {
+	life := g.s.TownLife(g.frame%r.TownLifeTicksPerMinute, !g.townModalOpen() && !g.debugCollision)
+	for _, l := range townActorLayers(t, cam.py/2, life) {
 		if l.player {
 			screen.DrawImage(base, &op)
 			g.view = g.foreground
@@ -200,7 +201,7 @@ func (g *riverGame) drawTownFrame(screen *e.Image) {
 			continue
 		}
 		if l.npc {
-			g.drawTownResident(g.view, t.Residents[l.index], ox, oy)
+			g.townActor(g.view, t, life, l.index, ox, oy)
 			continue
 		}
 		g.drawTownFixture(g.view, t.Fixtures[l.index], ox, oy, night)
@@ -209,6 +210,7 @@ func (g *riverGame) drawTownFrame(screen *e.Image) {
 	g.view = base
 	if !g.townModalOpen() {
 		g.drawTownLabels(screen, cam, t)
+		g.drawTownChatter(screen, cam, life)
 		if g.debugCollision {
 			g.drawTownCollision(screen, cam)
 		}
@@ -342,7 +344,7 @@ func (g *riverGame) drawTownWorldHUD(dst *e.Image, t *c.TownSpec) {
 	keys := [3]string{g.riverHint("E", "X"), g.riverHint("I", "Menu"), g.riverHint("F4", "LT")}
 	labels := [3]string{a, "Túi", "Bản đồ"}
 	if !active {
-		labels[0] = "Đến gần quầy hoặc người dân"
+		labels[0] = "Đến gần quầy hoặc lối về"
 	}
 	for i, b := range btn {
 		x, y, w, h := float64(b.x), float64(b.y), float64(b.w), float64(b.h)

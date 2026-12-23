@@ -1,0 +1,189 @@
+{
+  "version": 1,
+  "routines": [
+    {
+      "resident_id": "lien",
+      "role": "merchant",
+      "facing": "south",
+      "lines": [
+        "Mùi đất mới dễ chịu thật.",
+        "Hạt giống đã chia gói rồi."
+      ]
+    },
+    {
+      "resident_id": "hai",
+      "role": "merchant",
+      "facing": "south",
+      "lines": [
+        "Sáng nay rau còn đọng sương.",
+        "Giỏ trứng này đều tay quá."
+      ]
+    },
+    {
+      "resident_id": "thao",
+      "role": "ambient",
+      "facing": "east",
+      "lines": [
+        "Một vòng trước giờ uống trà.",
+        "Qua phố nghe lá xào xạc."
+      ],
+      "walk": {
+        "start_minute": 480,
+        "end_minute": 1140,
+        "slot": 1,
+        "stops": [
+          [
+            2,
+            0
+          ],
+          [
+            2,
+            -5
+          ],
+          [
+            2,
+            0
+          ]
+        ],
+        "retire_at_home": true
+      }
+    },
+    {
+      "resident_id": "nam",
+      "role": "ambient",
+      "facing": "west",
+      "lines": [
+        "Bến hôm nay lặng gió.",
+        "Đi bộ một quãng cho thư chân."
+      ],
+      "walk": {
+        "start_minute": 360,
+        "end_minute": 1020,
+        "slot": 0,
+        "stops": [
+          [
+            -2,
+            0
+          ],
+          [
+            -2,
+            -4
+          ],
+          [
+            -9,
+            -4
+          ],
+          [
+            -9,
+            4
+          ],
+          [
+            -9,
+            -4
+          ],
+          [
+            -2,
+            -4
+          ],
+          [
+            -2,
+            0
+          ]
+        ]
+      }
+    },
+    {
+      "resident_id": "hoa",
+      "role": "ambient",
+      "facing": "east",
+      "lines": [
+        "Luống hoa này sắp nở rồi.",
+        "Mùi hương theo tận cuối vườn."
+      ],
+      "walk": {
+        "start_minute": 420,
+        "end_minute": 1080,
+        "slot": 2,
+        "stops": [
+          [
+            0,
+            4
+          ],
+          [
+            2,
+            4
+          ],
+          [
+            2,
+            0
+          ]
+        ]
+      }
+    },
+    {
+      "resident_id": "binh",
+      "role": "ambient",
+      "facing": "south",
+      "lines": [
+        "Nước reo nghe vui tai nhỉ.",
+        "Đi vòng quanh đài phun một chút."
+      ],
+      "walk": {
+        "start_minute": 360,
+        "end_minute": 1140,
+        "slot": 0,
+        "stops": [
+          [
+            0,
+            9
+          ],
+          [
+            6,
+            9
+          ],
+          [
+            6,
+            3
+          ],
+          [
+            0,
+            3
+          ]
+        ]
+      }
+    },
+    {
+      "resident_id": "son",
+      "role": "ambient",
+      "facing": "north",
+      "lines": [
+        "Đằng kia nắng vừa tới hiên.",
+        "Chiều nay mình ghé qua xưởng."
+      ],
+      "walk": {
+        "start_minute": 480,
+        "end_minute": 1200,
+        "slot": 1,
+        "stops": [
+          [
+            0,
+            -2
+          ],
+          [
+            1,
+            -2
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            0,
+            1
+          ]
+        ],
+        "retire_at_home": true
+      }
+    }
+  ]
+}

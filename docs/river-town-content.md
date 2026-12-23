@@ -1,6 +1,6 @@
 # Authoring the River town
 
-The farm and town are separate scenes. Change `content/river/town.v1.json` to edit the town without editing Go or a save. The shipped **Phố Bến Sậy** has a seed greenhouse, produce market, meeting house and a small public square. The player's arrival is below the square; walk south between the lamps to return to the farm.
+The farm and town are separate scenes. Change `content/river/town.v1.json` to edit the town without editing Go or a save. The shipped **Phố Bến Sậy** is a 52×40 market town with eight complete buildings, three stalls and a fountain plaza. Only the seed greenhouse and produce counter transact. The player's arrival is below the square; walk south between the lamps to return to the farm.
 
 - **Identity:** Keep the scene, venue and resident IDs stable if you rename or translate them. The `name` and resident `line` are display text. The optional `venue` association uses a fixture ID; for an independent resident set `venue` to `""`.
 - **Coordinates:** Cells are `[row,column]`; 1 cell is 16 native pixels. `ground` entries paint `[top row,left column,height,width]` in list order on a grass background; use `road`, `plaza` or `grass`. The farm portal and safe return cell are separate; so are the town exit and arrival.
@@ -21,3 +21,11 @@ Define reusable town assets in the optional `art` array. Each entry has its own 
 Reference the local ID in a fixture's `sprite`, and keep that fixture's old `solid` at `[0,0,0,0]`. Each profile rectangle is a native half-open `[left,top,right,bottom]` relative to the cell center (the draw offset does not move the collider). Use multiple narrow rectangles where two visible posts leave a gap, or `solids: []` for an overlay. A profile's measured geometry is reused by every instance, and both movement and the F8 overlay read exactly those same world rectangles. Do not use opaque roof extents as the ground collider.
 
 Packs without `art` continue to use their registered global sprites and per-fixture `solid` unchanged. Referenced town-local PNGs are required: missing files, crops outside their atlas, geometry outside a sprite, and profiles clipped by the map edge are errors, not an invitation to substitute another farm object. No global sprite, farm collision or save ID is changed by registering a town-only profile.
+
+### Clock-driven residents
+
+Edit `content/river/town-life.v1.json` to change the cast's habits and short Vietnamese speech without rebuilding. Match each `resident_id` to a stable resident in the layout. The two `merchant` routines stay at their named counters at all hours. The five `ambient` routines cannot open transactions or catch the interact button: when the player pauses nearby they can speak in bubbles. Browsing a menu, surveying with F4 or checking F8 suppresses chatter. Nothing is deducted from a pocket or paid to an NPC during a routine.
+
+A routine has a facing, 1–6 short lines and optionally a `walk` with `start_minute`, `end_minute`, `slot` (0–2), and `stops` in **relative [row,column] offsets from that resident's home**. Add cardinal legs only; the return to home is implicit. To retire indoors, put the home at a real doorway and set `retire_at_home`. The content checker rejects routes through obstacles, public counter cells or a portal. Keep two doorway spaces occupied only by staff and leave player approach lanes clear.
+
+The clock deterministically determines position and pose; at most two residents walk at once, and only one nearby speech bubble can appear. All seven are outdoors at midday; after 20:00 the two residents assigned doorways retire. F4 draws the same positions as the street, without speech. Opening the inventory, trading and viewing the map pause the clock. No NPC-tick save writes, separate wallet or multiplayer service are introduced. A custom pre-schedule layout with no companion keeps its own static cast; a malformed supplied file fails validation.
