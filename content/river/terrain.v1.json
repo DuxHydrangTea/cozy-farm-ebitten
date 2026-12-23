@@ -168,5 +168,79 @@
       "profile": "straight_contour",
       "inset_pixels": 4
     }
+  },
+  "dock": {
+    "deck_asset": "Tiles/Wooden_Deck_Tiles.png",
+    "deck_rows": [
+      [
+        48,
+        0,
+        16,
+        16
+      ],
+      [
+        48,
+        16,
+        16,
+        16
+      ]
+    ],
+    "trim": [
+      {
+        "source": [
+          16,
+          0,
+          8,
+          32
+        ],
+        "offset": [
+          88,
+          0
+        ],
+        "count": 1,
+        "repeat_x": 0,
+        "water_only": true,
+        "edge": "east"
+      },
+      {
+        "source": [
+          16,
+          32,
+          16,
+          16
+        ],
+        "offset": [
+          32,
+          25
+        ],
+        "count": 4,
+        "repeat_x": 16,
+        "water_only": true,
+        "edge": "south"
+      }
+    ],
+    "trim_key_colors": [
+      [
+        0,
+        149,
+        233
+      ],
+      [
+        0,
+        109,
+        168
+      ]
+    ],
+    "boat_asset": "Outdoor decoration/Boat.png",
+    "boat_source": [
+      0,
+      0,
+      48,
+      48
+    ],
+    "boat_offset": [
+      -5,
+      -5
+    ]
   }
 }

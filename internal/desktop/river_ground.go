@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	rivercontent "cozyfarm.local/golang/content/river"
 	"image"
 	"strconv"
 
@@ -64,7 +65,8 @@ func (g *riverGame) ground(p r.Cell, x, y int, trace *riverTileSourceTrace) {
 			}
 		}
 	case r.Dock:
-		draw("dock", cutRiver(a["dock"], 48, (p.Row-94)*16, 16, 16), 0, 0, false)
+		q := rivercontent.Active().Terrain.Dock.DeckRows[p.Row-r.DockBounds().Min.Y/r.Tile]
+		draw("dock", cutRiver(a["dock"], q[0], q[1], q[2], q[3]), 0, 0, false)
 	case r.Bridge:
 		draw("water", a["water"], 0, 0, false)
 		draw("bridge", cutRiver(a["bridge"], 16, (p.Row-55)*16, 16, 16), 0, 0, true)

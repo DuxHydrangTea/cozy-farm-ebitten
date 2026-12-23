@@ -54,7 +54,7 @@ func Land(p Cell) Terrain {
 	if r >= 55 && r <= 57 && c >= 168 && c <= 172 {
 		return Bridge
 	}
-	if r >= 94 && r <= 95 && c >= 142 && c <= 147 {
+	if dc := dockCellBounds(); r >= dc.Min.Y && r < dc.Max.Y && c >= dc.Min.X && c < dc.Max.X {
 		return Dock
 	}
 	if (r <= 96 && abs(c-stream) <= 2) || sq(c-163)*225+sq(r-95)*400 <= 90000 {

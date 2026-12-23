@@ -220,12 +220,15 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 		}
 		g.debugCollision = scene == "collision-gates"
 		return nil
-	case "shore-lake", "shore-lake-off", "shore-bridge", "shore-bridge-off":
+	case "shore-lake", "shore-lake-off", "shore-bridge", "shore-bridge-off", "shore-dock", "shore-dock-off":
 		// Same geometry, time, weather and camera in each debug/render pair.
 		// The lake campsite frames both the lone north tip and northwest bends.
 		p := r.At(81, 153)
 		if scene == "shore-bridge" || scene == "shore-bridge-off" {
 			p = r.At(56, 167)
+		} else if scene == "shore-dock" || scene == "shore-dock-off" {
+			// Stand on the landward approach; neither the player nor the legend hides the deck or boat.
+			p = r.At(94, 141)
 		}
 		s.Player = p.Center()
 		if !s.Fits(s.Player) {
@@ -234,7 +237,7 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 		s.Minutes, s.Phase, s.Remaining = 531, 0, 200
 		g.follow.reset(s.Player)
 		g.aim = r.At(-1, -1)
-		g.debugCollision = scene == "shore-lake" || scene == "shore-bridge"
+		g.debugCollision = scene == "shore-lake" || scene == "shore-bridge" || scene == "shore-dock"
 		return nil
 	case "collision-bridge":
 		if err := g.prepareRiverTileGrid(false); err != nil {

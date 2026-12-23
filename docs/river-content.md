@@ -22,6 +22,10 @@ Trong `terrain.v1.json`, cấu hình dưới đây nằm bên trong `shore`:
 
 Mặt nạ `shore.atlas.blocked_rows_hex` là dữ liệu **ảnh atlas**, không phải đường va chạm mới. Nếu thay atlas, hãy cập nhật mặt nạ tương ứng (bit thấp nhất của hàng là x=0) rồi kiểm tra riêng hình và đường F8. Chạy `--river-debug --scene shore-lake` để xem bờ, `--scene shore-bridge` để xem lối qua cầu; cả hai đều không dùng save đang chơi.
 
+### Bến gỗ cạnh thuyền
+
+Đây là bến cụt phía tây hồ, khác với cầu bắc ngang sông. Mặt ván 6×2 ô là phần đi được; mép dưới, đầu cọc và dây buộc thuyền là hình trang trí, không kéo dài mặt sàn ra nước. Thuyền không phải phương tiện di chuyển trong bản này. Trong `terrain.v1.json`, mục `dock` đặt khung ván, các mảnh viền/cọc và điểm neo thuyền. Sửa vị trí thuyền so với cạnh đông của bến, không so với góc ảnh trên màn hình. Dùng `--river-debug --scene shore-dock` để soi va chạm; `--scene shore-dock-off` cho cùng góc nhìn không có F8. Cả hai không dùng save đang chơi.
+
 ## Thêm một loài cây, không sửa Go
 
 1. Sao chép ba tệp `*.v1.json` từ `content/river/` sang một thư mục thử, ví dụ `D:\farm-content-demo`. Giữ các định nghĩa đang được save sử dụng.

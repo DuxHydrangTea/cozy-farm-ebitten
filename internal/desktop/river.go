@@ -31,6 +31,7 @@ type toolSwing struct {
 }
 
 type riverGame struct {
+	dockTrim                                    *e.Image // same deck art, without its authored flat water matte on supports
 	shoreDebug                                  shoreCollisionCache
 	debugTileGrid, debugCollision               bool
 	inputHints                                  riverInputHints

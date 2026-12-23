@@ -12,9 +12,10 @@ import (
 // TerrainSpec contains the server-authoritative native-pixel registration.
 // A successfully decoded set is immutable while a simulation is running.
 type TerrainSpec struct {
-	Version    int      `json:"version"`
-	PlayerSole SoleSpec `json:"player_sole"`
-	Shore      BankSpec `json:"shore"`
+	Version    int       `json:"version"`
+	PlayerSole SoleSpec  `json:"player_sole"`
+	Shore      BankSpec  `json:"shore"`
+	Dock       *DockSpec `json:"dock,omitempty"`
 }
 
 // Extents are relative to the foot pivot. They describe the four corners
@@ -121,7 +122,7 @@ func validateTerrain(t *TerrainSpec) error {
 		return fmt.Errorf("terrain.shore.diagonal_saddles: expected separate_water_tips or use_vertex")
 	}
 	a.rows = rows
-	return nil
+	return validateDock(t)
 }
 
 // Historical asset contact must not follow mutable content when deciding if

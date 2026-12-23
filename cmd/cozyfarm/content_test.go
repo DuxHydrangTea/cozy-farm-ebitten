@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"image"
+	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -107,5 +108,48 @@ func TestOfflineAuthorCommandRejectsEngineArtKey(t *testing.T) {
 	var out bytes.Buffer
 	if err := run([]string{"--river-content-check", "--content", dir}, &out, &out); err == nil || !strings.Contains(err.Error(), "water") || strings.Contains(out.String(), "River content v1 OK") {
 		t.Fatal("renderer and CLI disagree on engine-owned key", out.String(), err)
+	}
+}
+
+func TestDockAuthorFramesCheckedAgainstActualPNG(t *testing.T) {
+	dir := t.TempDir()
+	f, err := os.Create(filepath.Join(dir, "dock.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	art := image.NewRGBA(image.Rect(0, 0, 48, 80))
+	for y := 0; y < 32; y++ {
+		for x := 0; x < 16; x++ {
+			art.SetRGBA(x, y, color.RGBA{100, 65, 45, 255})
+		}
+	}
+	if err = png.Encode(f, art); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reg := &c.Registry{Terrain: c.TerrainSpec{
+		Shore: c.BankSpec{Atlas: c.BankAtlas{Asset: "dock.png", Width: 48, Height: 80}},
+		Dock: &c.DockSpec{DeckAsset: "dock.png", DeckRows: [2][4]int{{0, 0, 16, 16}, {0, 16, 16, 16}},
+			BoatAsset: "dock.png", BoatSource: [4]int{0, 0, 48, 48},
+			Trim: []c.DockDetail{{Source: [4]int{16, 32, 16, 16}}}},
+	}}
+	if err := checkContentArt(reg, dir); err != nil {
+		t.Fatal(err)
+	}
+	reg.Terrain.Dock.Trim[0].Source = [4]int{40, 0, 16, 16}
+	if err := checkContentArt(reg, dir); err == nil || !strings.Contains(err.Error(), "dock.trim[0]") {
+		t.Fatal("unknown out-of-bounds pier detail", err)
+	}
+	reg.Terrain.Dock.Trim[0].Source = [4]int{16, 32, 16, 16}
+	reg.Terrain.Dock.BoatSource = [4]int{16, 0, 48, 48}
+	if err := checkContentArt(reg, dir); err == nil || !strings.Contains(err.Error(), "dock.boat_source") {
+		t.Fatal("unknown out-of-bounds boat frame", err)
+	}
+	reg.Terrain.Dock.BoatSource = [4]int{0, 0, 48, 48}
+	reg.Terrain.Dock.DeckRows[1] = [4]int{16, 0, 16, 16}
+	if err := checkContentArt(reg, dir); err == nil || !strings.Contains(err.Error(), "opaque") {
+		t.Fatal("invisible walkable deck accepted", err)
 	}
 }

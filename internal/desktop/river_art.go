@@ -37,6 +37,12 @@ func riverRenderSources(reg *rivercontent.Registry) ([]artSource, error) {
 		return nil, fmt.Errorf("missing River object definitions")
 	}
 	bank := reg.Terrain.Shore.Atlas
+	d := reg.Terrain.Dock
+	if d == nil {
+		return nil, fmt.Errorf("missing resolved River dock definitions")
+	}
+	deckSize := dockAtlasExtent(d)
+	boat := d.BoatSource
 	const building = "Buildings/Buildings/Unique_Buildings/"
 	const dec = "Outdoor decoration/"
 	const anim = dec + "Outdoor_Decor_Animations/"
@@ -47,7 +53,7 @@ func riverRenderSources(reg *rivercontent.Registry) ([]artSource, error) {
 		{"reed", wet + "Water_Plants/Cattail_1_Anim", 0, 0, 128, 16}, {"lily", wet + "Water_Plants/Lillypad_Green_3_Anim", 0, 0, 128, 16}, {"lotus", wet + "Water_Plants/Lillypad_Red_4_Anim", 0, 0, 128, 16}, {"shoal", wet + "Water_Rocks/Rock_3_Water_Anim", 0, 0, 128, 16},
 		{"ripples", "Tiles/Water/Water_Middle_Anim_1", 0, 0, 128, 16}, {"pebbles", "Tiles/Water/Water_Decoration", 0, 0, 48, 16}, {"paving", "Tiles/Pavement_Tiles", 0, 0, 32, 32},
 		{"sails", building + "Windmill/Windmill_Sail_Anim", 0, 0, 256, 80},
-		{"boat", dec + "Boat", 0, 0, 48, 48}, {"dock", "Tiles/Wooden_Deck_Tiles", 0, 0, 80, 96},
+		{"boat", d.BoatAsset, boat[0], boat[1], boat[2], boat[3]}, {"dock", d.DeckAsset, 0, 0, deckSize.X, deckSize.Y},
 		{"details", dec + "Outdoor_Decor", 0, 0, 144, 416},
 		{"grass", "Tiles/Grass/Grass_3_Middle", 0, 0, 16, 16}, {"edge", "Tiles/Grass/Grass_Tiles_3", 0, 80, 48, 80}, {"spots", "Tiles/Grass/Path_Decoration", 0, 0, 48, 16},
 		{"splash", "Weather effects/Rain_Drop_Impact", 0, 0, 112, 16},
@@ -66,7 +72,7 @@ func riverRenderSources(reg *rivercontent.Registry) ([]artSource, error) {
 	// authored textures must never silently replace an engine-owned texture.
 	internal := map[string]bool{"pickaxe": true, "axe": true, "hoe": true, "wateringCan": true, "hotbarFood": true, "contactHoe": true, "contactPour": true, "lampDusk": true, "lampNight": true}
 	for i, a := range sources {
-		if a.key != "bank" {
+		if a.key != "bank" && a.key != "dock" && a.key != "boat" {
 			sources[i].name += ".png"
 		}
 		internal[a.key] = true
@@ -146,6 +152,16 @@ func (g *riverGame) loadRiver(path string) error {
 		src := e.NewImageFromImage(im)
 		g.art[a.key] = src.SubImage(image.Rect(a.x, a.y, a.x+a.w, a.y+a.h)).(*e.Image)
 		g.artSourcePaths[a.key] = sourcePath
+		if a.key == "dock" {
+			dock := rivercontent.Active().Terrain.Dock
+			if len(dock.Trim) > 0 {
+				if len(dock.TrimKeyColors) == 0 {
+					g.dockTrim = g.art[a.key]
+				} else {
+					g.dockTrim = e.NewImageFromImage(keyDockMatte(im, image.Rect(0, 0, a.w, a.h), dock.TrimKeyColors))
+				}
+			}
+		}
 		if a.key == r.ObjectSpecFor(r.Lamp).Sprite && a.name == "Outdoor decoration/Lanter_Posts.png" && a.x == 0 && a.y == 0 && a.w == 16 && a.h == 48 && cfg.Width >= 48 && cfg.Height >= 48 {
 			g.art["lampDusk"] = cutRiver(src, 16, 0, 16, 48)
 			g.art["lampNight"] = cutRiver(src, 32, 0, 16, 48)
@@ -326,6 +342,13 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 			g.ground(p, col*16-ox, row*16-oy, trace)
 		}
 	}
+	// The lower wood overhang crosses into water cells. All animated water and
+	// shoreline detail must already have been drawn before laying down the pilings.
+	var dockTrace *riverTileSourceTrace
+	if inspectTile {
+		dockTrace = &tileTrace
+	}
+	g.drawLakeDockTrim(ox, oy, dockTrace)
 	var soilTrace *riverTileSoilTrace
 	if inspectTile {
 		soilTrace = &tileTrace.soil
@@ -364,8 +387,9 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 			})
 		}
 	}
-	dock := r.At(95, 148).Center()
-	add(int(dock.Y)+16, func() { blitRiver(g.view, g.art["boat"], int(dock.X)-ox, int(dock.Y)-oy-29, 1) })
+	boatPos := dockBoatTopLeft(r.DockBounds(), rivercontent.Active().Terrain.Dock)
+	boat := g.art["boat"]
+	add(boatPos.Y+boat.Bounds().Dy()-1, func() { blitRiver(g.view, boat, boatPos.X-ox, boatPos.Y-oy, 1) })
 	for j := 0; j < 3; j++ {
 		p := r.At(94+j*2, 154+j*2).Center()
 		add(int(p.Y), func() {

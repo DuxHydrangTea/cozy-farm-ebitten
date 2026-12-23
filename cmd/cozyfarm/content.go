@@ -100,7 +100,8 @@ func runRiverContentCheck(args []string, out io.Writer) error {
 
 // Optional author check: server validation works without art. Use os.Root so
 // every configured PNG (including symlinks) must resolve inside the art root.
-// Decode only the bounded PNG header; never read saves or create GPU textures.
+// Check bounded PNG headers; also verify the two registered walkable plank
+// frames have no transparent holes. Never read saves or create GPU textures.
 func checkContentArt(c *rivercontent.Registry, dir string) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -144,5 +145,59 @@ func checkContentArt(c *rivercontent.Registry, dir string) error {
 		}
 	}
 	a := c.Terrain.Shore.Atlas
-	return check("shore.atlas", a.Asset, a.X, a.Y, a.Width, a.Height)
+	if err := check("shore.atlas", a.Asset, a.X, a.Y, a.Width, a.Height); err != nil {
+		return err
+	}
+	if d := c.Terrain.Dock; d != nil {
+		frame := func(label, asset string, b [4]int) error {
+			return check(label, asset, b[0], b[1], b[2], b[3])
+		}
+		for i, row := range d.DeckRows {
+			if err := frame(fmt.Sprintf("dock.deck_rows[%d]", i), d.DeckAsset, row); err != nil {
+				return err
+			}
+		}
+		for i, piece := range d.Trim {
+			if err := frame(fmt.Sprintf("dock.trim[%d]", i), d.DeckAsset, piece.Source); err != nil {
+				return err
+			}
+		}
+		if err := frame("dock.boat_source", d.BoatAsset, d.BoatSource); err != nil {
+			return err
+		}
+		// Geometry deliberately stays a rectangle. Reject an authored top
+		// with transparent cells rather than letting the feet walk on air.
+		// Dimensions and frame bounds were checked above, before PNG decode.
+		f, err := root.Open(filepath.FromSlash(d.DeckAsset))
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		// Recheck this handle before decoding if the external atlas was
+		// replaced while the author checker ran.
+		h, err := png.DecodeConfig(io.LimitReader(f, 512<<10))
+		if err != nil {
+			return fmt.Errorf("dock.deck_asset: %w", err)
+		}
+		if image.Pt(h.Width, h.Height) != dims[d.DeckAsset] {
+			return fmt.Errorf("dock.deck_asset: atlas changed during validation")
+		}
+		if _, err = f.Seek(0, io.SeekStart); err != nil {
+			return err
+		}
+		im, err := png.Decode(io.LimitReader(f, 32<<20))
+		if err != nil {
+			return fmt.Errorf("dock.deck_asset: %w", err)
+		}
+		for i, b := range d.DeckRows {
+			for y := b[1]; y < b[1]+b[3]; y++ {
+				for x := b[0]; x < b[0]+b[2]; x++ {
+					if _, _, _, a := im.At(x, y).RGBA(); a != 0xffff {
+						return fmt.Errorf("dock.deck_rows[%d]: (%d,%d) must be opaque inside the walkable deck", i, x, y)
+					}
+				}
+			}
+		}
+	}
+	return nil
 }
