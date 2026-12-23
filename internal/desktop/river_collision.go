@@ -21,8 +21,8 @@ const (
 	collisionClear   = 0
 )
 
-// Only terrain and the non-blocking gate markers are tile-sized. Objects are
-// drawn from the exact same native rectangles used by movement.
+// Coarse classification for overlay scope only. Water outlines come from the
+// very same 16 native scanlines used for movement, not the cell perimeter.
 func riverCollisionCell(s *r.State, p r.Cell) int {
 	if !p.Valid() {
 		return collisionOutside
@@ -52,19 +52,14 @@ func (g *riverGame) drawRiverCollision(dst *e.Image, cam riverCamera) {
 		return
 	}
 	const step = 2 * r.Tile
-	// Camera is clamped to the world, in logical display pixels. Include a halo
-	// to keep the true outlines stable even when partly off-screen.
+	// Camera is clamped to the world in logical display pixels; shore stamps
+	// include the neighboring cells even when they lie outside the viewport.
 	left, top := cam.x/step, cam.y/step
 	nx, ny := (cam.x+1279)/step-left+1, (cam.y+719)/step-top+1
-	var grid [26][43]int
-	for row := -1; row <= ny; row++ {
-		for col := -1; col <= nx; col++ {
-			grid[row+1][col+1] = riverCollisionCell(g.s, r.At(top+row, left+col))
-		}
-	}
 	for row := range ny {
 		for col := range nx {
-			id := grid[row+1][col+1]
+			p := r.At(top+row, left+col)
+			id := riverCollisionCell(g.s, p)
 			if id == collisionClear || id == collisionOutside {
 				continue
 			}
@@ -85,20 +80,7 @@ func (g *riverGame) drawRiverCollision(dst *e.Image, cam riverCamera) {
 				}
 				continue
 			}
-			ink, wash := collisionWaterInk, rgb{7, 25, 42, 48}
-			fill(dst, x, y, step, step, wash)
-			if grid[row][col+1] != id {
-				fill(dst, x, y, step, 2, ink)
-			}
-			if grid[row+2][col+1] != id {
-				fill(dst, x, y+step-2, step, 2, ink)
-			}
-			if grid[row+1][col] != id {
-				fill(dst, x, y, 2, step, ink)
-			}
-			if grid[row+1][col+2] != id {
-				fill(dst, x+step-2, y, 2, step, ink)
-			}
+			g.drawRiverShoreCollision(dst, p, x, y)
 		}
 	}
 	view := image.Rect(cam.x/2, cam.y/2, (cam.x+1280)/2+1, (cam.y+720)/2+1)

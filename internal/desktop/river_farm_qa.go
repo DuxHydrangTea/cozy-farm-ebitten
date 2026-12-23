@@ -217,6 +217,22 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 		}
 		g.debugCollision = scene == "collision-gates"
 		return nil
+	case "shore-lake", "shore-lake-off", "shore-bridge", "shore-bridge-off":
+		// Same geometry, time, weather and camera in each debug/render pair.
+		// The lake campsite frames both the lone north tip and northwest bends.
+		p := r.At(81, 153)
+		if scene == "shore-bridge" || scene == "shore-bridge-off" {
+			p = r.At(56, 167)
+		}
+		s.Player = p.Center()
+		if !s.Fits(s.Player) {
+			return fmt.Errorf("shore fixture has no clear footing at %v", p)
+		}
+		s.Minutes, s.Phase, s.Remaining = 531, 0, 200
+		g.follow.reset(s.Player)
+		g.aim = r.At(-1, -1)
+		g.debugCollision = scene == "shore-lake" || scene == "shore-bridge"
+		return nil
 	case "collision-bridge":
 		if err := g.prepareRiverTileGrid(false); err != nil {
 			return err

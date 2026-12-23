@@ -2,21 +2,22 @@ package desktop
 
 import (
 	"image"
+	"strconv"
 
 	"cozyfarm.local/golang/internal/landground"
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
 )
 
-// Pick all four quadrants through the same 8-neighbour autotiler as classic
-// roads. Endpoints under bridges are continuous along the appropriate axis.
+// The road atlas is unchanged. Water is resolved by the authoritative
+// shore sampler: drawing and movement cannot choose different corners.
 func terrainQuarters(p r.Cell, t r.Terrain) [4]image.Point {
 	return landground.Neighborhood(func(dc, dr int) bool {
 		n := r.Land(p.Add(dr, dc))
 		if n == r.Bridge {
-			return t == r.Road && dc != 0 || t == r.Water && dr != 0
+			return t == r.Road && dc != 0
 		}
-		return n == r.Dock && t == r.Road || n == t || t == r.Water && (n == r.Dock || n == r.Falls)
+		return n == t || n == r.Dock && t == r.Road
 	})
 }
 func (g *riverGame) ground(p r.Cell, x, y int, trace *riverTileSourceTrace) {
@@ -31,30 +32,35 @@ func (g *riverGame) ground(p r.Cell, x, y int, trace *riverTileSourceTrace) {
 	case r.Grass:
 		// Large areas of cool shade alternate with warm clearings. Sample the
 		// same value noise at every zoom, with no changes to the underlying PNG.
-		shade := float32(patch(p, 11))
-		var op e.DrawImageOptions
-		op.Filter = e.FilterNearest
-		op.GeoM.Translate(float64(x), float64(y))
-		op.ColorScale.Scale(.81+.36*shade, .93+.16*shade, 1.12-.26*shade, 1)
+		op := riverMeadowDraw(p, x, y)
 		g.view.DrawImage(a["grass"], &op)
 		trace.record("grass", a["grass"], false)
-	case r.Road, r.Water:
-		key := "edge"
-		if t == r.Water {
-			key = "bank"
+	case r.Water:
+		if r.ShoreInterior(p) {
+			draw("water", a["water"], 0, 0, false)
+		} else {
+			stamp := r.ShoreArt(p)
+			dry, wet := g.shoreSprites(stamp, r.ShoreRows(p))
+			op := riverMeadowDraw(p, x, y)
+			g.view.DrawImage(dry, &op)
+			blitRiver(g.view, wet, x, y, 1)
+			if trace != nil {
+				for q := range 4 {
+					trace.note(riverTilePart{key: "bank", bounds: stamp.Source(q).Add(a["bank"].Bounds().Min)}, false)
+				}
+			}
 		}
+	case r.Road:
 		src := terrainQuarters(p, t)
-		if src[0] == image.Pt(16, 16) && src[1] == image.Pt(24, 16) && src[2] == image.Pt(16, 24) && src[3] == image.Pt(24, 24) {
-			if t == r.Water {
-				draw("water", a["water"], 0, 0, false)
-			} else if n%9 == 0 {
+		if src == [4]image.Point{image.Pt(16, 16), image.Pt(24, 16), image.Pt(16, 24), image.Pt(24, 24)} {
+			if n%9 == 0 {
 				draw("spots", cutRiver(a["spots"], n/9%3*16, 0, 16, 16), 0, 0, false)
 			} else {
 				draw("path", a["path"], 0, 0, false)
 			}
 		} else {
 			for i, pt := range src {
-				draw(key, cutRiver(a[key], pt.X, pt.Y, 8, 8), i%2*8, i/2*8, false)
+				draw("edge", cutRiver(a["edge"], pt.X, pt.Y, 8, 8), i%2*8, i/2*8, false)
 			}
 		}
 	case r.Dock:
@@ -87,6 +93,63 @@ func (g *riverGame) ground(p r.Cell, x, y int, trace *riverTileSourceTrace) {
 	g.meadowDetail(p, x, y, n)
 }
 
+// Match the ordinary meadow at this exact world coordinate, even for a
+// dry shoulder inside a logical water cell. Do not tint the actual water
+// or brown cliff: each layer contains exclusively its original atlas texels.
+func riverMeadowDraw(p r.Cell, x, y int) e.DrawImageOptions {
+	shade := float32(patch(p, 11))
+	var op e.DrawImageOptions
+	op.Filter = e.FilterNearest
+	op.GeoM.Translate(float64(x), float64(y))
+	op.ColorScale.Scale(.81+.36*shade, .93+.16*shade, 1.12-.26*shade, 1)
+	return op
+}
+
+// Each distinct bank is composed once per art set. Keep grass shades in
+// a transparent layer so the usual coordinate-dependent tint preserves
+// their native texture; the water/cliff layer receives no meadow shading.
+var shoreKeys = func() (keys [256][2]string) {
+	for i := range keys {
+		keys[i] = [2]string{"shore:grass:" + strconv.Itoa(i), "shore:water:" + strconv.Itoa(i)}
+	}
+	return
+}()
+
+func (g *riverGame) shoreSprites(stamp *r.ShoreStamp, rows [r.Tile]uint16) (*e.Image, *e.Image) {
+	keys := shoreKeys[stamp.ID()]
+	if dry := g.art[keys[0]]; dry != nil {
+		return dry, g.art[keys[1]]
+	}
+	atlas := g.art["bank"]
+	vertices, indices := riverShoreMesh(stamp, rows, atlas.Bounds().Min)
+	for i, key := range keys {
+		im := e.NewImage(r.Tile, r.Tile)
+		if len(indices[i]) > 0 {
+			im.DrawTriangles(vertices, indices[i], atlas, &e.DrawTrianglesOptions{Filter: e.FilterNearest})
+		}
+		g.art[key] = im
+	}
+	return g.art[keys[0]], g.art[keys[1]]
+}
+
+func riverShoreMesh(stamp *r.ShoreStamp, rows [r.Tile]uint16, origin image.Point) ([]e.Vertex, [2][]uint16) {
+	vertices := make([]e.Vertex, 0, 4*r.Tile*r.Tile)
+	var indices [2][]uint16
+	for y := range r.Tile {
+		for x := range r.Tile {
+			src := stamp.Pixel(x, y).Add(origin)
+			base := uint16(len(vertices))
+			for j := range 4 {
+				dx, dy := j%2, j/2
+				vertices = append(vertices, e.Vertex{DstX: float32(x + dx), DstY: float32(y + dy), SrcX: float32(src.X + dx), SrcY: float32(src.Y + dy), ColorR: 1, ColorG: 1, ColorB: 1, ColorA: 1})
+			}
+			layer := (rows[y] >> x) & 1
+			indices[layer] = append(indices[layer], base, base+1, base+2, base+1, base+3, base+2)
+		}
+	}
+	return vertices, indices
+}
+
 // Value noise is stable across camera movement and save/reopen.
 func patch(p r.Cell, span int) float64 {
 	c, row := p.Col/span, p.Row/span
@@ -105,18 +168,16 @@ func (g *riverGame) waterDetail(p r.Cell, x, y, n int, trace *riverTileSourceTra
 	if p.Row >= 92 && p.Row <= 97 && p.Col >= 142 && p.Col <= 151 || p.Row < 6 || p.Row >= 54 && p.Row <= 58 {
 		return
 	}
-	edge := false
+	// Decorations include an opaque blue background. A missing diagonal
+	// neighbour still owns a cliff even with all four cardinal sides wet.
+	if !r.ShoreInterior(p) {
+		return
+	}
 	shallow := false
 	for _, d := range [...]r.Cell{r.At(0, -1), r.At(0, 1), r.At(-1, 0), r.At(1, 0)} {
-		if r.Land(p.Add(d.Row, d.Col)) != r.Water {
-			edge = true
-		}
 		if r.Land(p.Add(d.Row*2, d.Col*2)) != r.Water {
 			shallow = true
 		}
-	}
-	if edge {
-		return
 	}
 	switch {
 	case shallow && n%7 == 0:

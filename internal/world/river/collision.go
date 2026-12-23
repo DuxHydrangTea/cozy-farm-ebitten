@@ -162,7 +162,11 @@ func (s *State) freeBounds(l, rr, t, bb float64, prior bool) bool {
 			if row >= r0 && col >= c0 {
 				land := Land(p)
 				if land == Water || land == Falls {
-					return false
+					// Preserve the pre-registration square rule solely when
+					// qualifying an older standing position during decode.
+					if prior || shoreOverlap(p, int(l), int(t), int(rr), int(bb)) {
+						return false
+					}
 				}
 			}
 			i := s.grid[p.ID()] - 1
