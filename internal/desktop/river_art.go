@@ -475,6 +475,7 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 	if aimedRock != nil && aimedRock.key != "" {
 		tileTrace.rock = riverTileRockTrace{part: *aimedRock}
 	}
+	g.drawRiverCollision(screen, cam)
 	visitor := g.riverHUDAimedVisitor()
 	topNotices := g.layoutRiverTopNotice(g.riverHUDText(visitor))
 	reservedGrid := g.drawRiverTileGrid(screen, cam, &tileTrace, topNotices.gridY)

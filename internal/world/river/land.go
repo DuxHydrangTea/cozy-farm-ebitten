@@ -341,12 +341,18 @@ func (s *State) Walkable(p Cell) bool {
 	i := s.Index(p)
 	return i < 0 || !s.Objects[i].Solid()
 }
+
+// PlayerContactPoints are the four actual collision probes around the feet,
+// ordered clockwise from top left. Movement and its debug view share these.
+func PlayerContactPoints(v world.Vec) [4]world.Vec {
+	const h = 5
+	return [4]world.Vec{{X: v.X - h, Y: v.Y - h}, {X: v.X + h, Y: v.Y - h}, {X: v.X + h, Y: v.Y + h}, {X: v.X - h, Y: v.Y + h}}
+}
+
 func (s *State) Fits(v world.Vec) bool {
-	for _, x := range []float64{-5, 5} {
-		for _, y := range []float64{-5, 5} {
-			if !s.Walkable(Locate(v.Add(world.Vec{X: x, Y: y}))) {
-				return false
-			}
+	for _, q := range PlayerContactPoints(v) {
+		if !s.Walkable(Locate(q)) {
+			return false
 		}
 	}
 	return true

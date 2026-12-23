@@ -31,7 +31,7 @@ type toolSwing struct {
 }
 
 type riverGame struct {
-	debugTileGrid                               bool
+	debugTileGrid, debugCollision               bool
 	inputHints                                  riverInputHints
 	farmPanel                                   riverFarmPanel
 	saveNotice                                  riverSaveNotice
@@ -395,6 +395,9 @@ func (g *riverGame) Update() error {
 	}
 	if tap(e.KeyF6) {
 		g.toggleRiverTileGrid()
+	}
+	if tap(e.KeyF8) {
+		g.toggleRiverCollision()
 	}
 	g.advanceRiverInputFrame(&in)
 	if cmd == rhMap && !g.help && !g.build && g.moving < 0 && g.swing == nil && g.held == 0 {

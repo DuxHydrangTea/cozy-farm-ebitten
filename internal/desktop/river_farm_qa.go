@@ -175,6 +175,18 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 		g.guideOpen = true
 		g.say("Bản debug • Gieo lúa mì rồi tưới • Không lưu tiến độ")
 		return nil
+	case "collision-gates", "collision-gates-off":
+		if err := g.prepareRiverGateArt(); err != nil {
+			return err
+		}
+		g.debugCollision = scene == "collision-gates"
+		return nil
+	case "collision-bridge":
+		if err := g.prepareRiverTileGrid(false); err != nil {
+			return err
+		}
+		g.debugCollision = true
+		return nil
 	case "tile-grid", "tile-grid-off":
 		return g.prepareRiverTileGrid(scene == "tile-grid")
 	case "tile-atlas-grass", "tile-atlas-road", "tile-atlas-falls", "tile-atlas-paving", "tile-atlas-no-aim":

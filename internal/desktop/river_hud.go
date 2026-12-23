@@ -169,7 +169,7 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int, visitor bool, top riverTo
 		lines := []string{
 			"WASD / phím mũi tên   Đi     •     Shift   Chạy     •     1–5   Chọn công cụ",
 			"Space hoặc chuột trái để dùng. Giữ để mở rộng vùng tưới, thả để tưới.",
-			"Esc / chuột phải   Hủy.",
+			"Esc / chuột phải: hủy.   F6: lưới ô.   F8: vùng va chạm.",
 			"Ô ngắm: + dùng được, × không hợp lệ, ! bình thiếu nước, = đất đủ ẩm, □ túi đầy.",
 			"Cuốc một lần trên cỏ trống, chọn 2 để gieo. G chọn giống (tay cầm: nhấn cần phải).",
 			"Tưới để cây lớn nhanh. Gặt vào túi, chọn Nông vụ (F2) để giao hoặc chế biến.",
