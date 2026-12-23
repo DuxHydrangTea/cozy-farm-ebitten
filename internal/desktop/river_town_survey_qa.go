@@ -10,6 +10,9 @@ import (
 // prepareTownSurveyQA only places a fresh, disposable debug player. The stock
 // map/square fixture walks this player through the real travel gate.
 func (g *riverGame) prepareTownSurveyQA(scene string) (bool, error) {
+	if matched, err := g.prepareTownStreetQA(scene); matched {
+		return true, err
+	}
 	switch scene {
 	case "town-life-noon", "town-life-evening", "town-life-bubble", "town-life-plaza":
 		return true, g.prepareTownLifeQA(scene)

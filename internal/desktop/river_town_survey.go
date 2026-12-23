@@ -97,6 +97,10 @@ func (g *riverGame) townSurvey(t *c.TownSpec) *e.Image {
 			g.actors.DrawPlayer(dst, g.s.Player.X, g.s.Player.Y, 1, g.townFacing(), g.walk, g.playerTime())
 			continue
 		}
+		if l.boundary {
+			g.drawTownBoundary(dst, t, l.index, 0, 0)
+			continue
+		}
 		if l.sign {
 			g.drawTownTravelSign(dst, r.TownExit(), 0, 0)
 			continue

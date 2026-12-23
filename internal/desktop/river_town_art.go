@@ -24,6 +24,9 @@ const (
 )
 
 type townGroundCache struct {
+	paints      map[string]*townFloorPaint
+	labels      []string
+	joins       [][]bool
 	spec        *c.TownSpec
 	cells       []townSurface
 	img, survey *e.Image
@@ -49,22 +52,53 @@ func (m *townGroundCache) resolve(t *c.TownSpec) {
 		m.survey = nil
 	}
 	m.spec = t
-	m.cells = make([]townSurface, t.Rows*t.Cols)
-	for _, patch := range t.Ground {
-		kind := townGrass
-		switch patch.Kind {
-		case "road":
-			kind = townRoad
-		case "plaza":
-			kind = townPlaza
+	m.labels = []string{"grass", "road", "plaza"}
+	ids := map[string]townSurface{"grass": townGrass, "road": townRoad, "plaza": townPlaza}
+	for _, v := range t.FloorMaterials {
+		if _, ok := ids[v.ID]; !ok {
+			ids[v.ID] = townSurface(len(m.labels))
+			m.labels = append(m.labels, v.ID)
 		}
-		a := patch.Rect
-		for y := max(0, a[0]); y < min(t.Rows, a[0]+a[2]); y++ {
-			for x := max(0, a[1]); x < min(t.Cols, a[1]+a[3]); x++ {
-				m.cells[y*t.Cols+x] = kind
+	}
+	m.joins = make([][]bool, len(m.labels))
+	for i := range m.joins {
+		m.joins[i] = make([]bool, len(m.labels))
+		m.joins[i][i] = true
+	}
+	custom := map[string]bool{}
+	for _, v := range t.FloorMaterials {
+		custom[v.ID] = true
+		for _, other := range v.OpenTo {
+			a, b := ids[v.ID], ids[other]
+			m.joins[a][b] = true
+			m.joins[b][a] = true
+		}
+	}
+	if !custom["plaza"] && !custom["road"] {
+		m.joins[townRoad][townPlaza] = true
+		m.joins[townPlaza][townRoad] = true
+	}
+	m.cells = make([]townSurface, t.Rows*t.Cols)
+	for row := 0; row < t.Rows; row++ {
+		for col := 0; col < t.Cols; col++ {
+			m.cells[row*t.Cols+col] = ids[t.GroundAt(row, col)]
+		}
+	}
+
+}
+func (m *townGroundCache) maskAt(p r.Cell) (mask townFloorMask) {
+	s := m.surface(p)
+	for dy := -1; dy <= 1; dy++ {
+		for dx := -1; dx <= 1; dx++ {
+			if dx == 0 && dy == 0 {
+				continue
+			}
+			if m.joins[s][m.surface(p.Add(dy, dx))] {
+				mask |= 1 << quarterIndex(dx, dy)
 			}
 		}
 	}
+	return
 }
 func townCamAxis(center float64, tiles, screen int) int {
 	extent := 2*r.Tile*tiles - screen
@@ -88,6 +122,19 @@ func (g *riverGame) paintTownGround(dst *e.Image, t *c.TownSpec, p r.Cell, x, y 
 	s := m.surface(p)
 	// Meadows fade softly between authored paths; no procedural replacement
 	// for the town's native tile atlas. A single grass sprite is used in both zones.
+	if paint := m.paints[m.labels[s]]; paint != nil {
+		mask := m.maskAt(p)
+		if paint.mode == "brick_rim" {
+			op := riverMeadowDraw(p, x, y)
+			dst.DrawImage(g.art["grass"], &op)
+		} else {
+			for i, src := range cobbleQuarters(mask) {
+				blitRiver(dst, cutRiver(g.art["edge"], src.X, src.Y, 8, 8), x+8*(i%2), y+8*(i/2), 1)
+			}
+		}
+		blitRiver(dst, paint.tile(mask, p.Col, p.Row), x, y, 1)
+		return
+	}
 	switch s {
 	case townGrass:
 		op := riverMeadowDraw(p, x, y)
@@ -111,7 +158,7 @@ func (g *riverGame) paintTownGround(dst *e.Image, t *c.TownSpec, p r.Cell, x, y 
 		}
 		dst.DrawImage(im, &op)
 	default:
-		q := landground.Neighborhood(func(dx, dy int) bool { return m.surface(p.Add(dy, dx)) != townGrass })
+		q := landground.Neighborhood(func(dx, dy int) bool { return m.joins[s][m.surface(p.Add(dy, dx))] })
 		for i, pt := range q {
 			blitRiver(dst, cutRiver(g.art["edge"], pt.X, pt.Y, 8, 8), x+8*(i%2), y+8*(i/2), 1)
 		}
@@ -142,18 +189,12 @@ func (g *riverGame) drawTownGround(t *c.TownSpec, ox, oy int) {
 }
 
 type townLayer struct {
-	y, index          int
-	npc, player, sign bool
+	y, index                    int
+	npc, player, sign, boundary bool
 }
 
 func townLayers(t *c.TownSpec, py int) []townLayer {
-	a := make([]townLayer, 0, len(t.Fixtures)+len(t.Residents)+1)
-	for i, f := range t.Fixtures {
-		a = append(a, townLayer{y: t.SortedGroundY(f), index: i})
-	}
-	if t.Rows > 0 && t.Cols > 0 {
-		a = append(a, townLayer{y: t.Portal.TownCell[0]*16 + 8 + townSignOffsetY, sign: true})
-	}
+	a := townStaticLayers(t, len(t.Residents)+1)
 	for i, n := range t.Residents {
 		a = append(a, townLayer{y: n.Cell[0]*16 + 8, index: i, npc: true})
 	}
@@ -194,6 +235,10 @@ func (g *riverGame) drawTownFrame(screen *e.Image) {
 			pop.ColorScale.Reset()
 			pop.ColorScale.Scale(rr, gg, bb, 1)
 			screen.DrawImage(g.playerLayer, &pop)
+			continue
+		}
+		if l.boundary {
+			g.drawTownBoundary(g.view, t, l.index, ox, oy)
 			continue
 		}
 		if l.sign {

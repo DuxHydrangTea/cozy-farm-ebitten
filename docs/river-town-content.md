@@ -29,3 +29,22 @@ Edit `content/river/town-life.v1.json` to change the cast's habits and short Vie
 A routine has a facing, 1–6 short lines and optionally a `walk` with `start_minute`, `end_minute`, `slot` (0–2), and `stops` in **relative [row,column] offsets from that resident's home**. Add cardinal legs only; the return to home is implicit. To retire indoors, put the home at a real doorway and set `retire_at_home`. The content checker rejects routes through obstacles, public counter cells or a portal. Keep two doorway spaces occupied only by staff and leave player approach lanes clear.
 
 The clock deterministically determines position and pose; at most two residents walk at once, and only one nearby speech bubble can appear. All seven are outdoors at midday; after 20:00 the two residents assigned doorways retire. F4 draws the same positions as the street, without speech. Opening the inventory, trading and viewing the map pause the clock. No NPC-tick save writes, separate wallet or multiplayer service are introduced. A custom pre-schedule layout with no companion keeps its own static cast; a malformed supplied file fails validation.
+
+### Native floor terrain
+
+Town ground is painted in patch order, then resolved **by the material of each cell and its eight neighbours**. This is visual: neither a curb nor a cobble tile adds a collider or changes where villagers walk. `floor_materials` is optional for old town packs; their existing road/plaza renderer and optional `plaza_inlay` remain valid.
+
+- A `brick_rim` profile has an atlas `asset`, a periodic `fill` rectangle (width and height divisible by 16), a native 32×32 `outer` rim and a 48×48 `inner` rim around a one-cell recess. Keep the transparent edges of the source art. One outline is formed around the entire connected shape, with distinct authored outside and inside corners. The brick bond keeps its phase across cell boundaries.
+- A `cobble_3x5` profile uses a 48×80 native `sheet`: a 3×3 body above a 2×2 inward-corner donor. Bare exterior dirt uses the underlying native road/grass edge. The renderer does not remove all pixels sharing that dirt colour; enclosed stone highlights keep their real pigment.
+- Set a ground patch's `kind` to the desired profile ID. Give each profile an explicit `open_to` list of other paved IDs (for example `["road","cobble"]`), or `[]` to retain a distinct edge. Connections work in both directions. The four cardinal and diagonal neighbours determine its actual straight edges, elbows, notches, narrow branches and T-junctions; grass is never implicitly another paved surface. All rectangles are native `[x,y,width,height]` relative to their own whole PNG. Do not include unused raised-wall or stair art in a level-floor profile.
+
+
+### Linear scenery, protected streets and native animation
+
+`boundary_profiles` declares a family and the exact native frame for each connectivity mask it needs. Use N=1, E=2, S=4, W=8, then declare boundary cells in `boundaries`. Adjacent cells of the same profile join even if authored in separate runs; different profiles never join implicitly. The post core and optional horizontal/vertical ground bands generate the same contacts for walking, validating routes and F8. Leave actual cells empty for garden entrances. Do not stretch an end sprite over a missing branch.
+
+`clear_lanes` declares rectangles [top row,left column,height,width] with a minimum clear width (3 for lanes, 4 for primary streets). These are guarantees, not paint instructions: mark a connected walkable material underneath and move trunk bases, planters, benches, merchandise and fence ends off the promised width. `roadside_sprites` lists profiles whose feet may not spill onto the dirt-road travel surface, including when the anchor is just outside the street. A fountain or public seat belongs in a separate plaza island, not inside a signed travel band.
+
+A town art profile's optional `loop` takes an existing PNG, the complete first native frame (`source`), `stride` between frame origins, `frames`, `hold_ticks` and a native `draw_offset` to align the painted base with the static variant. Reference image bounds are checked for every frame; the physics base stays unchanged. With `visible_minutes:[420,1080]` a purely decorative loop (e.g. the butterfly at the nursery) is displayed from 07:00 up to but not including 18:00. Blocking objects and services cannot opt out of visibility. No animations or art are downloaded.
+
+See the [Vietnamese asset selection and visual QA notes](river-town-asset-audit.md).

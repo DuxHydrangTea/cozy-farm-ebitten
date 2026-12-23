@@ -174,7 +174,16 @@ func (g *riverGame) loadRiver(path string) error {
 	if err := g.loadTownFrames(root, rivercontent.Active().Town.Frames); err != nil {
 		return err
 	}
+	if err := g.loadTownLoops(root, &rivercontent.Active().Town); err != nil {
+		return err
+	}
+	if err := g.loadTownBoundaryFrames(root, &rivercontent.Active().Town); err != nil {
+		return err
+	}
 	if err := g.loadTownLocalArt(root, rivercontent.Active().Town.Art); err != nil {
+		return err
+	}
+	if err := g.loadTownFloors(root, &rivercontent.Active().Town); err != nil {
 		return err
 	}
 	// Older slim installations retain the registered standard paving if the optional inset is absent.

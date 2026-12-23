@@ -138,6 +138,31 @@ func checkContentArt(c *rivercontent.Registry, dir string) error {
 		}
 		return nil
 	}
+	for _, m := range c.Town.FloorMaterials {
+		for name, b := range m.Frames {
+			if err := check(name, m.Asset, b[0], b[1], b[2], b[3]); err != nil {
+				return err
+			}
+		}
+	}
+	for _, p := range c.Town.BoundaryProfiles {
+		for _, f := range p.Frames {
+			b := f.Source
+			if err := check(fmt.Sprintf("town.boundary.%s.%d", p.ID, f.Mask), p.Asset, b[0], b[1], b[2], b[3]); err != nil {
+				return err
+			}
+		}
+	}
+	for _, p := range c.Town.Art {
+		if a := p.Loop; a != nil {
+			for i := 0; i < a.Frames; i++ {
+				q := a.Frame(i)
+				if err := check(fmt.Sprintf("town.art.%s.loop:%d", p.ID, i), a.Asset, q[0], q[1], q[2], q[3]); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	for _, p := range c.Town.Art {
 		b := p.Source
 		if err := check("town.art."+p.ID, p.Asset, b[0], b[1], b[2], b[3]); err != nil {

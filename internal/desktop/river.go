@@ -31,8 +31,10 @@ type toolSwing struct {
 }
 
 type riverGame struct {
+	townLoops                                   map[string]townAnimatedArt
 	townFrames                                  map[string]townNativeFrame
 	townGround                                  townGroundCache
+	townBoundaryImages                          map[string][16]*e.Image
 	townUI                                      riverTownUI
 	townTrade                                   riverTownTradePanel // transient, shopkeeper-bound review
 	dockTrim                                    *e.Image            // same deck art, without its authored flat water matte on supports

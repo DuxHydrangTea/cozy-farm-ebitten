@@ -15,13 +15,7 @@ func townActorLayers(t *c.TownSpec, py int, f r.TownLifeFrame) []townLayer {
 	if !f.Enabled {
 		return townLayers(t, py)
 	}
-	layers := make([]townLayer, 0, len(t.Fixtures)+f.Count+1)
-	for i, v := range t.Fixtures {
-		layers = append(layers, townLayer{y: t.SortedGroundY(v), index: i})
-	}
-	if t.Rows > 0 && t.Cols > 0 {
-		layers = append(layers, townLayer{y: t.Portal.TownCell[0]*16 + 8 + townSignOffsetY, sign: true})
-	}
+	layers := townStaticLayers(t, f.Count+1)
 	for i, a := range f.Actors[:f.Count] {
 		layers = append(layers, townLayer{y: int(math.Round(a.Pos.Y)), index: i, npc: true})
 	}

@@ -6,20 +6,26 @@ import "image"
 // Stable string IDs identify places/people; selling and buying are distinct
 // service categories, not building-name or scene-coordinate special cases.
 type TownSpec struct {
-	Art        []TownArt `json:"art,omitempty"`
-	localArt   map[string]TownArt
-	contact    []image.Rectangle
-	Frames     []TownFrame    `json:"frames,omitempty"`
-	PlazaInlay *TownInlay     `json:"plaza_inlay,omitempty"`
-	Version    int            `json:"version"`
-	ID         string         `json:"id"`
-	Name       string         `json:"name"`
-	Rows       int            `json:"rows"`
-	Cols       int            `json:"cols"`
-	Portal     TownPortal     `json:"portal"`
-	Ground     []TownPatch    `json:"ground"`
-	Fixtures   []TownFixture  `json:"fixtures"`
-	Residents  []TownResident `json:"residents"`
+	BoundaryProfiles []TownBoundaryProfile `json:"boundary_profiles,omitempty"`
+	Boundaries       []TownBoundaryRun     `json:"boundaries,omitempty"`
+	boundaryTiles    []TownBoundaryTile
+	FloorMaterials   []TownFloorMaterial `json:"floor_materials,omitempty"`
+	ClearLanes       []TownClearLane     `json:"clear_lanes,omitempty"`
+	RoadsideSprites  []string            `json:"roadside_sprites,omitempty"`
+	Art              []TownArt           `json:"art,omitempty"`
+	localArt         map[string]TownArt
+	contact          []image.Rectangle
+	Frames           []TownFrame    `json:"frames,omitempty"`
+	PlazaInlay       *TownInlay     `json:"plaza_inlay,omitempty"`
+	Version          int            `json:"version"`
+	ID               string         `json:"id"`
+	Name             string         `json:"name"`
+	Rows             int            `json:"rows"`
+	Cols             int            `json:"cols"`
+	Portal           TownPortal     `json:"portal"`
+	Ground           []TownPatch    `json:"ground"`
+	Fixtures         []TownFixture  `json:"fixtures"`
+	Residents        []TownResident `json:"residents"`
 }
 
 // TownInlay describes one optional native tile from a whole, existing PNG.

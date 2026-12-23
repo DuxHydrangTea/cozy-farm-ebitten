@@ -10,12 +10,13 @@ import (
 // cell pivot as ordinary town fixtures; drawing offsets never shift physics.
 // Solids and SortY are native pixels relative to the fixture's cell center.
 type TownArt struct {
-	ID         string   `json:"id"`
-	Asset      string   `json:"asset"`
-	Source     [4]int   `json:"source"`
-	DrawOffset [2]int   `json:"draw_offset"`
-	Solids     [][4]int `json:"solids"`
-	SortY      int      `json:"sort_y,omitempty"`
+	Loop       *TownLoop `json:"loop,omitempty"`
+	ID         string    `json:"id"`
+	Asset      string    `json:"asset"`
+	Source     [4]int    `json:"source"`
+	DrawOffset [2]int    `json:"draw_offset"`
+	Solids     [][4]int  `json:"solids"`
+	SortY      int       `json:"sort_y,omitempty"`
 }
 
 func (p TownArt) bounds() image.Rectangle {

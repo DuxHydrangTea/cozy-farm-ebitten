@@ -51,6 +51,13 @@ func (g *riverGame) loadTownLocalArt(root *os.Root, profiles []c.TownArt) error 
 	return nil
 }
 func (g *riverGame) townFrame(id string) (*e.Image, image.Point) {
+	if loop, ok := g.townLoops[id]; ok {
+		if g.s != nil && !loop.spec.Visible(g.s.Minutes) {
+			return nil, image.Point{}
+		}
+		f := loop.frames[loop.spec.Index(g.frame)]
+		return f.img, f.offset
+	}
 	if f, ok := g.townFrames[id]; ok {
 		return f.img, f.offset
 	}

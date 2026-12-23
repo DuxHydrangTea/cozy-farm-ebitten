@@ -29,6 +29,9 @@ func validateTown(t *TownSpec, o *ObjectDocument, sole SoleSpec) error {
 	if t.Rows < 8 || t.Rows > 64 || t.Cols < 8 || t.Cols > 64 {
 		return fmt.Errorf("town: rows/cols must each be 8..64")
 	}
+	if err := validateTownLoops(t); err != nil {
+		return err
+	}
 	inside := func(p [2]int) bool { return townIn(p, t.Rows, t.Cols) }
 	q := t.Portal
 	if !townIn(q.FarmCell, 128, 200) || !townIn(q.FarmArrival, 128, 200) || q.FarmCell == q.FarmArrival || !townNear(q.FarmCell, q.FarmArrival, 4) {
@@ -40,9 +43,13 @@ func validateTown(t *TownSpec, o *ObjectDocument, sole SoleSpec) error {
 	if len(t.Ground) < 1 || len(t.Ground) > 96 || len(t.Fixtures) < 2 || len(t.Fixtures) > 192 || len(t.Residents) < 2 || len(t.Residents) > 32 {
 		return fmt.Errorf("town: expected 1..96 ground patches, 2..192 fixtures, 2..32 residents")
 	}
+	floorIDs, err := validateTownFloors(t)
+	if err != nil {
+		return err
+	}
 	for i, v := range t.Ground {
 		a := v.Rect
-		if (v.Kind != "road" && v.Kind != "plaza" && v.Kind != "grass") || a[0] < 0 || a[1] < 0 || a[2] < 1 || a[3] < 1 || a[2] > t.Rows || a[3] > t.Cols || a[0] > t.Rows-a[2] || a[1] > t.Cols-a[3] {
+		if !floorIDs[v.Kind] || a[0] < 0 || a[1] < 0 || a[2] < 1 || a[3] < 1 || a[2] > t.Rows || a[3] > t.Cols || a[0] > t.Rows-a[2] || a[1] > t.Cols-a[3] {
 			return fmt.Errorf("town.ground[%d]: unknown material or out-of-bounds [row,col,height,width]", i)
 		}
 	}
@@ -168,7 +175,17 @@ func validateTown(t *TownSpec, o *ObjectDocument, sole SoleSpec) error {
 			return fmt.Errorf("town: require a reachable staffed %s venue", key)
 		}
 	}
+
+	boundaryRects, boundaryErr := validateTownBoundaries(t, solids, goals)
+	if boundaryErr != nil {
+		return boundaryErr
+	}
+	solids = append(solids, boundaryRects...)
+
 	if err := validateTownRoutes(t, sole, solids, goals); err != nil {
+		return err
+	}
+	if err := validateTownLanes(t, sole, solids, sprites); err != nil {
 		return err
 	}
 	t.contact = solids
