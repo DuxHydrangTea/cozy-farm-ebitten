@@ -199,7 +199,7 @@ func (g *riverGame) drawTownFrame(screen *e.Image) {
 			continue
 		}
 		f := t.Fixtures[l.index]
-		img := g.art[f.Sprite]
+		img, shift := g.townFrame(f.Sprite)
 		if img == nil {
 			continue
 		}
@@ -211,10 +211,10 @@ func (g *riverGame) drawTownFrame(screen *e.Image) {
 			}
 		}
 		alpha := float32(1)
-		if l.y > cam.py/2 && int(g.s.Player.Y) >= l.y+8-h && math.Abs(g.s.Player.X-v.X) < float64(w/2+3) {
+		if l.y > cam.py/2 && int(g.s.Player.Y) >= l.y+shift.Y+8-h && math.Abs(g.s.Player.X-v.X) < float64(w/2+3) {
 			alpha = .48
 		}
-		blitRiver(g.view, img, int(v.X)-ox-w/2, int(v.Y)-oy+8-h, alpha)
+		blitRiver(g.view, img, int(v.X)+shift.X-ox-w/2, int(v.Y)+shift.Y-oy+8-h, alpha)
 	}
 	screen.DrawImage(g.view, &op)
 	g.view = base
@@ -243,13 +243,13 @@ func (g *riverGame) drawTownResident(dst *e.Image, n c.TownResident, ox, oy int)
 	g.actors.DrawNPC(dst, n.Skin, v.X-float64(ox), v.Y-float64(oy), 1, facing, false, g.frame/36%6)
 }
 func (g *riverGame) drawTownTravelSign(dst *e.Image, p r.Cell, ox, oy int) {
-	im := g.art["sign"]
+	im, shift := g.townFrame("sign")
 	if im == nil {
 		return
 	}
 	v := p.Center()
 	// Signpost at the side of the entry, not on the travel position.
-	blitRiver(dst, im, int(v.X)-ox+townSignOffsetX-im.Bounds().Dx()/2, int(v.Y)-oy+townSignOffsetY-im.Bounds().Dy(), 1)
+	blitRiver(dst, im, int(v.X)+shift.X-ox+townSignOffsetX-im.Bounds().Dx()/2, int(v.Y)+shift.Y-oy+townSignOffsetY-im.Bounds().Dy(), 1)
 }
 func townProject(cam riverCamera, c r.Cell) (float64, float64) {
 	v := c.Center()
@@ -291,11 +291,13 @@ func (g *riverGame) drawTownLabels(dst *e.Image, cam riverCamera, t *c.TownSpec)
 		if f.Approach == nil {
 			continue
 		}
-		im := g.art[f.Sprite]
+		im, shift := g.townFrame(f.Sprite)
 		if im == nil {
 			continue
 		}
 		x, y := townProject(cam, townPt(f.Cell))
+		x += float64(2 * shift.X)
+		y += float64(2 * shift.Y)
 		var col rgb
 		switch f.Service {
 		case "seed_shop":

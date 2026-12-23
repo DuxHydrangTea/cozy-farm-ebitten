@@ -17,10 +17,16 @@ import (
 // Read only through the configured art root, reject huge/malformed sources,
 // and retain only a single native tile rather than uploading the whole sheet.
 func townInlayImage(root *os.Root, in *c.TownInlay) *image.NRGBA {
-	if in == nil || root == nil {
+	if in == nil || in.Source[2] != r.Tile || in.Source[3] != r.Tile {
 		return nil
 	}
-	f, err := root.Open(in.Asset)
+	return townSourceRegion(root, in.Asset, in.Source)
+}
+func townSourceRegion(root *os.Root, asset string, q [4]int) *image.NRGBA {
+	if root == nil {
+		return nil
+	}
+	f, err := root.Open(asset)
 	if err != nil {
 		return nil
 	}
@@ -34,8 +40,7 @@ func townInlayImage(root *os.Root, in *c.TownInlay) *image.NRGBA {
 	if err != nil || cfg.Width > 2048 || cfg.Height > 2048 {
 		return nil
 	}
-	q := in.Source
-	if q[0] < 0 || q[1] < 0 || q[2] != r.Tile || q[3] != r.Tile || q[0] > cfg.Width-r.Tile || q[1] > cfg.Height-r.Tile {
+	if q[0] < 0 || q[1] < 0 || q[2] < 1 || q[3] < 1 || q[2] > cfg.Width || q[3] > cfg.Height || q[0] > cfg.Width-q[2] || q[1] > cfg.Height-q[3] {
 		return nil
 	}
 	if _, err = f.Seek(0, io.SeekStart); err != nil {
@@ -45,11 +50,11 @@ func townInlayImage(root *os.Root, in *c.TownInlay) *image.NRGBA {
 	if err != nil {
 		return nil
 	}
-	box := image.Rect(q[0], q[1], q[0]+r.Tile, q[1]+r.Tile)
+	box := image.Rect(q[0], q[1], q[0]+q[2], q[1]+q[3])
 	if !box.In(im.Bounds()) {
 		return nil
 	}
-	out := image.NewNRGBA(image.Rect(0, 0, r.Tile, r.Tile))
+	out := image.NewNRGBA(image.Rect(0, 0, q[2], q[3]))
 	draw.Draw(out, out.Bounds(), im, box.Min, draw.Src)
 	return out
 }
@@ -97,12 +102,12 @@ func (g *riverGame) townSurvey(t *c.TownSpec) *e.Image {
 			continue
 		}
 		f := t.Fixtures[l.index]
-		im := g.art[f.Sprite]
+		im, shift := g.townFrame(f.Sprite)
 		if im == nil {
 			continue
 		}
 		v := townPt(f.Cell).Center()
-		blitRiver(dst, im, int(v.X)-im.Bounds().Dx()/2, int(v.Y)+8-im.Bounds().Dy(), 1)
+		blitRiver(dst, im, int(v.X)+shift.X-im.Bounds().Dx()/2, int(v.Y)+shift.Y+8-im.Bounds().Dy(), 1)
 	}
 	return dst
 }

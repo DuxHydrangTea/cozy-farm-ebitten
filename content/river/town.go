@@ -4,6 +4,7 @@ package rivercontent
 // Stable string IDs identify places/people; selling and buying are distinct
 // service categories, not building-name or scene-coordinate special cases.
 type TownSpec struct {
+	Frames     []TownFrame    `json:"frames,omitempty"`
 	PlazaInlay *TownInlay     `json:"plaza_inlay,omitempty"`
 	Version    int            `json:"version"`
 	ID         string         `json:"id"`

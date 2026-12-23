@@ -31,6 +31,7 @@ type toolSwing struct {
 }
 
 type riverGame struct {
+	townFrames                                  map[string]townNativeFrame
 	townGround                                  townGroundCache
 	townUI                                      riverTownUI
 	townTrade                                   riverTownTradePanel // transient, shopkeeper-bound review

@@ -459,5 +459,35 @@
       16,
       16
     ]
-  }
+  },
+  "frames": [
+    {
+      "sprite": "shed",
+      "if_asset": "Buildings/Buildings/Unique_Buildings/Shed/Shed_Base_Red.png",
+      "source": [
+        13,
+        6,
+        70,
+        93
+      ],
+      "draw_offset": [
+        0,
+        1
+      ]
+    },
+    {
+      "sprite": "sign",
+      "if_asset": "Outdoor decoration/Signs.png",
+      "source": [
+        0,
+        16,
+        16,
+        32
+      ],
+      "draw_offset": [
+        0,
+        0
+      ]
+    }
+  ]
 }

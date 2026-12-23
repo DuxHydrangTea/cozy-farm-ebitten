@@ -171,6 +171,9 @@ func (g *riverGame) loadRiver(path string) error {
 			g.art["lampNight"] = cutRiver(src, 32, 0, 16, 48)
 		}
 	}
+	if err := g.loadTownFrames(root, rivercontent.Active().Town.Frames); err != nil {
+		return err
+	}
 	// Older slim installations retain the registered standard paving if the optional inset is absent.
 	if in := rivercontent.Active().Town.PlazaInlay; in != nil {
 		if tile := townInlayImage(root, in); tile != nil {

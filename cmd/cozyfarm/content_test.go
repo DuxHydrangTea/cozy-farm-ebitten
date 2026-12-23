@@ -196,6 +196,19 @@ func TestDockAuthorFramesCheckedAgainstActualPNG(t *testing.T) {
 		t.Fatal("out-of-bounds town tile accepted:", err)
 	}
 	reg.Town.PlazaInlay = nil
+	reg.Objects.Sprites = []c.SpriteSpec{{ID: "sign", Path: "dock.png", Source: [4]int{0, 0, 16, 16}}}
+	reg.Town.Frames = []c.TownFrame{{Sprite: "sign", IfAsset: "other.png", Source: [4]int{47, 79, 16, 32}}}
+	if err := checkContentArt(reg, dir); err != nil {
+		t.Fatal("a different sheet must ignore vanilla town crops", err)
+	}
+	reg.Town.Frames[0].IfAsset = "dock.png"
+	if err := checkContentArt(reg, dir); err == nil || !strings.Contains(err.Error(), "town.frames.sign") {
+		t.Fatal("an out-of-bounds town sprite crop was accepted", err)
+	}
+	reg.Town.Frames[0].Source = [4]int{0, 16, 16, 32}
+	if err := checkContentArt(reg, dir); err != nil {
+		t.Fatal("valid scoped town sprite crop", err)
+	}
 	reg.Terrain.Dock.DeckRows[1] = [4]int{16, 0, 16, 16}
 	if err := checkContentArt(reg, dir); err == nil || !strings.Contains(err.Error(), "opaque") {
 		t.Fatal("invisible walkable deck accepted", err)

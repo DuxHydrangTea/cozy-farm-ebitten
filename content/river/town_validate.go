@@ -46,9 +46,13 @@ func validateTown(t *TownSpec, o *ObjectDocument, sole SoleSpec) error {
 			return fmt.Errorf("town.ground[%d]: unknown material or out-of-bounds [row,col,height,width]", i)
 		}
 	}
-	sprites := map[string][4]int{}
+	sprites := map[string]SpriteSpec{}
 	for _, s := range o.Sprites {
-		sprites[s.ID] = s.Source
+		sprites[s.ID] = s
+	}
+	frameBounds, err := validateTownFrames(t.Frames, sprites)
+	if err != nil {
+		return err
 	}
 	ids := map[string]bool{t.ID: true}
 	services := map[string]string{}
@@ -76,11 +80,15 @@ func validateTown(t *TownSpec, o *ObjectDocument, sole SoleSpec) error {
 			return fail("sprite not found in objects.v1.json: " + v.Sprite)
 		}
 		if a := v.Solid; a != [4]int{} {
-			w, h := frame[2], frame[3]
+			w, h := frame.Source[2], frame.Source[3]
 			if a[0] >= a[2] || a[1] >= a[3] || a[0] < -(w/2) || a[2] > w-w/2 || a[1] < 8-h || a[3] > 8 {
 				return fail("solid must be a nonempty local native rectangle contained in the registered sprite")
 			}
-			box := image.Rect(a[0], a[1], a[2], a[3]).Add(townPoint(v.Cell))
+			local := image.Rect(a[0], a[1], a[2], a[3])
+			if art, ok := frameBounds[v.Sprite]; ok && !local.In(art) {
+				return fail("town.frames visual crop/offset leaves fixture solid outside its artwork")
+			}
+			box := local.Add(townPoint(v.Cell))
 			if !box.In(world) {
 				return fail("solid extends outside the scene")
 			}

@@ -153,6 +153,21 @@ func checkContentArt(c *rivercontent.Registry, dir string) error {
 			}
 		}
 	}
+	// Town-only frames may restore source pixels without changing that same
+	// sprite at the farm. A pack replacing the underlying sheet keeps its
+	// own authored crop instead of sampling coordinates on a different PNG.
+	for _, f := range c.Town.Frames {
+		for _, sp := range c.Objects.Sprites {
+			if sp.ID != f.Sprite || sp.Path != f.IfAsset {
+				continue
+			}
+			b := f.Source
+			if err := check("town.frames."+f.Sprite, sp.Path, b[0], b[1], b[2], b[3]); err != nil {
+				return err
+			}
+			break
+		}
+	}
 	for _, sp := range c.Objects.Sprites {
 		b := sp.Source
 		if err := check(sp.ID, sp.Path, b[0], b[1], b[2], b[3]); err != nil {
