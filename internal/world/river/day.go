@@ -168,6 +168,9 @@ type Target struct {
 }
 
 func (s *State) Targets(t Tool, p, dir Cell, level int) []Target {
+	if s.InTown() {
+		return nil
+	}
 	w, h := 1, 1
 	if t == Pour {
 		w = [5]int{1, 3, 3, 3, 5}[min(level, s.Level)]
@@ -340,6 +343,9 @@ func (s *State) Upgrade() string {
 
 // Nearby uses the closest usable entrance, preferring an explicitly aimed building.
 func (s *State) Nearby(target Cell) int {
+	if s.InTown() {
+		return -1
+	}
 	best, distance := -1, 25.0*25
 	for i, o := range s.Objects {
 		if !o.Kind.Interactive() {
@@ -358,10 +364,13 @@ func (s *State) Nearby(target Cell) int {
 
 // CanRefillAt reports whether an explicit water target is within refill reach.
 func (s *State) CanRefillAt(p Cell) bool {
-	return p.Valid() && Land(p) == Water && world.Dist2(p.Center(), s.Player) <= 76*76
+	return !s.InTown() && p.Valid() && Land(p) == Water && world.Dist2(p.Center(), s.Player) <= 76*76
 }
 
 func (s *State) Interact(p Cell) string {
+	if s.InTown() {
+		return ""
+	}
 	if s.CanRefillAt(p) {
 		s.Can = s.Capacity()
 		return "Đã châm đầy bình"

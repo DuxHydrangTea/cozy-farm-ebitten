@@ -42,7 +42,7 @@ type FarmBatchPlan struct {
 
 func (s *State) PlanFarmBatch(recipe, batches int) FarmBatchPlan {
 	r, ok := FarmRecipeAt(recipe)
-	if !ok {
+	if s.InTown() || !ok {
 		return FarmBatchPlan{}
 	}
 	return s.planFarmExchange(r, batches)

@@ -62,7 +62,7 @@ func (g *riverGame) confirmRiverCrop(index int) {
 		g.openFarmPanel(farmShop, -1)
 		p := &g.farmPanel
 		p.pick, p.page, p.focus = crop, index/8, fCell+index%8
-		p.message = "Hết hạt " + crop.Name() + " · Chọn số lượng nếu muốn mua."
+		p.message = "Hết hạt " + crop.Name() + " · Xem đường đến tiệm giống trong phố."
 		return
 	}
 	g.s.SelectedCrop, g.tool = crop, r.Sow

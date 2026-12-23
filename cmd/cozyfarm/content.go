@@ -138,6 +138,21 @@ func checkContentArt(c *rivercontent.Registry, dir string) error {
 		}
 		return nil
 	}
+	if inlay := c.Town.PlazaInlay; inlay != nil {
+		name := inlay.Asset
+		// Only absence is optional. A corrupt atlas, directory, dangling link or
+		// frame beyond its actual extent is an authored pack error, not a fallback.
+		_, err := root.Lstat(filepath.FromSlash(name))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("town.plaza_inlay (%s): %w", name, err)
+		}
+		if err == nil {
+			b := inlay.Source
+			if err := check("town.plaza_inlay", name, b[0], b[1], b[2], b[3]); err != nil {
+				return err
+			}
+		}
+	}
 	for _, sp := range c.Objects.Sprites {
 		b := sp.Source
 		if err := check(sp.ID, sp.Path, b[0], b[1], b[2], b[3]); err != nil {

@@ -105,7 +105,7 @@ func waterHitsBounds(p Cell, left, top, right, bottom float64, rev groundRevisio
 // end at a usable point within that SAME cell, still within interaction range.
 func (s *State) doorApproach(p Cell) world.Vec {
 	v := p.Center()
-	if !p.Valid() || s.Index(p) >= 0 || s.Fits(v) {
+	if !p.Valid() || s.Index(p) >= 0 || s.contactsFree(v, v) {
 		return v
 	}
 	shifted := false
@@ -121,7 +121,7 @@ func (s *State) doorApproach(p Cell) world.Vec {
 	for dist := 1; dist <= 7; dist++ {
 		for _, d := range [...]Cell{{1, 0}, {0, 1}, {0, -1}, {-1, 0}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}} {
 			q := v.Add(world.Vec{X: float64(dist * d.Col), Y: float64(dist * d.Row)})
-			if s.Fits(q) {
+			if s.contactsFree(q, q) {
 				return q
 			}
 		}

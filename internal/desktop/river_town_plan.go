@@ -1,0 +1,103 @@
+package desktop
+
+import (
+	rc "cozyfarm.local/golang/content/river"
+	r "cozyfarm.local/golang/internal/world/river"
+	"fmt"
+	e "github.com/hajimehoshi/ebiten/v2"
+
+	"math"
+	"strings"
+)
+
+func (g *riverGame) drawTownNotice(dst *e.Image) {
+	if g.notice <= 0 || g.msg == "" {
+		return
+	}
+	x, y := 373., 639.
+	const w = 588.
+	fill(dst, x, y, w, 66, rgb{40, 51, 43, 246})
+	fill(dst, x, y, 3, 66, townSeed)
+	txt := g.msg
+	lines := []string{txt}
+	if g.ui.measure(txt, 17) > w-30 {
+		words := strings.Fields(txt)
+		a := ""
+		for i, z := range words {
+			if i > 0 && g.ui.measure(a+" "+z, 17) > w-30 {
+				lines = []string{a, strings.Join(words[i:], " ")}
+				break
+			}
+			if a != "" {
+				a += " "
+			}
+			a += z
+		}
+	}
+	if len(lines) == 1 {
+		g.ui.fitLabel(dst, x+14, y+20, w-28, txt, 18, cream)
+		return
+	}
+	for i, l := range lines {
+		g.ui.fitLabel(dst, x+14, y+7+float64(i*24), w-28, l, 17, cream)
+	}
+}
+
+// A local plan, not a farm minimap or a fast-travel menu. World, markers,
+// roads and actual positions all come from the same validated town.
+func (g *riverGame) drawTownMap(dst *e.Image) {
+	t := &rc.Active().Town
+	g.townGround.resolve(t)
+	u := g.ui
+	fill(dst, 0, 0, 1280, 720, rgb{16, 31, 26, 172})
+	bevel(dst, 96, 53, 1088, 612, paper)
+	u.label(dst, 123, 73, "Toàn cảnh  /  "+t.Name, 30, bark)
+	g.riverButton(dst, riverMapClose)
+	scale := math.Min(625/float64(t.Cols), 472/float64(t.Rows))
+	x := 127 + (625-scale*float64(t.Cols))*.5
+	y := 149 + (472-scale*float64(t.Rows))*.5
+	w, h := scale*float64(t.Cols), scale*float64(t.Rows)
+	fill(dst, x-4, y-4, w+8, h+8, deep)
+	var op e.DrawImageOptions
+	op.Filter = e.FilterNearest
+	op.GeoM.Scale(scale/r.Tile, scale/r.Tile)
+	op.GeoM.Translate(x, y)
+	dst.DrawImage(g.townSurvey(t), &op)
+	toMap := func(vx, vy float64) (float64, float64) { return x + vx/r.Tile*scale, y + vy/r.Tile*scale }
+	fill(dst, 780, 149, 371, 472, deep)
+	u.label(dst, 800, 166, "ĐỊA ĐIỂM", 18, townSeed)
+	row := 0
+	pin := func(p r.Cell, key, name, detail string, ink rgb) {
+		v := p.Center()
+		px, py := toMap(v.X, v.Y)
+		px += 12
+		py += 9
+		fill(dst, px-10, py-11, 21, 22, deep)
+		u.center(dst, px, py-11, key, 16, ink)
+		yy := 207 + float64(row)*64
+		fill(dst, 800, yy, 28, 28, ink)
+		u.center(dst, 814, yy+1, key, 19, deep)
+		u.fitLabel(dst, 841, yy-2, 296, name, 20, cream)
+		u.fitLabel(dst, 841, yy+21, 291, detail, 15, paper)
+		row++
+	}
+	for _, f := range t.Fixtures {
+		if f.Approach == nil || row >= 4 {
+			continue
+		}
+		switch f.Service {
+		case "seed_shop":
+			pin(townPt(*f.Approach), "G", f.Name, "Mua hạt giống và thức ăn", townSeed)
+		case "produce_market":
+			pin(townPt(*f.Approach), "C", f.Name, "Bán hàng trong túi · nhận xu ngay", townSale)
+		case "talk":
+			pin(townPt(*f.Approach), "N", f.Name, "Gặp người dân", maize)
+		}
+	}
+	pin(r.TownExit(), "V", "Lối về nông trại", "Đến cạnh biển rồi tương tác", cream)
+	px, py := toMap(g.s.Player.X, g.s.Player.Y)
+	border(dst, px-7, py-7, 15, 15, 3, white)
+	// Hollow marker leaves the actual player visible.
+	u.label(dst, 801, 563, "□  Bạn đang ở đây", 19, white)
+	u.fitLabel(dst, 130, 627, 965, fmt.Sprintf("%d × %d ô   ·   Không dịch chuyển khi xem bản đồ", t.Cols, t.Rows), 16, bark)
+}

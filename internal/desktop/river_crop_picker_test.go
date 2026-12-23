@@ -74,6 +74,12 @@ func TestRiverSeedPickerOwnedAndOutOfStock(t *testing.T) {
 		t.Fatalf("out-of-stock deep link changed tool, crop or payment: %+v", p)
 	}
 	farmClick(t, g, fAct)
+	if !g.mapOpen || g.townUI.want == nil || *g.townUI.want != r.CropApple || s.Coins != coins || s.BagQty(r.SeedItem(r.CropApple)) != 0 {
+		t.Fatal("guide spent remotely or lost requested seed")
+	}
+	if err := g.qaTownSeedTrip(r.CropApple, 1); err != nil {
+		t.Fatal(err)
+	}
 	if s.BagQty(r.SeedItem(r.CropApple)) != 1 || s.Coins != coins-r.SeedPrice(r.CropApple) {
 		t.Fatal("explicit purchase did not target focused crop")
 	}

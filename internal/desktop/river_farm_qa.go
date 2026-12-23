@@ -174,6 +174,8 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 	}
 	s := g.s
 	switch scene {
+	case "town-gate", "town-square", "town-map", "town-collision", "town-talk", "town-seed-counter", "town-produce-counter", "town-seed-list", "town-produce-list", "town-seed-buy", "town-produce-sell", "town-return":
+		return g.prepareTownQA(scene)
 	case "":
 		g.guideOpen = true
 		g.say("Bản debug • Gieo lúa mì rồi tưới • Không lưu tiến độ")
@@ -1365,6 +1367,7 @@ func (g *riverGame) prepareFarmGestureQA(seed, fresh bool) error {
 	s := g.s
 	id := fAct + 1
 	if seed {
+		id = fAct
 		g.openFarmPanel(farmShop, -1)
 	} else {
 		s.Economy.Bag[r.ProduceItem(r.CropWheat)] = 10
@@ -1399,8 +1402,15 @@ func (g *riverGame) prepareFarmGestureQA(seed, fresh bool) error {
 		}
 		g.farmPointer(x, y, true, false)
 		g.farmPointer(x, y, false, true)
+		if !g.mapOpen || g.townUI.want == nil || *g.townUI.want != crop || s.Coins != coins || s.BagQty(item) != 0 {
+			return fmt.Errorf("river-debug: fresh farm click did not mark the town gate without charging")
+		}
+		g.closeRiverMap()
+		if err := g.qaTownSeedTrip(crop, 5); err != nil {
+			return err
+		}
 		if s.BagQty(item) != 5 || s.Coins != coins-5*r.SeedPrice(crop) {
-			return fmt.Errorf("river-debug: fresh click did not buy exactly five tomatoes")
+			return fmt.Errorf("river-debug: fresh town counter did not buy exactly five tomatoes")
 		}
 		return nil
 	}

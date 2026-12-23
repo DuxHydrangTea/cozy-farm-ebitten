@@ -18,11 +18,19 @@ Nhấp đúp **cozy_farm.exe** hoặc **play-vi.cmd**. Bản đồ 200 × 128 ô
 - **F5** lưu, tự lưu mỗi phút và khi đóng cửa sổ. Hồ sơ riêng nằm ở `%APPDATA%\CozyFarmGolang\river-v1.json`. Xem [hướng dẫn và kiểm thử màn mới](docs/river.md).
 - **--river** và **--play** đều mở Nông trại bên suối. Đây là màn chơi duy nhất. Game giữ nguyên dữ liệu cũ và không tự nhập vào River.
 
+## Phố Bến Sậy: mua và bán riêng
+
+Trên đường làng gần nhà có biển **Phố Bến Sậy**. Tới gần, bấm **E / X** để qua phố. Nếu không thấy biển, vào **F2 → Hạt giống → Chỉ đường ra phố** để ghim cổng lên bản đồ. Trong phố, **F4 / LT** mở sơ đồ; **I / Menu** mở túi nông sản.
+
+- **Nhà Hạt Giống**: mua hạt và cám. **Chợ Nông Sản**: bán hàng từ túi, nhận xu ngay. Đến trước đúng quầy, bấm **E / X**, chọn món và số lượng, xem phiếu rồi xác nhận. Chợ không lấy hàng đã xếp vào giỏ giao tại nhà.
+- Đi ngang quảng trường và nhà hội để gặp cư dân. Quay về bằng biển ở lối vào. Thời gian nông trại vẫn trôi lúc dạo phố; mở bảng giao dịch thì tạm dừng. **F5** lưu vị trí ở từng khu. Save khi đang ở phố dùng phiên bản 2: EXE cũ từ chối mở thay vì nhầm tọa độ phố sang trại. Muốn dùng lại EXE cũ, về trại và lưu bằng bản mới trước. Bản chơi thử không đọc hay ghi save thật.
+- [Chỉnh phố bằng JSON, thêm quầy và cư dân](docs/river-town-content.md). Phố nằm trên bản đồ riêng nhưng **không** dùng ví, túi hay nông trại thứ hai.
+
 ## Trồng trọt và chăn nuôi River
 
 - Nông trại mới có thẻ **Làm quen**, tự đổi theo đất, cây và chuyến giao hàng. Bấm **F3** / **RT** hoặc dùng nút trong **Trợ giúp** để bật lại hay ẩn; không bắt buộc làm theo.
-- Bắt đầu với 12 hạt lúa, 9 khẩu phần, 1 bò và 2 gà. Cuốc ô cỏ hợp lệ một lần, chọn hạt và gieo. Mở **Hạt giống** bằng nút trên màn hình, phím **G** hoặc nhấn cần phải; nếu hết hạt, chọn giống để tới đúng ô trong quầy mà không tự mua. Đất khô vẫn lớn chậm; mưa và tưới làm tăng tốc. Gặt để lấy **vật phẩm**, không nhận tiền ngay. Bốn cây ăn quả giữ gốc và cho quả lại. Thẻ cây phân biệt tiến độ tán và lứa quả; hái xong thanh lứa quả bắt đầu lại từ 0%. Công cụ **Dọn** cần bấm xác nhận một lần nữa nếu nhắm vào cây ăn quả sống.
-- Mở **Nông vụ** để xem hàng, mua giống, nạp hoặc rút hàng gửi bán, chế biến và xem giá. Mục Giao hàng có ba bộ lọc **Tất cả**, **Có thể gửi** và **Trong giỏ**. **Gửi 1** chuyển ngay một món; **Gửi số lượng** cho xem số món giữ lại và tiền dự kiến trước khi xác nhận. Nếu túi chỉ đủ chỗ cho một phần, **Rút tối đa** ghi số món lấy được và giữ phần còn lại trong giỏ. Khi đứng gần cửa chuồng, **Tương tác** mở bảng riêng cho nạp máng, thu sản phẩm và mua con.
+- Bắt đầu với 12 hạt lúa, 9 khẩu phần, 1 bò và 2 gà. Cuốc ô cỏ hợp lệ một lần, chọn hạt và gieo. Mở **Hạt giống** bằng nút trên màn hình, phím **G** hoặc nhấn cần phải; nếu hết hạt, chọn giống để xem giá và ghim cổng sang phố; đến quầy sẽ chọn sẵn đúng hạt, không tự mua. Đất khô vẫn lớn chậm; mưa và tưới làm tăng tốc. Gặt để lấy **vật phẩm**, không nhận tiền ngay. Bốn cây ăn quả giữ gốc và cho quả lại. Thẻ cây phân biệt tiến độ tán và lứa quả; hái xong thanh lứa quả bắt đầu lại từ 0%. Công cụ **Dọn** cần bấm xác nhận một lần nữa nếu nhắm vào cây ăn quả sống.
+- Mở **Nông vụ** để xem hàng, tra giá giống, nạp hoặc rút hàng gửi bán, chế biến và xem giá. Mục Giao hàng có ba bộ lọc **Tất cả**, **Có thể gửi** và **Trong giỏ**. **Gửi 1** chuyển ngay một món; **Gửi số lượng** cho xem số món giữ lại và tiền dự kiến trước khi xác nhận. Nếu túi chỉ đủ chỗ cho một phần, **Rút tối đa** ghi số món lấy được và giữ phần còn lại trong giỏ. Khi đứng gần cửa chuồng, **Tương tác** mở bảng riêng cho nạp máng, thu sản phẩm và mua con.
 - Đầu bảng Nông vụ hiện số ô đã dùng trong túi nông sản (36 ô, mỗi ô tối đa 99 món cùng loại). Khi không còn ô trống, Giao hàng và quầy hạt vẫn báo còn xếp thêm được bao nhiêu của món đang chọn. Hàng đã nằm trong giỏ không chiếm ô túi.
 - Trong **Chế biến**, chọn mẻ ×1, ×5 hoặc ×10 để xem lượng dùng, thành phẩm và số ô túi. Nếu thiếu nguyên liệu hoặc chỗ, cả mẻ không trừ vật phẩm.
 - **Đơn khách** trong Nông vụ là việc tự chọn, không có hạn. Kiểm tra số món trong túi rồi xác nhận giao để nhận xu ngay: 3 lúa mì → 22 xu; 2 trứng + 1 sữa → 22 xu; 1 bột mì + 1 phô mai → 23 xu. Mỗi đơn thưởng thêm 4 xu so với gửi số hàng đó thường; tối đa một đơn từ mốc 06:00 đến 06:00 hôm sau. Không lấy hàng đã gửi trong giỏ.

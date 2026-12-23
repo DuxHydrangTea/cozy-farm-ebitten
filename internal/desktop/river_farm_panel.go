@@ -285,9 +285,7 @@ func (g *riverGame) farmButtons() []farmButton {
 				add(2, "Chọn để gieo", s.BagQty(r.SeedItem(p.pick)) > 0)
 				break
 			}
-			price := r.SeedPrice(p.pick)
-			add(0, fmt.Sprintf("Mua 1 · %d xu", price), s.Coins >= price && s.CanCarry(r.SeedItem(p.pick), 1))
-			add(1, fmt.Sprintf("Mua 5 · %d xu", 5*price), s.Coins >= 5*price && s.CanCarry(r.SeedItem(p.pick), 5))
+			add(0, "Chỉ đường ra phố", true)
 			add(2, "Chọn để gieo", s.BagQty(r.SeedItem(p.pick)) > 0)
 		} else if p.mode == farmShipping && p.item >= 0 && p.item < r.FarmItemCount {
 			id := p.item
@@ -316,7 +314,7 @@ func (g *riverGame) farmButtons() []farmButton {
 			add(i, verb, plan.Status == r.FarmBatchReady)
 		}
 		add(3, "Cắt cỏ lấy cám", s.CutFodderStatus() == r.FodderReady)
-		add(4, "Mua cám · 3 xu", s.Coins >= 3 && s.CanCarry(r.RationItem, 1))
+		add(4, "Tìm quầy bán cám", true)
 	case farmOrders:
 		offer := s.LocalOrder()
 		label := "Giao đơn"
@@ -635,12 +633,11 @@ func (g *riverGame) farmActivate(id int) {
 			g.say("Đang cầm hạt " + g.s.SelectedCrop.Name())
 			return
 		}
-		n := 1
-		if i == 1 {
-			n = 5
+		if i == 0 {
+			crop := p.pick
+			g.showTownMerchantRoute(&crop)
 		}
-		ok = g.s.BuySeeds(p.pick, n)
-		success = fmt.Sprintf("Đã thêm %d hạt %s vào túi.", n, p.pick.Name())
+		return
 	case farmWorkshop:
 		if i < r.FarmRecipeCount {
 			plan := g.workshopBatchPlan(i)
@@ -654,8 +651,8 @@ func (g *riverGame) farmActivate(id int) {
 				p.focus = fTab + int(farmWorkshop)
 			}
 		} else {
-			ok = g.s.BuyFeed(1)
-			success = "Đã mua 1 phần cám."
+			g.showTownMerchantRoute(nil)
+			return
 		}
 	case farmOrders:
 		offer := g.s.LocalOrder()
@@ -919,7 +916,7 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 	if p.mode != farmShipping {
 		u.label(dst, 159, 217, []string{"", "GIỐNG CÂY   /   DANH MỤC", "SỔ TAY CHẾ BIẾN", "NHẬT KÝ CHUỒNG", "HÀNG ĐÃ GIAO", "YÊU CẦU CỦA KHÁCH"}[p.mode], 15, farmGreen)
 	}
-	rightTitle := []string{"PHIẾU GIAO HÀNG", "MUA HẠT GIỐNG", "BÀN CHẾ BIẾN", "CHĂM ĐÀN", "BIÊN NHẬN GẦN NHẤT", "GIAO TRỰC TIẾP"}[p.mode]
+	rightTitle := []string{"PHIẾU GIAO HÀNG", "TIỆM GIỐNG  /  TRONG PHỐ", "BÀN CHẾ BIẾN", "CHĂM ĐÀN", "BIÊN NHẬN GẦN NHẤT", "GIAO TRỰC TIẾP"}[p.mode]
 	glass := g.inGreenhouseSeedPanel()
 	if glass {
 		rightTitle = "NHÀ KÍNH  /  TÁCH GIỐNG"
@@ -1100,7 +1097,7 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 			} else {
 				msg = riverSeedRecoveryHint(s)
 				if msg == "" {
-					msg = "Chọn giống, mua hạt rồi gieo trên ô đất đã cuốc."
+					msg = "Mua tại tiệm giống trong phố. Chọn Chỉ đường ra phố để ghim cổng trên bản đồ."
 				}
 			}
 		case farmOrders:

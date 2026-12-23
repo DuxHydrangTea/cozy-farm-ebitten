@@ -12,7 +12,7 @@ type StallMaterialSale struct {
 func (s *State) PlanStallMaterialSale(i, n int) StallMaterialSale {
 	p := StallMaterialSale{Quantity: n, Have: s.Wood, Keep: s.Wood}
 	maxInt := int(^uint(0) >> 1)
-	if i < 0 || i >= len(s.Objects) || s.Objects[i].Kind != Stall ||
+	if s.InTown() || i < 0 || i >= len(s.Objects) || s.Objects[i].Kind != Stall ||
 		n <= 0 || n > s.Wood || s.Coins < 0 || n > (maxInt-s.Coins)/StallMaterialPrice {
 		return p
 	}

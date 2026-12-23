@@ -297,8 +297,7 @@ func qaRunRiverZeroResourceJourney(g *riverGame) error {
 	}
 	seed := r.SeedItem(r.CropWheat)
 	g.openFarmPanel(farmShop, -1)
-	g.farmActivate(fAct)
-	if g.farmPanel.message != riverSeedRecoveryHint(s) || !strings.Contains(g.farmPanel.message, "Cắt cỏ lấy cám") {
+	if !strings.Contains(riverSeedRecoveryHint(s), "Cắt cỏ lấy cám") {
 		return fmt.Errorf("river journey: no route to free feed shown at empty seed shop")
 	}
 	g.farmActivate(fClose)
@@ -340,11 +339,13 @@ func qaRunRiverZeroResourceJourney(g *riverGame) error {
 	if s.Coins != 10 || s.Economy.LastPayment != 10 {
 		return fmt.Errorf("river journey: free feed and sale should restore exactly ten coins")
 	}
-	g.openFarmPanel(farmShop, -1)
-	g.farmActivate(fAct)
+	if err := g.qaTownSeedTrip(r.CropWheat, 1); err != nil {
+		return err
+	}
 	if s.BagQty(seed) != 1 || s.Coins != 8 {
 		return fmt.Errorf("river journey: expected one wheat seed and eight coins")
 	}
+	g.openFarmPanel(farmShop, -1)
 	g.farmActivate(fAct + 2)
 	q := r.At(59, 94)
 	if err := qaTapRiverFarmTool(g, r.Sow, q); err != nil {
@@ -461,11 +462,13 @@ func qaRunLegacyRiverRecoveryJourney(g *riverGame, path string) error {
 		return fmt.Errorf("river journey: one spare material must give two coins")
 	}
 	g.farmActivate(fClose)
-	g.openFarmPanel(farmShop, -1)
-	g.farmActivate(fAct)
+	if err := g.qaTownSeedTrip(r.CropWheat, 1); err != nil {
+		return err
+	}
 	if s.BagQty(seed) != 1 || s.Coins != 0 {
 		return fmt.Errorf("river journey: materials couldn't buy one wheat seed")
 	}
+	g.openFarmPanel(farmShop, -1)
 	g.farmActivate(fAct + 2)
 	q := r.At(59, 94)
 	if err := qaTapRiverFarmTool(g, r.Sow, q); err != nil {

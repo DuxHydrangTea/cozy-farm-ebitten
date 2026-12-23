@@ -27,10 +27,10 @@ const maxDocBytes = 2 << 20
 const maxDepth = 48
 const maxTokens = 256 << 10
 
-//go:embed objects.v1.json trees.v1.json terrain.v1.json
+//go:embed objects.v1.json trees.v1.json terrain.v1.json town.v1.json
 var bundledDocs embed.FS
 
-var filenames = [...]string{"objects.v1.json", "trees.v1.json", "terrain.v1.json"}
+var filenames = [...]string{"objects.v1.json", "trees.v1.json", "terrain.v1.json", "town.v1.json"}
 
 // Registry is one coherent, validated snapshot. Its documents and their slices
 // and maps are borrowed read-only. LoadDir/Bundled return independent versions;
@@ -39,8 +39,9 @@ type Registry struct {
 	Objects ObjectDocument
 	Trees   TreeDocument
 	Terrain TerrainSpec
+	Town    TownSpec
 	digest  string
-	source  [3][]byte
+	source  [len(filenames)][]byte
 }
 
 // Digest identifies parsed, versioned gameplay AND art definitions. Whitespace,
@@ -60,7 +61,8 @@ func (r *Registry) contentDigest() (string, error) {
 		Objects ObjectDocument `json:"objects"`
 		Trees   TreeDocument   `json:"trees"`
 		Terrain TerrainSpec    `json:"terrain"`
-	}{"cozyfarm.river.content", SchemaVersion, r.Objects, r.Trees, r.Terrain}
+		Town    TownSpec       `json:"town"`
+	}{"cozyfarm.river.content", SchemaVersion, r.Objects, r.Trees, r.Terrain, r.Town}
 	b, err := json.Marshal(wire)
 	if err != nil {
 		return "", err
@@ -70,7 +72,7 @@ func (r *Registry) contentDigest() (string, error) {
 }
 
 func readDocs(open func(string) (fs.File, error)) (*Registry, error) {
-	var docs [3][]byte
+	var docs [len(filenames)][]byte
 	for i, name := range filenames {
 		f, err := open(name)
 		if err != nil {
@@ -101,9 +103,9 @@ func readDocs(open func(string) (fs.File, error)) (*Registry, error) {
 	return decodeDocs(docs)
 }
 
-func decodeDocs(docs [3][]byte) (*Registry, error) {
+func decodeDocs(docs [len(filenames)][]byte) (*Registry, error) {
 	r := &Registry{source: docs}
-	for i, target := range []any{&r.Objects, &r.Trees, &r.Terrain} {
+	for i, target := range []any{&r.Objects, &r.Trees, &r.Terrain, &r.Town} {
 		if e := decodeDocument(docs[i], target); e != nil {
 			return nil, fmt.Errorf("river content %s: %w", filenames[i], e)
 		}
@@ -123,12 +125,15 @@ func decodeDocs(docs [3][]byte) (*Registry, error) {
 	if e := validateTreeReferences(&r.Trees, &r.Objects); e != nil {
 		return nil, fmt.Errorf("river content %s ↔ %s: %w", filenames[1], filenames[0], e)
 	}
+	if e := validateTown(&r.Town, &r.Objects, r.Terrain.PlayerSole); e != nil {
+		return nil, fmt.Errorf("river content %s: %w", filenames[3], e)
+	}
 	var e error
 	r.digest, e = r.contentDigest()
 	return r, e
 }
 
-// LoadDir loads all three documents or returns an error, without changing the
+// LoadDir loads the complete pack or returns an error, without changing the
 // active registry. File opens stay rooted, including through symlinks/junctions.
 // Never silently fall back to defaults for a user-selected invalid directory.
 func LoadDir(dir string) (*Registry, error) {
@@ -140,7 +145,19 @@ func LoadDir(dir string) (*Registry, error) {
 		return nil, fmt.Errorf("river content directory %q: %w", dir, err)
 	}
 	defer root.Close()
-	return readDocs(func(name string) (fs.File, error) { return root.Open(name) })
+	return readDocs(func(name string) (fs.File, error) {
+		// Previous v1 packs had three documents. Only genuine absence opts in
+		// to the shipped scene. A broken symlink, unreadable or invalid authored
+		// town must be reported instead of silently replacing the author's work.
+		if name == filenames[3] {
+			if _, e := root.Lstat(name); errors.Is(e, fs.ErrNotExist) {
+				return bundledDocs.Open(name)
+			} else if e != nil {
+				return nil, e
+			}
+		}
+		return root.Open(name)
+	})
 }
 
 // Bundled returns a fresh snapshot of the shipped documents.

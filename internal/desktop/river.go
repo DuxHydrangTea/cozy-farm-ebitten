@@ -31,7 +31,10 @@ type toolSwing struct {
 }
 
 type riverGame struct {
-	dockTrim                                    *e.Image // same deck art, without its authored flat water matte on supports
+	townGround                                  townGroundCache
+	townUI                                      riverTownUI
+	townTrade                                   riverTownTradePanel // transient, shopkeeper-bound review
+	dockTrim                                    *e.Image            // same deck art, without its authored flat water matte on supports
 	shoreDebug                                  shoreCollisionCache
 	debugTileGrid, debugCollision               bool
 	inputHints                                  riverInputHints
@@ -180,6 +183,9 @@ func (f *riverFollow) advance(p world.Vec) {
 type riverCamera struct{ x, y, px, py int }
 
 func (g *riverGame) cameraPixels() riverCamera {
+	if g.s.InTown() {
+		return g.townCamera()
+	}
 	px, py := int(math.Round(2*g.s.Player.X)), int(math.Round(2*g.s.Player.Y))
 	center := g.s.Player
 	if g.follow.ready && g.follow.last == g.s.Player {
@@ -322,6 +328,9 @@ func (g *riverGame) Update() error {
 	saveFrame, closing, saveErr := g.beginRiverSaveFrame(inpututil.IsKeyJustPressed(e.KeyF5), e.IsWindowBeingClosed(), g.writeRiverObserved)
 	if closing || saveErr != nil {
 		return saveErr
+	}
+	if g.s.InTown() {
+		return g.updateTown(&saveFrame)
 	}
 	if g.mapOpen || g.help || g.build || g.inv.open || g.cropPicker || g.farmPanel.open {
 		g.plantClear = riverPlantClear{}
@@ -474,6 +483,10 @@ func (g *riverGame) riverHelpFrame(toggle, cancel bool) bool {
 }
 
 func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
+	if g.s.InTown() {
+		g.stepTown(in, run)
+		return nil
+	}
 	padQuick := g.routeRiverPadDpad(&in)
 	if in.cancel || in.build || padQuick || in.use || g.swing != nil || in.act && !in.mouseAct {
 		g.mouseSleep = riverMouseSleepPress{}
@@ -614,6 +627,12 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 	}
 	if g.build {
 		g.construction(in, subR, subC)
+		return nil
+	}
+	if g.held == 0 && in.act && g.s.NearTravel() && (g.aim == r.FarmTownGate() || !g.pointer) {
+		if !g.travelTown() {
+			g.say("Lối sang phố đang bị chắn.")
+		}
 		return nil
 	}
 	if g.held == 0 && (in.act || (g.pointer && in.use)) {

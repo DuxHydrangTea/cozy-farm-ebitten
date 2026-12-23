@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	rivercontent "cozyfarm.local/golang/content/river"
 	"fmt"
 
 	r "cozyfarm.local/golang/internal/world/river"
@@ -115,6 +116,9 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int, visitor bool, top riverTo
 		for _, q := range s.Targets(g.tool, g.aim, g.dir, g.charge()) {
 			// The updated plot is already "invalid" to hoe or "full" of water.
 			// Do not paint that next-action glyph over a successful strike.
+			if !g.mouseWorld && q.Status == r.Invalid && g.s.NearTravel() {
+				continue
+			}
 			if g.contactOwnsTarget(q.Cell) {
 				continue
 			}
@@ -177,7 +181,7 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int, visitor bool, top riverTo
 			"B   Kho xây dựng. P mua, C chế tạo. Dùng chuột để căn trang trí theo bước 4 px.",
 			"M tại vật thể rồi đi đến nơi mới. Đặt bằng Space / chuột trái. R cất trang trí.",
 			"E ở cửa chuồng: nạp máng, thu hàng, mua thêm. Đồng hồ 06:00 chốt chi trả và sản xuất.",
-			"Sổ nông vụ: mua hạt, làm cám, xay bột, làm phô mai và rút món chưa giao.",
+			"Phố: mua tại tiệm giống, bán tại chợ. F2 → Hạt giống để chỉ đường đến cổng.",
 			"Tay cầm: cần trái đi, A dùng, B hủy, X tương tác, Y xây, LB/RB chọn, View nâng bình.",
 			"D-pad ngoài xây: ← ↑ → dùng ô 6–8. Khi xây: ↑ di dời · ↓ thu hồi · ← chế · → mua.",
 		}
@@ -191,6 +195,10 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int, visitor bool, top riverTo
 }
 
 func (g *riverGame) riverHUDText(visitor bool) string {
+	if !g.build && !g.help && !g.mapOpen && !g.inv.open && !g.farmPanel.open && !g.cropPicker && g.s.NearTravel() {
+		return g.riverHint("E", "X") + "   Đi đến " + rivercontent.Active().Town.Name
+	}
+
 	s := g.s
 	msg := ""
 	if f, ok := s.Fields[g.aim.ID()]; ok && g.aim.Valid() {

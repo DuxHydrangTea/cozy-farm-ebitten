@@ -40,7 +40,7 @@ func (s *State) PlanLegacyBatch(i int) LegacyBatchPlan {
 	door := o.Door()
 	p := LegacyBatchPlan{
 		State: LegacyBatchIdle, Cost: legacyBatchCost, Stored: o.Stored,
-		Near: door.Valid() && world.Dist2(door.Center(), s.Player) <= 25*25,
+		Near: !s.InTown() && door.Valid() && world.Dist2(door.Center(), s.Player) <= 25*25,
 	}
 	const maxInt = int(^uint(0) >> 1)
 	if o.Work > 0 {

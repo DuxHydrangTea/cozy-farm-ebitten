@@ -69,7 +69,7 @@ func TestRiverGreenhouseRequiresConfirmationBoundToCropAndKeepsLegacyProduction(
 	}
 	beforeMoney := s.Coins
 	farmClick(t, g, fAct)
-	if s.Coins != beforeMoney-r.SeedPrice(s.SelectedCrop) || s.BagQty(wheat) != 1 {
-		t.Fatal("global seed shop should buy, not extract")
+	if !g.mapOpen || g.mapPin.pin != r.FarmTownGate() || s.Coins != beforeMoney || s.BagQty(wheat) != 1 {
+		t.Fatal("farm catalog should locate the town gate without buying or extracting")
 	}
 }

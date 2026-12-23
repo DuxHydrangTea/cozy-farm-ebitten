@@ -80,7 +80,7 @@ func (g *riverGame) guideCue() riverGuideCue {
 	}
 	switch {
 	case s.BagQty(r.SeedItem(s.SelectedCrop)) == 0:
-		return riverGuideCue{guideSow, 1, "Chọn hoặc mua hạt giống", "Chọn G để đổi giống nếu còn hạt khác.", "Nông vụ (F2) → Hạt giống để mua thêm."}
+		return riverGuideCue{guideSow, 1, "Chọn hoặc mua hạt giống", "Chọn G để đổi giống nếu còn hạt khác.", "F2 → Hạt giống → Chỉ đường ra phố để mua thêm."}
 	case !tilled:
 		return riverGuideCue{guideSow, 1, "Chuẩn bị một ô đất", "Chọn Cuốc (1) rồi nhấp vào ô cỏ trống.", "Chừa một ô quanh công trình."}
 	default:

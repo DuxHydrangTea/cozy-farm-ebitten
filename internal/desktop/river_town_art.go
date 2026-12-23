@@ -1,0 +1,355 @@
+package desktop
+
+import (
+	"fmt"
+	"image"
+	"math"
+	"sort"
+
+	c "cozyfarm.local/golang/content/river"
+
+	"cozyfarm.local/golang/internal/landground"
+	r "cozyfarm.local/golang/internal/world/river"
+	e "github.com/hajimehoshi/ebiten/v2"
+)
+
+// The terrain, streets, artists' anchors and actors all use the same native
+// 16px town coordinates as movement. The camera rounds once, after 2x zoom.
+type townSurface uint8
+
+const (
+	townGrass townSurface = iota
+	townRoad
+	townPlaza
+)
+
+type townGroundCache struct {
+	spec        *c.TownSpec
+	cells       []townSurface
+	img, survey *e.Image
+}
+
+func (m *townGroundCache) surface(p r.Cell) townSurface {
+	t := m.spec
+	if t == nil || p.Row < 0 || p.Col < 0 || p.Row >= t.Rows || p.Col >= t.Cols {
+		return townGrass
+	}
+	return m.cells[p.Row*t.Cols+p.Col]
+}
+func (m *townGroundCache) resolve(t *c.TownSpec) {
+	if m.spec == t {
+		return
+	}
+	if m.img != nil {
+		m.img.Deallocate()
+		m.img = nil
+	}
+	if m.survey != nil {
+		m.survey.Deallocate()
+		m.survey = nil
+	}
+	m.spec = t
+	m.cells = make([]townSurface, t.Rows*t.Cols)
+	for _, patch := range t.Ground {
+		kind := townGrass
+		switch patch.Kind {
+		case "road":
+			kind = townRoad
+		case "plaza":
+			kind = townPlaza
+		}
+		a := patch.Rect
+		for y := max(0, a[0]); y < min(t.Rows, a[0]+a[2]); y++ {
+			for x := max(0, a[1]); x < min(t.Cols, a[1]+a[3]); x++ {
+				m.cells[y*t.Cols+x] = kind
+			}
+		}
+	}
+}
+func townCamAxis(center float64, tiles, screen int) int {
+	extent := 2*r.Tile*tiles - screen
+	if extent <= 0 {
+		return extent / 2
+	}
+	return max(0, min(extent, int(math.Round(center*2))-screen/2))
+}
+func (g *riverGame) townCamera() riverCamera {
+	cols, rows := r.TownDimensions()
+	center := g.s.Player
+	if g.follow.ready && g.follow.last == g.s.Player {
+		center = g.follow.center
+	}
+	return riverCamera{townCamAxis(center.X, cols, 1280), townCamAxis(center.Y-42, rows, 720), int(math.Round(2 * g.s.Player.X)), int(math.Round(2 * g.s.Player.Y))}
+}
+func townPt(a [2]int) r.Cell { return r.At(a[0], a[1]) }
+func (g *riverGame) paintTownGround(dst *e.Image, t *c.TownSpec, p r.Cell, x, y int) {
+	m := &g.townGround
+	n := int(r.Hash(p.Row*271 + p.Col))
+	s := m.surface(p)
+	// Meadows fade softly between authored paths; no procedural replacement
+	// for the town's native tile atlas. A single grass sprite is used in both zones.
+	switch s {
+	case townGrass:
+		op := riverMeadowDraw(p, x, y)
+		dst.DrawImage(g.art["grass"], &op)
+		if n%23 == 0 {
+			blitRiver(dst, cutRiver(g.art["flowers"], (n/11%5)*16, min(4+n/59%3, g.art["flowers"].Bounds().Dy()/16-1)*16, 16, 16), x, y, 1)
+		} else if n%9 == 0 {
+			blitRiver(dst, cutRiver(g.art["blades"], (n%8)*16, 0, 16, 16), x, y, 1)
+		}
+	case townPlaza:
+		// Bond-pattern at native size. A short darker inlay demarcates the
+		// square without turning the paving into a second impassable boundary.
+		im := cutRiver(g.art["paving"], p.Col%2*16, p.Row%2*16, 16, 16)
+		if cob := g.art["town-world-cobble"]; cob != nil && m.surface(p.Add(-2, 0)) == s && m.surface(p.Add(2, 0)) == s && m.surface(p.Add(0, -2)) == s && m.surface(p.Add(0, 2)) == s {
+			im = cob
+		}
+		var op e.DrawImageOptions
+		op.GeoM.Translate(float64(x), float64(y))
+		if m.surface(p.Add(-1, 0)) != s || m.surface(p.Add(1, 0)) != s || m.surface(p.Add(0, -1)) != s || m.surface(p.Add(0, 1)) != s {
+			op.ColorScale.Scale(.9, .87, .86, 1)
+		}
+		dst.DrawImage(im, &op)
+	default:
+		q := landground.Neighborhood(func(dx, dy int) bool { return m.surface(p.Add(dy, dx)) != townGrass })
+		for i, pt := range q {
+			blitRiver(dst, cutRiver(g.art["edge"], pt.X, pt.Y, 8, 8), x+8*(i%2), y+8*(i/2), 1)
+		}
+	}
+}
+func (g *riverGame) drawTownGround(t *c.TownSpec, ox, oy int) {
+	m := &g.townGround
+	m.resolve(t)
+	// Bounded, static town surfaces are cached after the content generation
+	// changes. Oversized external towns render only the visible rectangles.
+	if m.img == nil && t.Cols*r.Tile <= 1536 && t.Rows*r.Tile <= 1536 {
+		m.img = e.NewImage(t.Cols*r.Tile, t.Rows*r.Tile)
+		for y := 0; y < t.Rows; y++ {
+			for x := 0; x < t.Cols; x++ {
+				g.paintTownGround(m.img, t, r.At(y, x), x*r.Tile, y*r.Tile)
+			}
+		}
+	}
+	if m.img != nil {
+		blitRiver(g.view, m.img, -ox, -oy, 1)
+		return
+	}
+	for y := max(0, oy/16); y <= min(t.Rows-1, (oy+360)/16); y++ {
+		for x := max(0, ox/16); x <= min(t.Cols-1, (ox+640)/16); x++ {
+			g.paintTownGround(g.view, t, r.At(y, x), x*16-ox, y*16-oy)
+		}
+	}
+}
+
+type townLayer struct {
+	y, index    int
+	npc, player bool
+}
+
+func townLayers(t *c.TownSpec, py int) []townLayer {
+	a := make([]townLayer, 0, len(t.Fixtures)+len(t.Residents)+1)
+	for i, f := range t.Fixtures {
+		a = append(a, townLayer{y: f.Cell[0]*16 + 8, index: i})
+	}
+	for i, n := range t.Residents {
+		a = append(a, townLayer{y: n.Cell[0]*16 + 8, index: i, npc: true})
+	}
+	a = append(a, townLayer{y: py, player: true})
+	sort.SliceStable(a, func(i, j int) bool { return a[i].y < a[j].y })
+	return a
+}
+func (g *riverGame) drawTownFrame(screen *e.Image) {
+	t := &c.Active().Town
+	cam := g.cameraPixels()
+	ox, oy := cam.x/2, cam.y/2
+	base := g.view
+	// Clearing is necessary both for a smaller custom map and the first frame
+	// after crossing from the larger farm. Outside the map isn't walkable.
+	base.Fill(rgb{50, 75, 56, 255})
+	g.drawTownGround(t, ox, oy)
+	night := float32(math.Min(1, math.Max(0, math.Cos(g.s.Hour()*math.Pi/12)*2+.25)))
+	red, green, blue := riverSceneTint(night, float32(g.s.Clouds())*.18)
+	var op e.DrawImageOptions
+	op.Filter = e.FilterNearest
+	op.ColorScale.Scale(red, green, blue, 1)
+	op.GeoM.Scale(2, 2)
+	op.GeoM.Translate(-float64(cam.x%2), -float64(cam.y%2))
+	// Freestanding return sign, using the same native sign as the farm gateway.
+	g.drawTownTravelSign(base, r.TownExit(), ox, oy)
+	for _, l := range townLayers(t, cam.py/2) {
+		if l.player {
+			screen.DrawImage(base, &op)
+			g.view = g.foreground
+			g.view.Clear()
+			g.playerLayer.Clear()
+			face := g.townFacing()
+			g.actors.DrawPlayer(g.playerLayer, 32, 41, 1, face, g.walk, g.playerTime())
+			pop := op
+			pop.GeoM.Reset()
+			pop.GeoM.Scale(2, 2)
+			pop.GeoM.Translate(float64(cam.px-cam.x-64), float64(cam.py-cam.y-82))
+			rr, gg, bb := riverSceneTint(riverPlayerDarkness(night), float32(g.s.Clouds())*.18)
+			pop.ColorScale.Reset()
+			pop.ColorScale.Scale(rr, gg, bb, 1)
+			screen.DrawImage(g.playerLayer, &pop)
+			continue
+		}
+		if l.npc {
+			g.drawTownResident(g.view, t.Residents[l.index], ox, oy)
+			continue
+		}
+		f := t.Fixtures[l.index]
+		img := g.art[f.Sprite]
+		if img == nil {
+			continue
+		}
+		v := townPt(f.Cell).Center()
+		w, h := img.Bounds().Dx(), img.Bounds().Dy()
+		if f.Sprite == "lamp" {
+			if alt := g.art[riverLampArtKey(night)]; alt != nil {
+				img = alt
+			}
+		}
+		alpha := float32(1)
+		if l.y > cam.py/2 && int(g.s.Player.Y) >= l.y+8-h && math.Abs(g.s.Player.X-v.X) < float64(w/2+3) {
+			alpha = .48
+		}
+		blitRiver(g.view, img, int(v.X)-ox-w/2, int(v.Y)-oy+8-h, alpha)
+	}
+	screen.DrawImage(g.view, &op)
+	g.view = base
+	if !g.townModalOpen() {
+		g.drawTownLabels(screen, cam, t)
+		if g.debugCollision {
+			g.drawTownCollision(screen, cam)
+		}
+		g.drawTownWorldHUD(screen, t)
+	}
+	g.drawTownOverlay(screen)
+}
+
+const townSignOffsetX, townSignOffsetY = 7, -12
+
+func (g *riverGame) drawTownResident(dst *e.Image, n c.TownResident, ox, oy int) {
+	v := townPt(n.Cell).Center()
+	facing := "south"
+	if math.Abs(v.X-g.s.Player.X) > math.Abs(v.Y-g.s.Player.Y) && math.Abs(v.X-g.s.Player.X) < 30 {
+		if g.s.Player.X < v.X {
+			facing = "west"
+		} else {
+			facing = "east"
+		}
+	}
+	g.actors.DrawNPC(dst, n.Skin, v.X-float64(ox), v.Y-float64(oy), 1, facing, false, g.frame/36%6)
+}
+func (g *riverGame) drawTownTravelSign(dst *e.Image, p r.Cell, ox, oy int) {
+	im := g.art["sign"]
+	if im == nil {
+		return
+	}
+	v := p.Center()
+	// Signpost at the side of the entry, not on the travel position.
+	blitRiver(dst, im, int(v.X)-ox+townSignOffsetX-im.Bounds().Dx()/2, int(v.Y)-oy+townSignOffsetY-im.Bounds().Dy(), 1)
+}
+func townProject(cam riverCamera, c r.Cell) (float64, float64) {
+	v := c.Center()
+	return 2*v.X - float64(cam.x), 2*v.Y - float64(cam.y)
+}
+func (g *riverGame) drawTownCollision(dst *e.Image, cam riverCamera) {
+	// Movement also clips the player's sole to the walkable scene rectangle.
+	cols, rows := r.TownDimensions()
+	border(dst, -float64(cam.x), -float64(cam.y), float64(2*cols*r.Tile), float64(2*rows*r.Tile), 2, collisionObjectInk)
+	r.TownCollisionRects(func(q image.Rectangle) bool {
+		x, y := float64(2*q.Min.X-cam.x), float64(2*q.Min.Y-cam.y)
+		w, h := float64(2*q.Dx()), float64(2*q.Dy())
+		fill(dst, x, y, w, h, rgb{38, 18, 9, 45})
+		border(dst, x, y, w, h, 2, collisionObjectInk)
+		return true
+	})
+	p := r.PlayerContactPoints(g.s.Player)
+	x, y := math.Round(2*p[0].X)-float64(cam.x), math.Round(2*p[0].Y)-float64(cam.y)
+	border(dst, x, y, math.Round(2*p[2].X)-float64(cam.x)-x+1, math.Round(2*p[2].Y)-float64(cam.y)-y+1, 1, collisionFeetInk)
+	fill(dst, 947, 92, 305, 33, rgb{29, 49, 48, 245})
+	g.ui.fitLabel(dst, 958, 97, 284, "F8  ·  Cam: vật cản   /   Vàng: chân", 16, cream)
+}
+func townWorldButtons() [3]box {
+	return [3]box{{28, 648, 332, 49}, {974, 648, 128, 49}, {1112, 648, 140, 49}}
+}
+func (g *riverGame) townBadge(dst *e.Image, x, y float64, label string, accent rgb) {
+	w := min(185., g.ui.measure(label, 15)+24)
+	x = math.Round(x - w/2)
+	if x < 0 || x+w > 1280 || y < 82 || y > 620 {
+		return
+	}
+	fill(dst, x+2, y+3, w, 26, rgb{22, 32, 29, 100})
+	fill(dst, x, y, w, 26, rgb{38, 58, 50, 242})
+	fill(dst, x, y, 4, 26, accent)
+	g.ui.fitLabel(dst, x+11, y+2, w-16, label, 15, cream)
+}
+func (g *riverGame) drawTownLabels(dst *e.Image, cam riverCamera, t *c.TownSpec) {
+	for _, f := range t.Fixtures {
+		if f.Approach == nil {
+			continue
+		}
+		im := g.art[f.Sprite]
+		if im == nil {
+			continue
+		}
+		x, y := townProject(cam, townPt(f.Cell))
+		var col rgb
+		switch f.Service {
+		case "seed_shop":
+			col = townSeed
+		case "produce_market":
+			col = townSale
+		case "talk":
+			col = maize
+		default:
+			continue
+		}
+		// Just above the roof; never cover a resident's face or the shop door.
+		ly := y + 16 - 2*float64(im.Bounds().Dy()) - 30
+		if ly < 89 {
+			ly = y + 53
+		}
+		g.townBadge(dst, x, ly, f.Name, col)
+	}
+}
+
+var townSeed = rgb{154, 214, 153, 255}
+var townSale = rgb{255, 181, 119, 255}
+
+func (g *riverGame) drawTownWorldHUD(dst *e.Image, t *c.TownSpec) {
+	const panelW = 260
+	fill(dst, 28, 21, panelW, 62, rgb{36, 55, 49, 244})
+	fill(dst, 28, 21, 4, 62, townSeed)
+	g.ui.label(dst, 45, 25, "THỊ TRẤN   /   QUẢNG TRƯỜNG", 13, townSeed)
+	g.ui.fitLabel(dst, 44, 44, panelW-28, t.Name, 25, cream)
+	fill(dst, 985, 21, 267, 55, rgb{36, 55, 49, 244})
+	g.ui.fitLabel(dst, 998, 35, 242, fmt.Sprintf("%02d:%02d     •     %d xu", g.s.Minutes/60%24, g.s.Minutes%60, g.s.Coins), 21, cream)
+	g.drawTownNotice(dst)
+	a := g.townActionCaption()
+	active := g.s.NearTravel() || g.s.NearbyVenue() != "" || g.s.NearbyResident() != ""
+	btn := townWorldButtons()
+	keys := [3]string{g.riverHint("E", "X"), g.riverHint("I", "Menu"), g.riverHint("F4", "LT")}
+	labels := [3]string{a, "Túi", "Bản đồ"}
+	if !active {
+		labels[0] = "Đến gần quầy hoặc người dân"
+	}
+	for i, b := range btn {
+		x, y, w, h := float64(b.x), float64(b.y), float64(b.w), float64(b.h)
+		bg := rgb{33, 52, 46, 244}
+		if b.contains(g.mouseX, g.mouseY) && (i != 0 || active) {
+			bg = rgb{58, 78, 62, 252}
+		}
+		fill(dst, x, y, w, h, bg)
+		ink := cream
+		key := townSeed
+		if i == 0 && !active {
+			ink = rgb{208, 214, 194, 255}
+			key = ink
+		}
+		g.ui.fitLabel(dst, x+11, y+13, 40, keys[i], 17, key)
+		g.ui.fitLabel(dst, x+48, y+12, w-57, labels[i], 18, ink)
+	}
+}

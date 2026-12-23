@@ -154,6 +154,7 @@ func (o Object) Solid() bool {
 }
 
 type State struct {
+	TownVisit                                    *TownVisit   `json:"townVisit,omitempty"`
 	LegacyEconomyLoaded                          bool         `json:"-"`
 	Economy                                      *FarmEconomy `json:"farmEconomy,omitempty"`
 	DebugGrowth                                  int          `json:"-"`
@@ -284,7 +285,7 @@ func (p Cell) cultivationNeighborhood(yield func(Cell) bool) {
 // CanCultivate checks terrain and occupancy independently of the plot stage.
 // The spatial index covers the whole footprint, including corners.
 func (s *State) CanCultivate(p Cell) bool {
-	if !p.Valid() || Land(p) != Grass || s.Index(p) >= 0 {
+	if s.InTown() || !p.Valid() || Land(p) != Grass || s.Index(p) >= 0 {
 		return false
 	}
 	for q := range p.cultivationNeighborhood {
@@ -348,22 +349,34 @@ func PlayerContactPoints(v world.Vec) [4]world.Vec {
 }
 
 func (s *State) Fits(v world.Vec) bool {
-	return s.contactsFree(v, v)
+	return s.activeSweep(v, v)
 }
 func (s *State) Move(dx, dy float64) {
 	v := s.Player
 	v.X += dx
-	if s.contactsFree(s.Player, v) {
+	if s.activeSweep(s.Player, v) {
 		s.Player = v
 	}
 	v = s.Player
 	v.Y += dy
-	if s.contactsFree(s.Player, v) {
+	if s.activeSweep(s.Player, v) {
 		s.Player = v
 	}
 }
 func (s *State) Routes() string {
-	if !s.Fits(s.Player) {
+	if !s.InTown() {
+		return s.farmRoutes(s.Player, false)
+	}
+	if s.TownVisit.Content != currentTownContent() || s.TownVisit.Zone != activeTownID() || !validFarmReturn(s.TownVisit.FarmReturn) || !townCanReturn(s.Player) {
+		return "Không thể đến cổng thị trấn"
+	}
+	return s.farmRoutes(s.TownVisit.FarmReturn, false)
+}
+
+const blockedTownGate = "Chặn lối đi thị trấn"
+
+func (s *State) farmRoutes(player world.Vec, verifyPortal bool) string {
+	if !s.contactsFree(player, player) {
 		return "Vị trí này sẽ làm bạn bị kẹt"
 	}
 	const (
@@ -387,10 +400,15 @@ func (s *State) Routes() string {
 		}
 	}
 
+	portal := FarmTownGate()
+	if verifyPortal && visit[portal.ID()] == 0 {
+		visit[portal.ID()] = door
+		remaining++
+	}
 	// Build validation only needs to reach every entrance, not scan the
 	// whole map. Use compact tile IDs and a fixed queue for repeated previews.
 	var queue [Size]uint16
-	start := Locate(s.Player).ID()
+	start := Locate(player).ID()
 	node := func(p Cell) world.Vec {
 		if approach != nil {
 			if v, ok := approach[p.ID()]; ok {
@@ -399,7 +417,7 @@ func (s *State) Routes() string {
 		}
 		return p.Center()
 	}
-	if visit[start] == door && s.routeEdge(s.Player, node(Locate(s.Player))) {
+	if visit[start] == door && s.routeEdge(player, node(Locate(player))) {
 		remaining--
 	}
 	visit[start] = reached
@@ -408,7 +426,7 @@ func (s *State) Routes() string {
 		p := From(int(queue[head]))
 		from := node(p)
 		if head == 0 {
-			from = s.Player
+			from = player
 		}
 		for _, d := range [...]Cell{{0, 1}, {0, -1}, {1, 0}, {-1, 0}} {
 			n := p.Add(d.Row, d.Col)
@@ -437,11 +455,17 @@ func (s *State) Routes() string {
 			return "Chặn lối vào: " + Catalog[o.Kind].Name
 		}
 	}
+	if verifyPortal && visit[portal.ID()] != reached {
+		return blockedTownGate
+	}
 	return ""
 }
 
 // Place temporarily changes only the spatial index and restores it for previews or failures.
 func (s *State) Place(o Object, moving int, commit bool) string {
+	if s.InTown() {
+		return "Chỉ xây được ở trang trại"
+	}
 	// Existing Path objects still load and render, but cannot be placed or moved.
 	if o.Kind == Path {
 		return "Không thể đặt lối đi"
@@ -465,6 +489,9 @@ func (s *State) Place(o Object, moving int, commit bool) string {
 	for p := range o.Cells {
 		if !p.Valid() || Land(p) >= Water {
 			return "Địa hình không hợp lệ"
+		}
+		if farmPortalReserved(p) {
+			return blockedTownGate
 		}
 		if i := s.Index(p); i >= 0 && i != moving {
 			return "Trùng vật thể"
@@ -494,7 +521,33 @@ func (s *State) Place(o Object, moving int, commit bool) string {
 	s.mark(i)
 	reason := ""
 	if o.Solid() || o.Kind.Interactive() {
-		reason = s.Routes()
+		reason = s.farmRoutes(s.Player, true)
+		if reason == blockedTownGate {
+			// Legacy farms may already have an inaccessible marker. Reject
+			// only a newly severed route, not unrelated work on such a farm.
+			for p := range o.Cells {
+				s.grid[p.ID()] = 0
+			}
+			if moving >= 0 {
+				s.Objects[i] = old
+				s.mark(i)
+			} else {
+				s.Objects = s.Objects[:i]
+			}
+			oldReason := s.farmRoutes(s.Player, true)
+			if moving >= 0 {
+				for p := range old.Cells {
+					s.grid[p.ID()] = 0
+				}
+				s.Objects[i] = o
+			} else {
+				s.Objects = append(s.Objects, o)
+			}
+			s.mark(i)
+			if oldReason == blockedTownGate {
+				reason = ""
+			}
+		}
 	}
 	if !commit || reason != "" {
 		for p := range o.Cells {
@@ -524,7 +577,7 @@ func (o Object) OffsetOK() bool {
 	return o.SubCol >= 0 && o.SubRow >= 0 && o.SubCol < 4 && o.SubRow < 4 && (o.Kind.Decor() || o.SubRow+o.SubCol == 0)
 }
 func (s *State) Remove(i int) bool {
-	if i < 0 || i >= len(s.Objects) {
+	if s.InTown() || i < 0 || i >= len(s.Objects) {
 		return false
 	}
 	o := s.Objects[i]
@@ -588,7 +641,7 @@ func (s *State) validate(loading bool) error {
 	if len(s.Objects) < 3 || s.Objects[0].Kind != House || s.Objects[1].Kind != Shed || s.Objects[2].Kind != Well {
 		return bad
 	}
-	if s.Version != 1 || s.Fields == nil || s.Minutes < 0 || s.Level < 0 || s.Level > 4 || s.Can < 0 || s.Can > s.Capacity() || s.Phase < 0 || s.Phase > 5 || s.Remaining <= 0 || len(s.Objects) > Size {
+	if !s.validZoneVersion() || s.Fields == nil || s.Minutes < 0 || s.Level < 0 || s.Level > 4 || s.Can < 0 || s.Can > s.Capacity() || s.Phase < 0 || s.Phase > 5 || s.Remaining <= 0 || len(s.Objects) > Size {
 		return bad
 	}
 	clear(s.grid[:])
@@ -627,7 +680,11 @@ func (s *State) validate(loading bool) error {
 		}
 	}
 	if loading {
-		s.recoverLegacyContact()
+		if s.InTown() {
+			s.rebindTownContent()
+		} else {
+			s.recoverLegacyContact()
+		}
 	}
 	if msg := s.Routes(); msg != "" {
 		return fmt.Errorf("%s", msg)

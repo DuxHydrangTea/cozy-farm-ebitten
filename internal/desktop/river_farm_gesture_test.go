@@ -27,46 +27,32 @@ func pressFarmGesture(t *testing.T, g *riverGame, id int) func() {
 	return func() {}
 }
 
-func TestFarmGestureSeedsNeverBuyAnotherCropFromAHeldPress(t *testing.T) {
-	for _, n := range []int{1, 5} {
-		for _, tc := range []struct {
-			name   string
-			change func(*riverGame)
-			crop   r.Crop
-		}{
-			{"right", func(g *riverGame) { g.farmNavigate(1, 0) }, r.CropTomato},
-			{"page down", func(g *riverGame) { g.farmPage(1) }, r.CropCucumber},
-			{"changed then back", func(g *riverGame) { g.farmNavigate(1, 0); g.farmNavigate(-1, 0) }, r.CropWheat},
-		} {
-			t.Run(fmt.Sprintf("buy%d/%s", n, tc.name), func(t *testing.T) {
-				g := farmCheckGame()
-				g.openFarmPanel(farmShop, -1)
-				if g.farmPanel.pick != r.CropWheat {
-					t.Fatal("expected wheat initial seed quote")
-				}
-				id := fAct
-				if n == 5 {
-					id++
-				}
-				release := pressFarmGesture(t, g, id)
-				tc.change(g)
-				if g.farmPanel.pick != tc.crop {
-					t.Fatal("fixture did not reach intended crop", g.farmPanel.pick)
-				}
-				item := r.SeedItem(tc.crop)
-				before, seeds := g.s.Coins, g.s.BagQty(item)
-				release()
-				if g.s.Coins != before || g.s.BagQty(item) != seeds {
-					t.Fatalf("held click bought %s: coins %d -> %d, seeds %d -> %d", tc.crop.Name(), before, g.s.Coins, seeds, g.s.BagQty(item))
-				}
-				for clicks := 1; clicks <= 2; clicks++ {
-					pressFarmGesture(t, g, id)()
-					if g.s.Coins != before-clicks*n*r.SeedPrice(tc.crop) || g.s.BagQty(item) != seeds+clicks*n {
-						t.Fatal("fresh repeated click did not spend only the visible exact amount")
-					}
-				}
-			})
-		}
+func TestFarmSeedGuideDirectionRequiresFreshPress(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(*riverGame)
+	}{
+		{"next", func(g *riverGame) { g.farmNavigate(1, 0) }},
+		{"next page", func(g *riverGame) { g.farmPage(1) }},
+		{"away and back", func(g *riverGame) { g.farmNavigate(1, 0); g.farmNavigate(-1, 0) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := farmCheckGame()
+			g.openFarmPanel(farmShop, -1)
+			release := pressFarmGesture(t, g, fAct)
+			tc.change(g)
+			pick := g.farmPanel.pick
+			item := r.SeedItem(pick)
+			seeds, coins := g.s.BagQty(item), g.s.Coins
+			release()
+			if g.mapOpen || !g.farmPanel.open {
+				t.Fatal("stale release selected another seed")
+			}
+			pressFarmGesture(t, g, fAct)()
+			if !g.mapOpen || !g.mapPin.hasPin || g.mapPin.pin != r.FarmTownGate() || g.townUI.want == nil || *g.townUI.want != pick || g.s.BagQty(item) != seeds || g.s.Coins != coins {
+				t.Fatal("directions must not buy, and must remember the chosen seed")
+			}
+		})
 	}
 }
 
@@ -116,9 +102,10 @@ func TestFarmGestureHarmlessHoverAndDisabledOrBoundaryInput(t *testing.T) {
 		t.Fatal("preview boundary or hover altered the action")
 	}
 	release()
-	if g.s.Coins != coins-r.SeedPrice(r.CropWheat) || g.s.BagQty(seed) != before+1 {
-		t.Fatal("normal mouse gesture was canceled by unrelated input")
+	if !g.mapOpen || g.mapPin.pin != r.FarmTownGate() || g.s.Coins != coins || g.s.BagQty(seed) != before {
+		t.Fatal("honest farm guide click was canceled or spent remotely")
 	}
+	g.closeRiverMap()
 	g.openFarmPanel(farmWorkshop, -1)
 	wheat := r.ProduceItem(r.CropWheat)
 	g.s.Economy.Bag[wheat] = 3
@@ -133,16 +120,15 @@ func TestFarmGestureHarmlessHoverAndDisabledOrBoundaryInput(t *testing.T) {
 	}
 }
 
-func TestFarmGestureCompletedKeyboardPurchaseCannotDoubleSpendHeldMouse(t *testing.T) {
+func TestFarmGuideKeyboardThenStaleMouseLeavesExactTownPin(t *testing.T) {
 	g := farmCheckGame()
 	g.openFarmPanel(farmShop, -1)
-	seed, cost := r.SeedItem(r.CropWheat), r.SeedPrice(r.CropWheat)
-	before, coins := g.s.BagQty(seed), g.s.Coins
+	coins := g.s.Coins
 	release := pressFarmGesture(t, g, fAct)
 	g.farmActivate(fAct)
 	release()
-	if g.s.BagQty(seed) != before+1 || g.s.Coins != coins-cost {
-		t.Fatal("the old mouse press repeated a valid keyboard purchase")
+	if !g.mapOpen || g.farmPanel.open || g.s.Coins != coins || g.mapPin.pin != r.FarmTownGate() {
+		t.Fatal("stale release changed the farm or guidance")
 	}
 }
 

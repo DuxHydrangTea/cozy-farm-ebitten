@@ -189,6 +189,9 @@ func (g *riverGame) drawRiverMap(dst *e.Image) {
 		mx, my := riverMapPoint(m.pos)
 		mark(mx, my, 8, m.ink)
 	}
+	gx, gy := riverMapPoint(r.FarmTownGate().Center())
+	mark(gx, gy, 7, townSeed)
+	g.ui.label(dst, gx+7, gy-12, "Lối vào phố", 14, deep)
 	px, py := riverMapPoint(g.s.Player)
 	mark(px, py, 11, mint)
 	border(dst, x, y, float64(b.w), float64(b.h), 2, bark)

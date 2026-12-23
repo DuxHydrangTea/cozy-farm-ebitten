@@ -191,13 +191,13 @@ func qaRunRiverCombinedFarm(g *riverGame, path, scene string) error {
 	if err := qaCombinedFarmClick(g, fClose); err != nil {
 		return err
 	}
-	g.openFarmPanel(farmShop, -1)
-	if err := qaCombinedFarmClick(g, fAct); err != nil {
+	if err := g.qaTownSeedTrip(r.CropWheat, 1); err != nil {
 		return err
 	}
 	if s.Coins != 16 || s.BagQty(r.SeedItem(r.CropWheat)) != 1 {
 		return fmt.Errorf("combined farm: buy wheat with saved earnings")
 	}
+	g.openFarmPanel(farmShop, -1)
 	if err := qaCombinedFarmClick(g, fAct+2); err != nil {
 		return err
 	}

@@ -1,12 +1,13 @@
 # River: cấu hình nội dung v1
 
-Game đọc một bộ JSON trong **`content/river/` bên cạnh `cozy_farm.exe`** khi khởi động. Sửa JSON rồi mở lại game; không cần build lại Go. Nếu chỉ phát hành EXE và thư mục đó hoàn toàn không có, game dùng bộ đã đóng gói. Nếu có thư mục nhưng thiếu/sai file, game dừng và báo lỗi, **không âm thầm dùng bản mặc định**. Phân phối cả bộ ba tệp cho client/server dùng cùng nội dung.
+Game đọc một bộ JSON trong **`content/river/` bên cạnh `cozy_farm.exe`** khi khởi động. Sửa JSON rồi mở lại game; không cần build lại Go. Nếu chỉ phát hành EXE và thư mục đó hoàn toàn không có, game dùng bộ đã đóng gói. Nếu có thư mục nhưng thiếu/sai file, game dừng và báo lỗi, **không âm thầm dùng bản mặc định**. Gói lịch sử chỉ có ba file sẽ dùng phố mặc định; nếu file phố có mặt nhưng sai, game báo lỗi. Phân phối đủ bốn file để client/server dùng cùng nội dung.
 
 | Tệp | Sửa khi cần |
 | --- | --- |
 | `objects.v1.json` | Khung cắt PNG, tên/ID sprite, kích thước dành chỗ trên lưới, hình chặn, chân chuồng, cột và bản lề cổng. |
 | `trees.v1.json` | Loài cây có ID riêng, sprite, độ lệch chân hình, hộp gốc, quy tắc chọn loài ở vườn mới. |
 | `terrain.v1.json` | Dấu chân player, atlas bờ, các vùng pixel cỏ/đất/nước và quy tắc ghép mép. `shore.collision` điều khiển đường chặn nước; atlas và `blocked_rows_hex` vẫn phục vụ vẽ màu bờ và đọc lại quy tắc va chạm của bản cũ. |
+| [`town.v1.json`](river-town-content.md) | Khu phố, đường, quảng trường, cổng, công trình, NPC, quầy mua và quầy bán. |
 
 **Hai hệ tọa độ khác nhau:** `source` của sprite là `[x, y, rộng, cao]` tính từ góc trên trái ảnh. Một hộp chặn là `[trái, trên, phải, dưới]`, đơn vị **pixel gốc** trước zoom, tương đối với điểm neo của vật. Mép phải/dưới của hộp vật thể không thuộc vùng chặn. Kích thước chiếm chỗ của công trình tính theo **ô 16×16**, không phải kích thước hộp chặn hay kích thước ảnh. Hộp gốc cây chỉ bao phần thân tiếp đất, không bao tán/bóng.
 

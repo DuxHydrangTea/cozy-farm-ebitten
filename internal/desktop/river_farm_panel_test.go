@@ -37,10 +37,12 @@ func TestFarmPanelMouseAndController(t *testing.T) {
 		t.Fatal("wrong shop cell")
 	}
 	coins := g.s.Coins
-	farmClick(t, g, fAct+1)
-	if g.s.BagQty(r.SeedItem(r.CropTomato)) != 5 || g.s.Coins != coins-5*r.SeedPrice(r.CropTomato) {
-		t.Fatal("seed quote")
+	farmClick(t, g, fAct)
+	if !g.mapOpen || !g.mapPin.hasPin || g.mapPin.pin != r.FarmTownGate() || g.s.BagQty(r.SeedItem(r.CropTomato)) != 0 || g.s.Coins != coins {
+		t.Fatal("farm seed guide spent funds or omitted the town gate")
 	}
+	g.closeRiverMap()
+	g.openFarmPanel(farmShop, -1)
 	g.farmPage(1)
 	if g.farmPanel.page != 1 {
 		t.Fatal("shop page")

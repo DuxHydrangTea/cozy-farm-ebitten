@@ -173,7 +173,7 @@ var riverPadHelp = [...]string{
 	"Cuốc trên cỏ trống rồi gieo. Tưới để cây lớn nhanh; gặt cây chín vào túi.",
 	"Ô ngắm: + dùng được, × không hợp lệ, ! bình thiếu nước, = đất đủ ẩm, □ túi đầy.",
 	"Menu mở túi; R3 trong túi mở màn này. B trở về.",
-	"L3 (nhấn cần trái): sổ nông vụ, mua giống, chế biến và giao hàng.",
+	"L3: sổ nông vụ. Mục Hạt giống chỉ đường ra phố mua giống hoặc bán nông sản.",
 	"LT: bản đồ · A ghim tại con trỏ · X bỏ ghim · Y chọn điểm đến.",
 	"D-pad ngoài xây: ← ↑ → chọn ô nhanh 6–8.",
 	"Trong kho xây: LB/RB đổi mẫu, A đặt; ↑ di dời, ↓ thu hồi, ← chế, → mua.",

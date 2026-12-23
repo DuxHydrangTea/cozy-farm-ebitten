@@ -101,7 +101,7 @@ func starterEconomy(m int) *FarmEconomy {
 
 // Only call after decoding a legacy state: old generic goods retained separately at their old sale value.
 func (s *State) MigrateFarm() {
-	if s.Economy != nil {
+	if s.Economy != nil || s.Version != 1 || s.InTown() {
 		return
 	}
 	s.LegacyEconomyLoaded = true
@@ -185,7 +185,10 @@ func (s *State) exchange(in FarmItem, take int, out FarmItem, give int) bool {
 	return true
 }
 func (s *State) BuySeeds(c Crop, n int) bool { return s.buy(SeedItem(c), SeedPrice(c), n) }
-func (s *State) BuyFeed(n int) bool          { return s.buy(RationItem, 3, n) }
+
+const FeedUnitPrice = 3
+
+func (s *State) BuyFeed(n int) bool { return s.buy(RationItem, FeedUnitPrice, n) }
 func (s *State) buy(i FarmItem, price, n int) bool {
 	if price <= 0 || n <= 0 || n > BagSlots*StackLimit || s.Coins/price < n || !s.exchange(0, 0, i, n) {
 		return false
@@ -233,12 +236,18 @@ func (s *State) ProcessFarm(recipe int) bool {
 // MaxShip is the quantity the player can currently move from this bag item to
 // the existing dawn ledger. Ship still validates and commits an exact quantity.
 func (s *State) MaxShip(i FarmItem) int {
+	if s.InTown() {
+		return 0
+	}
 	if i.Price() <= 0 || s.Economy == nil || s.Economy.Shipping == nil {
 		return 0
 	}
 	return max(0, min(s.BagQty(i), ledgerLimit-s.ShipQty(i)))
 }
 func (s *State) Ship(i FarmItem, n int) bool {
+	if s.InTown() {
+		return false
+	}
 	if i.Price() <= 0 || n <= 0 || s.Economy == nil || s.ShipQty(i) > ledgerLimit-n || !s.exchange(i, n, 0, 0) {
 		return false
 	}
@@ -249,6 +258,9 @@ func (s *State) Ship(i FarmItem, n int) bool {
 // MaxWithdrawShip returns exactly what can return to the bag now. It is a
 // preview only; WithdrawShip still verifies the exact transaction at use.
 func (s *State) MaxWithdrawShip(i FarmItem) int {
+	if s.InTown() {
+		return 0
+	}
 	queued := s.ShipQty(i)
 	if i.Price() <= 0 || queued <= 0 || s.Economy == nil || s.Economy.Bag == nil {
 		return 0
@@ -261,6 +273,9 @@ func (s *State) MaxWithdrawShip(i FarmItem) int {
 }
 
 func (s *State) WithdrawShip(i FarmItem, n int) bool {
+	if s.InTown() {
+		return false
+	}
 	if i.Price() <= 0 || n <= 0 || s.ShipQty(i) < n || !s.exchange(0, 0, i, n) {
 		return false
 	}
@@ -281,7 +296,7 @@ func (s *State) ShipmentValue() int {
 	return sum
 }
 func (s *State) pen(i int) *Object {
-	if i < 0 || i >= len(s.Objects) || !s.Objects[i].Kind.Pen() {
+	if s.InTown() || i < 0 || i >= len(s.Objects) || !s.Objects[i].Kind.Pen() {
 		return nil
 	}
 	return &s.Objects[i]

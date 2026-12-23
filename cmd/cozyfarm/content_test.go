@@ -183,6 +183,19 @@ func TestDockAuthorFramesCheckedAgainstActualPNG(t *testing.T) {
 		t.Fatal("transparent split beam accepted", err)
 	}
 	reg.Terrain.Dock.Rim = nil
+	reg.Town.PlazaInlay = &c.TownInlay{Asset: "missing-optional.png", Source: [4]int{16, 16, 16, 16}}
+	if err := checkContentArt(reg, dir); err != nil {
+		t.Fatal("optional town tile missing from legacy pack:", err)
+	}
+	reg.Town.PlazaInlay.Asset = "dock.png"
+	if err := checkContentArt(reg, dir); err != nil {
+		t.Fatal("valid town inlay crop:", err)
+	}
+	reg.Town.PlazaInlay.Source = [4]int{40, 16, 16, 16}
+	if err := checkContentArt(reg, dir); err == nil || !strings.Contains(err.Error(), "town.plaza_inlay") {
+		t.Fatal("out-of-bounds town tile accepted:", err)
+	}
+	reg.Town.PlazaInlay = nil
 	reg.Terrain.Dock.DeckRows[1] = [4]int{16, 0, 16, 16}
 	if err := checkContentArt(reg, dir); err == nil || !strings.Contains(err.Error(), "opaque") {
 		t.Fatal("invisible walkable deck accepted", err)

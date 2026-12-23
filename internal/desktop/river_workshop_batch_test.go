@@ -42,7 +42,7 @@ func TestRiverWorkshopBatchButtonPreviewsWithoutProcessing(t *testing.T) {
 		t.Fatal("forage inherited multiplier or ran twice")
 	}
 	farmClick(t, g, fAct+4)
-	if s.BagQty(r.RationItem) != 28 || s.Coins != 97 || g.workshopBatchCount() != 5 {
-		t.Fatal("buy feed inherited batch selector")
+	if !g.mapOpen || g.mapPin.pin != r.FarmTownGate() || !g.townUI.wantFeed || s.BagQty(r.RationItem) != 27 || s.Coins != 100 {
+		t.Fatal("workshop must keep free fodder and direct a paid feed purchase to town without charging")
 	}
 }

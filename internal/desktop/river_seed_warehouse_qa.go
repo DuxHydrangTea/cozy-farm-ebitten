@@ -68,7 +68,7 @@ func (g *riverGame) prepareRiverSeedWarehouseQA(path string, buy bool) (save.Riv
 		return revision, fmt.Errorf("river-debug: fixture was not out of cash/seeds with all material held at the warehouse")
 	}
 	g.closeRiverInventory("")
-	// This is the remote seed shop, not the shed: the hint is not authority
+	// This is the farm seed guide, not the shed: the hint is not authority
 	// to transfer from across the farm.
 	s.Player = r.StarterPosition().Center()
 	g.follow.reset(s.Player)
@@ -110,8 +110,9 @@ func (g *riverGame) prepareRiverSeedWarehouseQA(path string, buy bool) (save.Riv
 		return revision, fmt.Errorf("river-debug: existing stall did not sell exactly one material")
 	}
 	g.farmActivate(fClose)
-	g.openFarmPanel(farmShop, -1)
-	g.farmActivate(fAct)
+	if err := g.qaTownSeedTrip(r.CropWheat, 1); err != nil {
+		return revision, err
+	}
 	if s.Coins != 0 || s.BagQty(seed) != 1 || s.Objects[shed].Stored != initialWood-1 ||
 		s.ShipmentValue() != 0 || s.Economy.LastPayment != 0 || s.Economy.LatestReceipt != nil {
 		return revision, fmt.Errorf("river-debug: did not recover wheat via the exact existing no-grant route")

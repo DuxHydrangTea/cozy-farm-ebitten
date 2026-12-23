@@ -1,0 +1,463 @@
+{
+  "version": 1,
+  "id": "town.riverside",
+  "name": "Phố Bến Sậy",
+  "rows": 32,
+  "cols": 40,
+  "portal": {
+    "farm_cell": [
+      56,
+      98
+    ],
+    "farm_arrival": [
+      56,
+      97
+    ],
+    "town_cell": [
+      27,
+      20
+    ],
+    "town_arrival": [
+      24,
+      20
+    ]
+  },
+  "ground": [
+    {
+      "kind": "road",
+      "rect": [
+        16,
+        3,
+        4,
+        34
+      ]
+    },
+    {
+      "kind": "road",
+      "rect": [
+        11,
+        19,
+        18,
+        3
+      ]
+    },
+    {
+      "kind": "road",
+      "rect": [
+        15,
+        7,
+        3,
+        5
+      ]
+    },
+    {
+      "kind": "road",
+      "rect": [
+        15,
+        28,
+        4,
+        6
+      ]
+    },
+    {
+      "kind": "plaza",
+      "rect": [
+        13,
+        15,
+        10,
+        13
+      ]
+    },
+    {
+      "kind": "plaza",
+      "rect": [
+        16,
+        7,
+        2,
+        5
+      ]
+    },
+    {
+      "kind": "plaza",
+      "rect": [
+        17,
+        28,
+        3,
+        6
+      ]
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "seed-house",
+      "name": "Nhà Hạt Giống",
+      "sprite": "glass",
+      "cell": [
+        15,
+        9
+      ],
+      "solid": [
+        -29,
+        -34,
+        29,
+        6
+      ],
+      "service": "seed_shop",
+      "approach": [
+        16,
+        9
+      ]
+    },
+    {
+      "id": "produce-hall",
+      "name": "Chợ Nông Sản",
+      "sprite": "stall",
+      "cell": [
+        16,
+        30
+      ],
+      "solid": [
+        -21,
+        -24,
+        21,
+        7
+      ],
+      "service": "produce_market",
+      "approach": [
+        17,
+        30
+      ]
+    },
+    {
+      "id": "meeting-house",
+      "name": "Nhà Cộng Đồng",
+      "sprite": "house",
+      "cell": [
+        12,
+        21
+      ],
+      "solid": [
+        -32,
+        -40,
+        32,
+        6
+      ],
+      "service": "talk",
+      "approach": [
+        13,
+        21
+      ]
+    },
+    {
+      "id": "north-cottage",
+      "name": "Nhà mái gỗ",
+      "sprite": "shed",
+      "cell": [
+        9,
+        32
+      ],
+      "solid": [
+        -32,
+        -40,
+        32,
+        7
+      ],
+      "service": "none"
+    },
+    {
+      "id": "square-well",
+      "name": "Giếng quảng trường",
+      "sprite": "well",
+      "cell": [
+        20,
+        24
+      ],
+      "solid": [
+        -12,
+        -10,
+        12,
+        6
+      ],
+      "service": "none"
+    },
+    {
+      "id": "west-bench",
+      "name": "Ghế bên vườn ươm",
+      "sprite": "bench",
+      "cell": [
+        21,
+        13
+      ],
+      "solid": [
+        -13,
+        -5,
+        14,
+        2
+      ],
+      "service": "none"
+    },
+    {
+      "id": "square-bench",
+      "name": "Ghế quảng trường",
+      "sprite": "bench",
+      "cell": [
+        21,
+        27
+      ],
+      "solid": [
+        -13,
+        -5,
+        14,
+        2
+      ],
+      "service": "none"
+    },
+    {
+      "id": "street-lamp-west",
+      "name": "Đèn đường",
+      "sprite": "lamp",
+      "cell": [
+        18,
+        14
+      ],
+      "solid": [
+        -4,
+        2,
+        5,
+        7
+      ],
+      "service": "none"
+    },
+    {
+      "id": "street-lamp-east",
+      "name": "Đèn đường",
+      "sprite": "lamp",
+      "cell": [
+        18,
+        27
+      ],
+      "solid": [
+        -4,
+        2,
+        5,
+        7
+      ],
+      "service": "none"
+    },
+    {
+      "id": "entry-lamp-west",
+      "name": "Đèn lối vào",
+      "sprite": "lamp",
+      "cell": [
+        27,
+        18
+      ],
+      "solid": [
+        -4,
+        2,
+        5,
+        7
+      ],
+      "service": "none"
+    },
+    {
+      "id": "entry-lamp-east",
+      "name": "Đèn lối vào",
+      "sprite": "lamp",
+      "cell": [
+        27,
+        22
+      ],
+      "solid": [
+        -4,
+        2,
+        5,
+        7
+      ],
+      "service": "none"
+    },
+    {
+      "id": "herb-pot",
+      "name": "Chậu rau thơm",
+      "sprite": "pot",
+      "cell": [
+        16,
+        7
+      ],
+      "solid": [
+        -5,
+        0,
+        6,
+        7
+      ],
+      "service": "none"
+    },
+    {
+      "id": "market-barrel",
+      "name": "Thùng gỗ chợ",
+      "sprite": "barrel",
+      "cell": [
+        16,
+        32
+      ],
+      "solid": [
+        -5,
+        0,
+        6,
+        7
+      ],
+      "service": "none"
+    },
+    {
+      "id": "greens-barrel",
+      "name": "Thùng nông sản",
+      "sprite": "barrel",
+      "cell": [
+        16,
+        33
+      ],
+      "solid": [
+        -5,
+        0,
+        6,
+        7
+      ],
+      "service": "none"
+    },
+    {
+      "id": "oak-garden",
+      "name": "Sồi vườn ươm",
+      "sprite": "oak",
+      "cell": [
+        19,
+        4
+      ],
+      "solid": [
+        -5,
+        -5,
+        6,
+        0
+      ],
+      "service": "none"
+    },
+    {
+      "id": "oak-east",
+      "name": "Sồi đầu phố",
+      "sprite": "oak",
+      "cell": [
+        21,
+        36
+      ],
+      "solid": [
+        -5,
+        -5,
+        6,
+        0
+      ],
+      "service": "none"
+    },
+    {
+      "id": "oak-gate-west",
+      "name": "Sồi ven lối về",
+      "sprite": "oak",
+      "cell": [
+        27,
+        14
+      ],
+      "solid": [
+        -5,
+        -5,
+        6,
+        0
+      ],
+      "service": "none"
+    },
+    {
+      "id": "oak-gate-east",
+      "name": "Sồi ven lối về",
+      "sprite": "oak",
+      "cell": [
+        27,
+        29
+      ],
+      "solid": [
+        -5,
+        -5,
+        6,
+        0
+      ],
+      "service": "none"
+    },
+    {
+      "id": "lane-marker",
+      "name": "Biển đường về nông trại",
+      "sprite": "sign",
+      "cell": [
+        28,
+        18
+      ],
+      "solid": [
+        -2,
+        1,
+        3,
+        7
+      ],
+      "service": "none"
+    }
+  ],
+  "residents": [
+    {
+      "id": "lien",
+      "name": "Cô Liên",
+      "line": "Hạt giống ở nhà kính. Mình bán từng gói, bạn trồng bao nhiêu thì lấy bấy nhiêu.",
+      "cell": [
+        16,
+        10
+      ],
+      "skin": 2,
+      "venue": "seed-house"
+    },
+    {
+      "id": "hai",
+      "name": "Chú Hải",
+      "line": "Mang nông sản trong túi tới quầy nhé. Tôi trả xu ngay, không cần đợi sáng như giỏ giao hàng.",
+      "cell": [
+        17,
+        31
+      ],
+      "skin": 5,
+      "venue": "produce-hall"
+    },
+    {
+      "id": "thao",
+      "name": "Cô Thảo",
+      "line": "Quảng trường nằm giữa phố. Rẽ tây để mua hạt, rẽ đông để bán nông sản.",
+      "cell": [
+        13,
+        22
+      ],
+      "skin": 6,
+      "venue": "meeting-house"
+    },
+    {
+      "id": "nam",
+      "name": "Anh Nam",
+      "line": "Từ cặp đèn phía nam đi thêm một bước là thấy lối về nông trại.",
+      "cell": [
+        23,
+        17
+      ],
+      "skin": 1,
+      "venue": ""
+    }
+  ],
+  "plaza_inlay": {
+    "asset": "Tiles/Cobble_Road/Cobble_Road_2.png",
+    "source": [
+      16,
+      16,
+      16,
+      16
+    ]
+  }
+}

@@ -59,7 +59,7 @@ func emptyOptionalBuilding(o Object) bool {
 }
 
 func (s *State) PreviewBuildingReturn(p Cell) (BuildingReturnQuote, BuildingReturnStatus) {
-	if s == nil {
+	if s == nil || s.InTown() {
 		return BuildingReturnQuote{}, BuildingReturnNoTarget
 	}
 	i := s.Index(p)
@@ -90,7 +90,7 @@ func (s *State) PreviewBuildingReturn(p Cell) (BuildingReturnQuote, BuildingRetu
 // or preview placement in Draw. Exact unpublished payload is additionally
 // checked on explicit Preview/Commit and on pending simulation changes.
 func (s *State) BuildingReturnStillTarget(q BuildingReturnQuote) bool {
-	if s == nil || q.farm != s || q.epoch != s.structureEpoch || q.player != s.Player ||
+	if s == nil || s.InTown() || q.farm != s || q.epoch != s.structureEpoch || q.player != s.Player ||
 		q.index < 3 || q.index >= len(s.Objects) || s.Index(q.target) != q.index {
 		return false
 	}

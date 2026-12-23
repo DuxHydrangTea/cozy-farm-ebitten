@@ -15,6 +15,9 @@ const (
 )
 
 func (s *State) ReclaimBuilt(p Cell, allowRetirePath bool) BuildReclaim {
+	if s.InTown() {
+		return ReclaimNoTarget
+	}
 	i := s.Index(p)
 	if i < 0 || i >= len(s.Objects) {
 		return ReclaimNoTarget

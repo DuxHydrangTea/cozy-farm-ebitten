@@ -74,7 +74,7 @@ func riverRenderSources(reg *rivercontent.Registry) ([]artSource, error) {
 	}
 	// GPU caches, overlays, and fixed simulation effects use internal keys;
 	// authored textures must never silently replace an engine-owned texture.
-	internal := map[string]bool{"pickaxe": true, "axe": true, "hoe": true, "wateringCan": true, "hotbarFood": true, "contactHoe": true, "contactPour": true, "lampDusk": true, "lampNight": true}
+	internal := map[string]bool{"pickaxe": true, "axe": true, "hoe": true, "wateringCan": true, "hotbarFood": true, "town-world-cobble": true, "contactHoe": true, "contactPour": true, "lampDusk": true, "lampNight": true}
 	for i, a := range sources {
 		if a.key != "bank" && a.key != "dock" && a.key != "boat" && a.key != "shore-dock-rim" {
 			sources[i].name += ".png"
@@ -169,6 +169,13 @@ func (g *riverGame) loadRiver(path string) error {
 		if a.key == r.ObjectSpecFor(r.Lamp).Sprite && a.name == "Outdoor decoration/Lanter_Posts.png" && a.x == 0 && a.y == 0 && a.w == 16 && a.h == 48 && cfg.Width >= 48 && cfg.Height >= 48 {
 			g.art["lampDusk"] = cutRiver(src, 16, 0, 16, 48)
 			g.art["lampNight"] = cutRiver(src, 32, 0, 16, 48)
+		}
+	}
+	// Older slim installations retain the registered standard paving if the optional inset is absent.
+	if in := rivercontent.Active().Town.PlazaInlay; in != nil {
+		if tile := townInlayImage(root, in); tile != nil {
+			g.art["town-world-cobble"] = e.NewImageFromImage(tile)
+			g.artSourcePaths["town-world-cobble"] = in.Asset
 		}
 	}
 	// No Outline sheet: ten 16px cells in a single row. Share one GPU texture.
@@ -319,6 +326,10 @@ func riverSceneTint(night, dim float32) (red, green, blue float32) {
 
 func (g *riverGame) drawRiverFrame(screen *e.Image) {
 	g.drawn = true
+	if g.s.InTown() {
+		g.drawTownFrame(screen)
+		return
+	}
 	cam := g.cameraPixels()
 	ox, oy := cam.x/2, cam.y/2
 	base := g.view
@@ -391,6 +402,8 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 			})
 		}
 	}
+	gate := r.FarmTownGate()
+	add(int(gate.Center().Y)+townSignOffsetY, func() { g.drawTownTravelSign(g.view, gate, ox, oy) })
 	boatPos := dockBoatTopLeft(r.DockBounds(), rivercontent.Active().Terrain.Dock)
 	boat := g.art["boat"]
 	add(boatPos.Y+boat.Bounds().Dy()-1, func() { blitRiver(g.view, boat, boatPos.X-ox, boatPos.Y-oy, 1) })

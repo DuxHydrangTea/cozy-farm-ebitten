@@ -5,7 +5,7 @@ const GreenhouseSeedOutput = 2
 // PlanGreenhouseSeed quotes one harvested crop into seeds of that same crop.
 // Glass is required and its legacy production counters are never involved.
 func (s *State) PlanGreenhouseSeed(i int, c Crop) FarmBatchPlan {
-	if i < 0 || i >= len(s.Objects) || s.Objects[i].Kind != Glass || !c.Valid() {
+	if s.InTown() || i < 0 || i >= len(s.Objects) || s.Objects[i].Kind != Glass || !c.Valid() {
 		return FarmBatchPlan{}
 	}
 	return s.planFarmExchange(FarmRecipe{ProduceItem(c), SeedItem(c), 1, GreenhouseSeedOutput}, 1)

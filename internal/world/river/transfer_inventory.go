@@ -69,6 +69,9 @@ func (s *State) InventoryShed(ref InventoryRef) (int, bool) {
 }
 
 func (s *State) inventoryShedInRange(ref InventoryRef) (int, error) {
+	if s.InTown() {
+		return -1, ErrInventoryRange
+	}
 	i, ok := s.InventoryShed(ref)
 	if !ok {
 		return -1, ErrInventoryShed
@@ -100,7 +103,7 @@ func (s *State) inventoryTransferAmountOK(stored int, direction InventoryDirecti
 // and commit still require the player to be physically in range.
 func (s *State) CanWithdrawAtInventoryDoor(ref InventoryRef, amount int) bool {
 	i, ok := s.InventoryShed(ref)
-	return ok && s.inventoryTransferAmountOK(s.Objects[i].Stored, InventoryWithdraw, amount) &&
+	return ok && !s.InTown() && s.inventoryTransferAmountOK(s.Objects[i].Stored, InventoryWithdraw, amount) &&
 		s.Fits(s.Objects[i].Door().Center())
 }
 
