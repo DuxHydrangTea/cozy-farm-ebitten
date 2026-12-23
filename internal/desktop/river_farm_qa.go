@@ -774,6 +774,8 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			return fmt.Errorf("river-debug: full bag tried to harvest or did not explain the block: %s", g.msg)
 		}
 		return nil
+	case "feel-hoe-before", "feel-hoe-hit", "feel-hoe-settled", "feel-water-before", "feel-water-hit", "feel-water-empty", "feel-water-cancel", "feel-water-mixed":
+		return g.prepareSoilContactQA(scene)
 	case "tool-hint":
 		focus := r.At(59, 94)
 		if err := qaSow(s, focus); err != nil {

@@ -26,6 +26,8 @@ func (g *riverGame) captureEffects(level int) {
 		}
 		fx := fieldEffect{cell: q.Cell, tool: g.tool, kind: r.Count, life: 16, wet: g.s.Fields[q.ID()].Moist > 0}
 		switch g.tool {
+		case r.Hoe, r.Pour:
+			fx.life = riverContactTicks
 		case r.Sow:
 			fx.life = 24
 		case r.Reap:
@@ -82,13 +84,14 @@ func (g *riverGame) drawEffect(fx fieldEffect, ox, oy int) {
 	center := fx.cell.Center()
 	x, y := int(center.X)-ox, int(center.Y)-oy
 	age := fx.age
+	if fx.tool == r.Hoe || fx.tool == r.Pour {
+		g.drawSoilContact(fx, x, y)
+		return
+	}
 	if fx.tree() && age < 9 {
 		// Gameplay has removed the tree. Briefly retain its recoiling silhouette.
 		dx := [...]int{1, 2, 1, -1, -2, -1, 0, 1, 0}[age]
 		g.riverObject(r.Object{Kind: fx.kind, Foot: fx.cell}, ox-dx, oy, float32(9-age)/12)
-	}
-	if fx.tool == r.Pour {
-		blitRiver(g.view, cutRiver(g.art["splash"], (3+age/4)*16, 0, 16, 16), x-8, y-10, 1-float32(age)/20)
 	}
 	if fx.kind == r.Rock && age < 6 {
 		d := age + 1
@@ -97,7 +100,7 @@ func (g *riverGame) drawEffect(fx fieldEffect, ox, oy int) {
 		}
 	}
 	count := 5
-	if fx.tool == r.Pour || fx.tool == r.Reap {
+	if fx.tool == r.Reap {
 		count = 3
 	}
 	if fx.tree() {
@@ -140,8 +143,6 @@ func (g *riverGame) drawEffect(fx fieldEffect, ox, oy int) {
 			}
 			dx += 3 * math.Sin(6*t+float64(i))
 			dy -= height * (1 - t)
-		case fx.tool == r.Pour:
-			im = g.art["rain"]
 		case fx.kind == r.Rock:
 			im = g.art["chip"]
 			scale = .4
@@ -165,9 +166,7 @@ func (g *riverGame) drawEffect(fx fieldEffect, ox, oy int) {
 		op.Filter = e.FilterNearest
 		op.GeoM.Translate(-float64(im.Bounds().Dx())/2, -float64(im.Bounds().Dy())/2)
 		op.GeoM.Scale(scale, scale)
-		if fx.tool != r.Pour {
-			op.GeoM.Rotate(dir * (float64(i) + t*3))
-		}
+		op.GeoM.Rotate(dir * (float64(i) + t*3))
 		op.GeoM.Translate(float64(x)+math.Round(dx), float64(y)+math.Round(dy))
 		op.ColorScale.ScaleAlpha(float32(min(1, 3*(1-t))))
 		g.view.DrawImage(im, &op)

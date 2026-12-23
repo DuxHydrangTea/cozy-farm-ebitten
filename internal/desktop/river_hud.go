@@ -113,6 +113,11 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int, visitor bool, top riverTo
 		tile(g.aim, mint)
 	} else {
 		for _, q := range s.Targets(g.tool, g.aim, g.dir, g.charge()) {
+			// The updated plot is already "invalid" to hoe or "full" of water.
+			// Do not paint that next-action glyph over a successful strike.
+			if g.contactOwnsTarget(q.Cell) {
+				continue
+			}
 			cue := riverCueFor(q.Status)
 			x, y := tile(q.Cell, cue.tint)
 			drawRiverTargetMark(dst, x, y, cue)
