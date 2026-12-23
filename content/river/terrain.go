@@ -9,13 +9,14 @@ import (
 	"sync"
 )
 
-// TerrainSpec contains the server-authoritative native-pixel registration.
+// TerrainSpec contains the authoritative native-pixel registration and optional client-only vegetation feedback.
 // A successfully decoded set is immutable while a simulation is running.
 type TerrainSpec struct {
-	Version    int       `json:"version"`
-	PlayerSole SoleSpec  `json:"player_sole"`
-	Shore      BankSpec  `json:"shore"`
-	Dock       *DockSpec `json:"dock,omitempty"`
+	FootBrush  *BrushSpec `json:"foot_brush,omitempty"`
+	Version    int        `json:"version"`
+	PlayerSole SoleSpec   `json:"player_sole"`
+	Shore      BankSpec   `json:"shore"`
+	Dock       *DockSpec  `json:"dock,omitempty"`
 }
 
 // Extents are relative to the foot pivot. They describe the four corners
@@ -61,6 +62,9 @@ type BankAtlas struct {
 func (a *BankAtlas) ContactRow(y int) uint64 { return a.rows[y] }
 
 func validateTerrain(t *TerrainSpec) error {
+	if err := t.FootBrush.validate(); err != nil {
+		return err
+	}
 	if t.Version != 1 {
 		return fmt.Errorf("terrain: unsupported version %d", t.Version)
 	}

@@ -46,6 +46,9 @@ func (g *riverGame) loadTownLocalArt(root *os.Root, profiles []c.TownArt) error 
 		if g.townFrames == nil {
 			g.townFrames = make(map[string]townNativeFrame)
 		}
+		if townBrushFlower(p.ID) {
+			g.rememberBrush(p.ID, im, im.Bounds())
+		}
 		g.townFrames[p.ID] = townNativeFrame{img: e.NewImageFromImage(im), offset: image.Pt(p.DrawOffset[0], p.DrawOffset[1])}
 	}
 	return nil

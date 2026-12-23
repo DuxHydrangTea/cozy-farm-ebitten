@@ -31,6 +31,8 @@ type toolSwing struct {
 }
 
 type riverGame struct {
+	footBrush                                   riverFootTrail
+	brushShapes                                 map[brushShapeID]brushShape
 	townLoops                                   map[string]townAnimatedArt
 	townFrames                                  map[string]townNativeFrame
 	townGround                                  townGroundCache
@@ -207,6 +209,7 @@ func (c riverCamera) worldAt(mx, my int) world.Vec {
 	return world.Vec{X: float64(mx+c.x) / 2, Y: float64(my+c.y) / 2}
 }
 func (g *riverGame) animateStep(before world.Vec) {
+	g.footBrush.walk(g.s, before, g.s.Player)
 	distance := math.Sqrt(world.Dist2(before, g.s.Player))
 	g.walk = distance > 0
 	if !g.walk {
@@ -313,6 +316,7 @@ func riverControls() riverInput {
 }
 func (g *riverGame) charge() int { return min(g.s.Level, g.held/24) }
 func (g *riverGame) Update() error {
+	g.footBrush.advance(g.s)
 	if !g.build || g.saveExit.open || g.mapOpen || g.help || g.inv.open || g.cropPicker || g.farmPanel.open {
 		g.pathReclaim = riverPathReclaim{}
 	}

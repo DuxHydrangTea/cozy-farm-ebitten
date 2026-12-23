@@ -153,6 +153,13 @@ func (g *riverGame) loadRiver(path string) error {
 			}
 			im = layer
 		}
+		if a.key == "blades" || a.key == "tuft" || a.key == "daisy" || a.key == "flowers" || a.key == r.ObjectSpecFor(r.Bloom).Sprite || a.key == r.ObjectSpecFor(r.Weed).Sprite {
+			for sy := 0; sy+16 <= a.h; sy += 16 {
+				for sx := 0; sx+16 <= a.w; sx += 16 {
+					g.rememberBrush(a.key, im, image.Rect(a.x+sx, a.y+sy, a.x+sx+16, a.y+sy+16))
+				}
+			}
+		}
 		src := e.NewImageFromImage(im)
 		g.art[a.key] = src.SubImage(image.Rect(a.x, a.y, a.x+a.w, a.y+a.h)).(*e.Image)
 		g.artSourcePaths[a.key] = sourcePath
@@ -273,7 +280,12 @@ func (g *riverGame) riverObjectWithLamp(o r.Object, ox, oy int, alpha float32, l
 			}
 		}
 	}
-	blitRiver(g.view, im, x-im.Bounds().Dx()/2, y-im.Bounds().Dy(), alpha)
+	if (o.Kind == r.Bloom || o.Kind == r.Weed) && g.view != g.ghost {
+		dx, dy := x-im.Bounds().Dx()/2, y-im.Bounds().Dy()
+		g.nativeBrush(g.view, im, key, dx, dy, dx+ox, dy+oy, o.Kind == r.Bloom, alpha)
+	} else {
+		blitRiver(g.view, im, x-im.Bounds().Dx()/2, y-im.Bounds().Dy(), alpha)
+	}
 	if aimedRock != nil && o.Kind == r.Rock {
 		*aimedRock = riverTilePart{key: key, bounds: im.Bounds()}
 	}
@@ -317,6 +329,9 @@ func penRail(o r.Object, p r.Cell) (int, bool) {
 }
 func absRiver(x int) int { return max(-x, x) }
 func (g *riverGame) Draw(screen *e.Image) {
+	if t := &g.footBrush; t.n != 0 && (t.owner != g.s || g.s == nil || t.town != g.s.InTown()) {
+		t.n = 0
+	}
 	if p := g.cropReview; p != nil && p.capture != "" && !p.done {
 		frame := e.NewImage(1280, 720)
 		g.drawRiverFrame(frame)
@@ -403,6 +418,7 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 			x, y := float64(col*16-ox+8), float64(row*16-oy+8)
 			add(row*16+12, func() {
 				height, lean := g.cropPose(p)
+				lean += g.crop.BrushLean(f.Crop, f.Growth, g.cropBrush(p, f))
 				if !g.crop.DrawPose(g.view, f.Crop, f.Growth, f.Growth >= 1, x, y, 1, height, lean) {
 					// If the owner's optional sheet is absent, leave a visible plant marker.
 					if height <= 0 {

@@ -220,30 +220,31 @@ func (g *riverGame) waterDetail(p r.Cell, x, y, n int, trace *riverTileSourceTra
 	}
 }
 func (g *riverGame) meadowDetail(p r.Cell, x, y, n int) {
-	// Flower borders follow the buildings, not the old address after a move.
 	home := g.s.Objects[0].Foot
 	dr, dc := p.Row-home.Row, absRiver(p.Col-home.Col)
 	if dr >= 1 && dr <= 2 && dc <= 3 && dc >= 2 {
-		blitRiver(g.view, cutRiver(g.art["flowers"], (n%3)*16, 16*(3+n/3%2), 16, 16), x, y, 1)
+		g.meadowBrush(p, "flowers", (n%3)*16, 16*(3+n/3%2), x, y, 0, 0, true)
 		return
 	}
 	field := patch(p, 6)*.65 + patch(p, 3)*.35
-	offset := n/57%3*4 - 4
-	y += n/17%3*4 - 4
+	dx, dy := n/57%3*4-4, n/17%3*4-4
+	wave := func(key string, phase int, flower bool) {
+		g.meadowBrush(p, key, ((g.frame/13+phase)%8)*16, 0, x, y, dx, dy, flower)
+	}
 	switch {
 	case field > .64 && n%5 < 3:
 		if n%3 == 0 {
 			col := int(r.Hash((p.Row/7)*67+p.Col/7) % 5)
-			blitRiver(g.view, cutRiver(g.art["flowers"], col*16, n/7%5*16, 16, 16), x+offset, y, 1)
+			g.meadowBrush(p, "flowers", col*16, n/7%5*16, x, y, dx, dy, true)
 		} else {
-			g.wave("daisy", x+offset, y, n)
+			wave("daisy", n, true)
 		}
 	case field > .47 && n%2 == 0:
-		g.wave("tuft", x+offset, y, p.Col/3)
+		wave("tuft", p.Col/3, false)
 	case n%4 == 0:
-		g.wave("blades", x+offset, y, n)
+		wave("blades", n, false)
 	case n%83 == 0:
-		blitRiver(g.view, cutRiver(g.art["details"], n/83%3*16, 16, 16, 16), x, y, 1)
+		blitRiver(g.view, cutRiver(g.art["details"], n/83%3*16, 16, 16, 16), x, y+dy, 1)
 	}
 }
 

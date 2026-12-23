@@ -121,6 +121,7 @@ func riverSpecies() []riverSpec {
 }
 
 type riverFrames struct {
+	canopy        [4]int
 	growth        [4]*ebiten.Image
 	seed, produce *ebiten.Image
 	pivotY        int
@@ -189,6 +190,20 @@ func LoadRiver(root string) (*RiverArt, int) {
 		complete := true
 		for j, s := range spec.growth {
 			f.growth[j] = texture(s)
+			if spr, ok := riverFrameBounds(decoded, s); ok {
+				// Measure the actual opaque tip, not the transparent padding in the atlas.
+				top := spr.rect.Max.Y
+				for y := spr.rect.Min.Y; y < top; y++ {
+					for x := spr.rect.Min.X; x < spr.rect.Max.X; x++ {
+						_, _, _, a := decoded[spr.sheet].At(x, y).RGBA()
+						if a >= 0x1000 {
+							top = y
+							break
+						}
+					}
+				}
+				f.canopy[j] = max(1, f.pivotY-(top-spr.rect.Min.Y))
+			}
 			complete = complete && f.growth[j] != nil
 		}
 		if complete {
@@ -264,6 +279,19 @@ func (a *RiverArt) DrawPose(dst *ebiten.Image, kind river.Crop, growth float64, 
 	return true
 }
 
+// BrushLean bends this frame about its usual planted pivot. Tip is the desired
+// native horizontal travel; transparent margins do not dilute short sprouts.
+func (a *RiverArt) BrushLean(kind river.Crop, growth, tip float64) float64 {
+	if a == nil || tip == 0 {
+		return 0
+	}
+	n, stemX, _ := riverGrowthFrame(growth, growth >= 1)
+	h := a.frames[kind].canopy[n]
+	if h < 1 {
+		return 0
+	}
+	return -math.Atan(tip / (float64(h) * stemX))
+}
 func riverFinite(x float64) bool {
 	return !math.IsNaN(x) && !math.IsInf(x, 0)
 }

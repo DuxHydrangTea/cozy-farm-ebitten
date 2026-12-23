@@ -1,5 +1,13 @@
 {
   "version": 1,
+  "foot_brush": {
+    "enabled": true,
+    "grass": {"tip_px": 2, "settle_ms": 245, "half_width_px": 4, "half_depth_px": 3},
+    "flower": {"tip_px": 3, "settle_ms": 285, "half_width_px": 4, "half_depth_px": 3},
+    "young_crop": {"tip_px": 1, "settle_ms": 215, "half_width_px": 3, "half_depth_px": 2},
+    "mature_crop": {"tip_px": 3, "settle_ms": 290, "half_width_px": 5, "half_depth_px": 3},
+    "town_flowers": ["town.blue-spikes","town.pink-bells","town.gold-blooms"]
+  },
   "player_sole": {
     "left": -3,
     "top": -2,

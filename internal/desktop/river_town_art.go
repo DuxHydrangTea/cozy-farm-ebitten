@@ -346,7 +346,12 @@ func (g *riverGame) drawTownFixture(dst *e.Image, f c.TownFixture, ox, oy int, n
 		}
 	}
 	v := townPt(f.Cell).Center()
-	blitRiver(dst, im, int(v.X)+shift.X-ox-im.Bounds().Dx()/2, int(v.Y)+shift.Y-oy+8-im.Bounds().Dy(), 1)
+	wx, wy := int(v.X)+shift.X-im.Bounds().Dx()/2, int(v.Y)+shift.Y+8-im.Bounds().Dy()
+	if townBrushFlower(f.Sprite) {
+		g.nativeBrush(dst, im, f.Sprite, wx-ox, wy-oy, wx, wy, true, 1)
+	} else {
+		blitRiver(dst, im, wx-ox, wy-oy, 1)
+	}
 }
 
 const townSignOffsetX, townSignOffsetY = 7, -12
