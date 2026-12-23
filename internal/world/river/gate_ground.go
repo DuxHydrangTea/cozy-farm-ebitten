@@ -1,6 +1,9 @@
 package river
 
-import "image"
+import (
+	rivercontent "cozyfarm.local/golang/content/river"
+	"image"
+)
 
 // GateGround registers the same open post for simulation, F8 and rendering.
 // Tile is a 16x16 cell in Fences.png; DrawShift and Ground are in native
@@ -15,42 +18,37 @@ type GateGround struct {
 // existing corridors of adjacent gates and keeps an unjoined gate passable
 // on both centerlines. T-junctions use the more strongly supported axis.
 func (s *State) GateGroundAt(p Cell) GateGround {
-	fence := func(dr, dc int) bool { i := s.Index(p.Add(dr, dc)); return i >= 0 && s.Objects[i].Kind == Fence }
-	n, e, so, w := fence(-1, 0), fence(0, 1), fence(1, 0), fence(0, -1)
-	return openGateGround(n, e, so, w)
+	return s.hingeAt(p, &rivercontent.Active().Objects)
 }
-func openGateGround(n, e, s, w bool) GateGround {
+func (s *State) hingeAt(p Cell, doc *rivercontent.ObjectDocument) GateGround {
+	fence := func(dr, dc int) bool {
+		i := s.Index(p.Add(dr, dc))
+		return i >= 0 && groundOf(doc, s.Objects[i].Kind).Kind == "fence"
+	}
+	n, e, so, w := fence(-1, 0), fence(0, 1), fence(1, 0), fence(0, -1)
+	poses := &doc.Gate
+	pose := poses.East
 	count := func(a, b bool) int {
-		k := 0
+		n := 0
 		if a {
-			k++
+			n++
 		}
 		if b {
-			k++
+			n++
 		}
-		return k
+		return n
 	}
-	if count(n, s) > count(e, w) {
+	switch {
+	case !n && !e && !so && !w:
+		pose = poses.Isolated
+	case count(n, so) > count(e, w):
 		if n {
-			return GateGround{8, image.Pt(0, -7), image.Rect(-2, -8, 2, -2)}
+			pose = poses.North
+		} else {
+			pose = poses.South
 		}
-		return GateGround{0, image.Pt(0, 4), image.Rect(-2, 4, 2, 8)}
+	case w && !e:
+		pose = poses.West
 	}
-	if w && !e {
-		return GateGround{3, image.Pt(-6, 0), image.Rect(-8, 2, -4, 5)}
-	}
-	tile := 1
-	if !e && !w && !n && !s {
-		tile = 12
-	}
-	return GateGround{tile, image.Pt(6, 0), image.Rect(4, 2, 8, 5)}
-}
-
-// Only the dimensional front and sides are visible in these sprites; rear
-// depth deliberately retains the existing authored foundation. Other kinds
-// do not use this override. Changing a profile never changes grid ownership.
-var facadeGround = map[Kind]image.Rectangle{
-	House: image.Rect(-32, -40, 32, 6),
-	Shed:  image.Rect(-32, -40, 32, 7),
-	Stall: image.Rect(-21, -24, 21, 7),
+	return GateGround{pose.Tile, image.Pt(pose.DrawShift[0], pose.DrawShift[1]), objRect(pose.Box)}
 }

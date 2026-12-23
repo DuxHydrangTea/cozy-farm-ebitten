@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"image"
 	"math"
 
@@ -33,7 +34,7 @@ func riverCollisionCell(s *r.State, p r.Cell) int {
 	}
 	if i := s.Index(p); i >= 0 {
 		o := s.Objects[i]
-		if (o.Kind == r.Gate || o.Kind.Pen() && o.Foot == p) && s.Walkable(p) {
+		if r.GateCell(o, p) && s.Walkable(p) {
 			return collisionGate
 		}
 	}
@@ -101,6 +102,7 @@ func (g *riverGame) drawRiverCollision(dst *e.Image, cam riverCamera) {
 	w, h := project(probes[2].X, cam.x)-x, project(probes[2].Y, cam.y)-y
 	// One outline, no oversized corner handles covering the boots.
 	border(dst, x, y, w+1, h+1, 1, collisionFeetInk)
+	soleW, soleH := r.PlayerSoleSize()
 	// A compact, passive key beside the map controls; hidden in modal screens.
 	fill(dst, 1019, 312, 238, 103, rgb{22, 37, 35, 242})
 	g.ui.fitLabel(dst, 1030, 317, 216, "F8   /   VA CHẠM", 16, cream)
@@ -109,7 +111,7 @@ func (g *riverGame) drawRiverCollision(dst *e.Image, cam riverCamera) {
 		ink   rgb
 	}{
 		{"Vật cản", collisionObjectInk}, {"Nước / thác chặn", collisionWaterInk},
-		{"Cổng đi được", collisionGateInk}, {"Vùng chân 6 × 2", collisionFeetInk},
+		{"Cổng đi được", collisionGateInk}, {fmt.Sprintf("Vùng chân %d × %d", soleW, soleH), collisionFeetInk},
 	} {
 		yy := 340 + float64(i)*17
 		fill(dst, 1031, yy+4, 10, 7, q.ink)

@@ -169,6 +169,9 @@ func (q *riverFarmQA) DrawFinalScreen(screen e.FinalScreen, offscreen *e.Image, 
 }
 
 func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
+	if matched, err := g.prepareContentTreePreview(scene); matched {
+		return err
+	}
 	s := g.s
 	switch scene {
 	case "":

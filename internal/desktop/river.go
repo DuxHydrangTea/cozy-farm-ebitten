@@ -66,6 +66,7 @@ type riverGame struct {
 	path                                        string
 	check, drawn, walk, build, help, pointer    bool
 	art                                         map[string]*e.Image
+	shoreArtGeneration                          *r.ShoreStamp
 	artSourcePaths                              map[string]string
 	actors                                      *actors.Sprites
 	animals                                     *animalart.Art
@@ -736,10 +737,11 @@ func (g *riverGame) toolAction() (actors.Action, bool) {
 		return actors.Water, true
 	case r.Clear:
 		if i := g.s.Index(g.aim); i >= 0 {
-			switch g.s.Objects[i].Kind {
-			case r.Rock:
+			o := g.s.Objects[i]
+			switch {
+			case o.Kind == r.Rock:
 				return actors.Mine, true
-			case r.Oak, r.Birch, r.Spruce:
+			case o.IsTree():
 				return actors.Chop, true
 			}
 		}

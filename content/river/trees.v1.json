@@ -1,0 +1,175 @@
+{
+  "version": 1,
+  "types": [
+    {
+      "id": "tree.oak",
+      "name": "Sồi",
+      "base": "oak",
+      "sprite": "oak",
+      "draw_shift": [
+        -1,
+        0
+      ],
+      "root": [
+        -6,
+        -5,
+        5,
+        0
+      ],
+      "leaf_sprite": "leaf.oak"
+    },
+    {
+      "id": "tree.oak-young",
+      "name": "Sồi non",
+      "base": "oak",
+      "sprite": "young",
+      "draw_shift": [
+        0,
+        10
+      ],
+      "root": [
+        -2,
+        -1,
+        2,
+        2
+      ],
+      "leaf_sprite": "leaf.oak"
+    },
+    {
+      "id": "tree.fruit",
+      "name": "Cây ăn quả",
+      "base": "oak",
+      "sprite": "fruit",
+      "draw_shift": [
+        0,
+        -3
+      ],
+      "root": [
+        -2,
+        -3,
+        3,
+        0
+      ],
+      "leaf_sprite": "leaf.oak"
+    },
+    {
+      "id": "tree.birch",
+      "name": "Bạch dương",
+      "base": "birch",
+      "sprite": "birch",
+      "draw_shift": [
+        -1,
+        -2
+      ],
+      "root": [
+        -5,
+        -4,
+        3,
+        0
+      ],
+      "leaf_sprite": "leaf.birch"
+    },
+    {
+      "id": "tree.spruce",
+      "name": "Thông",
+      "base": "spruce",
+      "sprite": "spruce",
+      "draw_shift": [
+        -1,
+        0
+      ],
+      "root": [
+        -6,
+        -5,
+        4,
+        0
+      ],
+      "leaf_sprite": "leaf.needle"
+    }
+  ],
+  "rules": [
+    {
+      "type": "tree.fruit",
+      "zone": [
+        0,
+        0,
+        79,
+        54
+      ],
+      "hash_mod": 3,
+      "hash_remainders": [
+        1,
+        2
+      ]
+    },
+    {
+      "type": "tree.oak",
+      "zone": [
+        81,
+        44,
+        103,
+        50
+      ]
+    },
+    {
+      "type": "tree.oak-young",
+      "hash_mod": 4,
+      "hash_remainders": [
+        0
+      ]
+    },
+    {
+      "type": "tree.oak"
+    },
+    {
+      "type": "tree.birch"
+    },
+    {
+      "type": "tree.spruce"
+    }
+  ],
+  "scattering": {
+    "bases": [
+      "oak",
+      "birch",
+      "spruce"
+    ],
+    "cycle_every": 100,
+    "override_every": 10000,
+    "overrides": [
+      {
+        "base": "oak",
+        "zone": [
+          0,
+          0,
+          74,
+          54
+        ],
+        "mod": 4,
+        "remainder_not": 0
+      },
+      {
+        "base": "spruce",
+        "zone": [
+          145,
+          0,
+          199,
+          69
+        ],
+        "mod": 4,
+        "remainder_not": 0
+      },
+      {
+        "base": "birch",
+        "zone": [
+          0,
+          81,
+          89,
+          127
+        ],
+        "mod": 4,
+        "remainder_not": 0
+      }
+    ]
+  }
+}

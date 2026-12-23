@@ -12,158 +12,31 @@ func (s *State) CollisionRects(index int, yield func(image.Rectangle) bool) {
 	s.collisionRects(index, currentGround, yield)
 }
 
-// Grounded trees use the very same art variant and draw registration as the
-// renderer. Root is relative to Anchor: only opaque lower trunk, never shadow.
-type TreeGroundProfile struct {
-	Key            string
-	DrawDX, DrawDY int // relative to the usual bottom-center at Anchor + (0,8)
-	Root           image.Rectangle
-}
-
-func (o Object) TreeGround() TreeGroundProfile {
-	switch o.Kind {
-	case Birch:
-		return TreeGroundProfile{"birch", -1, -2, image.Rect(-5, -4, 3, 0)}
-	case Spruce:
-		return TreeGroundProfile{"spruce", -1, 0, image.Rect(-6, -5, 4, 0)}
-	}
-	h := Hash(o.Foot.ID())
-	if o.Foot.Col < 80 && o.Foot.Row < 55 && h%3 != 0 {
-		return TreeGroundProfile{"fruit", 0, -3, image.Rect(-2, -3, 3, 0)}
-	}
-	mature := o.Foot.Col > 80 && o.Foot.Col < 104 && o.Foot.Row >= 44 && o.Foot.Row <= 50
-	if !mature && h%4 == 0 {
-		return TreeGroundProfile{"young", 0, 10, image.Rect(-2, -1, 2, 2)}
-	}
-	return TreeGroundProfile{"oak", -1, 0, image.Rect(-6, -5, 5, 0)}
-}
-
 // Decode-only snapshots let us recover a formerly legal standing position
 // without accidentally blessing an invalid position in a wall or water.
 type groundRevision uint8
 
 const (
-	currentGround  groundRevision = iota
-	preHingeGround                // 6x2 soles; grounded fences, pixel shore, empty gates
-	preSoleGround                 // 10x10 feet, older trees/fences and square water cells
+	currentGround   groundRevision = iota
+	preConfigGround                // exact 9d70c09 profiles, preceding editable registries
+	preHingeGround                 // 6x2 soles; grounded fences, pixel shore, empty gates
+	preSoleGround                  // 10x10 feet, older trees/fences and square water cells
 )
 
 func (s *State) collisionRects(index int, rev groundRevision, yield func(image.Rectangle) bool) {
-	o := s.Objects[index]
-	if !o.Solid() || o.Kind == Gate && rev != currentGround {
-		return
-	}
-	p := o.Anchor()
-	x, y := int(p.X), int(p.Y)
-	box := func(l, t, rr, b int) bool { return yield(image.Rect(x+l, y+t, x+rr, y+b)) }
-	// Fences.png: horizontal beam is at rows 6..9, but the post is
-	// grounded at rows 10..12 within its tile. Share the same projected
-	// ground line across independent rails, pen corners and endpoints.
-	railTop, railBottom := 2, 5
-	if rev == preSoleGround {
-		railTop, railBottom = -2, 2
-	}
-	if rev == currentGround {
-		if f, ok := facadeGround[o.Kind]; ok {
-			yield(f.Add(image.Pt(x, y)))
-			return
-		}
-		if o.Kind == Gate {
-			yield(s.GateGroundAt(o.Foot).Ground.Add(image.Pt(x, y)))
-			return
-		}
-	}
-	switch o.Kind {
-	case Barn, Coop:
-		// Pen art uses centered posts. The near rail skips the central cell;
-		// its adjacent posts do not extend a bar across that opening.
-		half := (Catalog[o.Kind].Width / 2) * Tile
-		back := -(Catalog[o.Kind].Depth - 1) * Tile
-		if !box(-half-2, back+railTop, half+2, back+railBottom) ||
-			!box(-half-2, back+railBottom, -half+2, railBottom) || !box(half-2, back+railBottom, half+2, railBottom) ||
-			!box(-half+2, railTop, -Tile+2, railBottom) || !box(Tile-2, railTop, half-2, railBottom) {
-			return
-		}
-		// The shelter artwork is drawn 64px above the front rail. Ignore
-		// the roof; use the opaque wall base (96px barn / 48px coop).
-		if o.Kind == Barn {
-			box(-48, -83, 48, -58)
-		} else {
-			box(-24, -75, 24, -61)
-		}
-	case Fence:
-		joined := func(row, col int) bool {
-			i := s.Index(o.Foot.Add(row, col))
-			return i >= 0 && (s.Objects[i].Kind == Fence || s.Objects[i].Kind == Gate)
-		}
-		// Post / beams match the four central pixels in the fence atlas.
-		l, rr, t, b := -2, 2, 0, railBottom // upright post includes the opaque shaft above its base
-		if rev == preSoleGround {
-			t, b = -2, 4
-		}
-		if joined(0, -1) {
-			l = -8
-		}
-		if joined(0, 1) {
-			rr = 8
-		}
-		if joined(-1, 0) {
-			t = -8
-		}
-		if joined(1, 0) {
-			b = 8
-		}
-		if (l < -2 || rr > 2) && !box(l, railTop, rr, railBottom) {
-			return
-		}
-		box(-2, t, 2, b)
-	case Oak, Birch, Spruce:
-		if rev == preSoleGround {
-			if o.Kind == Oak {
-				box(-5, 0, 4, 6)
-			} else {
-				box(-4, 0, 3, 6)
-			}
-			return
-		}
-		yield(o.TreeGround().Root.Add(image.Pt(x, y)))
-	case Lamp:
-		box(-4, 2, 5, 7)
-	case Sign, Scarecrow:
-		box(-2, 1, 3, 7)
-	case Planter, Barrel:
-		box(-5, 0, 6, 7)
-	case Bench:
-		box(-21, -5, 6, 2) // sprite is centered eight pixels left of Anchor
-	case Rock:
-		box(-6, -2, 6, 6)
-	case Hay:
-		box(-7, -3, 7, 7)
-	default:
-		sp := Catalog[o.Kind]
-		c := o.Foot.Col - sp.Width/2
-		r := o.Foot.Row - sp.Depth + 1
-		yield(image.Rect(c*Tile, r*Tile, (c+sp.Width)*Tile, (r+sp.Depth)*Tile))
-	}
+	s.objectGroundRects(index, rev, yield)
 }
 
-// Shoes_1_Brown in a 64x64 animation frame ends at row 38 (37 on
-// alternate strides), versus the actor pivot at (32,41). Keep a stable
-// 6x2 sole directly beneath the grounded shoe; never bob physics per frame.
-const (
-	soleLeft      = -3
-	soleRight     = 3
-	soleTop       = -2
-	soleBottom    = 0
-	oldPlayerHalf = 5
-)
+// Earlier square-probe saves predate the content registry.
+const oldPlayerHalf = 5
 
 // contactsFree checks the swept feet along one axis, including narrow posts
 // wholly between the four debug corners. Exact contact at a max-exclusive
 // shape edge is legal; the leading max edge of the player counts as a probe.
 func (s *State) contactsFree(a, b world.Vec) bool {
-	return s.freeBounds(min(a.X, b.X)+soleLeft, max(a.X, b.X)+soleRight,
-		min(a.Y, b.Y)+soleTop, max(a.Y, b.Y)+soleBottom, currentGround)
+	sole := currentSole()
+	return s.freeBounds(min(a.X, b.X)+float64(sole.Left), max(a.X, b.X)+float64(sole.Right),
+		min(a.Y, b.Y)+float64(sole.Top), max(a.Y, b.Y)+float64(sole.Bottom), currentGround)
 }
 
 func (s *State) freeBounds(l, rr, t, bb float64, rev groundRevision) bool {
@@ -182,7 +55,7 @@ func (s *State) freeBounds(l, rr, t, bb float64, rev groundRevision) bool {
 				if land == Water || land == Falls {
 					// Preserve the pre-registration square rule solely when
 					// qualifying an older standing position during decode.
-					if rev == preSoleGround || shoreOverlap(p, int(l), int(t), int(rr), int(bb)) {
+					if rev == preSoleGround || (rev != currentGround && shoreRowsOverlap(historicalShoreRows(p), p, int(l), int(t), int(rr), int(bb))) || (rev == currentGround && shoreOverlap(p, int(l), int(t), int(rr), int(bb))) {
 						return false
 					}
 				}
@@ -250,10 +123,23 @@ func (s *State) routeEdge(from, to world.Vec) bool {
 
 // legacyPositionWasFree is used only to qualify load-time recovery.
 func (s *State) legacyPositionWasFree() bool {
+	baseline, ok := s.preRegistryIndex()
+	if !ok {
+		return false
+	}
+	return baseline.stoodLegallyInOldGeometry()
+}
+
+func (s *State) stoodLegallyInOldGeometry() bool {
 	v := s.Player
 	// First check the exact last release, including its larger building
 	// reservations and its split bank mask, with the real 6x2 soles.
-	if s.freeBounds(v.X+soleLeft, v.X+soleRight, v.Y+soleTop, v.Y+soleBottom, preHingeGround) {
+	sole := historicalSole()
+	// Config edits must not invalidate a genuinely legal 9d70c09 save.
+	if s.freeBounds(v.X+float64(sole.Left), v.X+float64(sole.Right), v.Y+float64(sole.Top), v.Y+float64(sole.Bottom), preConfigGround) {
+		return true
+	}
+	if s.freeBounds(v.X+float64(sole.Left), v.X+float64(sole.Right), v.Y+float64(sole.Top), v.Y+float64(sole.Bottom), preHingeGround) {
 		return true
 	}
 	// Earlier versions used 10x10 feet or four original +/-5 grid probes.
@@ -268,7 +154,7 @@ func (s *State) legacyPositionWasFree() bool {
 		}
 		i := s.Index(p)
 		land := Land(p)
-		if land == Water || land == Falls || i >= 0 && s.Objects[i].Kind != Gate && s.Objects[i].Solid() {
+		if land == Water || land == Falls || i >= 0 && historicalGridBlocks(s.Objects[i].Kind) {
 			return false
 		}
 	}

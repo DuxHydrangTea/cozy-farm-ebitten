@@ -2,6 +2,8 @@
 
 A **parallel** Windows port of Cozy Hollow Farm to Go and Ebitengine. This is a playable migration in progress, **not a replacement** for the full Odin/raylib game. This directory has its own local Git history. The source lives in [cozy-farm-ebitten](https://github.com/DuxHydrangTea/cozy-farm-ebitten). Executables and progress files stay local.
 
+**Dữ liệu River:** [Chỉnh JSON, thêm loài cây và kiểm tra nội dung](docs/river-content.md). Windows đọc `content/river/` cạnh EXE khi khởi động.
+
 ## Nông trại bên suối • Màn chính trên Windows
 
 Mở **xem-thu.cmd** hoặc chạy `./cozy_farm.exe --river-preview` để dạo quanh một nông trại mới mà không đọc hay ghi tiến độ. [Kiểm tra cảnh và danh mục atlas](docs/river-environment.md).

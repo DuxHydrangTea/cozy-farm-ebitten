@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	rivercontent "cozyfarm.local/golang/content/river"
 	"fmt"
 	"image"
 	"image/color"
@@ -8,6 +9,7 @@ import (
 	"math"
 	"os"
 	"sort"
+	"strings"
 
 	"cozyfarm.local/golang/internal/actors"
 	"cozyfarm.local/golang/internal/animalart"
@@ -18,47 +20,37 @@ import (
 	e "github.com/hajimehoshi/ebiten/v2"
 )
 
-var riverNames = [r.Count]string{"house", "shed", "well", "barn", "coop", "glass", "mill", "windmill", "stall", "rail", "gate", "path", "flowers", "bench", "lamp", "oak", "birch", "spruce", "rock", "weed", "barrel", "pot", "hay", "straw", "sign", "picnic"}
+// CheckRiverRenderDefinitions validates the native renderer contract without opening
+// files, a GPU/window, a save, or consulting the process-global active registry.
+func CheckRiverRenderDefinitions(reg *rivercontent.Registry) error {
+	_, err := riverRenderSources(reg)
+	return err
+}
 
-func (g *riverGame) loadRiver(path string) error {
-	root, err := os.OpenRoot(path)
-	if err != nil {
-		return err
+type artSource struct {
+	key, name  string
+	x, y, w, h int
+}
+
+func riverRenderSources(reg *rivercontent.Registry) ([]artSource, error) {
+	if reg == nil || len(reg.Objects.Objects) <= int(r.Bloom) {
+		return nil, fmt.Errorf("missing River object definitions")
 	}
-	defer root.Close()
-	g.art = map[string]*e.Image{}
-	g.artSourcePaths = map[string]string{}
+	bank := reg.Terrain.Shore.Atlas
 	const building = "Buildings/Buildings/Unique_Buildings/"
 	const dec = "Outdoor decoration/"
 	const anim = dec + "Outdoor_Decor_Animations/"
 	const wet = anim + "Water_Decor_Animations/"
-	for _, a := range []struct {
-		key, name  string
-		x, y, w, h int
-	}{
-		{"sign", dec + "Signs", 0, 0, 16, 32}, {"picnic", "Tiles/Picnic_Blankets", 0, 0, 48, 48}, {"basket", dec + "Picnic_Basket", 0, 0, 16, 16},
-		{"barrel", dec + "barrels", 0, 0, 16, 32}, {"pot", dec + "barrels", 16, 32, 16, 32}, {"hay", dec + "Hay_Bales", 0, 0, 16, 16}, {"straw", dec + "Scarecrows", 0, 0, 32, 32},
-		{"young", "Trees/Medium_Oak_Tree", 32, 0, 32, 48}, {"fruit", "Trees/Big_Fruit_Tree", 34, 7, 27, 46},
+	sources := []artSource{
+		{"basket", dec + "Picnic_Basket", 0, 0, 16, 16},
 		{"blades", anim + "Grass_Animations/Grass_1_Anim", 0, 0, 128, 16}, {"tuft", anim + "Grass_Animations/Grass_3_Anim", 0, 0, 128, 16}, {"daisy", anim + "Grass_Animations/Flower_Grass_1_Anim", 0, 0, 128, 16},
 		{"reed", wet + "Water_Plants/Cattail_1_Anim", 0, 0, 128, 16}, {"lily", wet + "Water_Plants/Lillypad_Green_3_Anim", 0, 0, 128, 16}, {"lotus", wet + "Water_Plants/Lillypad_Red_4_Anim", 0, 0, 128, 16}, {"shoal", wet + "Water_Rocks/Rock_3_Water_Anim", 0, 0, 128, 16},
 		{"ripples", "Tiles/Water/Water_Middle_Anim_1", 0, 0, 128, 16}, {"pebbles", "Tiles/Water/Water_Decoration", 0, 0, 48, 16}, {"paving", "Tiles/Pavement_Tiles", 0, 0, 32, 32},
-		{"house", "Buildings/Buildings/Houses/Wood/House_1_Wood_Base_Red", 13, 1, 70, 114},
-		{"shed", building + "Shed/Shed_Base_Red", 13, 6, 70, 92},
-		{"well", dec + "Well", 0, 0, 32, 48}, {"barn", building + "Barn/Barn_Base_Red", 13, 14, 102, 116},
-		{"coop", building + "Coop/Coop_Base_Red", 10, 8, 60, 116}, {"glass", building + "Greenhouse/GreenHouse_Wood", 10, 0, 76, 116},
-		{"mill", building + "Blacksmith_House/Blacksmith_House_Red", 13, 1, 137, 121}, {"stall", building + "Stalls/Market_Stalls", 0, 0, 48, 48},
-		{"windmill", building + "Windmill/Windmill", 0, 0, 64, 112}, {"sails", building + "Windmill/Windmill_Sail_Anim", 0, 0, 256, 80},
+		{"sails", building + "Windmill/Windmill_Sail_Anim", 0, 0, 256, 80},
 		{"boat", dec + "Boat", 0, 0, 48, 48}, {"dock", "Tiles/Wooden_Deck_Tiles", 0, 0, 80, 96},
-		{"bench", dec + "Benches", 0, 0, 32, 32}, {"lamp", dec + "Lanter_Posts", 0, 0, 16, 48},
-		{"oak", "Trees/Big_Oak_Tree", 75, 9, 41, 63}, {"birch", "Trees/Big_Birch_Tree", 33, 1, 30, 69}, {"spruce", "Trees/Big_Spruce_tree", 78, 3, 36, 69},
-		{"flowers", dec + "Flowers", 0, 0, 160, 160}, {"details", dec + "Outdoor_Decor", 0, 0, 144, 416},
-		{"rock", dec + "Outdoor_Decor", 48, 96, 16, 16}, {"weed", dec + "Outdoor_Decor", 32, 0, 16, 16},
-		{"grass", "Tiles/Grass/Grass_3_Middle", 0, 0, 16, 16}, {"path", "Tiles/Grass/Path_Middle", 0, 0, 16, 16},
-		{"edge", "Tiles/Grass/Grass_Tiles_3", 0, 80, 48, 80}, {"spots", "Tiles/Grass/Path_Decoration", 0, 0, 48, 16},
+		{"details", dec + "Outdoor_Decor", 0, 0, 144, 416},
+		{"grass", "Tiles/Grass/Grass_3_Middle", 0, 0, 16, 16}, {"edge", "Tiles/Grass/Grass_Tiles_3", 0, 80, 48, 80}, {"spots", "Tiles/Grass/Path_Decoration", 0, 0, 48, 16},
 		{"splash", "Weather effects/Rain_Drop_Impact", 0, 0, 112, 16},
-		{"oakLeaf", "Trees/Oak_Leaf_Particle", 0, 0, 16, 16},
-		{"birchLeaf", "Trees/Birch_Leaf_Particle", 0, 0, 16, 16},
-		{"needle", "Trees/Spruce_Needle_Particle", 0, 0, 16, 16},
 		{"splinter", anim + "Break_Animations/Crate_Anim", 154, 18, 6, 7},
 		{"chip", dec + "Outdoor_Decor", 19, 85, 11, 8},
 		{"glint", "Player/Tools/Iron/Iron_Tools", 90, 16, 1, 1},
@@ -66,12 +58,58 @@ func (g *riverGame) loadRiver(path string) error {
 		{"materials", "Icons/No Outline/Resources_Icons_NO_Outline", 0, 64, 16, 16},
 		{"dirt", "Tiles/Grass/Grass_Tiles_1", 0, 80, 48, 80},
 		{"dry", "Tiles/FarmLand/FarmLand_Tile", 0, 0, 112, 128}, {"wet", "Tiles/FarmLand/FarmLand_Wet_Tile", 0, 0, 112, 128},
-		{"rail", dec + "Fences", 0, 0, 64, 64}, {"gate", dec + "Fences", 16, 0, 16, 16},
-		{"water", "Tiles/Water/Water_Middle", 0, 0, 16, 16}, {"bank", "Tiles/Water/Water_Tile_3", 0, 0, 48, 80},
+		{"water", "Tiles/Water/Water_Middle", 0, 0, 16, 16}, {"bank", bank.Asset, bank.X, bank.Y, bank.Width, bank.Height},
 		{"bridge", "Tiles/Bridge/Bridge_Wood_1", 0, 12, 48, 48}, {"falls", "Tiles/Waterfall/Waterfall_3", 0, 0, 288, 80},
 		{"cloud", "Weather effects/Clouds", 0, 0, 128, 128}, {"rain", "Weather effects/Rain_Drop", 0, 0, 16, 16},
-	} {
-		sourcePath := a.name + ".png"
+	}
+	// GPU caches, overlays, and fixed simulation effects use internal keys;
+	// authored textures must never silently replace an engine-owned texture.
+	internal := map[string]bool{"pickaxe": true, "axe": true, "hoe": true, "wateringCan": true, "hotbarFood": true, "contactHoe": true, "contactPour": true, "lampDusk": true, "lampNight": true}
+	for i, a := range sources {
+		if a.key != "bank" {
+			sources[i].name += ".png"
+		}
+		internal[a.key] = true
+	}
+	type minFrame struct {
+		id   string
+		w, h int
+	}
+	// Some simulation effects reuse authored textures in addition to object draws.
+	// Validate their frames up front, not by an out-of-bounds cut during a play session.
+	needed := []minFrame{{"flowers", 80, 80}, {"path", 16, 16}, {"hay", 1, 1}, {"leaf.oak", 1, 1}, {"leaf.birch", 1, 1}, {reg.Objects.Objects[r.Bloom].Sprite, 64, 48}}
+	dimensions := map[string][2]int{}
+	for _, sp := range reg.Objects.Sprites {
+		if internal[sp.ID] || strings.HasPrefix(sp.ID, "shore-") {
+			return nil, fmt.Errorf("object sprite %q collides with reserved desktop art key", sp.ID)
+		}
+		q := sp.Source
+		dimensions[sp.ID] = [2]int{q[2], q[3]}
+		sources = append(sources, artSource{sp.ID, sp.Path, q[0], q[1], q[2], q[3]})
+	}
+	for _, d := range needed {
+		sz := dimensions[d.id]
+		if sz[0] < d.w || sz[1] < d.h {
+			return nil, fmt.Errorf("built-in River effect needs object sprite %q >= %dx%d, found %dx%d", d.id, d.w, d.h, sz[0], sz[1])
+		}
+	}
+	return sources, nil
+}
+
+func (g *riverGame) loadRiver(path string) error {
+	sources, err := riverRenderSources(rivercontent.Active())
+	if err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	g.art = map[string]*e.Image{}
+	g.artSourcePaths = map[string]string{}
+	for _, a := range sources {
+		sourcePath := a.name
 		f, err := root.Open(sourcePath)
 		if err != nil {
 			return err
@@ -108,7 +146,7 @@ func (g *riverGame) loadRiver(path string) error {
 		src := e.NewImageFromImage(im)
 		g.art[a.key] = src.SubImage(image.Rect(a.x, a.y, a.x+a.w, a.y+a.h)).(*e.Image)
 		g.artSourcePaths[a.key] = sourcePath
-		if a.key == "lamp" && cfg.Width >= 48 {
+		if a.key == r.ObjectSpecFor(r.Lamp).Sprite && a.name == "Outdoor decoration/Lanter_Posts.png" && a.x == 0 && a.y == 0 && a.w == 16 && a.h == 48 && cfg.Width >= 48 && cfg.Height >= 48 {
 			g.art["lampDusk"] = cutRiver(src, 16, 0, 16, 48)
 			g.art["lampNight"] = cutRiver(src, 32, 0, 16, 48)
 		}
@@ -149,47 +187,47 @@ func (g *riverGame) riverObject(o r.Object, ox, oy int, alpha float32) {
 
 func (g *riverGame) riverObjectWithLamp(o r.Object, ox, oy int, alpha float32, lampKey string, aimedRock *riverTilePart) {
 	a := g.art
-	key := riverNames[o.Kind]
+	spec := r.ObjectSpecFor(o.Kind)
+	key := spec.Sprite
 	im := a[key]
-	if o.Kind == r.Lamp && a[lampKey] != nil {
+	if o.Kind == r.Lamp && lampKey != "lamp" && a[lampKey] != nil {
 		im = a[lampKey]
 	}
 	v := o.Anchor()
-	x, y := int(v.X)-ox, int(v.Y)-oy+8
-	switch o.Kind {
-	case r.Oak, r.Birch, r.Spruce:
+	x, y := int(v.X)-ox+spec.DrawShift[0], int(v.Y)-oy+r.Tile/2+spec.DrawShift[1]
+	if o.IsTree() {
 		profile := o.TreeGround()
 		im = a[profile.Key]
 		x += profile.DrawDX
 		y += profile.DrawDY
-	case r.Gate:
+	}
+	shape := r.ContentGroundKind(o.Kind)
+	switch {
+	case shape == "gate":
 		hinge := g.s.GateGroundAt(o.Foot)
 		// Use only native pixels inside this gate cell: a shifted end cap
 		// cannot paint a fictitious beam into a neighboring empty tile.
 		cell := image.Rect(0, 0, r.Tile, r.Tile)
 		target := cell.Intersect(cell.Add(hinge.DrawShift))
 		src := target.Sub(hinge.DrawShift)
-		img := cutRiver(a["rail"], hinge.Tile%4*r.Tile+src.Min.X, hinge.Tile/4*r.Tile+src.Min.Y, src.Dx(), src.Dy())
+		atlas := a[rivercontent.Active().Objects.Gate.Sprite]
+		cols := atlas.Bounds().Dx() / r.Tile
+		img := cutRiver(atlas, hinge.Tile%cols*r.Tile+src.Min.X, hinge.Tile/cols*r.Tile+src.Min.Y, src.Dx(), src.Dy())
 		blitRiver(g.view, img, x-r.Tile/2+target.Min.X, y-r.Tile+target.Min.Y, alpha)
 		return
-	case r.Fence:
+	case shape == "fence":
 		mask := riverRailMask(o.Foot, func(p r.Cell) bool {
 			i := g.s.Index(p)
-			return i >= 0 && (g.s.Objects[i].Kind == r.Fence || g.s.Objects[i].Kind == r.Gate)
+			return i >= 0 && r.JoinsRail(g.s.Objects[i].Kind)
 		})
-		tile := riverRailTiles[mask]
-		im = cutRiver(a["rail"], tile%4*r.Tile, tile/4*r.Tile, r.Tile, r.Tile)
-	case r.Bloom:
+		im = g.railArt(r.FenceTile(mask))
+	case o.Kind == r.Bloom:
 		im = cutRiver(im, int(r.Hash(o.Foot.ID())%4)*16, 32, 16, 16)
-	case r.Bench:
-		x -= 8
-	case r.Barn, r.Coop:
-		y -= 64
-		if g.view == g.ghost {
-			for p := range o.Cells {
-				if id, ok := penRail(o, p); ok {
-					blitRiver(g.view, cutRiver(a["rail"], id%4*16, id/4*16, 16, 16), p.Col*16-ox, p.Row*16-oy, alpha)
-				}
+	}
+	if o.Kind.Pen() && g.view == g.ghost {
+		for p := range o.Cells {
+			if id, ok := penRail(o, p); ok {
+				blitRiver(g.view, g.railArt(id), p.Col*16-ox, p.Row*16-oy, alpha)
 			}
 		}
 	}
@@ -210,41 +248,26 @@ func (g *riverGame) riverObjectWithLamp(o r.Object, ox, oy int, alpha float32, l
 	}
 }
 func riverSpriteKey(o r.Object) string {
-	switch o.Kind {
-	case r.Oak, r.Birch, r.Spruce:
+	if o.IsTree() {
 		return o.TreeGround().Key
 	}
-	return riverNames[o.Kind]
+	return r.ObjectSpecFor(o.Kind).Sprite
 }
 
 // Sort by contact with the ground, not the lower edge of the shadow.
-func groundY(o r.Object) int {
-	y := int(o.Anchor().Y)
-	if o.Kind.Pen() {
-		return y + 8 - 64
-	}
-	if o.Kind >= r.Oak && o.Kind <= r.Spruce {
-		return y
-	}
-	if o.Kind == r.Bench {
-		return y + 1
-	}
-	return y + 8
+func groundY(o r.Object) int { return int(o.Anchor().Y) + r.ObjectSpecFor(o.Kind).SortY }
+
+func (g *riverGame) railArt(tile int) *e.Image {
+	sheet := g.art[rivercontent.Active().Objects.Fence.Sprite]
+	cols := sheet.Bounds().Dx() / r.Tile
+	return cutRiver(sheet, tile%cols*r.Tile, tile/cols*r.Tile, r.Tile, r.Tile)
 }
 
-// Pen boundaries use the same north/east/south/west mask as standalone fences.
 func railTile(p r.Cell, connected func(r.Cell) bool) int {
-	return riverRailTiles[riverRailMask(p, connected)]
+	return r.FenceTile(riverRailMask(p, connected))
 }
-
 func penRail(o r.Object, p r.Cell) (int, bool) {
-	spec := r.Catalog[o.Kind]
-	back := o.Foot.Row - spec.Depth + 1
-	onRail := func(q r.Cell) bool {
-		return o.Covers(q) && (q.Row == back ||
-			absRiver(q.Col-o.Foot.Col) == spec.Width/2 ||
-			q.Row == o.Foot.Row && q.Col != o.Foot.Col)
-	}
+	onRail := func(q r.Cell) bool { return r.PenRailPresent(o, q) }
 	if !onRail(p) {
 		return 0, false
 	}
@@ -395,7 +418,7 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 				continue
 			}
 			add((p.Row+1)*16, func() {
-				blitRiver(g.view, cutRiver(g.art["rail"], id%4*16, id/4*16, 16, 16), p.Col*16-ox, p.Row*16-oy, alpha)
+				blitRiver(g.view, g.railArt(id), p.Col*16-ox, p.Row*16-oy, alpha)
 			})
 		}
 	}

@@ -31,7 +31,9 @@ func TestShoreAtlasParity(t *testing.T) {
 	if im.Bounds() != image.Rect(0, 0, 48, 80) {
 		t.Fatal("bank sheet changed; inspect its native contact data", im.Bounds())
 	}
-	for y, mask := range shoreAtlasRows {
+	atlas := &currentShoreData().terrain.Shore.Atlas
+	for y := range atlas.Height {
+		mask := atlas.ContactRow(y)
 		for x := 0; x < 48; x++ {
 			rr, gg, bb, aa := im.At(x, y).RGBA()
 			want := aa != 0 && (bb > gg || rr > gg)
@@ -44,7 +46,7 @@ func TestShoreAtlasParity(t *testing.T) {
 
 func TestShoreEveryNeighbourhoodHasWaterAndMatchesItsNativePixels(t *testing.T) {
 	im := shoreAtlas(t)
-	for m, s := range shoreStyles {
+	for m, s := range currentShoreData().styles {
 		wet := 0
 		for y := range Tile {
 			for x := range Tile {

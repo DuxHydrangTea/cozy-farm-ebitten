@@ -14,10 +14,6 @@ const (
 	railWest
 )
 
-// Fences.png is a 4×4 table of native 16×16 fence tiles. The one-arm
-// entries are the same opening convention as River's existing east gate.
-var riverRailTiles = [16]int{12, 8, 1, 13, 0, 4, 5, 9, 3, 15, 2, 14, 7, 11, 6, 10}
-
 func riverRailMask(p r.Cell, connected func(r.Cell) bool) uint8 {
 	var mask uint8
 	dirs := [...]r.Cell{r.At(-1, 0), r.At(0, 1), r.At(1, 0), r.At(0, -1)}
@@ -49,7 +45,7 @@ func gateDemoSpot(s *r.State, origin, along, cross r.Cell) (r.Cell, bool) {
 						break
 					}
 					for _, o := range s.Objects {
-						if (o.Kind == r.Oak || o.Kind == r.Birch || o.Kind == r.Spruce || o.Kind.Interactive()) &&
+						if (o.IsTree() || o.Kind.Interactive()) &&
 							o.Foot.Row >= q.Row && o.Foot.Row <= q.Row+4 && absRiver(o.Foot.Col-q.Col) <= 2 {
 							clear = false
 							break

@@ -108,20 +108,19 @@ type Spec struct {
 	Width, Depth, Cost int
 }
 
-var Catalog = [Count]Spec{
-	{"Nhà", 5, 3, 0}, {"Kho", 5, 3, 0}, {"Giếng", 1, 1, 0}, {"Chuồng bò", 9, 8, 90}, {"Chuồng gà", 7, 6, 60}, {"Nhà kính", 5, 4, 80}, {"Xưởng", 9, 4, 75}, {"Cối xay", 3, 3, 65}, {"Quầy hàng", 5, 2, 50},
-	{"Hàng rào", 1, 1, 2}, {"Cổng", 1, 1, 4}, {"Lối đi", 1, 1, 1}, {"Hoa", 1, 1, 2}, {"Ghế", 2, 1, 6}, {"Đèn", 1, 1, 8}, {"Sồi", 1, 1, 0}, {"Bạch dương", 1, 1, 0}, {"Thông", 1, 1, 0}, {"Đá", 1, 1, 0}, {"Cỏ dại", 1, 1, 0},
-	{"Thùng gỗ", 1, 1, 5}, {"Chậu hoa", 1, 1, 4}, {"Rơm", 1, 1, 2}, {"Bù nhìn", 1, 1, 8}, {"Biển chỉ đường", 1, 1, 5}, {"Thảm picnic", 3, 3, 8},
-}
+// Catalog holds display/stock metadata for the frozen legacy save slots.
+// Startup RefreshObjectCatalog repopulates this view after registry selection.
+var Catalog = initialObjectCatalog()
 
-func (k Kind) Interactive() bool { return k <= Stall }
-func (k Kind) Decor() bool       { return k >= Bloom && k <= Lamp || k >= Barrel }
-func (k Kind) Pen() bool         { return k == Barn || k == Coop }
-func (k Kind) Natural() bool     { return k >= Oak && k <= Weed }
+func (k Kind) Interactive() bool { return ObjectSpecFor(k).Has("interactive") }
+func (k Kind) Decor() bool       { return ObjectSpecFor(k).Has("decor") }
+func (k Kind) Pen() bool         { return ObjectSpecFor(k).Has("pen") }
+func (k Kind) Natural() bool     { return ObjectSpecFor(k).Has("natural") }
 
 type Animal struct{ ID, Goods int }
 type Object struct {
-	Kind Kind
+	TypeID string `json:"typeId,omitempty"` // stable authored species; empty on pre-content-pack saves
+	Kind   Kind
 	// Foot is the bottom center tile. Offsets are in quarter tiles.
 	Foot                Cell
 	SubRow, SubCol      int
@@ -151,7 +150,7 @@ func (o Object) Cells(yield func(Cell) bool) {
 	}
 }
 func (o Object) Solid() bool {
-	return o.Kind != Picnic && o.Kind != Path && o.Kind != Bloom && o.Kind != Weed
+	return ContentGroundKind(o.Kind) != "none"
 }
 
 type State struct {
@@ -181,6 +180,13 @@ func New() *State {
 	s.Stock[Bloom] = 6
 	add := func(k Kind, r, c int) {
 		o := Object{Kind: k, Foot: At(r, c)}
+		if o.IsTree() {
+			spec, ok := generatedTree(k, o.Foot)
+			if !ok {
+				panic("validated River tree generator missing base " + ObjectSpecFor(k).ID)
+			}
+			o.TypeID = spec.ID
+		}
 		s.Objects = append(s.Objects, o)
 		s.mark(len(s.Objects) - 1)
 	}
@@ -226,16 +232,9 @@ func New() *State {
 			density = 31
 		}
 		if n%100 < density {
-			kind := Oak + Kind(n/100%3)
-			if n/10000%4 != 0 {
-				switch {
-				case c < 75 && r < 55:
-					kind = Oak
-				case c >= 145 && r < 70:
-					kind = Spruce
-				case r > 80 && c < 90:
-					kind = Birch
-				}
+			kind, ok := treeKind(scatterTreeBase(c, r, uint32(n)))
+			if !ok {
+				panic("validated River grove has unknown base")
 			}
 			if n/1000%10 == 0 {
 				kind = Rock
@@ -341,9 +340,10 @@ func (s *State) Walkable(p Cell) bool {
 // PlayerContactPoints are the bounds of the same swept sole used by Move,
 // clockwise from top left. The interior, not just the corners, is solid.
 func PlayerContactPoints(v world.Vec) [4]world.Vec {
+	sole := currentSole()
 	return [4]world.Vec{
-		{X: v.X + soleLeft, Y: v.Y + soleTop}, {X: v.X + soleRight, Y: v.Y + soleTop},
-		{X: v.X + soleRight, Y: v.Y + soleBottom}, {X: v.X + soleLeft, Y: v.Y + soleBottom},
+		{X: v.X + float64(sole.Left), Y: v.Y + float64(sole.Top)}, {X: v.X + float64(sole.Right), Y: v.Y + float64(sole.Top)},
+		{X: v.X + float64(sole.Right), Y: v.Y + float64(sole.Bottom)}, {X: v.X + float64(sole.Left), Y: v.Y + float64(sole.Bottom)},
 	}
 }
 
@@ -516,7 +516,7 @@ func (s *State) Place(o Object, moving int, commit bool) string {
 }
 func height(k Kind) int {
 	if k.Interactive() {
-		return max(Catalog[k].Depth-1, [9]int{7, 6, 2, 10, 8, 7, 7, 7, 4}[k])
+		return max(Catalog[k].Depth-1, ObjectSpecFor(k).BuildMinRow)
 	}
 	return 0
 }
@@ -533,11 +533,11 @@ func (s *State) Remove(i int) bool {
 	}
 	// Removing a fence can move the hinge of an adjacent open gate. Check
 	// that prospective graph without changing the object, stock or epoch.
-	if o.Kind == Fence {
+	if ContentGroundKind(o.Kind) == "fence" {
 		adjacentGate := false
 		for _, d := range [...]Cell{{-1, 0}, {0, 1}, {1, 0}, {0, -1}} {
 			j := s.Index(o.Foot.Add(d.Row, d.Col))
-			if j >= 0 && s.Objects[j].Kind == Gate {
+			if j >= 0 && ContentGroundKind(s.Objects[j].Kind) == "gate" {
 				adjacentGate = true
 				break
 			}
@@ -596,6 +596,17 @@ func (s *State) validate(loading bool) error {
 	for i, o := range s.Objects {
 		if o.Kind < 0 || o.Kind >= Count || !o.Foot.Valid() || !o.OffsetOK() || len(o.Herd) > 4 || !o.Kind.Pen() && len(o.Herd) > 0 {
 			return bad
+		}
+		if o.IsTree() {
+			def, ok := o.treeDefinition()
+			if !ok {
+				return fmt.Errorf("tree at %v: unknown or mismatched typeId %q (base %s)", o.Foot, o.TypeID, ObjectSpecFor(o.Kind).ID)
+			}
+			if loading && o.TypeID == "" {
+				s.Objects[i].TypeID = def.ID
+			}
+		} else if o.TypeID != "" {
+			return fmt.Errorf("non-tree object at %v contains typeId %q", o.Foot, o.TypeID)
 		}
 		if o.Kind <= Well {
 			homes[o.Kind]++

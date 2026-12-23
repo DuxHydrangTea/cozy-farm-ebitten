@@ -11,11 +11,12 @@ import (
 // Renderer-only snapshots survive removal of the struck object. Ages are
 // simulation ticks, independent of Draw calls, camera motion and saved state.
 type fieldEffect struct {
-	cell      r.Cell
-	tool      r.Tool
-	kind      r.Kind
-	age, life int
-	wet       bool
+	cell            r.Cell
+	tool            r.Tool
+	kind            r.Kind
+	typeID, leafArt string
+	age, life       int
+	wet             bool
 }
 
 func (g *riverGame) captureEffects(level int) {
@@ -35,9 +36,10 @@ func (g *riverGame) captureEffects(level int) {
 		case r.Clear:
 			if i := g.s.Index(q.Cell); i >= 0 {
 				o := g.s.Objects[i]
-				fx.kind, fx.cell = o.Kind, o.Foot
+				fx.kind, fx.cell, fx.typeID = o.Kind, o.Foot, o.TypeID
 				if fx.tree() {
 					fx.life = 35
+					fx.leafArt = o.LeafSprite()
 				}
 			}
 		}
@@ -46,7 +48,7 @@ func (g *riverGame) captureEffects(level int) {
 }
 
 func (fx fieldEffect) tree() bool {
-	return fx.kind == r.Oak || fx.kind == r.Birch || fx.kind == r.Spruce
+	return (r.Object{Kind: fx.kind}).IsTree()
 }
 func (g *riverGame) advanceEffects() {
 	live := g.effects[:0]
@@ -91,7 +93,7 @@ func (g *riverGame) drawEffect(fx fieldEffect, ox, oy int) {
 	if fx.tree() && age < 9 {
 		// Gameplay has removed the tree. Briefly retain its recoiling silhouette.
 		dx := [...]int{1, 2, 1, -1, -2, -1, 0, 1, 0}[age]
-		g.riverObject(r.Object{Kind: fx.kind, Foot: fx.cell}, ox-dx, oy, float32(9-age)/12)
+		g.riverObject(r.Object{Kind: fx.kind, Foot: fx.cell, TypeID: fx.typeID}, ox-dx, oy, float32(9-age)/12)
 	}
 	if fx.kind == r.Rock && age < 6 {
 		d := age + 1
@@ -125,11 +127,12 @@ func (g *riverGame) drawEffect(fx fieldEffect, ox, oy int) {
 		var op e.DrawImageOptions
 		switch {
 		case leaf:
-			key := "oakLeaf"
-			if fx.kind == r.Birch || fx.tool == r.Reap {
-				key = "birchLeaf"
-			} else if fx.kind == r.Spruce {
-				key = "needle"
+			key := fx.leafArt
+			if key == "" {
+				key = "leaf.oak"
+			}
+			if fx.tool == r.Reap {
+				key = "leaf.birch"
 			}
 			im = g.art[key]
 			scale = .8

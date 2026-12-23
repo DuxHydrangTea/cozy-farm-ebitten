@@ -7,65 +7,44 @@
 package river
 
 import (
+	rivercontent "cozyfarm.local/golang/content/river"
 	"image"
 	"sync"
+	"sync/atomic"
 )
 
 // ShoreStamp is an immutable, precomputed native sampling plan. A view can
 // cache its 16x16 result by ID; a server only consults its collision rows.
 type ShoreStamp struct {
-	id      uint8
-	sources [4]image.Rectangle
-	samples [Tile * Tile]uint16 // y*48+x in the owner's unmodified bank atlas
-	blocked [Tile]uint16
+	id         uint8
+	atlasWidth int
+	generation *shoreData
+	sources    [4]image.Rectangle
+	samples    [Tile * Tile]uint16 // relative offset in the configured bank crop
+	blocked    [Tile]uint16
 }
 
 func (s *ShoreStamp) ID() uint8                    { return s.id }
 func (s *ShoreStamp) Source(q int) image.Rectangle { return s.sources[q] }
 func (s *ShoreStamp) Pixel(x, y int) image.Point {
 	i := int(s.samples[y*Tile+x])
-	return image.Pt(i%48, i/48)
+	return image.Pt(i%s.atlasWidth, i/s.atlasWidth)
 }
 
-// One row per native row of Water_Tile_3.png. Set bits correspond to the
-// original brown cliff and blue water palette (including dark rim); the
-// three grass shades remain walkable. Data only: clients and headless
-// servers need no renderer or owner-supplied art to resolve movement.
-// TestShoreAtlasParity checks every bit against the actual optional atlas.
-var shoreAtlasRows = [...]uint64{
-	0x000000000000, 0x000000000000, 0x000000000000, 0x000000000000,
-	0x000000000000, 0x000000000000, 0x000000000000, 0x000000000000,
-	0x000098210000, 0x0000fc730000, 0x0009ffff9000, 0x001ffffff800,
-	0x001ffffff800, 0x001ffffff800, 0x003ffffffc00, 0x007ffffffe00,
-	0x00ffffffff00, 0x007ffffffe00, 0x003ffffffc00, 0x003ffffffc00,
-	0x003ffffffc00, 0x007ffffffe00, 0x003ffffffc00, 0x003ffffffc00,
-	0x003ffffffc00, 0x003ffffffc00, 0x003ffffffc00, 0x007ffffffe00,
-	0x00ffffffff00, 0x007ffffffe00, 0x007ffffffe00, 0x00ffffffff00,
-	0x007ffffffe00, 0x003ffffffc00, 0x001ffffff800, 0x001ffffff800,
-	0x001ffffff800, 0x0009ffff9000, 0x0000fc710000, 0x000098200000,
-	0x000000000000, 0x000000000000, 0x000000000000, 0x000000000000,
-	0x000000000000, 0x000000000000, 0x000000000000, 0x000000000000,
-	0x0000ffffffff, 0x0000ffffffff, 0x0000ffffffff, 0x0000ffffffff,
-	0x0000ffffffff, 0x0000ffffffff, 0x0000fff3cfff, 0x0000ffc183ff,
-	0x0000ff0000ff, 0x0000fe00007f, 0x0000fe00007f, 0x0000fe00007f,
-	0x0000fe00007f, 0x0000fc00003f, 0x0000fc00003f, 0x0000fe00007f,
-	0x0000fe00007f, 0x0000fc00003f, 0x0000fc00003f, 0x0000fe00007f,
-	0x0000fe00007f, 0x0000fe00007f, 0x0000fe00007f, 0x0000ff0000ff,
-	0x0000ffc183ff, 0x0000fff3cfff, 0x0000ffffffff, 0x0000ffffffff,
-	0x0000ffffffff, 0x0000ffffffff, 0x0000ffffffff, 0x0000ffffffff,
+// A generation owns both the render sampling recipes and the physics masks.
+type shoreData struct {
+	terrain *rivercontent.TerrainSpec
+	styles  [256]ShoreStamp
 }
 
-// Vertex bits: NW, NE, SW, SE in ascending bit order. Values are the origin
-// of the corresponding 16x16 tile within the native bank sheet. At diagonal
-// saddles retain the two disconnected convex water tips, not a water bridge.
-var shoreVertex = [16]image.Point{
-	0: {}, 1: {X: 32, Y: 32}, 2: {X: 0, Y: 32}, 3: {X: 16, Y: 32},
-	4: {X: 32, Y: 0}, 5: {X: 32, Y: 16}, 6: {}, 7: {X: 0, Y: 48},
-	8: {X: 0, Y: 0}, 9: {}, 10: {X: 0, Y: 16}, 11: {X: 16, Y: 48},
-	12: {X: 16, Y: 0}, 13: {X: 0, Y: 64}, 14: {X: 16, Y: 64}, 15: {X: 16, Y: 16},
-}
+// A stable generation token for per-session renderer caches. It does not
+// escape into a save or net message, and no identity depends on filenames.
+func (s *ShoreStamp) Generation() *ShoreStamp { return &s.generation.styles[0] }
 
-func shoreStyleFor(mask uint8) (s ShoreStamp) {
+func shoreStyleFor(mask uint8, data *shoreData) (s ShoreStamp) {
+	b := &data.terrain.Shore
+	s.generation = data
+	s.atlasWidth = b.Atlas.Width
 	s.id = mask
 	wet := func(x, y int) bool {
 		i := (y+1)*3 + x + 1
@@ -87,10 +66,11 @@ func shoreStyleFor(mask uint8) (s ShoreStamp) {
 		}
 		within := 3 - q
 		corner := v
-		if v == 6 || v == 9 {
+		if (v == 6 || v == 9) && b.DiagonalSaddles == "separate_water_tips" {
 			corner = 1 << within
 		}
-		origin := shoreVertex[corner]
+		o := b.VertexOrigins[corner]
+		origin := image.Pt(o[0], o[1])
 		// Recover a few pixels of dry shoulder on the wet side instead of
 		// placing the first brown row directly at the logical tile edge.
 		// Register each shared edge from its two end states; its neighbour
@@ -105,18 +85,18 @@ func shoreStyleFor(mask uint8) (s ShoreStamp) {
 			}
 			return (n + d/2) / d
 		}
-		lo, hi := image.Pt(100, 100), image.Pt(-1, -1)
+		lo, hi := image.Pt(b.Atlas.Width, b.Atlas.Height), image.Pt(-1, -1)
 		for yy := range 8 {
 			for xx := range 8 {
 				u, vv := within%2*8+xx, within/2*8+yy
-				// At the vertex center the shift is 4px toward the dry side.
+				// At the vertex center shift by the configured native dry lip.
 				// Fade to zero at the two opposing sample centers (u/v=0,15).
-				du := round(4*min(u, 15-u)*lerp(bit(0)-bit(1), bit(2)-bit(3), vv), 7*15)
-				dv := round(4*min(vv, 15-vv)*lerp(bit(0)-bit(2), bit(1)-bit(3), u), 7*15)
+				du := round(b.LipPixels*min(u, 15-u)*lerp(bit(0)-bit(1), bit(2)-bit(3), vv), 7*15)
+				dv := round(b.LipPixels*min(vv, 15-vv)*lerp(bit(0)-bit(2), bit(1)-bit(3), u), 7*15)
 				at := origin.Add(image.Pt(u+du, vv+dv))
 				x, y := qx*8+xx, qy*8+yy
-				s.samples[y*Tile+x] = uint16(at.Y*48 + at.X)
-				if shoreAtlasRows[at.Y]&(1<<at.X) != 0 {
+				s.samples[y*Tile+x] = uint16(at.Y*b.Atlas.Width + at.X)
+				if b.Atlas.ContactRow(at.Y)&(1<<at.X) != 0 {
 					s.blocked[y] |= 1 << x
 				}
 				lo.X = min(lo.X, at.X)
@@ -130,12 +110,33 @@ func shoreStyleFor(mask uint8) (s ShoreStamp) {
 	return
 }
 
-var shoreStyles = func() (out [256]ShoreStamp) {
-	for mask := range out {
-		out[mask] = shoreStyleFor(uint8(mask))
+func makeShoreData(spec *rivercontent.TerrainSpec) *shoreData {
+	data := &shoreData{terrain: spec}
+	for i := range data.styles {
+		data.styles[i] = shoreStyleFor(uint8(i), data)
 	}
-	return
-}()
+	return data
+}
+
+var shoreCache atomic.Pointer[shoreData]
+var shoreCacheMu sync.Mutex
+
+func currentShoreData() *shoreData {
+	spec := &rivercontent.Active().Terrain
+	if d := shoreCache.Load(); d != nil && d.terrain == spec {
+		return d
+	}
+	shoreCacheMu.Lock()
+	defer shoreCacheMu.Unlock()
+	if d := shoreCache.Load(); d != nil && d.terrain == spec {
+		return d
+	}
+	d := makeShoreData(spec)
+	shoreCache.Store(d)
+	return d
+}
+
+var historicalShoreData = sync.OnceValue(func() *shoreData { return makeShoreData(rivercontent.LegacyTerrain7846710()) })
 
 const (
 	shoreDry uint16 = 256 + iota
@@ -185,7 +186,7 @@ func shoreMask(p Cell) uint16 {
 func ShoreRows(p Cell) [Tile]uint16 {
 	m := shoreMask(p)
 	if m < 256 {
-		return shoreStyles[m].blocked
+		return currentShoreData().styles[m].blocked
 	}
 	if m == shoreFalls {
 		return [Tile]uint16{0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff}
@@ -197,9 +198,17 @@ func ShoreRows(p Cell) [Tile]uint16 {
 func ShoreArt(p Cell) *ShoreStamp {
 	m := shoreMask(p)
 	if m < 256 {
-		return &shoreStyles[m]
+		return &currentShoreData().styles[m]
 	}
 	return nil
 }
 
 func ShoreInterior(p Cell) bool { return shoreMask(p) == 255 }
+
+// Historical rows are never renormalized against the active content set.
+func historicalShoreRows(p Cell) [Tile]uint16 {
+	if m := shoreMask(p); m < 256 {
+		return historicalShoreData().styles[m].blocked
+	}
+	return ShoreRows(p) // only fixed terrain classes (falls/deck/dry)
+}

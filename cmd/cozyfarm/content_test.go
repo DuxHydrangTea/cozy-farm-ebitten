@@ -1,0 +1,111 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"image"
+	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	c "cozyfarm.local/golang/content/river"
+)
+
+func TestNoArtContentCheckUsesTheSameRegistryAsRealLaunch(t *testing.T) {
+	root := t.TempDir()
+	exe := filepath.Join(root, "cozy_farm.exe")
+	fallback, source, err := riverContentSource(exe, "")
+	if err != nil || source != "embedded" || len(fallback.Digest()) != 64 {
+		t.Fatal(source, err)
+	}
+	dir := filepath.Join(root, "content", "river")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := riverContentSource(exe, ""); err == nil {
+		t.Fatal("broken installation silently ignored")
+	}
+	for _, name := range []string{"objects.v1.json", "trees.v1.json", "terrain.v1.json"} {
+		data, err := os.ReadFile(filepath.Join("..", "..", "content", "river", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	selected, source, err := riverContentSource(exe, "")
+	if err != nil || source != dir || selected.Digest() != fallback.Digest() {
+		t.Fatal(source, err)
+	}
+	var out bytes.Buffer
+	if err := run([]string{"--river-content-check", "--content", dir}, &out, &out); err != nil || !strings.Contains(out.String(), selected.Digest()) {
+		t.Fatal(out.String(), err)
+	}
+	if _, _, err := riverContentSource(exe, filepath.Join(root, "missing")); err == nil {
+		t.Fatal("explicit invalid content must fail, not fall back")
+	}
+	if err = os.WriteFile(filepath.Join(dir, "trees.v1.json"), []byte(`{"version":77}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = riverContentSource(exe, ""); err == nil || !strings.Contains(err.Error(), "trees.v1.json") {
+		t.Fatal("missing actionable document error", err)
+	}
+}
+
+func TestOptionalHeaderCheckAgainstSuppliedArtRoot(t *testing.T) {
+	dir := t.TempDir()
+	f, err := os.Create(filepath.Join(dir, "atlas.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = png.Encode(f, image.NewRGBA(image.Rect(0, 0, 48, 80))); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reg := &c.Registry{
+		Objects: c.ObjectDocument{Sprites: []c.SpriteSpec{{ID: "sample", Path: "atlas.png", Source: [4]int{1, 2, 16, 16}}}},
+		Terrain: c.TerrainSpec{Shore: c.BankSpec{Atlas: c.BankAtlas{Asset: "atlas.png", Width: 48, Height: 80}}},
+	}
+	if err := checkContentArt(reg, dir); err != nil {
+		t.Fatal(err)
+	}
+	reg.Objects.Sprites[0].Source = [4]int{40, 0, 16, 16}
+	if err := checkContentArt(reg, dir); err == nil || !strings.Contains(err.Error(), "sample") {
+		t.Fatal("invalid PNG crop lacks its sprite ID", err)
+	}
+}
+
+func TestOfflineAuthorCommandRejectsEngineArtKey(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"objects.v1.json", "trees.v1.json", "terrain.v1.json"} {
+		b, err := os.ReadFile(filepath.Join("..", "..", "content", "river", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if name == "objects.v1.json" {
+			var doc c.ObjectDocument
+			if err := json.Unmarshal(b, &doc); err != nil {
+				t.Fatal(err)
+			}
+			sample := doc.Sprites[0]
+			sample.ID = "water"
+			doc.Sprites = append(doc.Sprites, sample)
+			b, err = json.Marshal(doc)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), b, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out bytes.Buffer
+	if err := run([]string{"--river-content-check", "--content", dir}, &out, &out); err == nil || !strings.Contains(err.Error(), "water") || strings.Contains(out.String(), "River content v1 OK") {
+		t.Fatal("renderer and CLI disagree on engine-owned key", out.String(), err)
+	}
+}

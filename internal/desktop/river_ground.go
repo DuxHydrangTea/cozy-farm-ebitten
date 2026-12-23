@@ -116,6 +116,20 @@ var shoreKeys = func() (keys [256][2]string) {
 }()
 
 func (g *riverGame) shoreSprites(stamp *r.ShoreStamp, rows [r.Tile]uint16) (*e.Image, *e.Image) {
+	gen := stamp.Generation()
+	if g.shoreArtGeneration != gen {
+		if g.shoreArtGeneration != nil {
+			for _, pair := range shoreKeys {
+				for _, k := range pair {
+					if im := g.art[k]; im != nil {
+						im.Deallocate()
+						delete(g.art, k)
+					}
+				}
+			}
+		}
+		g.shoreArtGeneration = gen
+	}
 	keys := shoreKeys[stamp.ID()]
 	if dry := g.art[keys[0]]; dry != nil {
 		return dry, g.art[keys[1]]

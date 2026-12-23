@@ -704,7 +704,7 @@ func (g *riverGame) riverInvIcon(dst *e.Image, id r.QuickItemID, b box) {
 	if id == r.QuickMaterials {
 		im = g.art["materials"]
 	} else if k, ok := id.Construction(); ok {
-		im = g.art[riverNames[k]]
+		im = g.art[r.ObjectSpecFor(k).Sprite]
 		switch k {
 		case r.Fence:
 			if im != nil {

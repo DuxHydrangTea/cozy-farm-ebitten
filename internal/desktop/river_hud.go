@@ -204,7 +204,7 @@ func (g *riverGame) riverHUDText(visitor bool) string {
 	}
 	if i := s.Index(g.aim); i >= 0 {
 		o := s.Objects[i]
-		msg = r.Catalog[o.Kind].Name
+		msg = o.DisplayName()
 		if o.Kind.Pen() {
 			msg += fmt.Sprintf("    •    %d/4 con", len(o.Herd))
 		}
