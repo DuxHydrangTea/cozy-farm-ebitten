@@ -56,7 +56,7 @@ func TestRiverCollisionProbesRetainMovementGeometry(t *testing.T) {
 			for _, dy := range []float64{-8, -3, 0, 3, 8, 16} {
 				v := p.Add(world.Vec{X: dx, Y: dy})
 				points := r.PlayerContactPoints(v)
-				for i, off := range [4]world.Vec{{X: -5, Y: -5}, {X: 5, Y: -5}, {X: 5, Y: 5}, {X: -5, Y: 5}} {
+				for i, off := range [4]world.Vec{{X: -3, Y: -2}, {X: 3, Y: -2}, {X: 3, Y: 0}, {X: -3, Y: 0}} {
 					if math.Abs(points[i].X-v.X-off.X) > 1e-8 || math.Abs(points[i].Y-v.Y-off.Y) > 1e-8 {
 						t.Fatal(v, i, points)
 					}

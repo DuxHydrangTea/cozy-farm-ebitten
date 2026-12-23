@@ -66,7 +66,7 @@ func TestOffsetPropFeetAndLegacyLoad(t *testing.T) {
 	orig := p.Center()
 	lamp := s.Objects[s.Index(p)]
 	shift := lamp.Anchor()
-	if !s.Fits(orig) || s.Fits(shift) || s.Index(p) < 0 || s.Index(p.Add(0, 1)) >= 0 {
+	if !s.Fits(orig) || s.Fits(shift.Add(world.Vec{Y: 4})) || s.Index(p) < 0 || s.Index(p.Add(0, 1)) >= 0 {
 		t.Fatal("sprite offset or reserved tile diverged")
 	}
 	s.Player = shift.Add(world.Vec{X: 1, Y: 4})
@@ -94,7 +94,7 @@ func TestOffsetPropFeetAndLegacyLoad(t *testing.T) {
 	}
 	// Newly placed/moved objects may not trap the current player even if their
 	// reserved grid cell is clear. A failed preview must restore the old object.
-	s.Player = orig
+	s.Player = orig.Add(world.Vec{Y: 4})
 	if msg := s.Place(Object{Kind: Lamp, Foot: p}, s.Index(p), false); msg == "" || s.Objects[s.Index(p)].Anchor() != shift {
 		t.Fatal("offset transition trapped player or changed preview")
 	}
@@ -109,8 +109,8 @@ func TestLegacyLampBesideHousePreservesDoor(t *testing.T) {
 	}
 	s.Objects = append(s.Objects, Object{Kind: Lamp, Foot: p, SubCol: 3})
 	s.mark(len(s.Objects) - 1)
-	if s.Fits(door.Center()) {
-		t.Fatal("offset no longer blocks literal center")
+	if !s.Fits(door.Center()) || s.Fits(door.Center().Add(world.Vec{Y: 4})) {
+		t.Fatal("narrow soles should clear the center but not the lamp base")
 	}
 	data, _ := json.Marshal(s)
 	var old State
@@ -158,9 +158,9 @@ func TestNarrowRailAndFreeCorner(t *testing.T) {
 		t.Fatal("tunnelled through isolated post")
 	}
 	// Diagonal input slides along its free axis, without tunneling across the post.
-	s.Player = c.Add(world.Vec{X: -8, Y: -2})
+	s.Player = c.Add(world.Vec{X: -8, Y: 1})
 	s.Move(3, 3)
-	if s.Player.X != c.X-8 || s.Player.Y != c.Y+1 {
+	if s.Player.X != c.X-8 || s.Player.Y != c.Y+4 {
 		t.Fatal("corner failed axis slide", s.Player)
 	}
 }
@@ -191,7 +191,7 @@ func TestIndexedContactMatchesAllShapes(t *testing.T) {
 					want = want && c.Valid() && land != Water && land != Falls
 				}
 				for _, b := range shapes {
-					if v.X-5 < float64(b.Max.X) && v.X+5 >= float64(b.Min.X) && v.Y-5 < float64(b.Max.Y) && v.Y+5 >= float64(b.Min.Y) {
+					if v.X-3 < float64(b.Max.X) && v.X+3 >= float64(b.Min.X) && v.Y-2 < float64(b.Max.Y) && v.Y >= float64(b.Min.Y) {
 						want = false
 						break
 					}
@@ -201,5 +201,33 @@ func TestIndexedContactMatchesAllShapes(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// A connected L must not gain a gap when the horizontal rail moves down.
+// Across the two local x edges sample at fractional positions, both directions.
+func TestGroundRailContinuityAndShadow(t *testing.T) {
+	s := New()
+	p := At(68, 90)
+	for _, c := range []Cell{p, p.Add(0, 1), p.Add(0, 2), p.Add(1, 2), p.Add(2, 2)} {
+		s.Stock[Fence]++
+		if msg := s.Place(Object{Kind: Fence, Foot: c}, -1, true); msg != "" {
+			t.Fatal(msg)
+		}
+	}
+	origin := p.Center()
+	for x := -1.5; x <= 32.5; x += .5 {
+		for _, dir := range []float64{-1, 1} {
+			start := origin.Add(world.Vec{X: x, Y: 3 - dir*14})
+			s.Player = start
+			s.Move(0, dir*28)
+			if s.Player != start {
+				t.Fatalf("rail seam leaks, x %.1f dir %.0f", x, dir)
+			}
+		}
+	}
+	// Mid-span old beam position is now behind the grounded barrier.
+	if !s.Fits(origin.Add(world.Vec{X: 8, Y: 1})) || s.Fits(origin.Add(world.Vec{X: 8, Y: 4})) {
+		t.Fatal("rail must stop soles at the post base, not the elevated beam")
 	}
 }

@@ -9,6 +9,38 @@ import (
 // CollisionRects yields physical ground-space rectangles, not construction
 // reservations or sprite bounds. Max is exclusive, in native world pixels.
 func (s *State) CollisionRects(index int, yield func(image.Rectangle) bool) {
+	s.collisionRects(index, false, yield)
+}
+
+// Grounded trees use the very same art variant and draw registration as the
+// renderer. Root is relative to Anchor: only opaque lower trunk, never shadow.
+type TreeGroundProfile struct {
+	Key            string
+	DrawDX, DrawDY int // relative to the usual bottom-center at Anchor + (0,8)
+	Root           image.Rectangle
+}
+
+func (o Object) TreeGround() TreeGroundProfile {
+	switch o.Kind {
+	case Birch:
+		return TreeGroundProfile{"birch", -1, -2, image.Rect(-5, -4, 3, 0)}
+	case Spruce:
+		return TreeGroundProfile{"spruce", -1, 0, image.Rect(-6, -5, 4, 0)}
+	}
+	h := Hash(o.Foot.ID())
+	if o.Foot.Col < 80 && o.Foot.Row < 55 && h%3 != 0 {
+		return TreeGroundProfile{"fruit", 0, -3, image.Rect(-2, -3, 3, 0)}
+	}
+	mature := o.Foot.Col > 80 && o.Foot.Col < 104 && o.Foot.Row >= 44 && o.Foot.Row <= 50
+	if !mature && h%4 == 0 {
+		return TreeGroundProfile{"young", 0, 10, image.Rect(-2, -1, 2, 2)}
+	}
+	return TreeGroundProfile{"oak", -1, 0, image.Rect(-6, -5, 5, 0)}
+}
+
+// prior is used only to recognize feet that were legally standing in a
+// pre-alignment save. Normal movement and F8 always request current shapes.
+func (s *State) collisionRects(index int, prior bool, yield func(image.Rectangle) bool) {
 	o := s.Objects[index]
 	if !o.Solid() {
 		return
@@ -16,15 +48,22 @@ func (s *State) CollisionRects(index int, yield func(image.Rectangle) bool) {
 	p := o.Anchor()
 	x, y := int(p.X), int(p.Y)
 	box := func(l, t, rr, b int) bool { return yield(image.Rect(x+l, y+t, x+rr, y+b)) }
+	// Fences.png: horizontal beam is at rows 6..9, but the post is
+	// grounded at rows 10..12 within its tile. Share the same projected
+	// ground line across independent rails, pen corners and endpoints.
+	railTop, railBottom := 2, 5
+	if prior {
+		railTop, railBottom = -2, 2
+	}
 	switch o.Kind {
 	case Barn, Coop:
 		// Pen art uses centered posts. The near rail skips the central cell;
 		// its adjacent posts do not extend a bar across that opening.
 		half := (Catalog[o.Kind].Width / 2) * Tile
 		back := -(Catalog[o.Kind].Depth - 1) * Tile
-		if !box(-half-2, back-2, half+2, back+2) ||
-			!box(-half-2, back+2, -half+2, 2) || !box(half-2, back+2, half+2, 2) ||
-			!box(-half+2, -2, -Tile+2, 2) || !box(Tile-2, -2, half-2, 2) {
+		if !box(-half-2, back+railTop, half+2, back+railBottom) ||
+			!box(-half-2, back+railBottom, -half+2, railBottom) || !box(half-2, back+railBottom, half+2, railBottom) ||
+			!box(-half+2, railTop, -Tile+2, railBottom) || !box(Tile-2, railTop, half-2, railBottom) {
 			return
 		}
 		// The shelter artwork is drawn 64px above the front rail. Ignore
@@ -40,7 +79,10 @@ func (s *State) CollisionRects(index int, yield func(image.Rectangle) bool) {
 			return i >= 0 && (s.Objects[i].Kind == Fence || s.Objects[i].Kind == Gate)
 		}
 		// Post / beams match the four central pixels in the fence atlas.
-		l, rr, t, b := -2, 2, -2, 4
+		l, rr, t, b := -2, 2, 0, railBottom // upright post includes the opaque shaft above its base
+		if prior {
+			t, b = -2, 4
+		}
 		if joined(0, -1) {
 			l = -8
 		}
@@ -53,14 +95,20 @@ func (s *State) CollisionRects(index int, yield func(image.Rectangle) bool) {
 		if joined(1, 0) {
 			b = 8
 		}
-		if (l < -2 || rr > 2) && !box(l, -2, rr, 2) {
+		if (l < -2 || rr > 2) && !box(l, railTop, rr, railBottom) {
 			return
 		}
 		box(-2, t, 2, b)
-	case Oak:
-		box(-5, 0, 4, 6)
-	case Birch, Spruce:
-		box(-4, 0, 3, 6)
+	case Oak, Birch, Spruce:
+		if prior {
+			if o.Kind == Oak {
+				box(-5, 0, 4, 6)
+			} else {
+				box(-4, 0, 3, 6)
+			}
+			return
+		}
+		yield(o.TreeGround().Root.Add(image.Pt(x, y)))
 	case Lamp:
 		box(-4, 2, 5, 7)
 	case Sign, Scarecrow:
@@ -81,14 +129,26 @@ func (s *State) CollisionRects(index int, yield func(image.Rectangle) bool) {
 	}
 }
 
-const playerHalf = 5
+// Shoes_1_Brown in a 64x64 animation frame ends at row 38 (37 on
+// alternate strides), versus the actor pivot at (32,41). Keep a stable
+// 6x2 sole directly beneath the grounded shoe; never bob physics per frame.
+const (
+	soleLeft      = -3
+	soleRight     = 3
+	soleTop       = -2
+	soleBottom    = 0
+	oldPlayerHalf = 5
+)
 
 // contactsFree checks the swept feet along one axis, including narrow posts
 // wholly between the four debug corners. Exact contact at a max-exclusive
 // shape edge is legal; the leading max edge of the player counts as a probe.
 func (s *State) contactsFree(a, b world.Vec) bool {
-	l, rr := min(a.X, b.X)-playerHalf, max(a.X, b.X)+playerHalf
-	t, bb := min(a.Y, b.Y)-playerHalf, max(a.Y, b.Y)+playerHalf
+	return s.freeBounds(min(a.X, b.X)+soleLeft, max(a.X, b.X)+soleRight,
+		min(a.Y, b.Y)+soleTop, max(a.Y, b.Y)+soleBottom, false)
+}
+
+func (s *State) freeBounds(l, rr, t, bb float64, prior bool) bool {
 	if !(l >= 0 && t >= 0 && rr < Cols*Tile && bb < Rows*Tile) {
 		return false
 	}
@@ -111,7 +171,7 @@ func (s *State) contactsFree(a, b world.Vec) bool {
 			}
 			last = i
 			hit := false
-			s.CollisionRects(i, func(s image.Rectangle) bool {
+			s.collisionRects(i, prior, func(s image.Rectangle) bool {
 				hit = l < float64(s.Max.X) && rr >= float64(s.Min.X) && t < float64(s.Max.Y) && bb >= float64(s.Min.Y)
 				return !hit
 			})
@@ -168,7 +228,14 @@ func (s *State) routeEdge(from, to world.Vec) bool {
 
 // legacyPositionWasFree is used only to qualify load-time recovery.
 func (s *State) legacyPositionWasFree() bool {
-	for _, q := range PlayerContactPoints(s.Player) {
+	v := s.Player
+	// The immediately preceding release used 10x10 feet against per-object
+	// shapes; older releases used the four original +/-5 grid probes.
+	if s.freeBounds(v.X-oldPlayerHalf, v.X+oldPlayerHalf, v.Y-oldPlayerHalf, v.Y+oldPlayerHalf, true) {
+		return true
+	}
+	for _, d := range [...]world.Vec{{X: -5, Y: -5}, {X: 5, Y: -5}, {X: 5, Y: 5}, {X: -5, Y: 5}} {
+		q := v.Add(d)
 		p := Locate(q)
 		if !p.Valid() {
 			return false
@@ -188,7 +255,7 @@ func (s *State) legacyPositionWasFree() bool {
 // legacy positions or writes made by a running session.
 func (s *State) recoverLegacyContact() {
 	v := s.Player
-	if s.Fits(v) || math.IsNaN(v.X) || math.IsNaN(v.Y) || v.X < playerHalf || v.Y < playerHalf || v.X >= Cols*Tile-playerHalf || v.Y >= Rows*Tile-playerHalf {
+	if s.Fits(v) || math.IsNaN(v.X) || math.IsNaN(v.Y) || v.X < oldPlayerHalf || v.Y < oldPlayerHalf || v.X >= Cols*Tile-oldPlayerHalf || v.Y >= Rows*Tile-oldPlayerHalf {
 		return
 	}
 	if !s.legacyPositionWasFree() {

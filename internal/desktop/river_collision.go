@@ -117,13 +117,8 @@ func (g *riverGame) drawRiverCollision(dst *e.Image, cam riverCamera) {
 	project := func(v float64, offset int) float64 { return math.Round(2*v) - float64(offset) }
 	x, y := project(probes[0].X, cam.x), project(probes[0].Y, cam.y)
 	w, h := project(probes[2].X, cam.x)-x, project(probes[2].Y, cam.y)-y
-	border(dst, x-1, y-1, w+3, h+3, 3, dark)
+	// One outline, no oversized corner handles covering the boots.
 	border(dst, x, y, w+1, h+1, 1, collisionFeetInk)
-	for _, p := range probes {
-		px, py := project(p.X, cam.x), project(p.Y, cam.y)
-		fill(dst, px-2, py-2, 5, 5, dark)
-		fill(dst, px-1, py-1, 3, 3, collisionFeetInk)
-	}
 	// A compact, passive key beside the map controls; hidden in modal screens.
 	fill(dst, 1019, 312, 238, 103, rgb{22, 37, 35, 242})
 	g.ui.fitLabel(dst, 1030, 317, 216, "F8   /   VA CHẠM", 16, cream)
@@ -132,7 +127,7 @@ func (g *riverGame) drawRiverCollision(dst *e.Image, cam riverCamera) {
 		ink   rgb
 	}{
 		{"Vật cản", collisionObjectInk}, {"Nước / thác chặn", collisionWaterInk},
-		{"Cổng đi được", collisionGateInk}, {"Vùng chân 10 × 10", collisionFeetInk},
+		{"Cổng đi được", collisionGateInk}, {"Vùng chân 6 × 2", collisionFeetInk},
 	} {
 		yy := 340 + float64(i)*17
 		fill(dst, 1031, yy+4, 10, 7, q.ink)

@@ -158,22 +158,10 @@ func (g *riverGame) riverObjectWithLamp(o r.Object, ox, oy int, alpha float32, l
 	x, y := int(v.X)-ox, int(v.Y)-oy+8
 	switch o.Kind {
 	case r.Oak, r.Birch, r.Spruce:
-		// Use the base of each tree, excluding transparent padding and shadow.
-		switch riverSpriteKey(o) {
-		case "young":
-			im = a["young"]
-			y += 10
-		case "fruit":
-			im = a["fruit"]
-			y -= 3
-		case "birch":
-			y -= 2
-			x--
-		case "spruce":
-			x--
-		case "oak":
-			x--
-		}
+		profile := o.TreeGround()
+		im = a[profile.Key]
+		x += profile.DrawDX
+		y += profile.DrawDY
 	case r.Fence, r.Gate:
 		mask := riverRailMask(o.Foot, func(p r.Cell) bool {
 			i := g.s.Index(p)
@@ -215,20 +203,11 @@ func (g *riverGame) riverObjectWithLamp(o r.Object, ox, oy int, alpha float32, l
 	}
 }
 func riverSpriteKey(o r.Object) string {
-	if o.Kind != r.Oak {
-		return riverNames[o.Kind]
+	switch o.Kind {
+	case r.Oak, r.Birch, r.Spruce:
+		return o.TreeGround().Key
 	}
-	h := r.Hash(o.Foot.ID())
-	if o.Foot.Col < 80 && o.Foot.Row < 55 && h%3 != 0 {
-		return "fruit"
-	}
-	if o.Foot.Col > 80 && o.Foot.Col < 104 && o.Foot.Row >= 44 && o.Foot.Row <= 50 {
-		return "oak"
-	}
-	if h%4 == 0 {
-		return "young"
-	}
-	return "oak"
+	return riverNames[o.Kind]
 }
 
 // Sort by contact with the ground, not the lower edge of the shadow.

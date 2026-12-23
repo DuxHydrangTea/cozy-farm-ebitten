@@ -338,11 +338,13 @@ func (s *State) Walkable(p Cell) bool {
 	return p.Valid() && s.Fits(p.Center())
 }
 
-// PlayerContactPoints are the four actual collision probes around the feet,
-// ordered clockwise from top left. Movement and its debug view share these.
+// PlayerContactPoints are the bounds of the same swept sole used by Move,
+// clockwise from top left. The interior, not just the corners, is solid.
 func PlayerContactPoints(v world.Vec) [4]world.Vec {
-	const h = playerHalf
-	return [4]world.Vec{{X: v.X - h, Y: v.Y - h}, {X: v.X + h, Y: v.Y - h}, {X: v.X + h, Y: v.Y + h}, {X: v.X - h, Y: v.Y + h}}
+	return [4]world.Vec{
+		{X: v.X + soleLeft, Y: v.Y + soleTop}, {X: v.X + soleRight, Y: v.Y + soleTop},
+		{X: v.X + soleRight, Y: v.Y + soleBottom}, {X: v.X + soleLeft, Y: v.Y + soleBottom},
+	}
 }
 
 func (s *State) Fits(v world.Vec) bool {
