@@ -51,11 +51,9 @@ type dockStamp struct {
 
 func dockRimExtent(rim *c.DockRim) image.Point {
 	var size image.Point
-	for _, band := range []c.DockBand{rim.North, rim.South} {
-		for _, q := range [][4]int{band.West, band.Body, band.East} {
-			size.X = max(size.X, q[0]+q[2])
-			size.Y = max(size.Y, q[1]+q[3])
-		}
+	for _, q := range rim.Frames {
+		size.X = max(size.X, q[0]+q[2])
+		size.Y = max(size.Y, q[1]+q[3])
 	}
 	return size
 }
@@ -80,6 +78,15 @@ func dockRimStamps(deck image.Rectangle, rim *c.DockRim, yield func(dockStamp)) 
 			yield(dockStamp{source: src, dest: image.Rectangle{Min: pos, Max: pos.Add(src.Size())}})
 			return true
 		})
+		// A cap frame and its shaft's rounded toe can have different widths
+		// in the source. Keep their authored top/left registration; the clear
+		// pixels around the taper then reveal the actual terrain underneath.
+		if foot := band.WestTail; foot != nil {
+			q := *foot
+			src := image.Rect(q[0], q[1], q[0]+q[2], q[1]+q[3])
+			pos := image.Pt(deck.Min.X, y-band.CapLift+band.West[3])
+			yield(dockStamp{source: src, dest: image.Rectangle{Min: pos, Max: pos.Add(src.Size())}})
+		}
 	}
 }
 

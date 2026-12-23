@@ -12,10 +12,11 @@ type DockRim struct {
 }
 
 type DockBand struct {
-	West    [4]int `json:"west"`
-	Body    [4]int `json:"body"`
-	East    [4]int `json:"east"`
-	CapLift int    `json:"cap_lift"` // cap top = body top minus this visual offset, in native pixels
+	West     [4]int  `json:"west"`
+	WestTail *[4]int `json:"west_tail,omitempty"` // optional visual continuation, flush left and directly below the cap
+	Body     [4]int  `json:"body"`
+	East     [4]int  `json:"east"`
+	CapLift  int     `json:"cap_lift"` // cap top = body top minus this visual offset, in native pixels
 }
 
 func (r *DockRim) Frames(yield func(string, [4]int) bool) {
@@ -33,6 +34,9 @@ func (r *DockRim) Frames(yield func(string, [4]int) bool) {
 			if !yield("dock.rim."+side.key+"."+part.key, part.q) {
 				return
 			}
+		}
+		if q := side.band.WestTail; q != nil && !yield("dock.rim."+side.key+".west_tail", *q) {
+			return
 		}
 	}
 }
@@ -69,6 +73,9 @@ func validateDockRim(r *DockRim) error {
 		band DockBand
 	}{{"north", r.North}, {"south", r.South}} {
 		b := side.band
+		if tail := b.WestTail; tail != nil && (tail[2] > b.West[2] || tail[3] > 8) {
+			return fmt.Errorf("terrain.dock.rim.%s.west_tail: tail must fit its cap width and extend at most 8px", side.key)
+		}
 		if b.CapLift < 0 || b.CapLift > 4 || b.Body[3] > 8 {
 			return fmt.Errorf("terrain.dock.rim.%s: cap_lift must be 0..4 and beam height 1..8 pixels", side.key)
 		}

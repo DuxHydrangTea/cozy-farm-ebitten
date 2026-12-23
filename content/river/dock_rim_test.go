@@ -75,7 +75,7 @@ func TestDockRimBandsCoverRegisteredWidthOnceAndJoinCornerProfiles(t *testing.T)
 		}
 		n++
 	}
-	if n != 6 {
+	if n != 7 {
 		t.Fatal("author manifest must cover every labeled rim crop", n)
 	}
 }
@@ -163,6 +163,9 @@ func TestDockRimExternalProfilesAndUnmodifiedOldCustomPacks(t *testing.T) {
 func TestDockRimRejectsIncompleteUnsafeOrUnseamedProfiles(t *testing.T) {
 	const file = "terrain.v1.json"
 	for label, change := range map[string]func(map[string]any){
+		"tail wider than its cap": func(d map[string]any) {
+			d["rim"].(map[string]any)["south"].(map[string]any)["west_tail"] = []int{4, 52, 9, 7}
+		},
 		"null instead of omitted": func(d map[string]any) { d["rim"] = nil },
 		"unsafe asset":            func(d map[string]any) { d["rim"].(map[string]any)["asset"] = "../other.png" },
 		"wrong frame vector size": func(d map[string]any) { d["rim"].(map[string]any)["south"].(map[string]any)["west"] = []int{4, 44, 8} },
@@ -192,5 +195,49 @@ func TestDockRimRejectsIncompleteUnsafeOrUnseamedProfiles(t *testing.T) {
 				t.Fatalf("invalid rim accepted or unexplained: %v", e)
 			}
 		})
+	}
+}
+
+// The bank-side lower post ends in native wood, with no eighth, matte-blue
+// column. Pre-tail rim packs retain all six original frames and no add-on.
+func TestSouthWestDockTailIsOptionalAndRegistered(t *testing.T) {
+	dir := t.TempDir()
+	testDocuments(t, dir)
+	registered, err := LoadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rim := registered.Terrain.Dock.Rim
+	s := rim.South
+	tail := s.WestTail
+	if rim.North.WestTail != nil || tail == nil || *tail != [4]int{4, 52, 7, 7} || tail[0] != s.West[0] || tail[1] != s.West[1]+s.West[3] {
+		t.Fatal("need only the measured continuation of the SW support", tail)
+	}
+	y := DockHeightCells*dockTile - s.Body[3] - s.CapLift + s.West[3]
+	if y != 32 {
+		t.Fatalf("tail must attach immediately below the existing SW cap: y=%d", y)
+	}
+	found := false
+	for id, q := range rim.Frames {
+		if id == "dock.rim.south.west_tail" {
+			found = q == *tail
+		}
+	}
+	if !found {
+		t.Fatal("asset author checker would not see SW crop")
+	}
+	editDocument(t, dir, "terrain.v1.json", func(doc map[string]any) {
+		delete(doc["dock"].(map[string]any)["rim"].(map[string]any)["south"].(map[string]any), "west_tail")
+	})
+	old, e := LoadDir(dir)
+	if e != nil || old.Terrain.Dock.Rim.South.WestTail != nil || old.Digest() == registered.Digest() {
+		t.Fatal("explicit previous pack should still load without a tail", e)
+	}
+	n := 0
+	for range old.Terrain.Dock.Rim.Frames {
+		n++
+	}
+	if n != 6 {
+		t.Fatal("old frame list changed", n)
 	}
 }

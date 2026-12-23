@@ -269,3 +269,86 @@ func TestLakeDockRendererKeepsLegacyArtistSpriteID(t *testing.T) {
 		t.Fatal("pre-rim pack no longer loads", err)
 	}
 }
+
+// Check the exposed silhouettes, not just the horizontal wood beam that passes
+// behind them. A fully opaque final row of a truncated post is not a rounded toe.
+func TestNativeDockFourExposedCornerSilhouettes(t *testing.T) {
+	d := c.Active().Terrain.Dock
+	deck := r.DockBounds()
+	load := func(name string) image.Image {
+		f, e := os.Open(filepath.Join("..", "..", "assets", filepath.FromSlash(name)))
+		if os.IsNotExist(e) {
+			t.Skip("licensed native art unavailable")
+		}
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer f.Close()
+		im, e := png.Decode(f)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return im
+	}
+	rim := load(d.Rim.Asset)
+	support := load(d.DeckAsset)
+	support = keyDockMatte(support, support.Bounds(), d.TrimKeyColors)
+	type draw struct {
+		stamp dockStamp
+		src   image.Image
+	}
+	var layers []draw
+	dockStamps(deck, d, r.Land, func(s dockStamp) {
+		if s.east {
+			layers = append(layers, draw{s, support})
+		}
+	})
+	dockRimStamps(deck, d.Rim, func(s dockStamp) { layers = append(layers, draw{s, rim}) })
+	dockStamps(deck, d, r.Land, func(s dockStamp) {
+		if !s.east {
+			layers = append(layers, draw{s, support})
+		}
+	})
+	wood := func(p image.Point) bool {
+		var ink color.NRGBA
+		for _, l := range layers {
+			s := l.stamp
+			if !p.In(s.dest) {
+				continue
+			}
+			sp := s.source.Min.Add(p.Sub(s.dest.Min))
+			col := color.NRGBAModel.Convert(l.src.At(sp.X, sp.Y)).(color.NRGBA)
+			if col.A != 0 {
+				ink = col
+			}
+		}
+		if ink.A != 0 && (ink.A != 255 || ink.B > ink.R) {
+			t.Fatalf("painted non-wood/background outside floor at %v: %v", p, ink)
+		}
+		return ink.A != 0
+	}
+	// Upper crowns extend three native rows above the floor; lower toes end
+	// in a three-pixel tip then return to transparent/underlying land or water.
+	for _, tc := range []struct {
+		name   string
+		dx, dy int
+		rows   []uint8
+	}{
+		{"NW", 0, -3, []uint8{0x1c, 0x3e, 0x7f}},
+		{"NE", 88, -3, []uint8{0x38, 0x7c, 0xfe}},
+		{"SW", 0, 32, []uint8{0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x3e, 0x1c, 0}},
+		{"SE", 89, 32, []uint8{0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x3e, 0x1c, 0}},
+	} {
+		for y, want := range tc.rows {
+			var got uint8
+			for x := range 8 {
+				if wood(deck.Min.Add(image.Pt(tc.dx+x, tc.dy+y))) {
+					got |= 1 << x
+				}
+			}
+			if got != want {
+				t.Fatalf("%s native silhouette row %d: %08b, want %08b", tc.name, y, got, want)
+			}
+		}
+	}
+}
