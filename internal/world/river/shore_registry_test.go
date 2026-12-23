@@ -61,6 +61,7 @@ func TestNewTerrainRegistryCannotReuseOldSolesOrShoreStamps(t *testing.T) {
 				t.Fatal(err)
 			}
 			tdoc.Shore.LipPixels = 0
+			tdoc.Shore.Collision = nil // legacy external v1 registration also drives the new contour
 			tdoc.PlayerSole = rivercontent.SoleSpec{Left: -2, Right: 2, Top: -1, Bottom: 0}
 			data, err = json.Marshal(tdoc)
 			if err != nil {

@@ -26,11 +26,26 @@ type SoleSpec struct {
 	Bottom int `json:"bottom"`
 }
 
+type BankCollisionSpec struct {
+	Profile     string `json:"profile"`
+	InsetPixels int    `json:"inset_pixels"`
+}
+
+// A missing collision section is valid v1: reuse the existing lip value
+// as the inward registration, without loading art or evaluating pixels.
+func (b *BankSpec) ContactInset() int {
+	if b.Collision != nil {
+		return b.Collision.InsetPixels
+	}
+	return b.LipPixels
+}
+
 type BankSpec struct {
-	Atlas           BankAtlas `json:"atlas"`
-	VertexOrigins   [][]int   `json:"vertex_origins"` // mask NW,NE,SW,SE as bits 0..3
-	LipPixels       int       `json:"lip_pixels"`
-	DiagonalSaddles string    `json:"diagonal_saddles"`
+	Collision       *BankCollisionSpec `json:"collision,omitempty"`
+	Atlas           BankAtlas          `json:"atlas"`
+	VertexOrigins   [][]int            `json:"vertex_origins"` // mask NW,NE,SW,SE as bits 0..3
+	LipPixels       int                `json:"lip_pixels"`
+	DiagonalSaddles string             `json:"diagonal_saddles"`
 }
 type BankAtlas struct {
 	Asset          string   `json:"asset"`
@@ -93,6 +108,9 @@ func validateTerrain(t *TerrainSpec) error {
 		if len(p) != 2 || p[0] < 0 || p[1] < 0 || p[0] > a.Width-16 || p[1] > a.Height-16 {
 			return fmt.Errorf("terrain.shore.vertex_origins[%d]: native 16x16 patch outside cropped atlas or invalid coordinate pair", m)
 		}
+	}
+	if c := b.Collision; c != nil && (c.Profile != "straight_contour" || c.InsetPixels < 0 || c.InsetPixels > 7) {
+		return fmt.Errorf("terrain.shore.collision: expected straight_contour with 0..7 native pixels of inset")
 	}
 	if b.LipPixels < 0 || b.LipPixels > 7 {
 		return fmt.Errorf("terrain.shore.lip_pixels: expected integer 0..7")

@@ -23,7 +23,7 @@ const (
 )
 
 // Coarse classification for overlay scope only. Water outlines come from the
-// very same 16 native scanlines used for movement, not the cell perimeter.
+// analytical world contact geometry, not this coarse cell classification.
 func riverCollisionCell(s *r.State, p r.Cell) int {
 	if !p.Valid() {
 		return collisionOutside
@@ -53,35 +53,31 @@ func (g *riverGame) drawRiverCollision(dst *e.Image, cam riverCamera) {
 		return
 	}
 	const step = 2 * r.Tile
-	// Camera is clamped to the world in logical display pixels; shore stamps
-	// include the neighboring cells even when they lie outside the viewport.
+	// Draw water first, then gates, object contacts and player feet over it.
+	g.drawRiverShoreCollision(dst, cam)
+	// Camera is clamped in logical display pixels.
 	left, top := cam.x/step, cam.y/step
 	nx, ny := (cam.x+1279)/step-left+1, (cam.y+719)/step-top+1
 	for row := range ny {
 		for col := range nx {
 			p := r.At(top+row, left+col)
-			id := riverCollisionCell(g.s, p)
-			if id == collisionClear || id == collisionOutside {
+			if riverCollisionCell(g.s, p) != collisionGate {
 				continue
 			}
 			x, y := float64((left+col)*step-cam.x), float64((top+row)*step-cam.y)
-			if id == collisionGate {
-				for _, dx := range []float64{2, step - 9} {
-					for _, dy := range []float64{2, step - 4} {
-						fill(dst, x+dx, y+dy, 7, 2, collisionGateInk)
-						xx, yy := dx, dy
-						if dx > 2 {
-							xx += 5
-						}
-						if dy > 2 {
-							yy -= 5
-						}
-						fill(dst, x+xx, y+yy, 2, 7, collisionGateInk)
+			for _, dx := range []float64{2, step - 9} {
+				for _, dy := range []float64{2, step - 4} {
+					fill(dst, x+dx, y+dy, 7, 2, collisionGateInk)
+					xx, yy := dx, dy
+					if dx > 2 {
+						xx += 5
 					}
+					if dy > 2 {
+						yy -= 5
+					}
+					fill(dst, x+xx, y+yy, 2, 7, collisionGateInk)
 				}
-				continue
 			}
-			g.drawRiverShoreCollision(dst, p, x, y)
 		}
 	}
 	view := image.Rect(cam.x/2, cam.y/2, (cam.x+1280)/2+1, (cam.y+720)/2+1)

@@ -1,11 +1,7 @@
 package river
 
-// All bounds are inclusive, native world pixel indices with nonnegative
-// coordinates. FreeBounds checks the entire swept sole, never just corners.
-func shoreOverlap(p Cell, l, t, rr, bb int) bool {
-	return shoreRowsOverlap(ShoreRows(p), p, l, t, rr, bb)
-}
-
+// Decode-only test of a historical raster shoreline. Bounds are inclusive
+// native pixel indices. Current movement never rounds the swept sole to pixels.
 func shoreRowsOverlap(rows [Tile]uint16, p Cell, l, t, rr, bb int) bool {
 	x, y := p.Col*Tile, p.Row*Tile
 	left, right := max(0, l-x), min(Tile-1, rr-x)

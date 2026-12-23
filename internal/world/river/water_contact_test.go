@@ -77,14 +77,14 @@ func TestRiverShoreBridgeAndFallsKeepExactPassages(t *testing.T) {
 	}
 }
 
-func TestSweptShoreBoundsMatchNativePixelOracle(t *testing.T) {
+func TestPreviousSweptShoreBoundsKeepNativePixelOracle(t *testing.T) {
 	// Empty spatial index isolates terrain; no construction or save interaction.
 	s := new(State)
 	pixelFree := func(l, t, rr, bb float64) bool {
 		for y := int(t); y <= int(bb); y++ {
 			for x := int(l); x <= int(rr); x++ {
 				p := At(y/Tile, x/Tile)
-				rows := ShoreRows(p)
+				rows := previousPixelShoreRows(p)
 				if rows[y%Tile]&(1<<(x%Tile)) != 0 {
 					return false
 				}
@@ -100,7 +100,7 @@ func TestSweptShoreBoundsMatchNativePixelOracle(t *testing.T) {
 					b := a.Add(d)
 					l, rr := min(a.X, b.X)-3, max(a.X, b.X)+3
 					t0, bt := min(a.Y, b.Y)-2, max(a.Y, b.Y)
-					if got, want := s.contactsFree(a, b), pixelFree(l, t0, rr, bt); got != want {
+					if got, want := s.freeBounds(l, rr, t0, bt, pixelShoreGround), pixelFree(l, t0, rr, bt); got != want {
 						t.Fatal("skipped or invented shoreline", p, a, d, got, want)
 					}
 				}

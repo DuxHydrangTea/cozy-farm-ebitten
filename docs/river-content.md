@@ -6,9 +6,21 @@ Game đọc một bộ JSON trong **`content/river/` bên cạnh `cozy_farm.exe`
 | --- | --- |
 | `objects.v1.json` | Khung cắt PNG, tên/ID sprite, kích thước dành chỗ trên lưới, hình chặn, chân chuồng, cột và bản lề cổng. |
 | `trees.v1.json` | Loài cây có ID riêng, sprite, độ lệch chân hình, hộp gốc, quy tắc chọn loài ở vườn mới. |
-| `terrain.v1.json` | Dấu chân player, atlas bờ, các vùng pixel cỏ/đất/nước và quy tắc ghép mép. Đổi hình atlas bờ phải cập nhật mặt nạ tương ứng: trong `blocked_rows_hex[y]`, bit x bằng 1 là vùng chặn; bit thấp nhất (phải nhất của số hex) là x=0. |
+| `terrain.v1.json` | Dấu chân player, atlas bờ, các vùng pixel cỏ/đất/nước và quy tắc ghép mép. `shore.collision` điều khiển đường chặn nước; atlas và `blocked_rows_hex` vẫn phục vụ vẽ màu bờ và đọc lại quy tắc va chạm của bản cũ. |
 
 **Hai hệ tọa độ khác nhau:** `source` của sprite là `[x, y, rộng, cao]` tính từ góc trên trái ảnh. Một hộp chặn là `[trái, trên, phải, dưới]`, đơn vị **pixel gốc** trước zoom, tương đối với điểm neo của vật. Mép phải/dưới của hộp vật thể không thuộc vùng chặn. Kích thước chiếm chỗ của công trình tính theo **ô 16×16**, không phải kích thước hộp chặn hay kích thước ảnh. Hộp gốc cây chỉ bao phần thân tiếp đất, không bao tán/bóng.
+
+## Đổi đường va chạm bờ sông/hồ
+
+Trong `terrain.v1.json`, cấu hình dưới đây nằm bên trong `shore`:
+
+```json
+"collision": { "profile": "straight_contour", "inset_pixels": 4 }
+```
+
+`inset_pixels` nhận số nguyên 0–7, đơn vị pixel gốc. Tăng số này để đường chặn lùi thêm về phía nước trên đoạn bờ thẳng. Chuyển động dùng các vùng chặn nối bằng đoạn thẳng; **F8 vẽ mép ngoài của cùng các vùng này**, gồm cả đoạn chéo. Không cần sửa ảnh hoặc vẽ collision theo từng bậc pixel. Cầu và sàn gỗ vẫn là lối đi, thác vẫn chặn; lưới xây/trồng không đổi. File v1 cũ chưa có `collision` vẫn dùng được: game lấy `lip_pixels` làm độ lùi mặc định.
+
+Mặt nạ `shore.atlas.blocked_rows_hex` là dữ liệu **ảnh atlas**, không phải đường va chạm mới. Nếu thay atlas, hãy cập nhật mặt nạ tương ứng (bit thấp nhất của hàng là x=0) rồi kiểm tra riêng hình và đường F8. Chạy `--river-debug --scene shore-lake` để xem bờ, `--scene shore-bridge` để xem lối qua cầu; cả hai đều không dùng save đang chơi.
 
 ## Thêm một loài cây, không sửa Go
 

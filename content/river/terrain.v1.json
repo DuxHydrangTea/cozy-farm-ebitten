@@ -163,6 +163,10 @@
       ]
     ],
     "lip_pixels": 4,
-    "diagonal_saddles": "separate_water_tips"
+    "diagonal_saddles": "separate_water_tips",
+    "collision": {
+      "profile": "straight_contour",
+      "inset_pixels": 4
+    }
   }
 }

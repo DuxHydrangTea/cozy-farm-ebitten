@@ -22,7 +22,14 @@ func TestTerrainSpecRejectsInvalidWorldCalibration(t *testing.T) {
 		"source outside atlas":      func(v *TerrainSpec) { v.Shore.VertexOrigins[8][0] = 45 },
 		"source outside height":     func(v *TerrainSpec) { v.Shore.VertexOrigins[8][1] = 67 },
 		"excessive warp":            func(v *TerrainSpec) { v.Shore.LipPixels = 8 },
-		"unrecognized topology":     func(v *TerrainSpec) { v.Shore.DiagonalSaddles = "not-a-rule" },
+		"unknown collider":          func(v *TerrainSpec) { v.Shore.Collision = &BankCollisionSpec{Profile: "pixels"} },
+		"bad contour inset": func(v *TerrainSpec) {
+			v.Shore.Collision = &BankCollisionSpec{Profile: "straight_contour", InsetPixels: 8}
+		},
+		"negative contour inset": func(v *TerrainSpec) {
+			v.Shore.Collision = &BankCollisionSpec{Profile: "straight_contour", InsetPixels: -1}
+		},
+		"unrecognized topology": func(v *TerrainSpec) { v.Shore.DiagonalSaddles = "not-a-rule" },
 	}
 	for name, f := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -35,5 +42,22 @@ func TestTerrainSpecRejectsInvalidWorldCalibration(t *testing.T) {
 				t.Fatal("malformed calibration accepted")
 			}
 		})
+	}
+}
+
+func TestShoreV1OptionalAnalyticSection(t *testing.T) {
+	var spec TerrainSpec
+	if err := json.Unmarshal(legacyTerrainJSON, &spec); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateTerrain(&spec); err != nil {
+		t.Fatal(err)
+	}
+	if spec.Shore.Collision != nil || spec.Shore.ContactInset() != spec.Shore.LipPixels {
+		t.Fatal("pre-contour pack must use its lip")
+	}
+	spec.Shore.Collision = &BankCollisionSpec{Profile: "straight_contour", InsetPixels: 0}
+	if err := validateTerrain(&spec); err != nil || spec.Shore.ContactInset() != 0 || spec.Shore.LipPixels != 4 {
+		t.Fatal("physical registration should vary independently of art", err)
 	}
 }

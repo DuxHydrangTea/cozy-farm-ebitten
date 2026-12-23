@@ -31,7 +31,7 @@ type toolSwing struct {
 }
 
 type riverGame struct {
-	shoreDebugStamps                            map[shoreStamp]*e.Image
+	shoreDebug                                  shoreCollisionCache
 	debugTileGrid, debugCollision               bool
 	inputHints                                  riverInputHints
 	farmPanel                                   riverFarmPanel

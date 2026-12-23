@@ -17,13 +17,20 @@ func (s *State) CollisionRects(index int, yield func(image.Rectangle) bool) {
 type groundRevision uint8
 
 const (
-	currentGround   groundRevision = iota
-	preConfigGround                // exact 9d70c09 profiles, preceding editable registries
-	preHingeGround                 // 6x2 soles; grounded fences, pixel shore, empty gates
-	preSoleGround                  // 10x10 feet, older trees/fences and square water cells
+	currentGround    groundRevision = iota
+	pixelShoreGround                // 86441f8: same loaded objects/soles; shore contact was the art mask
+	preConfigGround                 // exact 9d70c09 profiles, preceding editable registries
+	preHingeGround                  // 6x2 soles; grounded fences, pixel shore, empty gates
+	preSoleGround                   // 10x10 feet, older trees/fences and square water cells
 )
 
 func (s *State) collisionRects(index int, rev groundRevision, yield func(image.Rectangle) bool) {
+	// The most recent save format used this same registry and spatial index;
+	// only its shore rule changed. Older pre-registry revisions need their
+	// frozen object footprints instead.
+	if rev == pixelShoreGround {
+		rev = currentGround
+	}
 	s.objectGroundRects(index, rev, yield)
 }
 
@@ -50,15 +57,8 @@ func (s *State) freeBounds(l, rr, t, bb float64, rev groundRevision) bool {
 		last := -1
 		for col := max(0, c0-1); col <= c1; col++ {
 			p := At(row, col)
-			if row >= r0 && col >= c0 {
-				land := Land(p)
-				if land == Water || land == Falls {
-					// Preserve the pre-registration square rule solely when
-					// qualifying an older standing position during decode.
-					if rev == preSoleGround || (rev != currentGround && shoreRowsOverlap(historicalShoreRows(p), p, int(l), int(t), int(rr), int(bb))) || (rev == currentGround && shoreOverlap(p, int(l), int(t), int(rr), int(bb))) {
-						return false
-					}
-				}
+			if row >= r0 && col >= c0 && waterHitsBounds(p, l, t, rr, bb, rev) {
+				return false
 			}
 			i := s.grid[p.ID()] - 1
 			if i < 0 || i == last {
@@ -76,6 +76,28 @@ func (s *State) freeBounds(l, rr, t, bb float64, rev groundRevision) bool {
 		}
 	}
 	return true
+}
+
+// waterHitsBounds keeps the continuous current rule separate from the old
+// raster witness used only during load. Never round current swept endpoints.
+func waterHitsBounds(p Cell, left, top, right, bottom float64, rev groundRevision) bool {
+	if rev == currentGround {
+		return shoreShapeOverlap(p, left, top, right, bottom)
+	}
+	land := Land(p)
+	if land != Water && land != Falls {
+		return false
+	}
+	if rev == preSoleGround {
+		return true // the original whole-cell rule
+	}
+	var rows [Tile]uint16
+	if rev == pixelShoreGround {
+		rows = previousPixelShoreRows(p)
+	} else {
+		rows = historicalShoreRows(p)
+	}
+	return shoreRowsOverlap(rows, p, int(left), int(top), int(right), int(bottom))
 }
 
 // A translated prop can occupy the center of an otherwise unreserved door
@@ -123,6 +145,14 @@ func (s *State) routeEdge(from, to world.Vec) bool {
 
 // legacyPositionWasFree is used only to qualify load-time recovery.
 func (s *State) legacyPositionWasFree() bool {
+	// For 86441f8, re-evaluate the previous algorithm with the loaded v1
+	// feet, atlas registration and object geometry, not the bundled defaults.
+	// This extra witness applies only to feet actually displaced by the new
+	// contour; it does not broaden validation of live or already-valid feet.
+	v, sole := s.Player, currentSole()
+	if !s.Fits(v) && s.freeBounds(v.X+float64(sole.Left), v.X+float64(sole.Right), v.Y+float64(sole.Top), v.Y+float64(sole.Bottom), pixelShoreGround) {
+		return true
+	}
 	baseline, ok := s.preRegistryIndex()
 	if !ok {
 		return false
@@ -132,7 +162,7 @@ func (s *State) legacyPositionWasFree() bool {
 
 func (s *State) stoodLegallyInOldGeometry() bool {
 	v := s.Player
-	// First check the exact last release, including its larger building
+	// Check the pre-registry release, including its original building
 	// reservations and its split bank mask, with the real 6x2 soles.
 	sole := historicalSole()
 	// Config edits must not invalidate a genuinely legal 9d70c09 save.

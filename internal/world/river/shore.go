@@ -180,9 +180,9 @@ func shoreMask(p Cell) uint16 {
 	return shoreCells()[p.ID()]
 }
 
-// ShoreRows returns the actual blocked cliff/water pixels. Bit x in row y is
-// set iff a foot touches an impassable native pixel. A bridge/dock is a real
-// crossing and stays clear; a waterfall remains completely solid.
+// ShoreRows are pixel masks used to separate grass from wet/brown art.
+// Movement uses ShoreFaces instead; old saves need this precise raster
+// registration only when checking standing positions from pixel-era builds.
 func ShoreRows(p Cell) [Tile]uint16 {
 	m := shoreMask(p)
 	if m < 256 {
