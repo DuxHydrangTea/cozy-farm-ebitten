@@ -60,7 +60,7 @@ func TestLakeDockStampsUseAuthoredRectsAndAdjacentWater(t *testing.T) {
 			}
 			continue
 		}
-		if s.dest.Min.X < deck.Min.X || s.dest.Max.X > deck.Max.X || s.dest.Min.Y >= deck.Max.Y || s.dest.Max.Y <= deck.Max.Y {
+		if s.dest.Min.X < deck.Min.X || s.dest.Max.X > deck.Max.X || s.dest.Min.Y > deck.Max.Y || s.dest.Max.Y <= deck.Max.Y {
 			t.Fatalf("support does not meet lower rim: %v", s)
 		}
 		for x := s.dest.Min.X / r.Tile; x <= (s.dest.Max.X-1)/r.Tile; x++ {
@@ -153,5 +153,119 @@ func TestLakeDockPublishedArtMakesContact(t *testing.T) {
 	}
 	if !anchor.Add(peg).In(box) || anchor.Add(hull).X < box.Max.X {
 		t.Fatalf("mooring peg should touch wood, hull should stay in water: %v %v", anchor, box)
+	}
+}
+
+// A hand-built short crop at a single corner cannot satisfy this: every
+// native pixel of both true rail cores must be supplied once, including the
+// two shore-side columns that deliberately have no underwater support stamps.
+func TestNativeLakeDockRimCoverageAndFourEndJoins(t *testing.T) {
+	deck := r.DockBounds()
+	d := c.Active().Terrain.Dock
+	if d.Rim == nil {
+		t.Fatal("shipped wood has no continuous rim")
+	}
+	var stamps []dockStamp
+	dockRimStamps(deck, d.Rim, func(s dockStamp) { stamps = append(stamps, s) })
+	src, err := os.Open(filepath.Join("..", "..", "assets", filepath.FromSlash(d.Rim.Asset)))
+	if os.IsNotExist(err) {
+		t.Skip("licensed native atlas unavailable")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer src.Close()
+	atlas, err := png.Decode(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	corners := map[image.Rectangle]bool{}
+	for side, b := range []c.DockBand{d.Rim.North, d.Rim.South} {
+		top := deck.Min.Y
+		if side == 1 {
+			top = deck.Max.Y - b.Body[3]
+		}
+		for dx := 0; dx < deck.Dx(); dx++ {
+			for dy := 0; dy < b.Body[3]; dy++ {
+				dst := image.Pt(deck.Min.X+dx, top+dy)
+				hits := 0
+				for _, s := range stamps {
+					if !dst.In(s.dest) {
+						continue
+					}
+					hits++
+					sp := s.source.Min.Add(dst.Sub(s.dest.Min))
+					if !sp.In(atlas.Bounds()) {
+						t.Fatalf("unavailable crop %v", sp)
+					}
+					col := color.NRGBAModel.Convert(atlas.At(sp.X, sp.Y)).(color.NRGBA)
+					if col.A != 255 || col.B > col.R {
+						t.Fatalf("real rail has a transparent/water hole at %v (%v, %v)", dst, sp, col)
+					}
+					if dx == 0 || dx == deck.Dx()-1 {
+						corners[s.source] = true
+						q := b.West
+						if dx == deck.Dx()-1 {
+							q = b.East
+						}
+						if s.source != image.Rect(q[0], q[1], q[0]+q[2], q[1]+q[3]) || s.dest.Min.Y != top-b.CapLift {
+							t.Fatal("corner cap not registered to the true beam", s)
+						}
+					}
+				}
+				if hits != 1 {
+					t.Fatalf("rim seam or overlap at %v: %d components", dst, hits)
+				}
+			}
+		}
+	}
+	if len(corners) != 4 {
+		t.Fatalf("not four distinct authored corners: %v", corners)
+	}
+	gap := image.Rect(deck.Min.X, deck.Min.Y+11, deck.Min.X+2, deck.Max.Y-10)
+	for _, s := range stamps {
+		if s.dest.Overlaps(gap) {
+			t.Fatal("visual rail across western landing", s)
+		}
+	}
+	var lower []dockStamp
+	dockStamps(deck, d, r.Land, func(s dockStamp) {
+		if !s.east {
+			lower = append(lower, s)
+		}
+	})
+	if len(lower) != 4 {
+		t.Fatalf("unexpected water-side supports: %v", lower)
+	}
+	// The terminal leg butts up against the SE corner, NOT a second peg on top.
+	end := lower[len(lower)-1]
+	if end.dest.Min.Y != deck.Max.Y || end.dest.Max.X != deck.Max.X {
+		t.Fatalf("SE leg does not join the corner cap: %v", end)
+	}
+	// Old packs without rim keep their authored look; the new default must not
+	// implicitly draw surface caps onto some user's different deck art.
+	n := 0
+	dockRimStamps(deck, nil, func(dockStamp) { n++ })
+	if n != 0 {
+		t.Fatal("invented rim on old explicit dock")
+	}
+}
+
+// Do not reserve a newly coined public sprite ID when adding an engine layer.
+// The existing shore-* namespace was private before pier rims existed.
+func TestLakeDockRendererKeepsLegacyArtistSpriteID(t *testing.T) {
+	reg, err := c.Bundled()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp := reg.Objects.Sprites[0]
+	sp.ID = "dock-rim"
+	reg.Objects.Sprites = append(reg.Objects.Sprites, sp)
+	if err := CheckRiverRenderDefinitions(reg); err != nil {
+		t.Fatal("a previously valid artist ID was taken by the engine", err)
+	}
+	reg.Terrain.Dock.Rim = nil
+	if err := CheckRiverRenderDefinitions(reg); err != nil {
+		t.Fatal("pre-rim pack no longer loads", err)
 	}
 }

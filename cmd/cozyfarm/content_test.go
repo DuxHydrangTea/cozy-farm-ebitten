@@ -148,6 +148,41 @@ func TestDockAuthorFramesCheckedAgainstActualPNG(t *testing.T) {
 		t.Fatal("unknown out-of-bounds boat frame", err)
 	}
 	reg.Terrain.Dock.BoatSource = [4]int{0, 0, 48, 48}
+	// An external author can take the full lengthwise caps from another
+	// atlas. Validate the real dimensions of that file, not the planks'.
+	other, err := os.Create(filepath.Join(dir, "edge.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	edge := image.NewRGBA(image.Rect(0, 0, 16, 12))
+	// Body y=0 lines up with capped y=2; the rest may be transparent.
+	for x := 0; x < 16; x++ {
+		y := 2
+		if x >= 4 && x < 12 {
+			y = 0
+		}
+		edge.SetRGBA(x, y, color.RGBA{100, 65, 45, 255})
+	}
+	if err = png.Encode(other, edge); err != nil {
+		t.Fatal(err)
+	}
+	if err = other.Close(); err != nil {
+		t.Fatal(err)
+	}
+	band := c.DockBand{West: [4]int{0, 0, 4, 6}, Body: [4]int{4, 0, 8, 4}, East: [4]int{12, 0, 4, 6}, CapLift: 2}
+	reg.Terrain.Dock.Rim = &c.DockRim{Asset: "edge.png", North: band, South: band}
+	if err := checkContentArt(reg, dir); err != nil {
+		t.Fatal("separate rim atlas ignored", err)
+	}
+	reg.Terrain.Dock.Rim.South.East = [4]int{15, 0, 4, 6}
+	if err := checkContentArt(reg, dir); err == nil || !strings.Contains(err.Error(), "dock.rim.south.east") {
+		t.Fatal("bad lower corner not identified", err)
+	}
+	reg.Terrain.Dock.Rim.South.East = [4]int{12, 5, 4, 6}
+	if err := checkContentArt(reg, dir); err == nil || !strings.Contains(err.Error(), "dock.rim.south") {
+		t.Fatal("transparent split beam accepted", err)
+	}
+	reg.Terrain.Dock.Rim = nil
 	reg.Terrain.Dock.DeckRows[1] = [4]int{16, 0, 16, 16}
 	if err := checkContentArt(reg, dir); err == nil || !strings.Contains(err.Error(), "opaque") {
 		t.Fatal("invisible walkable deck accepted", err)

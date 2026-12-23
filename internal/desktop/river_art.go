@@ -68,11 +68,15 @@ func riverRenderSources(reg *rivercontent.Registry) ([]artSource, error) {
 		{"bridge", "Tiles/Bridge/Bridge_Wood_1", 0, 12, 48, 48}, {"falls", "Tiles/Waterfall/Waterfall_3", 0, 0, 288, 80},
 		{"cloud", "Weather effects/Clouds", 0, 0, 128, 128}, {"rain", "Weather effects/Rain_Drop", 0, 0, 16, 16},
 	}
+	if rim := d.Rim; rim != nil {
+		size := dockRimExtent(rim)
+		sources = append(sources, artSource{"shore-dock-rim", rim.Asset, 0, 0, size.X, size.Y})
+	}
 	// GPU caches, overlays, and fixed simulation effects use internal keys;
 	// authored textures must never silently replace an engine-owned texture.
 	internal := map[string]bool{"pickaxe": true, "axe": true, "hoe": true, "wateringCan": true, "hotbarFood": true, "contactHoe": true, "contactPour": true, "lampDusk": true, "lampNight": true}
 	for i, a := range sources {
-		if a.key != "bank" && a.key != "dock" && a.key != "boat" {
+		if a.key != "bank" && a.key != "dock" && a.key != "boat" && a.key != "shore-dock-rim" {
 			sources[i].name += ".png"
 		}
 		internal[a.key] = true

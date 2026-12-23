@@ -16,6 +16,7 @@ const (
 // Source rectangles are [x,y,width,height] in the respective source PNG.
 // DeckRows are repeated across the registered full-width walkable surface.
 type DockSpec struct {
+	Rim           *DockRim                `json:"rim,omitempty"`
 	DeckAsset     string                  `json:"deck_asset"`
 	DeckRows      [DockHeightCells][4]int `json:"deck_rows"`
 	Trim          []DockDetail            `json:"trim"`
@@ -120,5 +121,5 @@ func validateDock(t *TerrainSpec) error {
 	if total > 24 {
 		return fmt.Errorf("terrain.dock.trim: at most 24 stamps across all layers")
 	}
-	return nil
+	return validateDockRim(d.Rim)
 }

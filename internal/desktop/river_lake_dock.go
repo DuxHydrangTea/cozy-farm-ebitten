@@ -3,6 +3,7 @@ package desktop
 import (
 	c "cozyfarm.local/golang/content/river"
 	r "cozyfarm.local/golang/internal/world/river"
+	e "github.com/hajimehoshi/ebiten/v2"
 	"image"
 	"image/color"
 )
@@ -43,7 +44,44 @@ func keyDockMatte(src image.Image, bounds image.Rectangle, keys [][3]uint8) *ima
 	return dst
 }
 
-type dockStamp struct{ source, dest image.Rectangle }
+type dockStamp struct {
+	source, dest image.Rectangle
+	east         bool
+}
+
+func dockRimExtent(rim *c.DockRim) image.Point {
+	var size image.Point
+	for _, band := range []c.DockBand{rim.North, rim.South} {
+		for _, q := range [][4]int{band.West, band.Body, band.East} {
+			size.X = max(size.X, q[0]+q[2])
+			size.Y = max(size.Y, q[1]+q[3])
+		}
+	}
+	return size
+}
+
+// Both coping timbers cover the physical floor all the way to land. Caps are
+// the original west/east end sprites of each timber, never mirrored legs.
+func dockRimStamps(deck image.Rectangle, rim *c.DockRim, yield func(dockStamp)) {
+	if rim == nil {
+		return
+	}
+	for side, band := range []c.DockBand{rim.North, rim.South} {
+		y := deck.Min.Y
+		if side == 1 {
+			y = deck.Max.Y - band.Body[3]
+		}
+		band.Spans(func(x int, q [4]int) bool {
+			src := image.Rect(q[0], q[1], q[0]+q[2], q[1]+q[3])
+			pos := image.Pt(deck.Min.X+x, y)
+			if x == 0 || x+q[2] == deck.Dx() {
+				pos.Y -= band.CapLift
+			}
+			yield(dockStamp{source: src, dest: image.Rectangle{Min: pos, Max: pos.Add(src.Size())}})
+			return true
+		})
+	}
+}
 
 func dockStamps(deck image.Rectangle, spec *c.DockSpec, land func(r.Cell) r.Terrain, yield func(dockStamp)) {
 	for _, t := range spec.Trim {
@@ -67,12 +105,13 @@ func dockStamps(deck image.Rectangle, spec *c.DockSpec, land func(r.Cell) r.Terr
 					continue
 				}
 			}
-			yield(dockStamp{src, rect})
+			yield(dockStamp{source: src, dest: rect, east: t.Edge == "east"})
 		}
 	}
 }
 func (g *riverGame) drawLakeDockTrim(ox, oy int, trace *riverTileSourceTrace) {
-	if g.dockTrim == nil {
+	spec := c.Active().Terrain.Dock
+	if g.dockTrim == nil && spec.Rim == nil {
 		return
 	}
 	view := image.Rect(ox, oy, ox+g.view.Bounds().Dx(), oy+g.view.Bounds().Dy())
@@ -81,17 +120,35 @@ func (g *riverGame) drawLakeDockTrim(ox, oy int, trace *riverTileSourceTrace) {
 		return
 	}
 	aim := image.Rect(g.aim.Col*r.Tile, g.aim.Row*r.Tile, (g.aim.Col+1)*r.Tile, (g.aim.Row+1)*r.Tile)
-	dockStamps(deck, c.Active().Terrain.Dock, r.Land, func(s dockStamp) {
-		if !s.dest.Overlaps(view) {
+	draw := func(key string, tex *e.Image, s dockStamp) {
+		if tex == nil || !s.dest.Overlaps(view) {
 			return
 		}
 		q := s.source
-		im := cutRiver(g.dockTrim, q.Min.X, q.Min.Y, q.Dx(), q.Dy())
+		im := cutRiver(tex, q.Min.X, q.Min.Y, q.Dx(), q.Dy())
 		blitRiver(g.view, im, s.dest.Min.X-ox, s.dest.Min.Y-oy, 1)
 		if trace != nil {
 			if clipped := s.dest.Intersect(aim); !clipped.Empty() {
-				trace.note(riverTilePart{key: "dock", bounds: clipped.Sub(s.dest.Min).Add(q.Min)}, true)
+				trace.note(riverTilePart{key: key, bounds: clipped.Sub(s.dest.Min).Add(q.Min)}, true)
 			}
+		}
+	}
+	if spec.Rim == nil {
+		// Old external pier packs retain their own author-defined trim order.
+		dockStamps(deck, spec, r.Land, func(s dockStamp) { draw("dock", g.dockTrim, s) })
+		return
+	}
+	// Terminal facing behind timbers; only actual narrow southern pilings in
+	// front. Never cover the entire new horizontal beam with an old floor stamp.
+	dockStamps(deck, spec, r.Land, func(s dockStamp) {
+		if s.east {
+			draw("dock", g.dockTrim, s)
+		}
+	})
+	dockRimStamps(deck, spec.Rim, func(s dockStamp) { draw("shore-dock-rim", g.art["shore-dock-rim"], s) })
+	dockStamps(deck, spec, r.Land, func(s dockStamp) {
+		if !s.east {
+			draw("dock", g.dockTrim, s)
 		}
 	})
 }

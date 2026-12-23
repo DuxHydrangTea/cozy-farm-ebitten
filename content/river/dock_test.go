@@ -12,7 +12,7 @@ func TestOldRiverPacksHydrateDockButPreserveTheirOwnBank(t *testing.T) {
 		t.Fatal(e)
 	}
 	trim := shipped.Terrain.Dock.Trim
-	if len(trim) != 2 || trim[0] != (DockDetail{Source: [4]int{16, 0, 8, 32}, Offset: [2]int{88, 0}, Count: 1, RepeatX: 0, WaterOnly: true, Edge: "east"}) || trim[1].Edge != "south" || trim[1].Count != 4 {
+	if len(trim) != 3 || trim[0] != (DockDetail{Source: [4]int{16, 0, 8, 32}, Offset: [2]int{88, 0}, Count: 1, RepeatX: 0, WaterOnly: true, Edge: "east"}) || trim[1].Edge != "south" || trim[1].Count != 3 || trim[2].Count != 1 || trim[2].Source != [4]int{20, 39, 7, 8} || trim[2].Offset != [2]int{89, 32} {
 		t.Fatal("east facing must precede the four southern supports", trim)
 	}
 	for _, contour := range []bool{false, true} {

@@ -204,17 +204,33 @@
       },
       {
         "source": [
-          16,
+          20,
           32,
-          16,
-          16
+          7,
+          15
         ],
         "offset": [
-          32,
+          36,
           25
         ],
-        "count": 4,
+        "count": 3,
         "repeat_x": 16,
+        "water_only": true,
+        "edge": "south"
+      },
+      {
+        "source": [
+          20,
+          39,
+          7,
+          8
+        ],
+        "offset": [
+          89,
+          32
+        ],
+        "count": 1,
+        "repeat_x": 0,
         "water_only": true,
         "edge": "south"
       }
@@ -241,6 +257,51 @@
     "boat_offset": [
       -5,
       -5
-    ]
+    ],
+    "rim": {
+      "asset": "Tiles/Bridge/Bridge_Wood_1.png",
+      "north": {
+        "west": [
+          4,
+          10,
+          8,
+          10
+        ],
+        "body": [
+          11,
+          13,
+          8,
+          5
+        ],
+        "east": [
+          35,
+          10,
+          8,
+          10
+        ],
+        "cap_lift": 3
+      },
+      "south": {
+        "west": [
+          4,
+          44,
+          8,
+          8
+        ],
+        "body": [
+          11,
+          47,
+          8,
+          5
+        ],
+        "east": [
+          35,
+          44,
+          8,
+          8
+        ],
+        "cap_lift": 3
+      }
+    }
   }
 }

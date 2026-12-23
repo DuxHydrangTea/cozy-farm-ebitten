@@ -100,8 +100,8 @@ func runRiverContentCheck(args []string, out io.Writer) error {
 
 // Optional author check: server validation works without art. Use os.Root so
 // every configured PNG (including symlinks) must resolve inside the art root.
-// Check bounded PNG headers; also verify the two registered walkable plank
-// frames have no transparent holes. Never read saves or create GPU textures.
+// Check bounded PNG headers; also verify the walkable planks are opaque
+// and that both authored rims join continuously. Never read saves or create GPU textures.
 func checkContentArt(c *rivercontent.Registry, dir string) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -162,32 +162,50 @@ func checkContentArt(c *rivercontent.Registry, dir string) error {
 				return err
 			}
 		}
+		// Rims may use a different source atlas from the planks and pilings.
+		if rim := d.Rim; rim != nil {
+			for name, crop := range rim.Frames {
+				if err := frame(name, rim.Asset, crop); err != nil {
+					return err
+				}
+			}
+		}
 		if err := frame("dock.boat_source", d.BoatAsset, d.BoatSource); err != nil {
 			return err
 		}
-		// Geometry deliberately stays a rectangle. Reject an authored top
-		// with transparent cells rather than letting the feet walk on air.
-		// Dimensions and frame bounds were checked above, before PNG decode.
-		f, err := root.Open(filepath.FromSlash(d.DeckAsset))
+		// Only surfaces promised to carry the player or to form continuous
+		// timber need full PNGs. Headers for these handles are rechecked
+		// against the same rooted, bounded data examined above.
+		decoded := map[string]image.Image{}
+		pixels := func(name string) (image.Image, error) {
+			if im := decoded[name]; im != nil {
+				return im, nil
+			}
+			f, err := root.Open(filepath.FromSlash(name))
+			if err != nil {
+				return nil, err
+			}
+			defer f.Close()
+			h, err := png.DecodeConfig(io.LimitReader(f, 512<<10))
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", name, err)
+			}
+			if image.Pt(h.Width, h.Height) != dims[name] {
+				return nil, fmt.Errorf("%s: atlas changed during validation", name)
+			}
+			if _, err = f.Seek(0, io.SeekStart); err != nil {
+				return nil, err
+			}
+			im, err := png.Decode(io.LimitReader(f, 32<<20))
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", name, err)
+			}
+			decoded[name] = im
+			return im, nil
+		}
+		im, err := pixels(d.DeckAsset)
 		if err != nil {
 			return err
-		}
-		defer f.Close()
-		// Recheck this handle before decoding if the external atlas was
-		// replaced while the author checker ran.
-		h, err := png.DecodeConfig(io.LimitReader(f, 512<<10))
-		if err != nil {
-			return fmt.Errorf("dock.deck_asset: %w", err)
-		}
-		if image.Pt(h.Width, h.Height) != dims[d.DeckAsset] {
-			return fmt.Errorf("dock.deck_asset: atlas changed during validation")
-		}
-		if _, err = f.Seek(0, io.SeekStart); err != nil {
-			return err
-		}
-		im, err := png.Decode(io.LimitReader(f, 32<<20))
-		if err != nil {
-			return fmt.Errorf("dock.deck_asset: %w", err)
 		}
 		for i, b := range d.DeckRows {
 			for y := b[1]; y < b[1]+b[3]; y++ {
@@ -195,6 +213,44 @@ func checkContentArt(c *rivercontent.Registry, dir string) error {
 					if _, _, _, a := im.At(x, y).RGBA(); a != 0xffff {
 						return fmt.Errorf("dock.deck_rows[%d]: (%d,%d) must be opaque inside the walkable deck", i, x, y)
 					}
+				}
+			}
+		}
+		if rim := d.Rim; rim != nil {
+			im, err := pixels(rim.Asset)
+			if err != nil {
+				return err
+			}
+			for _, side := range []struct {
+				id   string
+				band rivercontent.DockBand
+			}{{"north", rim.North}, {"south", rim.South}} {
+				// At least one aligned opaque row must connect each cap to
+				// every repeat. Other rows (e.g. the rounded post crowns) may
+				// be transparent; no per-pixel walk collider is inferred.
+				seam := false
+				b := side.band
+				for dy := 0; dy < b.Body[3] && !seam; dy++ {
+					solid := true
+					for i, q := range [3][4]int{b.West, b.Body, b.East} {
+						y := q[1] + dy
+						if i != 1 {
+							y += b.CapLift
+						}
+						for x := q[0]; x < q[0]+q[2]; x++ {
+							if _, _, _, alpha := im.At(x, y).RGBA(); alpha != 0xffff {
+								solid = false
+								break
+							}
+						}
+						if !solid {
+							break
+						}
+					}
+					seam = solid
+				}
+				if !seam {
+					return fmt.Errorf("dock.rim.%s: west, body and east frames do not form a continuous opaque timber row", side.id)
 				}
 			}
 		}
