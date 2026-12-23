@@ -196,7 +196,7 @@
     {"id":"town.garden-butterfly","asset":"Animals/Butterfly/Butterfly.png","source":[0,16,8,8],"draw_offset":[3,-12],"sort_y":1,"solids":[],"loop":{"asset":"Animals/Butterfly/Butterfly.png","source":[0,16,8,8],"frames":2,"stride":[8,0],"hold_ticks":9,"draw_offset":[3,-12],"visible_minutes":[420,1080]}}
   ],
   "floor_materials": [
-    {"id":"plaza","asset":"Tiles/Pavement_Tiles.png","mode":"brick_rim","fill":[0,0,32,32],"outer":[80,0,32,32],"inner":[32,0,48,48],"open_to":["road","cobble"]},
+    {"id":"plaza","asset":"Tiles/Pavement_Tiles.png","mode":"brick_rim","continuous_rim":true,"fill":[0,0,32,32],"outer":[80,0,32,32],"inner":[32,0,48,48],"open_to":["road","cobble"]},
     {"id":"cobble","asset":"Tiles/Cobble_Road/Cobble_Road_2.png","mode":"cobble_3x5","sheet":[0,0,48,80],"open_to":["road","plaza"]}
   ],
   "roadside_sprites": [

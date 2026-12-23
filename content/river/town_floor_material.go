@@ -9,14 +9,15 @@ import (
 // x,y,width,height in a single existing sheet. Each mode has a different
 // artist template; invalid mixed templates are not silently guessed.
 type TownFloorMaterial struct {
-	ID     string   `json:"id"`
-	Mode   string   `json:"mode"`
-	Asset  string   `json:"asset"`
-	OpenTo []string `json:"open_to"`
-	Fill   *[4]int  `json:"fill,omitempty"`
-	Outer  *[4]int  `json:"outer,omitempty"`
-	Inner  *[4]int  `json:"inner,omitempty"`
-	Sheet  *[4]int  `json:"sheet,omitempty"`
+	ID            string   `json:"id"`
+	Mode          string   `json:"mode"`
+	Asset         string   `json:"asset"`
+	OpenTo        []string `json:"open_to"`
+	ContinuousRim bool     `json:"continuous_rim,omitempty"`
+	Fill          *[4]int  `json:"fill,omitempty"`
+	Outer         *[4]int  `json:"outer,omitempty"`
+	Inner         *[4]int  `json:"inner,omitempty"`
+	Sheet         *[4]int  `json:"sheet,omitempty"`
 }
 
 func (m TownFloorMaterial) Frames(yield func(string, [4]int) bool) {
@@ -59,6 +60,9 @@ func validateTownFloors(t *TownSpec) (map[string]bool, error) {
 				return nil, fail("brick_rim requires tileable 16px-multiple fill, 32x32 outer and 48x48 inner rects only")
 			}
 		case "cobble_3x5":
+			if m.ContinuousRim {
+				return nil, fail("continuous_rim requires the brick_rim template")
+			}
 			if !size(m.Sheet, 48, 80) || m.Fill != nil || m.Inner != nil || m.Outer != nil {
 				return nil, fail("cobble_3x5 requires only a native 48x80 sheet")
 			}

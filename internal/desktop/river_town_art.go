@@ -27,6 +27,7 @@ type townGroundCache struct {
 	paints      map[string]*townFloorPaint
 	labels      []string
 	joins       [][]bool
+	continuous  []bool
 	spec        *c.TownSpec
 	cells       []townSurface
 	img, survey *e.Image
@@ -65,9 +66,11 @@ func (m *townGroundCache) resolve(t *c.TownSpec) {
 		m.joins[i] = make([]bool, len(m.labels))
 		m.joins[i][i] = true
 	}
+	m.continuous = make([]bool, len(m.labels))
 	custom := map[string]bool{}
 	for _, v := range t.FloorMaterials {
 		custom[v.ID] = true
+		m.continuous[ids[v.ID]] = v.ContinuousRim
 		for _, other := range v.OpenTo {
 			a, b := ids[v.ID], ids[other]
 			m.joins[a][b] = true
@@ -86,19 +89,80 @@ func (m *townGroundCache) resolve(t *c.TownSpec) {
 	}
 
 }
-func (m *townGroundCache) maskAt(p r.Cell) (mask townFloorMask) {
+func (m *townGroundCache) maskAt(p r.Cell) townFloorMask {
+	return m.floorMask(p, m.surface(p), false)
+}
+
+// A walkable material join and a visible native brick trim are independent.
+// Old packs continue using their declared open joins for both.
+func (m *townGroundCache) trimMaskAt(p r.Cell) townFloorMask {
 	s := m.surface(p)
+	return m.floorMask(p, s, m.continuous[s])
+}
+func (m *townGroundCache) floorMask(p r.Cell, s townSurface, sameOnly bool) (mask townFloorMask) {
 	for dy := -1; dy <= 1; dy++ {
 		for dx := -1; dx <= 1; dx++ {
 			if dx == 0 && dy == 0 {
 				continue
 			}
-			if m.joins[s][m.surface(p.Add(dy, dx))] {
+			other := m.surface(p.Add(dy, dx))
+			if other == s || !sameOnly && m.joins[s][other] {
 				mask |= 1 << quarterIndex(dx, dy)
 			}
 		}
 	}
 	return
+}
+
+// Pick the adjoining surface behind transparent rim pixels. The extreme
+// corner meets the diagonal; when two brick islands touch at that point, the
+// exposed field belongs to the adjoining cardinal cell, never to the brick.
+func (m *townGroundCache) brickBacking(p r.Cell, q int) townSurface {
+	dx, dy := 2*(q%2)-1, 2*(q/2)-1
+	s := m.surface(p)
+	a, b := m.surface(p.Add(0, dx)), m.surface(p.Add(dy, 0))
+	if a == s && b == s {
+		return s
+	}
+	if a == s {
+		return b
+	}
+	if b == s {
+		return a
+	}
+	if d := m.surface(p.Add(dy, dx)); d != s {
+		return d
+	}
+	return a
+}
+func (g *riverGame) paintTownBrickBacking(dst *e.Image, p r.Cell, x, y int) {
+	m := &g.townGround
+	s := m.surface(p)
+	for q := range 4 {
+		other := m.brickBacking(p, q)
+		if other == s || other == townGrass {
+			continue
+		} // meadow is already underneath
+		dx, dy := 8*(q%2), 8*(q/2)
+		mask := m.floorMask(p, other, false)
+		paint := m.paints[m.labels[other]]
+		if paint != nil && paint.mode == "brick_rim" {
+			// Sample the adjoining fill; never recursively outline underneath a rim.
+			blitRiver(dst, cutRiver(paint.tile(255, p.Col, p.Row), dx, dy, 8, 8), x+dx, y+dy, 1)
+		} else if paint == nil && other == townPlaza {
+			blitRiver(dst, cutRiver(g.art["paving"], p.Col%2*16+dx, p.Row%2*16+dy, 8, 8), x+dx, y+dy, 1)
+		} else {
+			pts := landground.Neighborhood(mask.has)
+			if paint != nil {
+				pts = cobbleQuarters(mask)
+			}
+			at := pts[q]
+			blitRiver(dst, cutRiver(g.art["edge"], at.X, at.Y, 8, 8), x+dx, y+dy, 1)
+			if paint != nil {
+				blitRiver(dst, cutRiver(paint.tile(mask, p.Col, p.Row), dx, dy, 8, 8), x+dx, y+dy, 1)
+			}
+		}
+	}
 }
 func townCamAxis(center float64, tiles, screen int) int {
 	extent := 2*r.Tile*tiles - screen
@@ -127,6 +191,10 @@ func (g *riverGame) paintTownGround(dst *e.Image, t *c.TownSpec, p r.Cell, x, y 
 		if paint.mode == "brick_rim" {
 			op := riverMeadowDraw(p, x, y)
 			dst.DrawImage(g.art["grass"], &op)
+			if m.continuous[s] {
+				g.paintTownBrickBacking(dst, p, x, y)
+				mask = m.trimMaskAt(p)
+			}
 		} else {
 			for i, src := range cobbleQuarters(mask) {
 				blitRiver(dst, cutRiver(g.art["edge"], src.X, src.Y, 8, 8), x+8*(i%2), y+8*(i/2), 1)

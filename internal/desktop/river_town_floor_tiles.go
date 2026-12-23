@@ -122,6 +122,7 @@ type townFloorKey struct {
 }
 type townFloorPaint struct {
 	mode                      string
+	continuousRim             bool
 	fill, outer, inner, sheet *image.NRGBA
 	outside                   map[image.Point]bool
 	tiles                     map[townFloorKey]*e.Image
@@ -156,6 +157,27 @@ func (v *townFloorPaint) nativeTile(m townFloorMask, col, row int) *image.NRGBA 
 	draw.Draw(out, out.Bounds(), v.fill, start, draw.Src)
 	for q := range 4 {
 		bank, s := brickQuarter(m, q)
+		// The artist painted separate colouring where a straight curb meets
+		// a recess. Use that donor, not a similar-looking convex straight.
+		// Otherwise place the two tangential 8px halves in sheet order.
+		if v.continuousRim && bank == rimOuter {
+			x, y := q%2, q/2
+			dx, dy := 2*x-1, 2*y-1
+			h, vert, diag := m.has(dx, 0), m.has(0, dy), m.has(dx, dy)
+			switch {
+			case !h && vert && diag:
+				bank, s = rimInner, image.Pt(32-24*x, 16+8*y)
+			case h && !vert && diag:
+				bank, s = rimInner, image.Pt(16+8*x, 32-24*y)
+			default:
+				if s.X == 8 || s.X == 16 {
+					s.X = 24 - s.X
+				}
+				if s.Y == 8 || s.Y == 16 {
+					s.Y = 24 - s.Y
+				}
+			}
+		}
 		if bank == rimNone {
 			continue
 		}
@@ -199,7 +221,7 @@ func (g *riverGame) loadTownFloors(root *os.Root, t *c.TownSpec) error {
 	m.spec = nil
 	m.paints = make(map[string]*townFloorPaint, len(t.FloorMaterials))
 	for _, p := range t.FloorMaterials {
-		v := &townFloorPaint{mode: p.Mode, tiles: make(map[townFloorKey]*e.Image)}
+		v := &townFloorPaint{mode: p.Mode, continuousRim: p.ContinuousRim, tiles: make(map[townFloorKey]*e.Image)}
 		get := func(q *[4]int) (*image.NRGBA, error) {
 			if q == nil {
 				return nil, nil

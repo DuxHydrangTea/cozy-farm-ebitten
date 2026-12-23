@@ -243,3 +243,144 @@ func TestTownBrickRecessMatchesPaintedDonor(t *testing.T) {
 		}
 	}
 }
+
+// A genuine 2x2 brick island must reproduce the artist's entire 32px upper
+// outer donor over a different, explicitly connected road. All four edges and
+// rounded corners are compared; a non-native stroke could not satisfy this.
+func TestTownBrickContinuousRimMatchesNativeDonorAcrossWarmJoins(t *testing.T) {
+	brick := nativeTownFloorTest(t, "brick_rim", "Tiles/Pavement_Tiles.png")
+	brick.continuousRim = true
+	for _, surface := range []string{"road", "cobble"} {
+		t.Run(surface, func(t *testing.T) {
+			town := c.TownSpec{Rows: 8, Cols: 8, FloorMaterials: []c.TownFloorMaterial{
+				{ID: "plaza", Mode: "brick_rim", ContinuousRim: true, OpenTo: []string{"road", "cobble"}}, {ID: "cobble", Mode: "cobble_3x5"}},
+				Ground: []c.TownPatch{{Kind: surface, Rect: [4]int{0, 0, 8, 8}}, {Kind: "plaza", Rect: [4]int{2, 2, 2, 2}}}}
+			var g townGroundCache
+			g.resolve(&town)
+			for cy := 0; cy < 2; cy++ {
+				for cx := 0; cx < 2; cx++ {
+					p := r.At(cy+2, cx+2)
+					if g.maskAt(p) != 255 {
+						t.Fatal("walkable substrate was severed at a brick boundary", p)
+					}
+					mask := g.trimMaskAt(p)
+					tile := brick.nativeTile(mask, cx, cy)
+					for y := 0; y < 16; y++ {
+						for x := 0; x < 16; x++ {
+							xx, yy := cx*16+x, cy*16+y
+							want := brick.outer.NRGBAAt(xx, yy)
+							if want.A == 0 && !brick.outside[image.Pt(xx, yy)] {
+								want = brick.fill.NRGBAAt(xx, yy)
+							}
+							if got := tile.NRGBAAt(x, y); got != want {
+								t.Fatalf("incomplete native rim (%d,%d) got %v want %v", xx, yy, got, want)
+							}
+							if want.A == 0 && g.labels[g.brickBacking(p, x/8+2*(y/8))] != surface {
+								t.Fatalf("corner leaked grass over %s", surface)
+							}
+						}
+					}
+				}
+			}
+			// The four inside corners around a warm through-material hole must remain
+			// recessed; the material either side is joined for the warm backing.
+			hole := town
+			hole.Ground = []c.TownPatch{{Kind: "plaza", Rect: [4]int{0, 0, 8, 8}}, {Kind: surface, Rect: [4]int{3, 3, 1, 1}}}
+			g.resolve(&hole)
+			for q := range 4 {
+				dx, dy := 2*(q%2)-1, 2*(q/2)-1
+				p := r.At(3-dy, 3-dx)
+				side, _ := brickQuarter(g.trimMaskAt(p), q)
+				if side != rimInner || g.maskAt(p) != 255 {
+					t.Fatal("missing native concave trim or broken through material", q)
+				}
+			}
+			// Exact RGB as well as silhouette, including the straight half
+			// adjoining each concave corner. The 16px hole itself is substrate.
+			for ty := 0; ty < 3; ty++ {
+				for tx := 0; tx < 3; tx++ {
+					if tx == 1 && ty == 1 {
+						continue
+					}
+					cell := r.At(2+ty, 2+tx)
+					tile := brick.nativeTile(g.trimMaskAt(cell), cell.Col, cell.Row)
+					for yy := 0; yy < 16; yy++ {
+						for xx := 0; xx < 16; xx++ {
+							x, y := 16*tx+xx, 16*ty+yy
+							want := brick.inner.NRGBAAt(x, y)
+							if want.A == 0 {
+								want = brick.fill.NRGBAAt((16*cell.Col+xx)%32, (16*cell.Row+yy)%32)
+							}
+							if got := tile.NRGBAAt(xx, yy); got != want {
+								t.Fatalf("native recessed mortar at %d,%d got %v want %v", x, y, got, want)
+							}
+						}
+					}
+				}
+			}
+			// Same authored geometry opened by pre-option v1 packs stays byte-identical.
+			legacy := town
+			legacy.FloorMaterials = append([]c.TownFloorMaterial(nil), town.FloorMaterials...)
+			legacy.FloorMaterials[0].ContinuousRim = false
+			g.resolve(&legacy)
+			p := r.At(2, 2)
+			if g.trimMaskAt(p) != 255 {
+				t.Fatal("changed a legacy open_to profile")
+			}
+			if !bytes.Equal(brick.nativeTile(g.trimMaskAt(p), 0, 0).Pix, brick.nativeTile(255, 0, 0).Pix) {
+				t.Fatal("legacy transition pixel mismatch")
+			}
+		})
+	}
+}
+
+// This is a pack regression, not just a synthetic island: each actual material
+// transition on the shipped map must request its renderer's real border.
+func TestTownBrickPerimeterAtEveryShippedMaterialChange(t *testing.T) {
+	reg, err := c.Bundled()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var g townGroundCache
+	g.resolve(&reg.Town)
+	counts := map[string]int{}
+	all := [4]int{}
+	for row := 0; row < reg.Town.Rows; row++ {
+		for col := 0; col < reg.Town.Cols; col++ {
+			p := r.At(row, col)
+			if g.surface(p) != townPlaza {
+				continue
+			}
+			rim, base := g.trimMaskAt(p), g.maskAt(p)
+			for _, v := range []struct{ dx, dy int }{{0, -1}, {1, 0}, {0, 1}, {-1, 0}} {
+				other := g.surface(p.Add(v.dy, v.dx))
+				if rim.has(v.dx, v.dy) != (other == townPlaza) {
+					t.Fatal("plaza edge disagreement", p, v)
+				}
+				if other != townPlaza {
+					counts[g.labels[other]]++
+					if base.has(v.dx, v.dy) != (other != townGrass) {
+						t.Fatal("unintended grass break or severed warm join")
+					}
+				}
+			}
+			for q := range 4 {
+				k, _ := brickQuarter(rim, q)
+				if k == rimInner {
+					all[q]++
+				}
+			}
+		}
+	}
+	for _, n := range all {
+		if n == 0 {
+			t.Fatal("shipped map must demonstrate each concave turn", all)
+		}
+	}
+	for _, id := range []string{"grass", "road", "cobble"} {
+		if counts[id] == 0 {
+			t.Fatal("no genuine perimeter to", id)
+		}
+	}
+	t.Logf("shipped native edges %v; concave NW/NE/SW/SE %v", counts, all)
+}

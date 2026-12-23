@@ -52,6 +52,8 @@ func TestTownMaterialStrictShapesAndExternalIdentity(t *testing.T) {
 		"invalid material":      func(a, b map[string]any) { b["id"] = "grass" },
 		"illegal asset":         func(a, b map[string]any) { a["asset"] = "../other.png" },
 		"texture bounds":        func(a, b map[string]any) { b["sheet"] = []int{2047, 0, 48, 80} },
+		"curb on cobble":        func(a, b map[string]any) { b["continuous_rim"] = true },
+		"invalid curb option":   func(a, b map[string]any) { a["continuous_rim"] = "always" },
 		"wrong role":            func(a, b map[string]any) { b["outer"] = []int{0, 0, 32, 32} },
 		"open to undefined":     func(a, b map[string]any) { a["open_to"] = []string{"missing"} },
 		"open to base":          func(a, b map[string]any) { a["open_to"] = []string{"grass"} },
