@@ -172,6 +172,9 @@ func (q *riverFarmQA) DrawFinalScreen(screen e.FinalScreen, offscreen *e.Image, 
 }
 
 func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
+	if ok, err := g.prepareWindQA(scene); ok {
+		return err
+	}
 	if scene == "foot-brush" || scene == "foot-brush-off" {
 		if err := g.prepareFootWalk(scene == "foot-brush-off"); err != nil {
 			return err

@@ -177,35 +177,33 @@ func (g *riverGame) rememberBrush(key string, im image.Image, rect image.Rectang
 func (g *riverGame) nativeBrush(dst, src *e.Image, key string, x, y, wx, wy int, flower bool, alpha float32) {
 	spec := rc.Active().Terrain.FootBrush
 	q, ok := g.brushShapes[brushShapeID{key, src.Bounds()}]
-	if !ok || spec == nil || !spec.Enabled || g.footBrush.n == 0 {
+	if !ok {
 		blitRiver(dst, src, x, y, alpha)
 		return
 	}
-	profile := spec.Grass
-	if flower {
-		profile = spec.Flower
-	}
-	dx := g.footBrush.displacement(wx+q.x, wy+q.root, profile, rc.Active().Terrain.PlayerSole)
-	if math.Abs(dx) < .5 {
-		blitRiver(dst, src, x, y, alpha)
-		return
-	}
-	// Translate runs of source rows by whole native texels. Never resample the
-	// next atlas frame, stretch a stem, or clip foliage at a tile boundary.
-	h := src.Bounds().Dy()
-	offset := func(row int) int {
-		f := max(0., min(1., float64(q.root-1-row)/float64(max(1, q.root-1-q.top))))
-		return int(math.Round(dx * f))
-	}
-	for row := 0; row < h; {
-		shift := offset(row)
-		end := row + 1
-		for end < h && offset(end) == shift {
-			end++
+	var contact, air float64
+	pin := q.root - 1
+	wx += q.x
+	wy += q.root
+	if spec != nil && spec.Enabled && g.footBrush.n > 0 {
+		profile := spec.Grass
+		if flower {
+			profile = spec.Flower
 		}
-		blitRiver(dst, cutRiver(src, 0, row, src.Bounds().Dx(), end-row), x+shift, y+row, alpha)
-		row = end
+		contact = g.footBrush.displacement(wx, wy, profile, rc.Active().Terrain.PlayerSole)
 	}
+	if dst == g.view && g.wind.active() {
+		w := g.wind.cfg.Grass
+		if flower {
+			w = g.wind.cfg.Flower
+		}
+		air = g.wind.strength(w, wx, wy)
+		if contact == 0 {
+			pin = windPin(windSilhouette{top: q.top, bottom: q.root}, w)
+		}
+	}
+	dx := max(-4., min(4., contact+air))
+	bendBands(dst, src, x, y, q.top, pin, dx, alpha)
 }
 func (g *riverGame) meadowBrush(p r.Cell, key string, sx, sy, x, y, dx, dy int, flower bool) {
 	src := cutRiver(g.art[key], sx, sy, 16, 16)

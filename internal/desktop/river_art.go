@@ -107,6 +107,7 @@ func riverRenderSources(reg *rivercontent.Registry) ([]artSource, error) {
 }
 
 func (g *riverGame) loadRiver(path string) error {
+	g.wind.init(rivercontent.Active())
 	sources, err := riverRenderSources(rivercontent.Active())
 	if err != nil {
 		return err
@@ -160,6 +161,7 @@ func (g *riverGame) loadRiver(path string) error {
 				}
 			}
 		}
+		g.wind.remember(a.key, im, image.Rect(a.x, a.y, a.x+a.w, a.y+a.h))
 		src := e.NewImageFromImage(im)
 		g.art[a.key] = src.SubImage(image.Rect(a.x, a.y, a.x+a.w, a.y+a.h)).(*e.Image)
 		g.artSourcePaths[a.key] = sourcePath
@@ -280,7 +282,8 @@ func (g *riverGame) riverObjectWithLamp(o r.Object, ox, oy int, alpha float32, l
 			}
 		}
 	}
-	if (o.Kind == r.Bloom || o.Kind == r.Weed) && g.view != g.ghost {
+	if o.IsTree() && g.view != g.ghost && g.wind.drawPlant(g.view, im, o.TreeGround().Key, x-im.Bounds().Dx()/2, y-im.Bounds().Dy(), x-im.Bounds().Dx()/2+ox, y-im.Bounds().Dy()+oy, alpha) {
+	} else if (o.Kind == r.Bloom || o.Kind == r.Weed) && g.view != g.ghost {
 		dx, dy := x-im.Bounds().Dx()/2, y-im.Bounds().Dy()
 		g.nativeBrush(g.view, im, key, dx, dy, dx+ox, dy+oy, o.Kind == r.Bloom, alpha)
 	} else {
@@ -355,6 +358,7 @@ func riverSceneTint(night, dim float32) (red, green, blue float32) {
 }
 
 func (g *riverGame) drawRiverFrame(screen *e.Image) {
+	g.wind.begin(g.frame, g.s.Rain())
 	g.drawn = true
 	if g.s.InTown() {
 		g.drawTownFrame(screen)
@@ -418,8 +422,27 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 			x, y := float64(col*16-ox+8), float64(row*16-oy+8)
 			add(row*16+12, func() {
 				height, lean := g.cropPose(p)
-				lean += g.crop.BrushLean(f.Crop, f.Growth, g.cropBrush(p, f))
-				if !g.crop.DrawPose(g.view, f.Crop, f.Growth, f.Growth >= 1, x, y, 1, height, lean) {
+				brush := g.cropBrush(p, f)
+				treeTip := 0.
+				treePin := 0
+				if g.wind.active() {
+					w := g.wind.cfg.Young
+					if f.Growth >= .5 {
+						w = g.wind.cfg.Mature
+					}
+					woody := f.Crop.Orchard() && f.Growth >= .5
+					if woody {
+						w = g.wind.cfg.Tree
+					}
+					air := g.wind.strength(w, col*16+8, row*16+12)
+					if woody {
+						treeTip, treePin = air, w.Still
+					} else {
+						brush = max(-4., min(4., brush+air))
+					}
+				}
+				lean += g.crop.BrushLean(f.Crop, f.Growth, brush)
+				if !g.crop.DrawCanopyPose(g.view, f.Crop, f.Growth, f.Growth >= 1, x, y, 1, height, lean, treeTip, treePin) {
 					// If the owner's optional sheet is absent, leave a visible plant marker.
 					if height <= 0 {
 						return
@@ -458,6 +481,18 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 			continue
 		}
 		foot := groundY(o)
+		if o.IsTree() && g.wind.active() {
+			tr := o.TreeGround()
+			sp := r.ObjectSpecFor(o.Kind)
+			im := g.art[tr.Key]
+			if im != nil {
+				wx := int(v.X) + sp.DrawShift[0] + tr.DrawDX - im.Bounds().Dx()/2
+				wy := int(v.Y) + r.Tile/2 + sp.DrawShift[1] + tr.DrawDY - im.Bounds().Dy()
+				if leaf, ok := g.wind.leafFrom(tr.Key, g.wind.farmLeaf(o), im, wx, wy, ox, oy); ok {
+					g.wind.offer(leaf)
+				}
+			}
+		}
 		alpha := float32(1)
 		if i == g.moving || o.Solid() && math.Abs(v.X-g.s.Player.X) < float64(r.Catalog[o.Kind].Width*8+10) && foot > py && foot-py < g.art[riverSpriteKey(o)].Bounds().Dy() {
 			alpha = .45
@@ -493,6 +528,9 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 				blitRiver(g.view, g.railArt(id), p.Col*16-ox, p.Row*16-oy, alpha)
 			})
 		}
+	}
+	for _, leaf := range g.wind.leaves[:g.wind.n] {
+		add(leaf.depth, func() { g.drawWindLeaf(g.view, leaf, ox, oy) })
 	}
 	if visitor, facing, walking, present := g.riverVisitorPose(); present {
 		add(int(visitor.Y), func() {

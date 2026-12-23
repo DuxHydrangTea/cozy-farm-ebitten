@@ -12,6 +12,7 @@ import (
 // TerrainSpec contains the authoritative native-pixel registration and optional client-only vegetation feedback.
 // A successfully decoded set is immutable while a simulation is running.
 type TerrainSpec struct {
+	Wind       *WindSpec  `json:"wind,omitempty"`
 	FootBrush  *BrushSpec `json:"foot_brush,omitempty"`
 	Version    int        `json:"version"`
 	PlayerSole SoleSpec   `json:"player_sole"`
@@ -62,6 +63,9 @@ type BankAtlas struct {
 func (a *BankAtlas) ContactRow(y int) uint64 { return a.rows[y] }
 
 func validateTerrain(t *TerrainSpec) error {
+	if err := t.Wind.validate(); err != nil {
+		return err
+	}
 	if err := t.FootBrush.validate(); err != nil {
 		return err
 	}

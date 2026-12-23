@@ -31,6 +31,7 @@ type toolSwing struct {
 }
 
 type riverGame struct {
+	wind                                        riverWind
 	footBrush                                   riverFootTrail
 	brushShapes                                 map[brushShapeID]brushShape
 	townLoops                                   map[string]townAnimatedArt

@@ -257,7 +257,13 @@ func riverGrowthFrame(growth float64, ready bool) (n int, stemX, stemY float64) 
 }
 
 func (a *RiverArt) DrawPose(dst *ebiten.Image, kind river.Crop, growth float64, ready bool, x, y, zoom, height, lean float64) bool {
-	if a == nil || dst == nil || !(zoom > 0 && zoom <= 16) || !riverFinite(x) || !riverFinite(y) || !riverFinite(height) || !riverFinite(lean) || !riverFinite(growth) {
+	return a.DrawCanopyPose(dst, kind, growth, ready, x, y, zoom, height, lean, 0, 0)
+}
+
+// DrawCanopyPose only displaces upper bands of woody orchard art. The original
+// lower trunk and planting pivot, source rectangle and ordinary pose stay fixed.
+func (a *RiverArt) DrawCanopyPose(dst *ebiten.Image, kind river.Crop, growth float64, ready bool, x, y, zoom, height, lean, tip float64, still int) bool {
+	if a == nil || dst == nil || !(zoom > 0 && zoom <= 16) || !riverFinite(x) || !riverFinite(y) || !riverFinite(height) || !riverFinite(lean) || !riverFinite(growth) || !riverFinite(tip) {
 		return false
 	}
 	n, stemX, stemY := riverGrowthFrame(growth, ready)
@@ -275,7 +281,30 @@ func (a *RiverArt) DrawPose(dst *ebiten.Image, kind river.Crop, growth float64, 
 	op.GeoM.Skew(lean, 0)
 	op.GeoM.Scale(zoom*stemX, zoom*height*stemY)
 	op.GeoM.Translate(x, y+4*zoom)
-	dst.DrawImage(frame, &op)
+	if math.Abs(tip) < .5 {
+		dst.DrawImage(frame, &op)
+		return true
+	}
+	top, pin := f.pivotY-f.canopy[n], f.pivotY-max(1, f.canopy[n]*still/100)
+	offset := func(i int) int {
+		v := max(0., min(1., float64(pin-i)/float64(max(1, pin-top))))
+		return int(math.Round(v * tip))
+	}
+	b := frame.Bounds()
+	for i := 0; i < b.Dy(); {
+		d := offset(i)
+		end := i + 1
+		for end < b.Dy() && offset(end) == d {
+			end++
+		}
+		part := frame.SubImage(image.Rect(b.Min.X, b.Min.Y+i, b.Max.X, b.Min.Y+end)).(*ebiten.Image)
+		band := op
+		band.GeoM.Reset()
+		band.GeoM.Translate(float64(d), float64(i))
+		band.GeoM.Concat(op.GeoM)
+		dst.DrawImage(part, &band)
+		i = end
+	}
 	return true
 }
 

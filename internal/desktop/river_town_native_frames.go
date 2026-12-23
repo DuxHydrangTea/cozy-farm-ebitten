@@ -31,6 +31,7 @@ func (g *riverGame) loadTownFrames(root *os.Root, frames []c.TownFrame) error {
 		if g.townFrames == nil {
 			g.townFrames = make(map[string]townNativeFrame)
 		}
+		g.wind.rememberTown(f.Sprite, im)
 		g.townFrames[f.Sprite] = townNativeFrame{img: e.NewImageFromImage(im), offset: image.Pt(f.DrawOffset[0], f.DrawOffset[1])}
 	}
 	return nil
@@ -46,6 +47,7 @@ func (g *riverGame) loadTownLocalArt(root *os.Root, profiles []c.TownArt) error 
 		if g.townFrames == nil {
 			g.townFrames = make(map[string]townNativeFrame)
 		}
+		g.wind.rememberTown(p.ID, im)
 		if townBrushFlower(p.ID) {
 			g.rememberBrush(p.ID, im, im.Bounds())
 		}

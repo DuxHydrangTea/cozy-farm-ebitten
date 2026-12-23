@@ -259,6 +259,7 @@ func (g *riverGame) drawTownGround(t *c.TownSpec, ox, oy int) {
 type townLayer struct {
 	y, index                    int
 	npc, player, sign, boundary bool
+	windLeaf                    bool
 }
 
 func townLayers(t *c.TownSpec, py int) []townLayer {
@@ -287,7 +288,34 @@ func (g *riverGame) drawTownFrame(screen *e.Image) {
 	op.GeoM.Scale(2, 2)
 	op.GeoM.Translate(-float64(cam.x%2), -float64(cam.y%2))
 	life := g.s.TownLife(g.frame%r.TownLifeTicksPerMinute, !g.townModalOpen() && !g.debugCollision)
-	for _, l := range townActorLayers(t, cam.py/2, life) {
+	layerList := townActorLayers(t, cam.py/2, life)
+	if g.wind.active() {
+		for _, f := range t.Fixtures {
+			if g.wind.reg[f.Sprite].leaf == "" {
+				continue
+			}
+			im, shift := g.townFrame(f.Sprite)
+			if im == nil {
+				continue
+			}
+			v := townPt(f.Cell).Center()
+			wx, wy := int(v.X)+shift.X-im.Bounds().Dx()/2, int(v.Y)+shift.Y+8-im.Bounds().Dy()
+			if leaf, ok := g.wind.leafFor(g.townWindKey(f.Sprite, im), im, wx, wy, ox, oy); ok {
+				g.wind.offer(leaf)
+			}
+		}
+		if g.wind.n > 0 {
+			for i, v := range g.wind.leaves[:g.wind.n] {
+				layerList = append(layerList, townLayer{y: v.depth, index: i, windLeaf: true})
+			}
+			sort.SliceStable(layerList, func(i, j int) bool { return layerList[i].y < layerList[j].y })
+		}
+	}
+	for _, l := range layerList {
+		if l.windLeaf {
+			g.drawWindLeaf(g.view, g.wind.leaves[l.index], ox, oy)
+			continue
+		}
 		if l.player {
 			screen.DrawImage(base, &op)
 			g.view = g.foreground
@@ -347,6 +375,9 @@ func (g *riverGame) drawTownFixture(dst *e.Image, f c.TownFixture, ox, oy int, n
 	}
 	v := townPt(f.Cell).Center()
 	wx, wy := int(v.X)+shift.X-im.Bounds().Dx()/2, int(v.Y)+shift.Y+8-im.Bounds().Dy()
+	if dst == g.view && g.wind.active() && g.wind.reg[f.Sprite].class != "" && !townBrushFlower(f.Sprite) && g.wind.drawPlant(dst, im, g.townWindKey(f.Sprite, im), wx-ox, wy-oy, wx, wy, 1) {
+		return
+	}
 	if townBrushFlower(f.Sprite) {
 		g.nativeBrush(dst, im, f.Sprite, wx-ox, wy-oy, wx, wy, true, 1)
 	} else {
