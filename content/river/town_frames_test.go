@@ -62,7 +62,11 @@ func TestTownFrameDefaultsAndLegacyArtGuard(t *testing.T) {
 	testDocuments(t, dir)
 	// Fixture physics would not fit this tiny frame. With a different source
 	// PNG the guard is inactive and we must keep the actual registered art.
-	editDocument(t, dir, town, func(x map[string]any) { f := x["frames"].([]any)[1].(map[string]any); f["source"] = []int{0, 0, 1, 1} })
+	editDocument(t, dir, town, func(x map[string]any) {
+		f := x["frames"].([]any)[1].(map[string]any)
+		f["source"] = []int{0, 0, 1, 1}
+		x["fixtures"] = append(x["fixtures"].([]any), map[string]any{"id": "qa-sign-registration", "name": "Sign", "sprite": "sign", "cell": []int{1, 1}, "solid": []int{-2, 1, 3, 7}, "service": "none"})
+	})
 	if r, e := LoadDir(dir); r != nil || e == nil || !strings.Contains(e.Error(), "town.frames") {
 		t.Fatalf("detached active collider not caught: %v", e)
 	}

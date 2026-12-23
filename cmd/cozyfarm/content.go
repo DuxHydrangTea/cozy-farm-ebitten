@@ -138,6 +138,12 @@ func checkContentArt(c *rivercontent.Registry, dir string) error {
 		}
 		return nil
 	}
+	for _, p := range c.Town.Art {
+		b := p.Source
+		if err := check("town.art."+p.ID, p.Asset, b[0], b[1], b[2], b[3]); err != nil {
+			return err
+		}
+	}
 	if inlay := c.Town.PlazaInlay; inlay != nil {
 		name := inlay.Asset
 		// Only absence is optional. A corrupt atlas, directory, dangling link or

@@ -141,6 +141,9 @@ func (q *riverFarmQA) DrawFinalScreen(screen e.FinalScreen, offscreen *e.Image, 
 	if q.capture == "" || q.done || ((q.scene == "help-paused" || q.scene == "help-resume") && !q.helpClockChecked) {
 		return
 	}
+	if q.captureTownSurvey() {
+		return
+	}
 	b := screen.Bounds()
 	frame := e.NewImage(b.Dx(), b.Dy())
 	frame.Fill(color.Black)
@@ -169,6 +172,9 @@ func (q *riverFarmQA) DrawFinalScreen(screen e.FinalScreen, offscreen *e.Image, 
 }
 
 func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
+	if matched, err := g.prepareTownSurveyQA(scene); matched {
+		return err
+	}
 	if matched, err := g.prepareContentTreePreview(scene); matched {
 		return err
 	}

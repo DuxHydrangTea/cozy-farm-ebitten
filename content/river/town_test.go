@@ -77,7 +77,9 @@ func TestTownVenueRegistrationAndSoleRoutes(t *testing.T) {
 		}},
 		"return gate cut off without occupying gate": {"unreachable", func(m map[string]any) {
 			v := fixtures(m)
-			for i, p := range [][2]int{{26, 20}, {28, 20}, {27, 19}, {27, 21}} {
+			gate := m["portal"].(map[string]any)["town_cell"].([]any)
+			r, c := int(gate[0].(float64)), int(gate[1].(float64))
+			for i, p := range [][2]int{{r - 1, c}, {r + 1, c}, {r, c - 1}, {r, c + 1}} {
 				v = append(v, map[string]any{"id": []string{"outer-n", "outer-s", "outer-w", "outer-e"}[i], "name": "Thùng thử", "sprite": "barrel", "cell": p, "service": "none", "solid": []int{-8, -8, 8, 8}})
 			}
 			m["fixtures"] = v
@@ -112,8 +114,22 @@ func TestTownEntrancePreservesSeparateNativeFixtureFeet(t *testing.T) {
 	if buy.ID == sell.ID || buy.Sprite == sell.Sprite || buy.Approach == nil || sell.Approach == nil || *buy.Approach == *sell.Approach {
 		t.Fatal("buy and sell must each have a distinct shop, registration and doorway")
 	}
-	if sell.Solid != [4]int{-21, -24, 21, 7} {
-		t.Fatalf("market needs measured native base, not 48x48 sprite: %v", sell.Solid)
+	for _, f := range []TownFixture{buy, sell} {
+		boxes := [][4]int{f.Solid}
+		if art, ok := a.Town.localArt[f.Sprite]; ok {
+			boxes = art.Solids
+		}
+		if len(boxes) == 0 || boxes[0] == [4]int{} {
+			t.Fatalf("shop %s has no grounded footprint", f.ID)
+		}
+		for _, b := range boxes {
+			// A real footprint is nonempty and does not cover its public approach.
+			p, q := townPoint(f.Cell), townPoint(*f.Approach)
+			x, y := q.X-p.X, q.Y-p.Y
+			if b[0] >= b[2] || b[1] >= b[3] || x >= b[0] && x < b[2] && y >= b[1] && y < b[3] {
+				t.Fatalf("invalid ground footprint %s %v", f.ID, b)
+			}
+		}
 	}
 }
 

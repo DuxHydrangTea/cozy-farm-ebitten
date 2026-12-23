@@ -91,23 +91,20 @@ func (g *riverGame) townSurvey(t *c.TownSpec) *e.Image {
 			}
 		}
 	}
-	g.drawTownTravelSign(dst, r.TownExit(), 0, 0)
 	for _, l := range townLayers(t, int(g.s.Player.Y)) {
 		if l.player {
 			g.actors.DrawPlayer(dst, g.s.Player.X, g.s.Player.Y, 1, g.townFacing(), g.walk, g.playerTime())
+			continue
+		}
+		if l.sign {
+			g.drawTownTravelSign(dst, r.TownExit(), 0, 0)
 			continue
 		}
 		if l.npc {
 			g.drawTownResident(dst, t.Residents[l.index], 0, 0)
 			continue
 		}
-		f := t.Fixtures[l.index]
-		im, shift := g.townFrame(f.Sprite)
-		if im == nil {
-			continue
-		}
-		v := townPt(f.Cell).Center()
-		blitRiver(dst, im, int(v.X)+shift.X-im.Bounds().Dx()/2, int(v.Y)+shift.Y+8-im.Bounds().Dy(), 1)
+		g.drawTownFixture(dst, t.Fixtures[l.index], 0, 0, 0)
 	}
 	return dst
 }

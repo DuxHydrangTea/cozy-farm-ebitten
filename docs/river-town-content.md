@@ -11,3 +11,13 @@ The farm and town are separate scenes. Change `content/river/town.v1.json` to ed
 - **Check before play:** From the repository root, run `.\cozy_farm.exe --river-content-check --content content/river --assets assets`. This checks known art, duplicate IDs, support for services, sane native bounds and paths a player with the configured foot size can actually traverse to **every** public venue, resident and exit. It never examines a live save.
 
 The fourth document is optional only for packs from before towns: if `town.v1.json` is absent the loader uses the shipped town; an existing malformed document is an error. The pack digest includes the effective scene and dialogue, so that a future client and server can detect mismatched layouts. This is not a network service.
+
+### Town-only native artwork and collision
+
+The shipped layout is **52 columns × 40 rows** (832 × 640 native pixels), with eight buildings, three different market stalls and a fountain. The circulation loop connects the west glasshouse garden, northern inn and meeting house, east-side housing, southeast forge and southwest quay approach. The entrance and shop approaches are authored cells, not derived from a screenshot.
+
+Define reusable town assets in the optional `art` array. Each entry has its own `town.*` ID, portable PNG `asset` path, native `source: [x,y,width,height]`, `draw_offset: [dx,dy]`, and `solids` list. Include any roofs, corners and partial-alpha shadows in the selected complete frame. Drawing is bottom-center at the fixture's cell center plus `[0,8]` and the authored offset. The optional `sort_y` adjusts the depth line relative to that same cell center, not the crop's top; normal PNG alpha decides what is visible behind and in front of a roof. F4 uses the same ordering and exact art.
+
+Reference the local ID in a fixture's `sprite`, and keep that fixture's old `solid` at `[0,0,0,0]`. Each profile rectangle is a native half-open `[left,top,right,bottom]` relative to the cell center (the draw offset does not move the collider). Use multiple narrow rectangles where two visible posts leave a gap, or `solids: []` for an overlay. A profile's measured geometry is reused by every instance, and both movement and the F8 overlay read exactly those same world rectangles. Do not use opaque roof extents as the ground collider.
+
+Packs without `art` continue to use their registered global sprites and per-fixture `solid` unchanged. Referenced town-local PNGs are required: missing files, crops outside their atlas, geometry outside a sprite, and profiles clipped by the map edge are errors, not an invitation to substitute another farm object. No global sprite, farm collision or save ID is changed by registering a town-only profile.

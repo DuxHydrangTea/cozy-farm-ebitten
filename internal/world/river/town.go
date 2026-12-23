@@ -40,16 +40,7 @@ func TownDimensions() (cols, rows int) {
 // This is also F8's source. Decorative art and villagers do not reserve
 // extra feet space; a facade uses only its authored ground rectangle.
 func TownCollisionRects(yield func(image.Rectangle) bool) {
-	for _, f := range rivercontent.Active().Town.Fixtures {
-		b := f.Solid
-		if b[2] <= b[0] || b[3] <= b[1] {
-			continue
-		}
-		c := townCell(f.Cell).Center()
-		if !yield(image.Rect(b[0], b[1], b[2], b[3]).Add(image.Pt(int(c.X), int(c.Y)))) {
-			return
-		}
-	}
+	rivercontent.Active().Town.CollisionRects(yield)
 }
 
 func townSweep(a, b world.Vec) bool {
@@ -285,7 +276,9 @@ func (s *State) rebindTownContent() {
 	if !(p.X+float64(sole.Left) >= 0 && p.Y+float64(sole.Top) >= 0 && p.X+float64(sole.Right) < float64(w*Tile) && p.Y+float64(sole.Bottom) < float64(h*Tile)) {
 		return
 	}
-	if !townSweep(p, p) {
+	// A new block can displace the soles directly, or new walls can
+	// enclose otherwise valid ground. Both require the same safe landing.
+	if !townCanReturn(p) {
 		landing := townCell(active.Town.Portal.TownArrival).Center()
 		if !townCanReturn(landing) {
 			return

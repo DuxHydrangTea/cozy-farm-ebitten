@@ -35,6 +35,21 @@ func (g *riverGame) loadTownFrames(root *os.Root, frames []c.TownFrame) error {
 	}
 	return nil
 }
+
+// Load the original, complete native crop only into town's texture collection.
+func (g *riverGame) loadTownLocalArt(root *os.Root, profiles []c.TownArt) error {
+	for _, p := range profiles {
+		im := townSourceRegion(root, p.Asset, p.Source)
+		if im == nil {
+			return fmt.Errorf("town.art.%s: invalid native crop or unreadable PNG %q", p.ID, p.Asset)
+		}
+		if g.townFrames == nil {
+			g.townFrames = make(map[string]townNativeFrame)
+		}
+		g.townFrames[p.ID] = townNativeFrame{img: e.NewImageFromImage(im), offset: image.Pt(p.DrawOffset[0], p.DrawOffset[1])}
+	}
+	return nil
+}
 func (g *riverGame) townFrame(id string) (*e.Image, image.Point) {
 	if f, ok := g.townFrames[id]; ok {
 		return f.img, f.offset

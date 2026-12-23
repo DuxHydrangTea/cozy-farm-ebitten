@@ -54,6 +54,9 @@ func validateTown(t *TownSpec, o *ObjectDocument, sole SoleSpec) error {
 	if err != nil {
 		return err
 	}
+	if err := validateLocalArt(t, sprites); err != nil {
+		return err
+	}
 	ids := map[string]bool{t.ID: true}
 	services := map[string]string{}
 	venues := map[string]*TownFixture{}
@@ -75,24 +78,39 @@ func validateTown(t *TownSpec, o *ObjectDocument, sole SoleSpec) error {
 		if !checkID(v.ID, v.Name) || !inside(v.Cell) {
 			return fail("duplicate/invalid ID or invalid name/cell")
 		}
-		frame, ok := sprites[v.Sprite]
-		if !ok {
-			return fail("sprite not found in objects.v1.json: " + v.Sprite)
+		var boxes [][4]int
+		if p, local := t.localArt[v.Sprite]; local {
+			if v.Solid != [4]int{} {
+				return fail("local profile already owns solids; fixture solid must be zero")
+			}
+			if !p.bounds().Add(townPoint(v.Cell)).In(world) {
+				return fail("local artwork is clipped by the scene boundary")
+			}
+			boxes = p.Solids
+		} else {
+			frame, ok := sprites[v.Sprite]
+			if !ok {
+				return fail("sprite not found in objects.v1.json or town.art: " + v.Sprite)
+			}
+			if a := v.Solid; a != [4]int{} {
+				w, h := frame.Source[2], frame.Source[3]
+				if a[0] >= a[2] || a[1] >= a[3] || a[0] < -(w/2) || a[2] > w-w/2 || a[1] < 8-h || a[3] > 8 {
+					return fail("solid must be a nonempty local native rectangle contained in the registered sprite")
+				}
+				local := image.Rect(a[0], a[1], a[2], a[3])
+				if art, ok := frameBounds[v.Sprite]; ok && !local.In(art) {
+					return fail("town.frames visual crop/offset leaves fixture solid outside its artwork")
+				}
+				boxes = [][4]int{a}
+			}
 		}
-		if a := v.Solid; a != [4]int{} {
-			w, h := frame.Source[2], frame.Source[3]
-			if a[0] >= a[2] || a[1] >= a[3] || a[0] < -(w/2) || a[2] > w-w/2 || a[1] < 8-h || a[3] > 8 {
-				return fail("solid must be a nonempty local native rectangle contained in the registered sprite")
-			}
-			local := image.Rect(a[0], a[1], a[2], a[3])
-			if art, ok := frameBounds[v.Sprite]; ok && !local.In(art) {
-				return fail("town.frames visual crop/offset leaves fixture solid outside its artwork")
-			}
-			box := local.Add(townPoint(v.Cell))
+		previous := len(solids)
+		for _, vbox := range boxes {
+			box := image.Rect(vbox[0], vbox[1], vbox[2], vbox[3]).Add(townPoint(v.Cell))
 			if !box.In(world) {
 				return fail("solid extends outside the scene")
 			}
-			for _, other := range solids {
+			for _, other := range solids[:previous] {
 				if box.Overlaps(other) {
 					return fail("collision rectangles of separate fixtures overlap")
 				}
@@ -150,7 +168,11 @@ func validateTown(t *TownSpec, o *ObjectDocument, sole SoleSpec) error {
 			return fmt.Errorf("town: require a reachable staffed %s venue", key)
 		}
 	}
-	return validateTownRoutes(t, sole, solids, goals)
+	if err := validateTownRoutes(t, sole, solids, goals); err != nil {
+		return err
+	}
+	t.contact = solids
+	return nil
 }
 
 // Independent authoring audit: at least one four-connected, sole-width route

@@ -142,14 +142,17 @@ func (g *riverGame) drawTownGround(t *c.TownSpec, ox, oy int) {
 }
 
 type townLayer struct {
-	y, index    int
-	npc, player bool
+	y, index          int
+	npc, player, sign bool
 }
 
 func townLayers(t *c.TownSpec, py int) []townLayer {
 	a := make([]townLayer, 0, len(t.Fixtures)+len(t.Residents)+1)
 	for i, f := range t.Fixtures {
-		a = append(a, townLayer{y: f.Cell[0]*16 + 8, index: i})
+		a = append(a, townLayer{y: t.SortedGroundY(f), index: i})
+	}
+	if t.Rows > 0 && t.Cols > 0 {
+		a = append(a, townLayer{y: t.Portal.TownCell[0]*16 + 8 + townSignOffsetY, sign: true})
 	}
 	for i, n := range t.Residents {
 		a = append(a, townLayer{y: n.Cell[0]*16 + 8, index: i, npc: true})
@@ -174,8 +177,6 @@ func (g *riverGame) drawTownFrame(screen *e.Image) {
 	op.ColorScale.Scale(red, green, blue, 1)
 	op.GeoM.Scale(2, 2)
 	op.GeoM.Translate(-float64(cam.x%2), -float64(cam.y%2))
-	// Freestanding return sign, using the same native sign as the farm gateway.
-	g.drawTownTravelSign(base, r.TownExit(), ox, oy)
 	for _, l := range townLayers(t, cam.py/2) {
 		if l.player {
 			screen.DrawImage(base, &op)
@@ -194,27 +195,15 @@ func (g *riverGame) drawTownFrame(screen *e.Image) {
 			screen.DrawImage(g.playerLayer, &pop)
 			continue
 		}
+		if l.sign {
+			g.drawTownTravelSign(g.view, r.TownExit(), ox, oy)
+			continue
+		}
 		if l.npc {
 			g.drawTownResident(g.view, t.Residents[l.index], ox, oy)
 			continue
 		}
-		f := t.Fixtures[l.index]
-		img, shift := g.townFrame(f.Sprite)
-		if img == nil {
-			continue
-		}
-		v := townPt(f.Cell).Center()
-		w, h := img.Bounds().Dx(), img.Bounds().Dy()
-		if f.Sprite == "lamp" {
-			if alt := g.art[riverLampArtKey(night)]; alt != nil {
-				img = alt
-			}
-		}
-		alpha := float32(1)
-		if l.y > cam.py/2 && int(g.s.Player.Y) >= l.y+shift.Y+8-h && math.Abs(g.s.Player.X-v.X) < float64(w/2+3) {
-			alpha = .48
-		}
-		blitRiver(g.view, img, int(v.X)+shift.X-ox-w/2, int(v.Y)+shift.Y-oy+8-h, alpha)
+		g.drawTownFixture(g.view, t.Fixtures[l.index], ox, oy, night)
 	}
 	screen.DrawImage(g.view, &op)
 	g.view = base
@@ -226,6 +215,23 @@ func (g *riverGame) drawTownFrame(screen *e.Image) {
 		g.drawTownWorldHUD(screen, t)
 	}
 	g.drawTownOverlay(screen)
+}
+
+// Back-to-front alpha composition, shared by gameplay and the survey. Do not
+// fade an entire roof when an actor enters its rectangular bounding box: the
+// source PNG's actual transparent pixels and semitransparent shadows decide.
+func (g *riverGame) drawTownFixture(dst *e.Image, f c.TownFixture, ox, oy int, night float32) {
+	im, shift := g.townFrame(f.Sprite)
+	if im == nil {
+		return
+	}
+	if f.Sprite == "lamp" {
+		if alt := g.art[riverLampArtKey(night)]; alt != nil {
+			im = alt
+		}
+	}
+	v := townPt(f.Cell).Center()
+	blitRiver(dst, im, int(v.X)+shift.X-ox-im.Bounds().Dx()/2, int(v.Y)+shift.Y-oy+8-im.Bounds().Dy(), 1)
 }
 
 const townSignOffsetX, townSignOffsetY = 7, -12

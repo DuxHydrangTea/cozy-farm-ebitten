@@ -14,11 +14,13 @@ import (
 // townQAPath uses the live map's player collision query; the native fixtures
 // cannot bypass an obstructed gate or enter through the back of a counter.
 func townQAPath(s *r.State, dst r.Cell) ([]r.Cell, error) {
+	return townQAPathFrom(s, r.Locate(s.Player), dst)
+}
+func townQAPathFrom(s *r.State, src, dst r.Cell) ([]r.Cell, error) {
 	cols, rows := r.Cols, r.Rows
 	if s.InTown() {
 		cols, rows = r.TownDimensions()
 	}
-	src := r.Locate(s.Player)
 	ok := func(p r.Cell) bool { return p.Row >= 0 && p.Col >= 0 && p.Row < rows && p.Col < cols }
 	if !ok(src) || !ok(dst) {
 		return nil, fmt.Errorf("QA path outside active map: %v to %v (%dx%d)", src, dst, cols, rows)
@@ -109,6 +111,19 @@ func townQACounter(which string) (string, r.Cell, error) {
 	return "", r.Cell{}, fmt.Errorf("active town has no %s counter approach", which)
 }
 
+// The geometric middle of two shops may fall inside a new house. Pick
+// the middle of the actual walkable path between their registered fronts.
+func townQASquareAnchor(s *r.State, a, b r.Cell) (r.Cell, error) {
+	path, err := townQAPathFrom(s, a, b)
+	if err != nil {
+		return r.Cell{}, err
+	}
+	if len(path) == 0 {
+		return a, nil
+	}
+	return path[len(path)/2], nil
+}
+
 // A synthetic already-harvested crop and one egg are the only fabricated
 // inventory. The real shipping, movement and merchant handlers do the rest.
 func (g *riverGame) prepareTownQA(scene string) error {
@@ -152,7 +167,10 @@ func (g *riverGame) prepareTownQA(scene string) error {
 		return err
 	}
 	if scene == "town-square" || scene == "town-map" || scene == "town-collision" {
-		mid := r.At((sa.Row+pa.Row)/2+2, (sa.Col+pa.Col)/2)
+		mid, err := townQASquareAnchor(s, sa, pa)
+		if err != nil {
+			return err
+		}
 		if err := g.townQAWalk(mid); err != nil {
 			return err
 		}
@@ -170,20 +188,40 @@ func (g *riverGame) prepareTownQA(scene string) error {
 		return nil
 	}
 	if scene == "town-talk" {
-		id, approach, err := townQACounter("talk")
-		if err != nil {
-			return err
+		// Legacy custom packs can still offer a civic conversation counter.
+		if id, approach, e := townQACounter("talk"); e == nil {
+			if e = counter(id, approach); e != nil {
+				return e
+			}
+			if e = interact(); e != nil {
+				return e
+			}
+			if g.notice <= 0 || g.msg == "" || g.townTrade.open {
+				return fmt.Errorf("community conversation failed")
+			}
+			return nil
 		}
-		if err := counter(id, approach); err != nil {
-			return err
+		// The enlarged town has two commerce counters only. This legacy
+		// preview remains a passive street scene, not a third service.
+		for _, n := range c.Active().Town.Residents {
+			if n.Venue != "" {
+				continue
+			}
+			if err := g.townQAWalk(r.At(n.Cell[0], n.Cell[1])); err != nil {
+				return err
+			}
+			if s.NearbyTownService() != "" || s.NearTravel() {
+				continue
+			}
+			if err := interact(); err != nil {
+				return err
+			}
+			if g.townTrade.open || !s.InTown() || s.Coins != coins0 {
+				return fmt.Errorf("passive street opened a shop or portal")
+			}
+			return nil
 		}
-		if err := interact(); err != nil {
-			return err
-		}
-		if g.notice <= 0 || g.msg == "" || g.townTrade.open {
-			return fmt.Errorf("community conversation failed")
-		}
-		return nil
+		return fmt.Errorf("no non-merchant street scene registered")
 	}
 	if err := counter(sid, sa); err != nil {
 		return err

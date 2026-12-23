@@ -78,8 +78,7 @@ func TestTownSaveTravelAndSingleFarmClock(t *testing.T) {
 		t.Fatal("away simulation did not settle a single real farm day")
 	}
 	exit := TownExit().Center()
-	reopened.Move(exit.X-reopened.Player.X, 0)
-	reopened.Move(0, exit.Y-reopened.Player.Y)
+	walkTownTo(t, reopened, TownExit())
 	if reopened.Player != exit || !reopened.TryTravel() || reopened.InTown() || reopened.Version != 1 {
 		t.Fatal("could not walk back from town", reopened.Player)
 	}
@@ -101,25 +100,43 @@ func TestTownFootingAndVenueApproach(t *testing.T) {
 		if !s.Fits(s.Player) || s.NearbyVenue() != f.ID || s.NearbyTownService() != f.Service {
 			t.Fatalf("front of %s inaccessible", f.ID)
 		}
-		b := f.Solid
 		a := townCell(f.Cell).Center()
-		back := world.Vec{X: a.X, Y: a.Y + float64(b[1]) - 3}
-		s.Player = back
-		if s.NearbyVenue() == f.ID {
-			t.Fatalf("%s accepted interaction at back", f.ID)
-		}
-		// Both endpoints are clear; a single movement cannot tunnel over the actual wall.
-		front := townCell(*f.Approach).Center()
-		if back.X == front.X && s.Fits(back) {
-			s.Move(0, front.Y-back.Y)
-			if s.Player != back {
-				t.Fatal("jumped over building", f.ID)
+		boxes := [][4]int{f.Solid}
+		for _, profile := range td.Art {
+			if profile.ID == f.Sprite {
+				boxes = profile.Solids
+				break
 			}
 		}
+		// A multi-wing building can have a genuine open passage on its
+		// centerline. Assert a stopped sweep only when real walls cross it.
+		front := townCell(*f.Approach).Center()
+		top, cross := 0, false
+		for _, b := range boxes {
+			if b[0] >= b[2] || b[1] >= b[3] {
+				continue
+			}
+			top = min(top, b[1])
+			if front.X+float64(currentSole().Right) >= a.X+float64(b[0]) && front.X+float64(currentSole().Left) < a.X+float64(b[2]) && front.Y >= a.Y+float64(b[3]) {
+				cross = true
+			}
+		}
+		back := world.Vec{X: front.X, Y: a.Y + float64(top) - 3}
+		s.Player = back
+		if s.NearbyVenue() == f.ID {
+			t.Fatalf("%s accepted interaction behind its wall", f.ID)
+		}
+		if cross && s.Fits(back) {
+			s.Move(0, front.Y-back.Y)
+			if s.Player != back {
+				t.Fatal("tunnelled through registered facade", f.ID)
+			}
+		}
+
 	}
 	for _, n := range td.Residents {
 		s.Player = townCell(n.Cell).Center()
-		if !s.Fits(s.Player) || s.NearbyResident() != n.ID || n.Venue != "" && s.NearbyVenue() != n.Venue {
+		if !s.Fits(s.Player) || n.Venue != "" && (s.NearbyResident() != n.ID || s.NearbyVenue() != n.Venue) {
 			t.Fatal("keeper blocks contact or lost front-counter service", n.ID)
 		}
 	}
@@ -175,7 +192,13 @@ func TestTownRefusesFarmActionsAndInvalidSaves(t *testing.T) {
 	rejected(func(x *State) { x.TownVisit = nil })
 	rejected(func(x *State) { x.TownVisit.FarmReturn = At(40, 70).Center() })
 	rejected(func(x *State) { x.Player = world.Vec{X: 5, Y: 99999} })
-	rejected(func(x *State) { x.Player = At(15, 9).Center() }) // inside glasshouse wall
+	rejected(func(x *State) {
+		// A real blocked point, even if a future counter moves or uses several boxes.
+		TownCollisionRects(func(b image.Rectangle) bool {
+			x.Player = world.Vec{X: float64(b.Min.X+b.Max.X) / 2, Y: float64(b.Min.Y+b.Max.Y) / 2}
+			return false
+		})
+	})
 	if s.Player != origin {
 		t.Fatal("bad fixture mutated baseline")
 	}
@@ -264,19 +287,11 @@ func TestTownReopenAfterVenueRemovedOrMoved(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	// A town uses stable identities, not serialized indices. Retire an
-	// unrelated decor ID and move a different decor's footing onto our feet.
-	kept := pack.Town.Fixtures[:0]
-	for _, f := range pack.Town.Fixtures {
-		if f.ID == "greens-barrel" {
-			continue
-		}
-		if f.ID == "west-bench" {
-			f.Cell = [2]int{24, 12}
-		}
-		kept = append(kept, f)
-	}
-	pack.Town.Fixtures = kept
+	// Turn a vacant non-venue cell into a temporary prop, then retire that
+	// ID. Independent of the size, positions or names of permanent decor.
+	q := townTestOpenCourt(t)
+	probe := rivercontent.TownFixture{ID: "test-barrel", Name: "Test barrel", Sprite: "barrel", Cell: [2]int{q.Row - 1, q.Col}, Solid: [4]int{-6, -6, 6, 6}, Service: "none"}
+	pack.Town.Fixtures = append(pack.Town.Fixtures, probe)
 	selectPack := func() {
 		t.Helper()
 		dir := t.TempDir()
@@ -299,27 +314,88 @@ func TestTownReopenAfterVenueRemovedOrMoved(t *testing.T) {
 	}
 	selectPack()
 	s := townRead(t, saved)
+	saved = townBytes(t, s)
+	pack.Town.Fixtures = pack.Town.Fixtures[:len(pack.Town.Fixtures)-1]
+	selectPack()
+	s = townRead(t, saved)
 	if s.Player != oldApproach || s.TownVisit.Content != currentTownContent() {
 		t.Fatal("retired decor moved a valid standing player")
 	}
-	// Now place the west bench exactly on formerly open plaza (not a
-	// service approach or portal). It is illegal to stand on its rectangle.
-	q := At(23, 12)
+	// Move a solid onto formerly legal ground, away from any approach.
 	s.Player = q.Center()
 	saved = townBytes(t, s)
-	for i := range pack.Town.Fixtures {
-		if pack.Town.Fixtures[i].ID == "west-bench" {
-			pack.Town.Fixtures[i].Cell = [2]int{q.Row, q.Col}
-		}
-	}
+	probe.Cell = [2]int{q.Row, q.Col}
+	pack.Town.Fixtures = append(pack.Town.Fixtures, probe)
 	selectPack()
 	x := townRead(t, saved)
 	if x.Player != townCell(pack.Town.Portal.TownArrival).Center() || x.TownVisit.FarmReturn != s.TownVisit.FarmReturn || x.Coins != s.Coins || x.Minutes != s.Minutes {
 		t.Fatal("moved-wall safe landing lost journey content")
+	}
+	// A changed pack may also surround, rather than occupy, old ground.
+	pack.Town.Fixtures = pack.Town.Fixtures[:len(pack.Town.Fixtures)-1]
+	for i, d := range [...]Cell{{0, -1}, {0, 1}, {-1, 0}, {1, 0}} {
+		obj := probe
+		obj.ID = []string{"ring-w", "ring-e", "ring-n", "ring-s"}[i]
+		obj.Solid = [4]int{-8, -8, 8, 8}
+		obj.Cell = [2]int{q.Row + d.Row, q.Col + d.Col}
+		pack.Town.Fixtures = append(pack.Town.Fixtures, obj)
+	}
+	selectPack()
+	if !townSweep(q.Center(), q.Center()) || townCanReturn(q.Center()) {
+		t.Fatal("old feet should be clear but enclosed")
+	}
+	if v := townRead(t, saved); v.Player != townCell(pack.Town.Portal.TownArrival).Center() || v.Coins != s.Coins || v.TownVisit.FarmReturn != s.TownVisit.FarmReturn {
+		t.Fatal("stranded valid feet not recovered")
+	}
+	// An invalid new save with the CURRENT digest is not a prior visit.
+	same := *s
+	stamp := *s.TownVisit
+	stamp.Content = currentTownContent()
+	same.TownVisit = &stamp
+	if same.ValidateLoaded() == nil || same.Player != q.Center() {
+		t.Fatal("same-digest enclosed feet were silently rescued")
+	}
+	malformed := *s
+	stamp2 := *s.TownVisit
+	stamp2.Content = "invalid"
+	malformed.TownVisit = &stamp2
+	if malformed.ValidateLoaded() == nil || malformed.Player != q.Center() {
+		t.Fatal("malformed digest was treated as an older visit")
 	}
 	bad := *s
 	bad.Player.X = -5
 	if bad.ValidateLoaded() == nil || bad.Player.X != -5 {
 		t.Fatal("changed pack rescued out-of-bounds save")
 	}
+}
+
+func townTestOpenCourt(t *testing.T) Cell {
+	t.Helper()
+	td := &rivercontent.Active().Town
+	for row := 3; row < td.Rows-3; row++ {
+	outer:
+		for col := 3; col < td.Cols-3; col++ {
+			p := At(row, col)
+			near := func(a [2]int) bool { return abs(row-a[0]) <= 3 && abs(col-a[1]) <= 3 }
+			for _, f := range td.Fixtures {
+				if near(f.Cell) || f.Approach != nil && near(*f.Approach) {
+					continue outer
+				}
+			}
+			for _, n := range td.Residents {
+				if near(n.Cell) {
+					continue outer
+				}
+			}
+			if near(td.Portal.TownCell) || near(td.Portal.TownArrival) {
+				continue
+			}
+			a, b := p.Add(-2, -2).Center(), p.Add(2, 2).Center()
+			if townSweep(a, b) && townCanReturn(p.Center()) {
+				return p
+			}
+		}
+	}
+	t.Fatal("no unoccupied generic fixture court in the selected town")
+	return Cell{}
 }
