@@ -175,6 +175,42 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 		g.guideOpen = true
 		g.say("Bản debug • Gieo lúa mì rồi tưới • Không lưu tiến độ")
 		return nil
+	case "collision-pen-inside":
+		for _, o := range s.Objects {
+			if o.Kind == r.Barn {
+				s.Player = o.Door().Center()
+				for range 40 {
+					s.Move(0, -1)
+				}
+				if s.Player.Y != o.Foot.Center().Y-24 {
+					return fmt.Errorf("player failed to enter open barn gate")
+				}
+				g.follow.reset(s.Player)
+				g.aim = r.At(-1, -1)
+				g.debugCollision = true
+				s.Minutes, s.Phase, s.Remaining = 720, 0, 200
+				return nil
+			}
+		}
+		return fmt.Errorf("barn missing")
+	case "collision-yard", "collision-yard-off", "collision-props", "collision-props-off":
+		s.Minutes, s.Phase, s.Remaining = 720, 0, 200
+		s.Player = r.At(60, 92).Center()
+		if scene == "collision-props" || scene == "collision-props-off" {
+			p := r.At(56, 94)
+			s.Stock[r.Lamp]++
+			if why := s.Place(r.Object{Kind: r.Lamp, Foot: p, SubCol: 3, SubRow: 2}, -1, true); why != "" {
+				return fmt.Errorf("offset lamp: %s", why)
+			}
+			s.Player = p.Add(1, -1).Center()
+		}
+		if !s.Fits(s.Player) {
+			return fmt.Errorf("collision scene player blocked")
+		}
+		g.follow.reset(s.Player)
+		g.aim = r.At(-1, -1)
+		g.debugCollision = scene == "collision-yard" || scene == "collision-props"
+		return nil
 	case "collision-gates", "collision-gates-off":
 		if err := g.prepareRiverGateArt(); err != nil {
 			return err

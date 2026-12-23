@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"image"
 	"math"
 
 	r "cozyfarm.local/golang/internal/world/river"
@@ -20,23 +21,23 @@ const (
 	collisionClear   = 0
 )
 
-// Positive IDs identify individual solid footprints (not decorative sprite bounds).
-// Walkable is authoritative, including the non-solid gate exception.
+// Only terrain and the non-blocking gate markers are tile-sized. Objects are
+// drawn from the exact same native rectangles used by movement.
 func riverCollisionCell(s *r.State, p r.Cell) int {
 	if !p.Valid() {
 		return collisionOutside
 	}
-	i := s.Index(p)
-	if s.Walkable(p) {
-		if i >= 0 && s.Objects[i].Kind == r.Gate {
+	land := r.Land(p)
+	if land == r.Water || land == r.Falls {
+		return collisionTerrain
+	}
+	if i := s.Index(p); i >= 0 {
+		o := s.Objects[i]
+		if (o.Kind == r.Gate || o.Kind.Pen() && o.Foot == p) && s.Walkable(p) {
 			return collisionGate
 		}
-		return collisionClear
 	}
-	if i >= 0 && s.Objects[i].Solid() {
-		return i + 1
-	}
-	return collisionTerrain
+	return collisionClear
 }
 
 var (
@@ -84,10 +85,7 @@ func (g *riverGame) drawRiverCollision(dst *e.Image, cam riverCamera) {
 				}
 				continue
 			}
-			ink, wash := collisionObjectInk, rgb{38, 18, 9, 48}
-			if id == collisionTerrain {
-				ink, wash = collisionWaterInk, rgb{7, 25, 42, 48}
-			}
+			ink, wash := collisionWaterInk, rgb{7, 25, 42, 48}
 			fill(dst, x, y, step, step, wash)
 			if grid[row][col+1] != id {
 				fill(dst, x, y, step, 2, ink)
@@ -102,6 +100,18 @@ func (g *riverGame) drawRiverCollision(dst *e.Image, cam riverCamera) {
 				fill(dst, x+step-2, y, 2, step, ink)
 			}
 		}
+	}
+	view := image.Rect(cam.x/2, cam.y/2, (cam.x+1280)/2+1, (cam.y+720)/2+1)
+	for i := range g.s.Objects {
+		g.s.CollisionRects(i, func(q image.Rectangle) bool {
+			if q.Overlaps(view) {
+				x, y := float64(2*q.Min.X-cam.x), float64(2*q.Min.Y-cam.y)
+				w, h := float64(2*q.Dx()), float64(2*q.Dy())
+				fill(dst, x, y, w, h, rgb{38, 18, 9, 48})
+				border(dst, x, y, w, h, 2, collisionObjectInk)
+			}
+			return true
+		})
 	}
 	probes := r.PlayerContactPoints(g.s.Player)
 	project := func(v float64, offset int) float64 { return math.Round(2*v) - float64(offset) }
@@ -122,7 +132,7 @@ func (g *riverGame) drawRiverCollision(dst *e.Image, cam riverCamera) {
 		ink   rgb
 	}{
 		{"Vật cản", collisionObjectInk}, {"Nước / thác chặn", collisionWaterInk},
-		{"Cổng đi được", collisionGateInk}, {"Bốn điểm chân", collisionFeetInk},
+		{"Cổng đi được", collisionGateInk}, {"Vùng chân 10 × 10", collisionFeetInk},
 	} {
 		yy := 340 + float64(i)*17
 		fill(dst, 1031, yy+4, 10, 7, q.ink)

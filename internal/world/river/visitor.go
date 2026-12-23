@@ -9,6 +9,16 @@ import (
 // Rebuild only after a change to the layout, never in the drawing loop.
 func (s *State) VisitorRoute() []Cell {
 	start, end := s.Objects[0].Door(), s.Objects[2].Door()
+	startAt, endAt := s.doorApproach(start), s.doorApproach(end)
+	node := func(p Cell) world.Vec {
+		if p == start {
+			return startAt
+		}
+		if p == end {
+			return endAt
+		}
+		return p.Center()
+	}
 	var prev [Size]int
 	q := []Cell{end}
 	prev[end.ID()] = end.ID() + 1
@@ -24,7 +34,7 @@ func (s *State) VisitorRoute() []Cell {
 		}
 		for _, d := range []Cell{{1, 0}, {0, -1}, {0, 1}, {-1, 0}} {
 			n := p.Add(d.Row, d.Col)
-			if n.Valid() && prev[n.ID()] == 0 && s.Walkable(n) {
+			if n.Valid() && prev[n.ID()] == 0 && s.routeEdge(node(p), node(n)) {
 				prev[n.ID()] = p.ID() + 1
 				q = append(q, n)
 			}
@@ -38,12 +48,18 @@ func (s *State) Visitor(route []Cell, frac float64) (world.Vec, string, bool) {
 	hour := s.Hour() + frac/60
 	t := max(0, min(1, (hour-6)/12))
 	away := math.Pow(math.Sin(t*math.Pi*3), 2) * (1 - min(1, s.Clouds()/.75))
+	node := func(i int) world.Vec {
+		if i == 0 || i == len(route)-1 {
+			return s.doorApproach(route[i])
+		}
+		return route[i].Center()
+	}
 	pos := away * float64(len(route)-1)
 	i := min(int(pos), len(route)-1)
 	if i == len(route)-1 || away == 0 {
-		return route[i].Center(), "south", false
+		return node(i), "south", false
 	}
-	a, b := route[i].Center(), route[i+1].Center()
+	a, b := node(i), node(i+1)
 	dir := b.Sub(a)
 	if math.Sin(t*math.Pi*6) < 0 {
 		dir = dir.Scale(-1)

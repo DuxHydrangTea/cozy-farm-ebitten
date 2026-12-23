@@ -96,7 +96,7 @@ func decodeRiver(b []byte) (*river.State, error) {
 		return nil, err
 	}
 	s.MigrateFarm()
-	if err := s.Validate(); err != nil {
+	if err := s.ValidateLoaded(); err != nil {
 		return nil, err
 	}
 	return &s, nil

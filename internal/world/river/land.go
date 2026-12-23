@@ -335,37 +335,28 @@ func (s *State) blocksPreparedPlot(o Object) bool {
 }
 
 func (s *State) Walkable(p Cell) bool {
-	if !p.Valid() || Land(p) == Water || Land(p) == Falls {
-		return false
-	}
-	i := s.Index(p)
-	return i < 0 || !s.Objects[i].Solid()
+	return p.Valid() && s.Fits(p.Center())
 }
 
 // PlayerContactPoints are the four actual collision probes around the feet,
 // ordered clockwise from top left. Movement and its debug view share these.
 func PlayerContactPoints(v world.Vec) [4]world.Vec {
-	const h = 5
+	const h = playerHalf
 	return [4]world.Vec{{X: v.X - h, Y: v.Y - h}, {X: v.X + h, Y: v.Y - h}, {X: v.X + h, Y: v.Y + h}, {X: v.X - h, Y: v.Y + h}}
 }
 
 func (s *State) Fits(v world.Vec) bool {
-	for _, q := range PlayerContactPoints(v) {
-		if !s.Walkable(Locate(q)) {
-			return false
-		}
-	}
-	return true
+	return s.contactsFree(v, v)
 }
 func (s *State) Move(dx, dy float64) {
 	v := s.Player
 	v.X += dx
-	if s.Fits(v) {
+	if s.contactsFree(s.Player, v) {
 		s.Player = v
 	}
 	v = s.Player
 	v.Y += dy
-	if s.Fits(v) {
+	if s.contactsFree(s.Player, v) {
 		s.Player = v
 	}
 }
@@ -379,10 +370,17 @@ func (s *State) Routes() string {
 		_       = uint16(Size - 1) // Every flattened tile ID must fit in the queue.
 	)
 	var visit [Size]uint8
+	var approach map[int]world.Vec
 	remaining := 0
 	for _, o := range s.Objects {
 		if p := o.Door(); o.Kind.Interactive() && p.Valid() && visit[p.ID()] == 0 {
 			visit[p.ID()] = door
+			if v := s.doorApproach(p); v != p.Center() {
+				if approach == nil {
+					approach = make(map[int]world.Vec)
+				}
+				approach[p.ID()] = v
+			}
 			remaining++
 		}
 	}
@@ -391,20 +389,32 @@ func (s *State) Routes() string {
 	// whole map. Use compact tile IDs and a fixed queue for repeated previews.
 	var queue [Size]uint16
 	start := Locate(s.Player).ID()
-	if visit[start] == door {
+	node := func(p Cell) world.Vec {
+		if approach != nil {
+			if v, ok := approach[p.ID()]; ok {
+				return v
+			}
+		}
+		return p.Center()
+	}
+	if visit[start] == door && s.routeEdge(s.Player, node(Locate(s.Player))) {
 		remaining--
 	}
 	visit[start] = reached
 	queue[0] = uint16(start)
 	for head, tail := 0, 1; head < tail && remaining > 0; head++ {
 		p := From(int(queue[head]))
+		from := node(p)
+		if head == 0 {
+			from = s.Player
+		}
 		for _, d := range [...]Cell{{0, 1}, {0, -1}, {1, 0}, {-1, 0}} {
 			n := p.Add(d.Row, d.Col)
 			if !n.Valid() {
 				continue
 			}
 			id := n.ID()
-			if visit[id] == reached || !s.Walkable(n) {
+			if visit[id] == reached || !s.routeEdge(from, node(n)) {
 				continue
 			}
 			if visit[id] == door {
@@ -541,7 +551,12 @@ func (s *State) detachObject(i int) {
 	s.Objects = s.Objects[:last]
 	s.structureEpoch++
 }
-func (s *State) Validate() error {
+func (s *State) Validate() error { return s.validate(false) }
+
+// ValidateLoaded checks the same world invariants, with a bounded recovery
+// for old saves whose feet now overlap a quarter-tile-offset prop.
+func (s *State) ValidateLoaded() error { return s.validate(true) }
+func (s *State) validate(loading bool) error {
 	if err := s.ValidateEconomy(); err != nil {
 		return err
 	}
@@ -575,6 +590,9 @@ func (s *State) Validate() error {
 		if i < 0 || i >= Size || s.grid[i] != 0 || Land(From(i)) >= Water || !f.valid() {
 			return bad
 		}
+	}
+	if loading {
+		s.recoverLegacyContact()
 	}
 	if msg := s.Routes(); msg != "" {
 		return fmt.Errorf("%s", msg)
