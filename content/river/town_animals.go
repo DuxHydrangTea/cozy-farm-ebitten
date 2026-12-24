@@ -13,17 +13,20 @@ type TownAnimals struct {
 	Animals []YardAnimal `json:"animals"`
 }
 type YardLook struct {
-	ID     string              `json:"id"`
-	Asset  string              `json:"asset"`
-	Sheet  [2]int              `json:"sheet"`
-	Size   int                 `json:"frame_px"`
-	Pivot  [2]int              `json:"pivot"`
-	Radius int                 `json:"foot_radius"`
-	Clips  map[string]YardClip `json:"clips"`
-	North  string              `json:"north_stride,omitempty"`
-	South  string              `json:"south_stride,omitempty"`
-	Stride string              `json:"stride"`
-	Night  string              `json:"night,omitempty"` // empty: shelters overnight
+	ID         string              `json:"id"`
+	Asset      string              `json:"asset"`
+	Sheet      [2]int              `json:"sheet"`
+	Size       int                 `json:"frame_px"`
+	Pivot      [2]int              `json:"pivot"`
+	Radius     int                 `json:"foot_radius"`
+	Clips      map[string]YardClip `json:"clips"`
+	NativeSide string              `json:"native_side,omitempty"` // empty retains v1's west-facing side art
+	NorthIdle  string              `json:"north_idle,omitempty"`
+	SouthIdle  string              `json:"south_idle,omitempty"`
+	North      string              `json:"north_stride,omitempty"`
+	South      string              `json:"south_stride,omitempty"`
+	Stride     string              `json:"stride"`
+	Night      string              `json:"night,omitempty"` // empty: shelters overnight
 }
 type YardClip struct {
 	Row   int `json:"row"`
@@ -68,9 +71,12 @@ func validateAnimals(d *TownAnimals, t *TownSpec) error {
 		if totalTexels > 4<<20 {
 			return fmt.Errorf("animal atlas budget exceeded")
 		}
-		for _, s := range []string{l.North, l.South} {
+		if l.NativeSide != "" && l.NativeSide != "west" && l.NativeSide != "east" {
+			return fmt.Errorf("%s: native side must be east or west", l.ID)
+		}
+		for _, s := range []string{l.North, l.South, l.NorthIdle, l.SouthIdle} {
 			if _, ok := l.Clips[s]; !ok && s != "" {
-				return fmt.Errorf("%s: unregistered directional stride", l.ID)
+				return fmt.Errorf("%s: unregistered directional clip", l.ID)
 			}
 		}
 		for key, c := range l.Clips {

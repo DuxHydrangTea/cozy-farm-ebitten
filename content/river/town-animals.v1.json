@@ -37,7 +37,8 @@
         }
       },
       "stride": "walk",
-      "night": "nest"
+      "night": "nest",
+      "native_side": "west"
     },
     {
       "id": "rooster",
@@ -75,7 +76,8 @@
         }
       },
       "stride": "walk",
-      "night": "nest"
+      "night": "nest",
+      "native_side": "west"
     },
     {
       "id": "duck",
@@ -108,7 +110,8 @@
         }
       },
       "stride": "walk",
-      "night": "nest"
+      "night": "nest",
+      "native_side": "west"
     },
     {
       "id": "goose",
@@ -141,7 +144,8 @@
         }
       },
       "stride": "walk",
-      "night": "nest"
+      "night": "nest",
+      "native_side": "west"
     },
     {
       "id": "ewe",
@@ -186,12 +190,25 @@
           "row": 5,
           "count": 8,
           "ticks": 9
+        },
+        "idle-forward": {
+          "row": 1,
+          "count": 2,
+          "ticks": 30
+        },
+        "idle-away": {
+          "row": 2,
+          "count": 2,
+          "ticks": 30
         }
       },
       "stride": "walk",
       "night": "rest",
       "north_stride": "walk-away",
-      "south_stride": "walk-forward"
+      "south_stride": "walk-forward",
+      "native_side": "west",
+      "north_idle": "idle-away",
+      "south_idle": "idle-forward"
     },
     {
       "id": "pig",
@@ -236,12 +253,25 @@
           "row": 5,
           "count": 8,
           "ticks": 9
+        },
+        "idle-forward": {
+          "row": 1,
+          "count": 2,
+          "ticks": 30
+        },
+        "idle-away": {
+          "row": 2,
+          "count": 2,
+          "ticks": 30
         }
       },
       "stride": "walk",
       "night": "rest",
       "north_stride": "walk-away",
-      "south_stride": "walk-forward"
+      "south_stride": "walk-forward",
+      "native_side": "west",
+      "north_idle": "idle-away",
+      "south_idle": "idle-forward"
     },
     {
       "id": "honeybee",
@@ -263,7 +293,8 @@
           "ticks": 5
         }
       },
-      "stride": "fly"
+      "stride": "fly",
+      "native_side": "east"
     }
   ],
   "animals": [

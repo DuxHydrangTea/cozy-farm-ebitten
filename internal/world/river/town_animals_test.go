@@ -48,7 +48,7 @@ func TestTownYardsClockMotionContactAndEconomy(t *testing.T) {
 					t.Fatalf("actor teleported at %d %s %f", tick, p.ID, dist)
 				}
 				if p.Moving && prev.Moving && p.Clip == prev.Clip && dist > 0 {
-					if (p.X > prev.X) != p.Flip {
+					if dx := p.X - prev.X; p.Flip != (dx != 0 && ((dx > 0) != (l.NativeSide == "east"))) {
 						t.Fatal("facing backward", p)
 					}
 					moved[p.ID] = true
@@ -79,5 +79,80 @@ func TestTownYardsClockMotionContactAndEconomy(t *testing.T) {
 	}
 	if New().TownAnimals(0).Count != 0 {
 		t.Fatal("residential animals leaked into farm zone")
+	}
+}
+
+// Independently pin the headings read from the supplied source PNGs. A test
+// that only trusts native_side would pass accidentally if an atlas were mislabeled.
+func TestTownYardFacingOnActualLegAndAtRest(t *testing.T) {
+	d := c.Active().TownAnimals
+	side := map[string]string{"hen": "west", "rooster": "west", "duck": "west", "goose": "west", "ewe": "west", "pig": "west", "honeybee": "east"}
+	for ai := range d.Animals {
+		a := &d.Animals[ai]
+		l := &d.Looks[a.LookIndex()]
+		t.Run(l.ID, func(t *testing.T) {
+			if side[l.ID] != l.NativeSide || side[l.ID] == "" {
+				t.Fatal("sheet faces", side[l.ID], "configured", l.NativeSide)
+			}
+			vertical := l.ID == "ewe" || l.ID == "pig"
+			if vertical && (l.Clips[l.North].Row != 5 || l.Clips[l.South].Row != 4 || l.Clips[l.NorthIdle].Row != 2 || l.Clips[l.SouthIdle].Row != 1) {
+				t.Fatal("shipped front/rear sheet rows misregistered")
+			}
+			dawn := 6 * 60 * TownLifeTicksPerMinute
+			dusk := 19 * 60 * TownLifeTicksPerMinute
+			now := dawn + a.Delay
+			for i, h := range a.Stops {
+				prev := a.Stops[(i+len(a.Stops)-1)%len(a.Stops)]
+				next := a.Stops[(i+1)%len(a.Stops)]
+				ix, iy := h.Cell[1]-prev.Cell[1], h.Cell[0]-prev.Cell[0]
+				for _, tick := range []int{now, now + h.Hold/2, now + h.Hold} {
+					p, ok := yardPose(a, l, tick)
+					if !ok || p.Moving || p.X != float64(h.Cell[1]*16+8) || p.Y != float64(h.Cell[0]*16+8) {
+						t.Fatalf("still/arrival anchor tick %d: %+v", tick, p)
+					}
+					if iy != 0 {
+						expect := 2
+						if iy > 0 {
+							expect = 1
+						}
+						if p.Flip || l.Clips[p.Clip].Row != expect {
+							t.Fatalf("stop facing wrong way: %+v", p)
+						}
+					} else if p.Clip != h.Clip || p.Flip != ((ix > 0) != (side[l.ID] == "east")) {
+						t.Fatalf("side rest/action changed heading %+v", p)
+					}
+				}
+				duration := yardDistance(h, next) * a.Travel
+				for _, phase := range []int{1, duration / 2, duration - 1} {
+					p, _ := yardPose(a, l, now+h.Hold+phase)
+					q, _ := yardPose(a, l, now+h.Hold+phase-1)
+					dx, dy := p.X-q.X, p.Y-q.Y
+					wantRow := l.Clips[l.Stride].Row
+					if dy < 0 {
+						wantRow = 5
+					}
+					if dy > 0 {
+						wantRow = 4
+					}
+					if (dx == 0) == (dy == 0) || !p.Moving || l.Clips[p.Clip].Row != wantRow || p.Flip != (dx != 0 && ((dx > 0) != (side[l.ID] == "east"))) {
+						t.Fatalf("displacement (%f,%f) disagrees with walk frame %+v", dx, dy, p)
+					}
+				}
+				now += h.Hold + duration
+			}
+			p, _ := yardPose(a, l, dawn+a.Delay)
+			for _, tick := range []int{dawn, dawn + a.Delay - 1, dusk - 1} {
+				q, ok := yardPose(a, l, tick)
+				if !ok || q.Moving || p.Clip != q.Clip || q.Flip != p.Flip || q.X != p.X || q.Y != p.Y {
+					t.Fatalf("home pose jumps at %d %+v", tick, q)
+				}
+			}
+			for _, tick := range []int{dawn - 1, dusk} {
+				q, ok := yardPose(a, l, tick)
+				if ok != (l.Night != "") || ok && (q.Moving || q.Clip != l.Night || q.X != p.X || q.Y != p.Y) {
+					t.Fatal("wrong sleeping/shelter pose", q)
+				}
+			}
+		})
 	}
 }

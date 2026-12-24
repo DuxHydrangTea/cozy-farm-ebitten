@@ -11,6 +11,9 @@ import (
 // Fixed public vantage points for paired before/after captures. These only
 // exist in --river-debug; no resident, fixture, terrain or live save changes.
 func (g *riverGame) prepareTownStreetQA(scene string) (bool, error) {
+	if strings.HasPrefix(scene, "town-yard-turn:") {
+		return true, g.prepareYardTurnQA(strings.TrimPrefix(scene, "town-yard-turn:"))
+	}
 	var dst r.Cell
 	switch strings.TrimSuffix(scene, "-f8") {
 	case "town-yard-birds":

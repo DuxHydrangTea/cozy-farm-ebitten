@@ -47,11 +47,13 @@ func TestYardRouteRejectsIntrusionAndUnrealFrames(t *testing.T) {
 			}
 			s.water[p] = 0
 		},
-		"exit":            func(d *TownAnimals, s *TownSpec) { s.Portal.TownCell = d.Animals[0].Stops[1].Cell },
-		"outside":         func(d *TownAnimals, s *TownSpec) { d.Animals[0].Stops[0].Cell[0]++; d.Animals[0].Stops[0].Cell[1] = -1 },
-		"unknown species": func(d *TownAnimals, s *TownSpec) { d.Animals[0].Look = "bad" },
-		"bad crop":        func(d *TownAnimals, s *TownSpec) { d.Looks[0].Clips["bad"] = YardClip{999, 2, 1} },
-		"unsafe source":   func(d *TownAnimals, s *TownSpec) { d.Looks[0].Asset = "../outside.png" },
+		"exit":                  func(d *TownAnimals, s *TownSpec) { s.Portal.TownCell = d.Animals[0].Stops[1].Cell },
+		"outside":               func(d *TownAnimals, s *TownSpec) { d.Animals[0].Stops[0].Cell[0]++; d.Animals[0].Stops[0].Cell[1] = -1 },
+		"unknown species":       func(d *TownAnimals, s *TownSpec) { d.Animals[0].Look = "bad" },
+		"bad sheet heading":     func(d *TownAnimals, s *TownSpec) { d.Looks[0].NativeSide = "up" },
+		"missing backward idle": func(d *TownAnimals, s *TownSpec) { d.Looks[0].NorthIdle = "missing" },
+		"bad crop":              func(d *TownAnimals, s *TownSpec) { d.Looks[0].Clips["bad"] = YardClip{999, 2, 1} },
+		"unsafe source":         func(d *TownAnimals, s *TownSpec) { d.Looks[0].Asset = "../outside.png" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			p, e := Bundled()

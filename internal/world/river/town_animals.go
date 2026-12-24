@@ -10,7 +10,7 @@ type YardPose struct {
 	ID, Clip     string
 	X, Y         float64 // native ground anchor, not sprite top-left
 	Column       int
-	Flip, Moving bool // shipped source art faces left
+	Flip, Moving bool // horizontal mirror of this look's native art
 }
 type YardFrame struct {
 	Poses [c.MaxYardAnimals]YardPose
@@ -40,18 +40,45 @@ func yardPose(a *c.YardAnimal, l *c.YardLook, tick int) (YardPose, bool) {
 	const dawn = 6 * 60 * TownLifeTicksPerMinute
 	const dusk = 19 * 60 * TownLifeTicksPerMinute
 	home := a.Stops[0]
-	p := YardPose{ID: a.ID, Look: a.LookIndex(), X: float64(home.Cell[1]*16 + 8), Y: float64(home.Cell[0]*16 + 8), Flip: home.Cell[1] > a.Stops[len(a.Stops)-1].Cell[1]}
+	p := YardPose{ID: a.ID, Look: a.LookIndex(), X: float64(home.Cell[1]*16 + 8), Y: float64(home.Cell[0]*16 + 8)}
 	atClip := func(id string, t int) (YardPose, bool) {
 		clip := l.Clips[id]
 		p.Clip = id
 		p.Column = (max(0, t) / clip.Ticks) % clip.Count
 		return p, true
 	}
+	// A stop inherits the incoming leg, not the next target. Only choose an
+	// authored front/back idle while upright; e.g. there is no north-facing
+	// sleep for a sheep. A side-only curled-up pose retains its last side.
+	hold := func(i int, id string, phase int, night bool) (YardPose, bool) {
+		h := a.Stops[i]
+		n := len(a.Stops)
+		prev := a.Stops[(i+n-1)%n]
+		dx, dy := h.Cell[1]-prev.Cell[1], h.Cell[0]-prev.Cell[0]
+		if !night && dy != 0 {
+			front := l.NorthIdle
+			if dy > 0 {
+				front = l.SouthIdle
+			}
+			if front != "" {
+				p.Flip = false
+				return atClip(front, phase)
+			}
+		}
+		for step := 1; dx == 0 && step < n; step++ {
+			last := a.Stops[(i+n-step)%n]
+			earlier := a.Stops[(i+2*n-step-1)%n]
+			dx = last.Cell[1] - earlier.Cell[1]
+		}
+		// Vertical-only legacy packs have no horizontal heading to mirror.
+		p.Flip = dx != 0 && ((dx > 0) != (l.NativeSide == "east"))
+		return atClip(id, phase)
+	}
 	if tick < dawn || tick >= dusk {
 		if l.Night == "" {
 			return p, false
 		}
-		return atClip(l.Night, tick)
+		return hold(0, l.Night, tick, true)
 	}
 	var total int
 	for i, h := range a.Stops {
@@ -63,23 +90,22 @@ func yardPose(a *c.YardAnimal, l *c.YardLook, tick int) (YardPose, bool) {
 	// at its home stop, with no despawn-teleport or route mutation at midnight.
 	elapsed := tick - start
 	if elapsed < 0 || elapsed >= (dusk-start)/total*total {
-		return atClip(home.Clip, tick)
+		return hold(0, home.Clip, tick, false)
 	}
 	phase := elapsed % total
 	for i, h := range a.Stops {
 		next := a.Stops[(i+1)%len(a.Stops)]
-		prev := a.Stops[(i+len(a.Stops)-1)%len(a.Stops)]
 		p.X, p.Y = float64(h.Cell[1]*16+8), float64(h.Cell[0]*16+8)
-		p.Flip = h.Cell[1] > prev.Cell[1]
-		if phase < h.Hold {
-			return atClip(h.Clip, phase)
+		if phase <= h.Hold { // at departure tick zero the anchor has not moved yet
+			return hold(i, h.Clip, phase, false)
 		}
 		phase -= h.Hold
 		n := yardDistance(h, next) * a.Travel
 		if phase < n {
 			p.X += float64((next.Cell[1]-h.Cell[1])*16) * float64(phase) / float64(n)
 			p.Y += float64((next.Cell[0]-h.Cell[0])*16) * float64(phase) / float64(n)
-			p.Flip = next.Cell[1] > h.Cell[1]
+			dx := next.Cell[1] - h.Cell[1]
+			p.Flip = dx != 0 && ((dx > 0) != (l.NativeSide == "east"))
 			p.Moving = true
 			clip := l.Stride
 			if next.Cell[0] > h.Cell[0] {
