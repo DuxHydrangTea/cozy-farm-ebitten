@@ -61,6 +61,8 @@ type riverGame struct {
 	follow                                      riverFollow
 	inv                                         riverInventory
 	cropPicker                                  bool
+	cropTarget                                  int
+	slotMouse                                   riverSlotPress
 	cropFocus                                   int
 	quickOwner                                  *r.State
 	quickActive                                 int
@@ -124,6 +126,9 @@ func runRiverGame(root, path string, check bool, review *riverCropReview) error 
 		return err
 	}
 	g := &riverGame{cropReview: review, saveRevision: revision, s: s, ui: &Game{font: face, riverMetrics: &riverTextMetrics{}}, path: path, check: check, dir: r.At(1, 0), moving: -1, kind: r.Fence, tool: r.Sow, view: e.NewImage(641, 361), foreground: e.NewImage(641, 361), playerLayer: e.NewImage(64, 64)}
+	if review == nil {
+		s.SelectedCrop = s.PrimarySeed()
+	}
 	g.route = s.VisitorRoute()
 	if err = g.loadRiver(root); err != nil {
 		return err
@@ -584,6 +589,9 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 	if in.cancel || in.build || in.cycle != 0 || (in.number > 0 && in.number <= 5) {
 		g.quickActive = 0
 	}
+	if in.number == 2 && g.held == 0 && g.moving < 0 {
+		in.use, in.act, in.down = false, false, false
+	}
 	if in.number > 0 && in.number <= 5 && g.held == 0 && g.moving < 0 {
 		g.build = false
 	}
@@ -600,6 +608,9 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 			g.tool = (g.tool + r.Tool(in.cycle) + 5) % 5
 			if in.number > 0 && in.number <= 5 {
 				g.tool = r.Tool(in.number - 1)
+			}
+			if g.tool == r.Sow && (in.number == 2 || in.cycle != 0) {
+				g.s.SelectedCrop = g.s.PrimarySeed()
 			}
 		}
 	}

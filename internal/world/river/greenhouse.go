@@ -13,5 +13,9 @@ func (s *State) PlanGreenhouseSeed(i int, c Crop) FarmBatchPlan {
 
 func (s *State) ExtractGreenhouseSeed(i int, c Crop) bool {
 	p := s.PlanGreenhouseSeed(i, c)
-	return p.Status == FarmBatchReady && s.exchange(p.Input, p.Need, p.Output, p.Give)
+	if p.Status != FarmBatchReady || !s.exchange(p.Input, p.Need, p.Output, p.Give) {
+		return false
+	}
+	s.PinNewSeed(c)
+	return true
 }

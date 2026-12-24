@@ -43,6 +43,7 @@ const (
 	invHelp
 	invSave
 	invExit
+	invSeeds
 	invGrid  = 30
 	invCols  = 5
 	invGridN = 20
@@ -50,6 +51,7 @@ const (
 )
 
 var invBoxes = map[int]box{
+	invSeeds:   {403, 96, 151, 35},
 	invHelp:    {566, 96, 128, 35},
 	invFarmBag: {704, 96, 155, 35},
 	invSave:    {869, 96, 67, 35},
@@ -102,6 +104,16 @@ func (g *riverGame) closeRiverInventory(message string) {
 		e.SetRunnableOnUnfocused(g.inv.unfocusedBefore)
 	}
 	g.inv = riverInventory{}
+	if g.tool == r.Sow {
+		slot := g.s.SeedSlot(g.s.SelectedCrop)
+		if slot == 0 {
+			g.s.SelectedCrop = g.s.PrimarySeed()
+		}
+		g.quickActive = 0
+		if slot >= 6 {
+			g.quickActive = slot
+		}
+	}
 	g.mouseWorld = false
 	g.pressedHUD, g.armedHUD, g.held = 0, 0, 0
 	if message != "" {
@@ -267,6 +279,11 @@ func (g *riverGame) invAction(action int) {
 	// Other controls may still change what the held button means.
 	if v.pressed != 0 {
 		defer g.cancelChangedInventoryPointer()
+	}
+	if action == invSeeds && !v.review && !v.dragging {
+		g.closeRiverInventory("")
+		g.openCropPicker()
+		return
 	}
 	if action == invExit {
 		if !v.review && !v.dragging {
@@ -442,7 +459,7 @@ func (g *riverGame) invActions() []int {
 	}
 	ids := []int{invBagTab, invShedTab, invFarmBag, invHelp}
 	if !v.dragging {
-		ids = append(ids, invExit)
+		ids = append(ids, invExit, invSeeds)
 	}
 	if g.riverBagSaveEnabled() {
 		ids = append(ids, invSave)
@@ -505,6 +522,11 @@ func (g *riverGame) invNavigate(dx, dy int) {
 	x, y := here.x+here.w/2, here.y+here.h/2
 	best, score := 0, 1<<30
 	for _, id := range g.invActions() {
+		// Keep the existing Up-to-Help/Save path from the grid. The header seed
+		// button is one Left from Help, or the direct G/RB shortcut.
+		if id == invSeeds && (v.focus != invHelp || dx != -1) {
+			continue
+		}
 		b := invBox(id)
 		ax, ay := b.x+b.w/2-x, b.y+b.h/2-y
 		primary, cross := ax*dx+ay*dy, ax*dy-ay*dx
@@ -647,6 +669,10 @@ func (g *riverGame) inventoryInput() {
 	if (tap(e.KeyF1) || hit(e.StandardGamepadButtonRightStick)) && g.openRiverInventoryHelp() {
 		return
 	}
+	if !g.inv.review && (tap(e.KeyG) || hit(e.StandardGamepadButtonFrontTopRight)) {
+		g.invAction(invSeeds)
+		return
+	}
 	if !g.inv.review && farmToggleTap() {
 		g.openFarmPanel(farmShipping, -1)
 		return
@@ -691,6 +717,9 @@ func (g *riverGame) inventoryInput() {
 }
 
 func riverInvName(id r.QuickItemID) string {
+	if c, ok := id.Seed(); ok {
+		return r.SeedItem(c).Name()
+	}
 	if id == r.QuickMaterials {
 		return "Vật liệu"
 	}
@@ -700,6 +729,10 @@ func riverInvName(id r.QuickItemID) string {
 	return "Ô trống"
 }
 func (g *riverGame) riverInvIcon(dst *e.Image, id r.QuickItemID, b box) {
+	if c, ok := id.Seed(); ok {
+		g.drawSeedIcon(dst, c, float64(b.x+b.w/2), float64(b.y+b.h/2), max(1, math.Floor(float64(min(b.w, b.h))/16)))
+		return
+	}
 	var im *e.Image
 	if id == r.QuickMaterials {
 		im = g.art["materials"]
@@ -787,7 +820,9 @@ func (g *riverGame) drawRiverInventory(dst *e.Image) {
 	bevel(dst, 218, 77, 844, 590, paper)
 	fill(dst, 230, 89, 820, 54, invGreen)
 	u.label(dst, 246, 98, "Vật phẩm", 28, invLight)
-	u.label(dst, 400, 108, "NÔNG TRẠI BÊN SUỐI", 14, invLight)
+	if !v.review {
+		g.invButton(dst, invSeeds, "Túi hạt · G", !v.dragging, hover)
+	}
 	closeLabel := "Đóng"
 	if v.review {
 		closeLabel = "Hủy"

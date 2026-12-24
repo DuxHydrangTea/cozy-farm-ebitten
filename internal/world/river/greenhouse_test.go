@@ -24,6 +24,9 @@ func TestRiverGreenhouseConvertsEveryCropWithoutInstantSaleOrCrossSpecies(t *tes
 			if !s.ExtractGreenhouseSeed(green, c) || s.BagQty(in) != 0 || s.BagQty(out) != seedWas+2 {
 				t.Fatal("extraction did not consume one exact crop and create two matching seeds")
 			}
+			if slot := s.SeedSlot(c); slot != 2 && slot != 6 {
+				t.Fatalf("extraction missing matching seed shortcut: %d", slot)
+			}
 			if s.ExtractGreenhouseSeed(green, c) || s.Ship(out, 1) {
 				t.Fatal("seeds generated more seeds or entered the sales queue")
 			}

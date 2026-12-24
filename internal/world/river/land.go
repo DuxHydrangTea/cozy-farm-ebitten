@@ -167,6 +167,7 @@ type State struct {
 	Fields                                       map[int]Plot
 	SelectedCrop                                 Crop `json:"-"`
 	Stock                                        [Count]int
+	SeedPocket                                   SeedPocket `json:"seedPocket,omitempty"`
 	Hotbar                                       QuickSlots `json:"quickSlots,omitzero"`
 	Coins, Wood, Harvest, Can, Level, NextAnimal int
 	Minutes, Phase, Remaining                    int
@@ -702,5 +703,13 @@ func (s *State) validate(loading bool) error {
 		return fmt.Errorf("%s", msg)
 	}
 	s.Hotbar.normalize()
+	if !Crop(s.SeedPocket).Valid() {
+		s.SeedPocket = 0
+	}
+	for i, id := range s.Hotbar {
+		if id == QuickSeed(s.PrimarySeed()) {
+			s.Hotbar[i] = QuickEmpty
+		}
+	}
 	return nil
 }

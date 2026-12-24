@@ -1,6 +1,9 @@
 package desktop
 
-import r "cozyfarm.local/golang/internal/world/river"
+import (
+	r "cozyfarm.local/golang/internal/world/river"
+	"fmt"
+)
 
 // The D-pad's physical edge is separate from the current context. Menus own
 // their navigation, construction keeps its four commands, and the ordinary
@@ -52,6 +55,15 @@ func (g *riverGame) selectRiverQuick(slot int) bool {
 		g.say("Ô nhanh trống • Mở túi (I) để gắn")
 		return false
 	}
+	if c, ok := id.Seed(); ok {
+		g.s.SelectedCrop, g.tool, g.build, g.quickActive = c, r.Sow, false, slot+6
+		if id.Quantity(g.s) <= 0 {
+			g.say(riverInvName(id) + " • Đã hết. Mở túi hạt (G) để tìm giống.")
+			return false
+		}
+		g.notice = 0
+		return true
+	}
 	if id.Quantity(g.s) <= 0 {
 		g.say(riverInvName(id) + " • Đã hết")
 		return false
@@ -70,4 +82,37 @@ func (g *riverGame) selectRiverQuick(slot int) bool {
 		return true
 	}
 	return false
+}
+
+var seedDestinations = []int{2, 6, 7, 8}
+
+func seedDestinationBox(i int) box { return box{492 + i*167, 596, 160, 38} }
+
+type riverSlotPress struct {
+	source *r.State
+	id     r.QuickItemID
+}
+
+func (g *riverGame) seedHUDItem(slot int) r.QuickItemID {
+	if slot == 2 {
+		return r.QuickSeed(g.s.PrimarySeed())
+	}
+	if slot >= 6 && slot <= 8 {
+		return g.s.Hotbar[slot-6]
+	}
+	return r.QuickEmpty
+}
+func (g *riverGame) equipSeedItem(c r.Crop, slot int) bool {
+	g.quickLinks() // establish UI owner before marking this hand active
+	if !g.s.EquipSeed(c, slot) {
+		g.say("Không thể gắn ở ô này. Chọn một ô hạt khác.")
+		return false
+	}
+	g.tool, g.build = r.Sow, false
+	g.quickActive = g.s.SeedSlot(c)
+	if g.quickActive == 2 {
+		g.quickActive = 0
+	}
+	g.say(fmt.Sprintf("Ô %d · Hạt %s × %d", g.s.SeedSlot(c), c.Name(), g.s.BagQty(r.SeedItem(c))))
+	return true
 }

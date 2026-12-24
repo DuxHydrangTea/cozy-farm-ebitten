@@ -409,6 +409,10 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 		return g.prepareRiverCombinedFarm(scene)
 	case "recovery-journey":
 		return qaRunRiverZeroResourceJourney(g)
+	case "seed-slots", "seed-slots-bag":
+		return g.prepareSeedSlotProof(scene == "seed-slots-bag")
+	case "seed-slots-page2":
+		return g.prepareSeedPageProof()
 	case "seed-recovery-hint":
 		if _, err := qaExhaustRiverStarterResources(g); err != nil {
 			return err
@@ -1375,7 +1379,9 @@ func (g *riverGame) prepareAnnualUprootProof(replant bool) error {
 		s.Harvest != harvest || s.BagQty(wheat) != wheatBefore || s.BagQty(r.ProduceItem(r.CropWheat)) != 0 {
 		return fmt.Errorf("river-debug: confirmed annual clear changed soil, harvest, coins or old seed balance")
 	}
-	s.SelectedCrop = r.CropTomato
+	if !s.EquipSeed(r.CropTomato, 2) {
+		return fmt.Errorf("river-debug: cannot equip replacement seed")
+	}
 	if err := step(riverInput{number: int(r.Sow) + 1}); err != nil {
 		return err
 	}

@@ -184,7 +184,13 @@ func (s *State) exchange(in FarmItem, take int, out FarmItem, give int) bool {
 	}
 	return true
 }
-func (s *State) BuySeeds(c Crop, n int) bool { return s.buy(SeedItem(c), SeedPrice(c), n) }
+func (s *State) BuySeeds(c Crop, n int) bool {
+	if !s.buy(SeedItem(c), SeedPrice(c), n) {
+		return false
+	}
+	s.PinNewSeed(c)
+	return true
+}
 
 const FeedUnitPrice = 3
 

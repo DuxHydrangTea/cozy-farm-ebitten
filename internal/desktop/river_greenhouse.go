@@ -70,8 +70,9 @@ func (g *riverGame) greenhouseSeedAction(i int) {
 			p.focus = fCell + int(p.pick)%8
 		}
 	case 2:
-		s.SelectedCrop = p.pick
-		g.tool = r.Sow
+		if !g.equipSeedItem(p.pick, 0) {
+			return
+		}
 		g.farmActivate(fClose)
 		g.say("Đang cầm hạt " + s.SelectedCrop.Name())
 	}

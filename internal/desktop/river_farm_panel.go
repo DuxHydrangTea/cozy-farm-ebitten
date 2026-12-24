@@ -627,8 +627,9 @@ func (g *riverGame) farmActivate(id int) {
 			return
 		}
 		if i == 2 {
-			g.s.SelectedCrop = p.pick
-			g.tool = r.Sow
+			if !g.equipSeedItem(p.pick, 0) {
+				return
+			}
 			g.farmActivate(fClose)
 			g.say("Đang cầm hạt " + g.s.SelectedCrop.Name())
 			return

@@ -81,6 +81,9 @@ func (g *riverGame) controlsHUD() []riverControl {
 		a[4].label = "Bình đã tối đa"
 	}
 	for i, name := range r.Tools {
+		if i == int(r.Sow) {
+			name = g.s.PrimarySeed().Name()
+		}
 		a = append(a, riverControl{i + 1, box{134 + i*67, 614, 62, 83}, name, fmt.Sprint(i + 1)})
 	}
 	for i := range r.QuickSlotCount {
@@ -152,6 +155,10 @@ func (g *riverGame) routeMouse(in *riverInput, x, y int, press, down, release bo
 	hit := g.hitHUD(x, y)
 	if press {
 		g.pressedHUD = hit
+		g.slotMouse = riverSlotPress{}
+		if hit == 2 || hit >= 6 && hit <= 8 {
+			g.slotMouse = riverSlotPress{g.s, g.seedHUDItem(hit)}
+		}
 		g.mouseAcquire, g.mouseSleep = riverMouseAcquirePress{}, riverMouseSleepPress{}
 		if hit == rhAct {
 			// Hovering a HUD button removes free mouse aim. Bind the same
@@ -192,6 +199,9 @@ func (g *riverGame) routeMouse(in *riverInput, x, y int, press, down, release bo
 	}
 	// The wheel or a keyboard/controller catalog change can arrive on the very
 	// frame of release, before stepRiver applies the new row.
+	if (hit == 2 || hit >= 6 && hit <= 8) && (g.slotMouse.source != g.s || g.slotMouse.id != g.seedHUDItem(hit) || in.number != 0 || in.cycle != 0 || in.padDpad != 0 || in.build || in.cancel) {
+		return over, 0
+	}
 	if (hit == rhBuy || hit == rhCraft) && (acquisition.source != g.s ||
 		acquisition.kind != g.kind || in.cycle != 0 || in.number > 0 || in.build || in.cancel) {
 		return over, 0
@@ -257,6 +267,14 @@ func (g *riverGame) riverButton(dst *e.Image, c riverControl) {
 	c = g.riverPresentControl(c)
 	b := c.b
 	x, y, w, h := float64(b.x), float64(b.y), float64(b.w), float64(b.h)
+	if (c.id == 2 && !g.build) || c.id >= 6 && c.id <= 8 {
+		id := g.seedHUDItem(c.id)
+		if seed, ok := id.Seed(); ok {
+			selected := !g.build && g.tool == r.Sow && g.s.SelectedCrop == seed
+			g.drawSeedSlot(dst, b, seed, c.key, selected, g.hoverHUD() == c.id)
+			return
+		}
+	}
 	if c.id >= 6 && c.id <= 8 {
 		id := g.quickLinks()[c.id-6]
 		g.invSlot(dst, b, id, id.Quantity(g.s), c.key, g.quickActive == c.id, g.pressedHUD == c.id, g.hoverHUD() == c.id)
@@ -346,6 +364,10 @@ func (g *riverGame) riverDock(dst *e.Image) {
 		g.ui.center(dst, 502, 558, hint, 16, paper)
 	} else if id := g.hoverHUD(); id >= 1 && id <= 5 {
 		hint := [5]string{"Cuốc đất cỏ trống để gieo hạt", "Gieo hạt trên đất đã cuốc", g.riverHint("Giữ chuột để tưới nhiều ô", "Giữ A để tưới nhiều ô"), "Thu hoạch cây chín và cất vào túi", "Rìu: cây lớn 3 nhát, cây non 1. Đến gần để nhặt gỗ."}[id-1]
+		if id == 2 {
+			c := g.s.PrimarySeed()
+			hint = fmt.Sprintf("Hạt %s × %d  ·  Gieo trên đất đã cuốc", c.Name(), g.s.BagQty(r.SeedItem(c)))
+		}
 		fill(dst, 136, 560, 534, 36, deep)
 		g.ui.center(dst, 403, 565, hint, 17, paper)
 	}
@@ -408,6 +430,52 @@ func (g *riverGame) drawToolIcon(dst *e.Image, tool r.Tool, x, y float64) bool {
 	op.GeoM.Translate(x-16, y-16)
 	dst.DrawImage(im, &op)
 	return true
+}
+
+func (g *riverGame) drawSeedIcon(dst *e.Image, c r.Crop, x, y, scale float64) bool {
+	if k, ok := hotbarProduce[c]; ok && g.art["hotbarFood"] != nil && c != r.CropPurpleBerry && c != r.CropRedBerry {
+		k++
+		im := cutRiver(g.art["hotbarFood"], k%8*16, k/8*16, 16, 16)
+		op := e.DrawImageOptions{Filter: e.FilterNearest}
+		op.GeoM.Scale(scale, scale)
+		op.GeoM.Translate(x-8*scale, y-8*scale)
+		dst.DrawImage(im, &op)
+		return true
+	}
+	return g.crop.DrawIcon(dst, c, true, x, y, scale)
+}
+func (g *riverGame) drawSeedSlot(dst *e.Image, b box, c r.Crop, key string, active, hover bool) {
+	x, y, w, h := float64(b.x), float64(b.y), float64(b.w), float64(b.h)
+	qty := g.s.BagQty(r.SeedItem(c))
+	bg := paper
+	if qty == 0 {
+		bg = invField
+	}
+	if hover {
+		bg = white
+	}
+	if active {
+		bg = honey
+		y -= 3
+		fill(dst, x+3, y-2, w-6, h+4, maize)
+	}
+	bevel(dst, x, y, w, h, bg)
+	sc := 2.
+	if h < 60 {
+		sc = 1
+	}
+	g.drawSeedIcon(dst, c, x+w/2, y+h/2, sc)
+	fill(dst, x+4, y+4, 18, 18, bark)
+	g.ui.center(dst, x+13, y+3, key, 13, paper)
+	text := fmt.Sprint(qty)
+	ww := max(18., g.ui.measure(text, 13)+6)
+	ink := invGreen
+	if qty == 0 {
+		ink = bark
+	}
+	fill(dst, x+w-ww-3, y+4, ww, 18, ink)
+	g.ui.center(dst, x+w-ww/2-3, y+3, text, 13, white)
+	g.ui.fitLabel(dst, x+4, y+h-21, w-8, c.Name(), 13, bark)
 }
 
 // Original 12-pixel tool silhouettes, drawn at integer scale.

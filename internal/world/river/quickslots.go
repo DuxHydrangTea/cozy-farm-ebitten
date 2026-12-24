@@ -34,6 +34,9 @@ func (id QuickItemID) Construction() (Kind, bool) {
 }
 
 func (id QuickItemID) valid() bool {
+	if _, ok := id.Seed(); ok {
+		return true
+	}
 	if id == QuickMaterials {
 		return true
 	}
@@ -45,6 +48,9 @@ func (id QuickItemID) valid() bool {
 func (id QuickItemID) Quantity(s *State) int {
 	if s == nil {
 		return 0
+	}
+	if c, ok := id.Seed(); ok {
+		return s.BagQty(SeedItem(c))
 	}
 	if id == QuickMaterials {
 		return max(0, s.Wood)
