@@ -10,7 +10,7 @@
     "shrub": {"tip_px": 1.2, "still_bottom_pct": 34},
     "planter": {"tip_px": 1.2, "still_bottom_pct": 60},
     "town_sprites": {"town.green-shrub":"shrub","town.round-shrub":"shrub","pot":"planter","town.leaf-box":"planter","town.blue-spikes":"flower","town.pink-bells":"flower","town.gold-blooms":"flower"},
-    "leaves": {"max_visible": 3, "interval_ticks": 1260, "life_ticks": 134, "allowed_sprites": ["leaf.oak","leaf.birch"]}
+    "leaves": {"max_visible": 3, "interval_ticks": 1260, "life_ticks": 134, "allowed_sprites": ["leaf.oak","leaf.birch","leaf.needle"]}
   },
   "foot_brush": {
     "enabled": true,

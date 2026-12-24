@@ -105,3 +105,21 @@ func BenchmarkRiverWind500VisiblePlants(b *testing.B) {
 		}
 	}
 }
+
+func TestWindNativeLeavesReflectSourceTreeSpecies(t *testing.T) {
+	var w riverWind
+	w.init(rc.Active())
+	for species, want := range map[string]string{
+		"tree.oak": "leaf.oak", "tree.oak-young": "leaf.oak", "tree.birch": "leaf.birch",
+		"tree.fruit": "leaf.oak", "tree.spruce": "leaf.needle",
+	} {
+		if got := w.speciesLeaf[species]; got != want {
+			t.Errorf("%s particle = %q, want registered asset %q", species, got, want)
+		}
+	}
+	for _, key := range []string{"pot", "town.gold-blooms", "town.green-shrub"} {
+		if w.reg[key].leaf != "" {
+			t.Errorf("non-tree source %s unexpectedly sheds", key)
+		}
+	}
+}
