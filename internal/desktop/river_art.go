@@ -74,7 +74,7 @@ func riverRenderSources(reg *rivercontent.Registry) ([]artSource, error) {
 	}
 	// GPU caches, overlays, and fixed simulation effects use internal keys;
 	// authored textures must never silently replace an engine-owned texture.
-	internal := map[string]bool{"pickaxe": true, "axe": true, "hoe": true, "wateringCan": true, "hotbarFood": true, "town-world-cobble": true, "contactHoe": true, "contactPour": true, "lampDusk": true, "lampNight": true}
+	internal := map[string]bool{"pickaxe": true, "axe": true, "hoe": true, "wateringCan": true, "hotbarFood": true, "town-world-cobble": true, "contactHoe": true, "contactPour": true, riverPenTrough: true, riverPenEggNest: true, "lampDusk": true, "lampNight": true}
 	for i, a := range sources {
 		if a.key != "bank" && a.key != "dock" && a.key != "boat" && a.key != "shore-dock-rim" {
 			sources[i].name += ".png"
@@ -180,6 +180,7 @@ func (g *riverGame) loadRiver(path string) error {
 			g.art["lampNight"] = cutRiver(src, 32, 0, 16, 48)
 		}
 	}
+	g.loadRiverPenDecor(root)
 	if err := g.loadTownFrames(root, rivercontent.Active().Town.Frames); err != nil {
 		return err
 	}
@@ -409,6 +410,7 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 	if inspectTile {
 		soilTrace = &tileTrace.soil
 	}
+	g.drawRiverPenGround(ox, oy)
 	g.fields(ox, oy, soilTrace)
 	// All freestanding sprites share one stable depth queue. Low vegetation
 	// and pathways have already been painted below the feet.
@@ -515,6 +517,7 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 		if !o.Kind.Pen() {
 			continue
 		}
+		g.queueRiverPenProps(i, o, ox, oy, alpha, lampKey, add)
 		species := farm.Cow
 		if o.Kind == r.Coop {
 			species = farm.Chicken

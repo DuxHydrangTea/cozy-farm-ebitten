@@ -69,7 +69,9 @@ func invQuickBox(i int) box { return box{726 + i*102, 566, 92, 70} }
 func (g *riverGame) quickLinks() *r.QuickSlots {
 	if g.quickOwner != g.s {
 		g.quickOwner = g.s
-		g.quickActive = 0
+		if g.quickActive != 0 {
+			g.emptyRiverHand()
+		}
 	}
 	if g.s == nil {
 		return &r.QuickSlots{}
@@ -86,6 +88,9 @@ func (g *riverGame) openRiverBag() {
 	g.inv = riverInventory{open: true, amount: 1, focus: invGrid, source: g.s, unfocusedBefore: previous}
 	g.quickLinks()
 	g.invSelectInitial()
+	if g.build && g.quickActive != 0 {
+		g.emptyRiverHand()
+	}
 	g.build = false
 	g.held = 0
 	g.swing = nil
@@ -104,16 +109,7 @@ func (g *riverGame) closeRiverInventory(message string) {
 		e.SetRunnableOnUnfocused(g.inv.unfocusedBefore)
 	}
 	g.inv = riverInventory{}
-	if g.tool == r.Sow {
-		slot := g.s.SeedSlot(g.s.SelectedCrop)
-		if slot == 0 {
-			g.s.SelectedCrop = g.s.PrimarySeed()
-		}
-		g.quickActive = 0
-		if slot >= 6 {
-			g.quickActive = slot
-		}
-	}
+	g.stowUnavailableRiverHand()
 	g.mouseWorld = false
 	g.pressedHUD, g.armedHUD, g.held = 0, 0, 0
 	if message != "" {
@@ -424,7 +420,7 @@ func (g *riverGame) quickAssign(slot int, item r.QuickItemID) bool {
 		return false
 	}
 	g.inv.cancelPointer()
-	g.quickActive = 0
+	g.stowUnavailableRiverHand()
 	g.inv.message = fmt.Sprintf("Đã gắn %s vào ô %d.", riverInvName(item), slot+6)
 	return true
 }
@@ -436,7 +432,7 @@ func (g *riverGame) inventoryUnbind() {
 		if q.Remove(v.focus - invQuick) {
 			v.cancelPointer()
 			v.message = fmt.Sprintf("Đã gỡ ô %d. Vật vẫn ở trong túi.", v.focus-invQuick+6)
-			g.quickActive = 0
+			g.stowUnavailableRiverHand()
 		}
 		return
 	}
@@ -445,7 +441,7 @@ func (g *riverGame) inventoryUnbind() {
 			q.Remove(i)
 			v.cancelPointer()
 			v.message = fmt.Sprintf("Đã gỡ ô %d. Vật vẫn ở trong túi.", i+6)
-			g.quickActive = 0
+			g.stowUnavailableRiverHand()
 			return
 		}
 	}
@@ -612,7 +608,7 @@ func (g *riverGame) invPointer(x, y int, press, down, release bool) {
 		case from >= invQuick && from < invQuick+r.QuickSlotCount && hit >= invQuick && hit < invQuick+r.QuickSlotCount:
 			if g.quickLinks().Move(from-invQuick, hit-invQuick) {
 				v.focus = hit
-				g.quickActive = 0
+				g.stowUnavailableRiverHand()
 				v.message = "Đã đổi vị trí ô nhanh."
 			}
 		}

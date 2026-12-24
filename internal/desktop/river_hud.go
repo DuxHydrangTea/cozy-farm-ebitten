@@ -112,7 +112,7 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int, visitor bool, top riverTo
 		}
 	} else if visitor {
 		tile(g.aim, mint)
-	} else {
+	} else if g.tool != riverBareHand {
 		for _, q := range s.Targets(g.tool, g.aim, g.dir, g.charge()) {
 			// The updated plot is already "invalid" to hoe or "full" of water.
 			// Do not paint that next-action glyph over a successful strike.

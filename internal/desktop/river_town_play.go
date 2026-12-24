@@ -41,7 +41,10 @@ func (g *riverGame) travelTown() bool {
 	}
 	g.velocity = world.Vec{}
 	g.follow.reset(g.s.Player)
-	g.held, g.pressedHUD, g.armedHUD, g.quickActive = 0, 0, 0, 0
+	if g.build && g.quickActive != 0 {
+		g.emptyRiverHand()
+	}
+	g.held, g.pressedHUD, g.armedHUD = 0, 0, 0
 	g.mouseWorld, g.pointer, g.inspectMouse = false, false, false
 	g.build, g.mapOpen, g.guideOpen, g.help, g.walk = false, false, false, false, false
 	g.effects = nil

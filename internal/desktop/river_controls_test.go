@@ -20,6 +20,7 @@ func TestRiverDockCommands(t *testing.T) {
 		}
 		return in, cmd
 	}
+	g.emptyRiverHand() // No initial slot to toggle off in this selection test.
 	for _, c := range g.controlsHUD() {
 		in, id := click(c.b.x+9, c.b.y+9)
 		if id != c.id {

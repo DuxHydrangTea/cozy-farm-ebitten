@@ -46,41 +46,110 @@ func (g *riverGame) routeRiverPadDpad(in *riverInput) bool {
 	return true
 }
 
-func (g *riverGame) selectRiverQuick(slot int) bool {
-	if slot < 0 || slot >= r.QuickSlotCount || g.held > 0 || g.moving >= 0 || g.swing != nil {
-		return false
+// The bare hand is a desktop selection, never a saved tool or world action.
+const riverBareHand r.Tool = -1
+
+func (g *riverGame) emptyRiverHand() {
+	g.tool, g.build, g.quickActive = riverBareHand, false, 0
+	g.held = 0
+	g.plantClear = riverPlantClear{}
+}
+
+func (g *riverGame) activeRiverHotbarSlot() int {
+	if g.quickActive != 0 {
+		return g.quickActive
 	}
-	id := g.quickLinks()[slot]
-	if id == r.QuickEmpty {
-		g.say("Ô nhanh trống • Mở túi (I) để gắn")
-		return false
+	if !g.build && g.tool >= 0 && int(g.tool) < len(r.Tools) {
+		return int(g.tool) + 1
 	}
-	if c, ok := id.Seed(); ok {
-		g.s.SelectedCrop, g.tool, g.build, g.quickActive = c, r.Sow, false, slot+6
-		if id.Quantity(g.s) <= 0 {
-			g.say(riverInvName(id) + " • Đã hết. Mở túi hạt (G) để tìm giống.")
-			return false
+	return 0
+}
+
+// A saved link can outlive its stock. Validate the equipped item without
+// changing bindings, and let a swing finish before stowing its last seed.
+func (g *riverGame) stowUnavailableRiverHand() {
+	if g.s == nil || g.swing != nil || g.moving >= 0 {
+		return
+	}
+	if g.quickActive >= 6 {
+		links := g.quickLinks()
+		slot := g.quickActive
+		if slot < 6 { // UI owner changed; quickLinks already stowed the hand.
+			return
 		}
+		id := links[slot-6]
+		seed, isSeed := id.Seed()
+		kind, isBuild := id.Construction()
+		if id.Quantity(g.s) > 0 &&
+			((isSeed && !g.build && g.tool == r.Sow && seed == g.s.SelectedCrop) ||
+				(isBuild && g.build && kind == g.kind)) {
+			return
+		}
+		g.emptyRiverHand()
+		return
+	}
+	if !g.build && g.tool == r.Sow &&
+		(g.s.SelectedCrop != g.s.PrimarySeed() || g.s.BagQty(r.SeedItem(g.s.SelectedCrop)) <= 0) {
+		g.emptyRiverHand()
+	}
+}
+
+// All shortcuts dispatch the same slot action. Clicking an already active
+// slot or selecting an unavailable item stows the hand, not the saved link.
+func (g *riverGame) selectRiverHotbar(slot int) bool {
+	if slot < 1 || slot > 5+r.QuickSlotCount || g.held > 0 || g.moving >= 0 || g.swing != nil {
+		return false
+	}
+	g.quickLinks() // Drop stale UI ownership before comparing active slots.
+	if g.activeRiverHotbarSlot() == slot {
+		g.emptyRiverHand()
+		g.say("Tay không")
+		return false
+	}
+	if slot <= len(r.Tools) {
+		tool := r.Tool(slot - 1)
+		if tool == r.Sow {
+			c := g.s.PrimarySeed()
+			if g.s.BagQty(r.SeedItem(c)) <= 0 {
+				g.emptyRiverHand()
+				g.say("Ô hạt trống • Mở túi hạt (G) để tìm giống.")
+				return false
+			}
+			g.s.SelectedCrop = c
+		}
+		g.tool, g.build, g.quickActive = tool, false, 0
 		g.notice = 0
 		return true
 	}
+	id := g.quickLinks()[slot-6]
+	if id == r.QuickEmpty {
+		g.emptyRiverHand()
+		g.say("Ô nhanh trống • Mở túi (I) để gắn")
+		return false
+	}
 	if id.Quantity(g.s) <= 0 {
+		g.emptyRiverHand()
 		g.say(riverInvName(id) + " • Đã hết")
 		return false
 	}
+	if c, ok := id.Seed(); ok {
+		g.s.SelectedCrop, g.tool, g.build, g.quickActive = c, r.Sow, false, slot
+		g.notice = 0
+		return true
+	}
 	if k, ok := id.Construction(); ok {
-		g.kind = k
-		g.build = true
-		g.quickActive = 6 + slot
+		g.kind, g.tool, g.build, g.quickActive = k, riverBareHand, true, slot
 		g.notice = 0
 		g.construction(riverInput{}, 0, 0)
 		return true
 	}
 	if id == r.QuickMaterials {
+		g.emptyRiverHand()
 		g.openRiverBag()
 		g.inv.selected = id
 		return true
 	}
+	g.emptyRiverHand()
 	return false
 }
 

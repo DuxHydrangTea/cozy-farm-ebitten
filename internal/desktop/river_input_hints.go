@@ -129,7 +129,7 @@ func (g *riverGame) riverPresentControl(c riverControl) riverControl {
 		}
 	case 1, 2, 3, 4, 5:
 		c.key = ""
-		if int(g.tool)+1 == c.id {
+		if g.activeRiverHotbarSlot() == c.id {
 			c.key = "A"
 		}
 	}
