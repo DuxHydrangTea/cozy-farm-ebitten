@@ -884,6 +884,8 @@ func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
 			return fmt.Errorf("river-debug: water failure changed the plot or omitted feedback")
 		}
 		return nil
+	case "crop-hover", "crop-hover-off", "crop-hover-seed", "crop-hover-ripe", "crop-hover-fruit":
+		return g.prepareCropHoverQA(scene)
 	case "crop", "crop-keyboard", "crop-pad":
 		ripe := r.At(59, 96)
 		focus := r.At(59, 94)

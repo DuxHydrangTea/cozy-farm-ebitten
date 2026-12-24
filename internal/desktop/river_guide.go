@@ -125,11 +125,3 @@ func (g *riverGame) drawRiverGuide(dst *e.Image) {
 	g.ui.fitLabel(dst, x+15, y+91, w-27, cue.second, 14, mint)
 	g.riverButton(dst, riverGuideHide)
 }
-
-func guideAvoidCard(b box) box {
-	a := riverGuideBox
-	if b.x < a.x+a.w && b.x+b.w > a.x && b.y < a.y+a.h && b.y+b.h > a.y {
-		b.y = a.y + a.h + 9
-	}
-	return b
-}

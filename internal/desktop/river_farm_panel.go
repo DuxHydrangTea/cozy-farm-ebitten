@@ -1153,14 +1153,6 @@ func farmCropTiming(c r.Crop) string {
 	}
 	return fmt.Sprintf("Đủ ẩm: ~%s ngày · thu một vụ", days(schedule.FirstWetDays))
 }
-func farmCardBox(tx, ty int) box {
-	const w, h = 280, 145
-	x := tx + 42
-	if x+w > 1264 {
-		x = tx - w - 10
-	}
-	return box{max(12, x), max(153, min(ty-43, 547-h)), w, h}
-}
 func farmWorldBadge(dst *e.Image, x, y float64, ripe bool) {
 	if ripe {
 		fill(dst, x-6, y-17, 13, 13, bark)
@@ -1175,14 +1167,6 @@ func farmWorldBadge(dst *e.Image, x, y float64, ripe bool) {
 		fill(dst, x-2, y-8, 5, 2, farmBlue)
 	}
 }
-func farmCropCardAvoidGrid(b, grid box) box {
-	if grid.w > 0 && b.x < grid.x+grid.w && b.x+b.w > grid.x &&
-		b.y < grid.y+grid.h && b.y+b.h > grid.y {
-		b.y = grid.y + grid.h + 6
-	}
-	return b
-}
-
 func (g *riverGame) drawFarmFieldHUD(dst *e.Image, ox, oy int, reservedGrid box) {
 	if g.help || g.build || g.inv.open || g.cropPicker || g.farmPanel.open {
 		return
@@ -1229,65 +1213,7 @@ func (g *riverGame) drawFarmFieldHUD(dst *e.Image, ox, oy int, reservedGrid box)
 		fill(dst, float64(x+5), float64(y-2), 20, 19, bg)
 		g.ui.center(dst, float64(x+15), float64(y-4), label, 15, bark)
 	}
-	// Leave the whole area-of-effect readable during a watering charge.
-	if g.riverWaterPreviewIsWide() {
-		return
-	}
-	// Inspection has no range limit; the tool still obeys its own reach in stepRiver.
-	target := g.farmInspectTarget(ox, oy)
-	if !target.Valid() {
-		return
-	}
-	f, ok := g.s.Fields[target.ID()]
-	if !ok || !f.Planted {
-		return
-	}
-	tx, ty := target.Col*32-ox, target.Row*32-oy
-	if tx < 0 || tx > 1248 || ty < 95 || ty > 562 {
-		return
-	}
-	b := farmCropCardAvoidGrid(farmCardBox(tx, ty), reservedGrid)
-	if g.riverGuideVisible() {
-		b = guideAvoidCard(b)
-	}
-	x, y := float64(b.x), float64(b.y)
-	fill(dst, x+4, y+4, 280, 145, rgb{17, 28, 21, 130})
-	fill(dst, x, y, 280, 145, deep)
-	border(dst, x, y, 280, 145, 2, farmGreen)
-	fill(dst, x, y, 5, 145, farmAmber)
-	timing := f.Timing()
-	stage, progress := "Nảy mầm", "Sinh trưởng"
-	if timing.Phase == r.CropCycleCanopy {
-		progress = "Tán cây"
-	} else if timing.Phase == r.CropCycleFruit {
-		progress = "Lứa quả"
-	}
-	if f.Growth >= 1 {
-		stage = "Chín · thu hoạch"
-	} else if timing.Phase == r.CropCycleFruit {
-		stage = "Quả đang lớn"
-	} else if f.Growth >= .5 {
-		stage = "Đang lớn"
-	} else if f.Growth >= .25 {
-		stage = "Cây non"
-	}
-	g.ui.fitLabel(dst, x+15, y+7, 250, f.Crop.Name()+"  ·  "+stage, 19, farmCream)
-	bar := func(dy float64, label string, frac float64, tint rgb) {
-		frac = min(1., max(0., frac))
-		g.ui.label(dst, x+15, y+dy, label, 15, paper)
-		g.ui.fitLabel(dst, x+221, y+dy, 44, fmt.Sprintf("%d%%", int(frac*100)), 15, paper)
-		fill(dst, x+15, y+dy+21, 247, 6, farmMuted)
-		if frac > 0 {
-			fill(dst, x+15, y+dy+21, math.Max(1, math.Floor(frac*247)), 6, tint)
-		}
-	}
-	bar(33, progress, timing.Fraction, mint)
-	moisture := "Độ ẩm · đủ"
-	if f.Moist < 60 {
-		moisture = "Độ ẩm · khô"
-	}
-	bar(70, moisture, f.Moist/100, rgb{117, 196, 225, 255})
-	g.ui.fitLabel(dst, x+15, y+111, 248, g.riverFarmCardTip(f), 15, farmAmber)
+	g.drawCropHover(dst, ox, oy, reservedGrid)
 }
 
 func (g *riverGame) farmPaymentNotice(previous int) {

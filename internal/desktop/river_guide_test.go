@@ -100,8 +100,5 @@ func TestRiverGuideDismissIsNonModalAndTransient(t *testing.T) {
 	if g.hitHUD(riverGuideBox.x+6, riverGuideBox.y+7) != -1 {
 		t.Fatal("card body falls through to world")
 	}
-	b2 := guideAvoidCard(farmCardBox(120, 228))
-	if b2.y < riverGuideBox.y+riverGuideBox.h || b2.y+b2.h > 600 {
-		t.Fatal("field tooltip and guide collide", b2)
-	}
+	// Crop hover collision with this guide is tested in river_crop_hover_test.go.
 }

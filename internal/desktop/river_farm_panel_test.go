@@ -158,17 +158,6 @@ func TestFarmPanelPlacePenActions(t *testing.T) {
 	}
 }
 func TestFarmCardGeometryAndInspectReach(t *testing.T) {
-	for _, x := range []int{0, 360, 640, 945, 1248} {
-		for _, y := range []int{95, 225, 480, 562} {
-			b := farmCardBox(x, y)
-			if b.x < 0 || b.y < 90 || b.x+b.w > 1280 || b.y+b.h > 550 {
-				t.Fatalf("offscreen or overlaps tray %v", b)
-			}
-			if x < b.x+b.w && x+32 > b.x && y < b.y+b.h && y+32 > b.y {
-				t.Fatalf("obscures tile %v %d,%d", b, x, y)
-			}
-		}
-	}
 	g := farmCheckGame()
 	g.pointer = true
 	g.aim = r.At(-10, -10)

@@ -155,9 +155,9 @@ func (g *riverGame) prepareRiverNoticeCropEdge(focus r.Cell) error {
 			return err
 		}
 		cam = g.cameraPixels()
-		card := farmCardBox(focus.Col*32-cam.x, focus.Row*32-cam.y)
-		if g.aim == focus && g.farmInspectTarget(cam.x, cam.y) == focus && card.y <= 157 && card.x < 938 {
-			fmt.Printf("River HUD edge: ordinary reachable pointer %d,%d, crop card at %d,%d\n", x, y, card.x, card.y)
+		ty := focus.Row*32 - cam.y
+		if g.aim == focus && g.farmInspectTarget(cam.x, cam.y) == focus && ty <= 200 && focus.Col*32-cam.x < 898 {
+			fmt.Printf("River HUD edge: ordinary reachable pointer %d,%d, plot top at %d\n", x, y, ty)
 			return nil
 		}
 	}

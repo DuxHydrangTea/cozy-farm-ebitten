@@ -54,20 +54,3 @@ func TestRiverTopNoticeLeavesPausedHeadersAndPendingStateAlone(t *testing.T) {
 		})
 	}
 }
-
-func TestRiverCropCardAvoidsOnlyAnIntersectingDisplacedInspector(t *testing.T) {
-	card := box{666, 154, 280, 145}
-	displaced := box{340, 116, 600, 52}
-	moved := farmCropCardAvoidGrid(card, displaced)
-	if moved.x != card.x || moved.y != 174 || moved.w != card.w || moved.h != card.h {
-		t.Fatalf("crop card did not clear shifted F6 strip: %+v", moved)
-	}
-	for _, b := range []box{{940, 154, 280, 145}, {666, 168, 280, 145}, {666, 200, 280, 145}} {
-		if got := farmCropCardAvoidGrid(b, displaced); got != b {
-			t.Fatalf("nonintersecting crop card moved: %+v to %+v", b, got)
-		}
-	}
-	if got := farmCropCardAvoidGrid(card, box{}); got != card {
-		t.Fatal("empty reservation changed default crop geometry")
-	}
-}

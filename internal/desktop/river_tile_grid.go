@@ -250,7 +250,7 @@ func (g *riverGame) drawRiverTileGrid(dst *e.Image, cam riverCamera, trace *rive
 		title += "  ·  " + soilFolder
 	}
 	soilY := y + h - 7
-	priorH := h
+
 	for _, line := range soil {
 		if line != "" {
 			h += 18
@@ -283,12 +283,8 @@ func (g *riverGame) drawRiverTileGrid(dst *e.Image, cam riverCamera, trace *rive
 			soilY += 18
 		}
 	}
-	// A displaced strip or the extra soil rows can intersect the crop card.
-	// Use its actual drawn size, without changing ordinary F6/crop layout.
-	if y > riverTileInfoY || h > priorH {
-		return box{x, int(y), w, int(h)}
-	}
-	return box{}
+	// Inspection must avoid the actual F6 strip at every height.
+	return box{x, int(y), w, int(h)}
 }
 
 // The actual native fixture holds the same scene with the grid both on and off,
