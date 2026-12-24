@@ -59,13 +59,13 @@ func TestTownLifeActualStreetAndClockBudget(t *testing.T) {
 				}
 			}
 		}
-		if movers > 2 || voices > 1 || !names["lien"] || !names["hai"] {
+		if movers > 8 || voices > 1 || !names["lien"] || !names["hai"] {
 			t.Fatalf("cap/merchant at %d", tick)
 		}
-		if s.Minutes == 720 && f.Count != 7 {
+		if s.Minutes == 720 && f.Count != len(c.Active().Town.Residents) {
 			t.Fatal("midday missing people")
 		}
-		if s.Minutes == 1320 && f.Count >= 7 {
+		if s.Minutes == 1320 && f.Count >= len(c.Active().Town.Residents) {
 			t.Fatal("all residents still outside at night")
 		}
 		for id := range previous {
@@ -74,9 +74,9 @@ func TestTownLifeActualStreetAndClockBudget(t *testing.T) {
 			}
 		}
 	}
-	if len(moved) != 5 {
-		t.Fatal("not all 5 ambient residents get a real moving pose during the normal 18s midday cycle", moved)
-	}
+	for _,id:=range []string{"nam","thao","hoa","binh","son"}{if !moved[id]{
+		t.Fatal("original plaza walkers lost their midday routes", moved)
+ }}
 	for _, v := range seen {
 		if !v {
 			t.Fatal("missing distinctive skin")

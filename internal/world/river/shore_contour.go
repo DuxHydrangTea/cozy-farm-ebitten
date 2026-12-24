@@ -222,7 +222,7 @@ func (m *coastMesh) addEdge(a, b image.Point) {
 
 // Opposing signed spans cancel (even when split differently at a dock).
 // Adjacent visible intervals on the same line are fused into one long chord.
-func (idx edgeIndex) finish(m *coastMesh) {
+func (idx edgeIndex) finish(addEdge func(image.Point, image.Point)) {
 	keys := make([]lineKey, 0, len(idx))
 	for k := range idx {
 		keys = append(keys, k)
@@ -243,9 +243,32 @@ func (idx edgeIndex) finish(m *coastMesh) {
 				start = x
 			}
 			if winding != 0 && next == 0 {
-				m.addEdge(k.pt(start), k.pt(x))
+				addEdge(k.pt(start), k.pt(x))
 			}
 			winding = next
+		}
+	}
+}
+
+// Shared dual-grid emission: only the callers' wet-neighbour maps differ.
+func emitBankFaces(p Cell, full bool, inset int, wet func(Cell) bool, add func(ShoreFace)) {
+	minX, minY := p.Col*Tile, p.Row*Tile
+	if full {
+		add(rectFace(minX, minY, minX+Tile, minY+Tile))
+		return
+	}
+	for q := range 4 {
+		vx, vy := p.Col+q%2, p.Row+q/2
+		var mask uint8
+		for j, c := range [4]Cell{At(vy-1, vx-1), At(vy-1, vx), At(vy, vx), At(vy, vx-1)} {
+			if wet(c) {
+				mask |= 1 << j
+			}
+		}
+		faces, n := marchCoast(image.Pt(vx*Tile-Tile/2, vy*Tile-Tile/2), mask, inset)
+		x, y := minX+q%2*Tile/2, minY+q/2*Tile/2
+		for j := range n {
+			add(clipShoreFace(faces[j], image.Rect(x, y, x+Tile/2, y+Tile/2)))
 		}
 	}
 }
@@ -268,30 +291,17 @@ func makeCoastMesh(spec *rivercontent.TerrainSpec) *coastMesh {
 		if typ != Water && typ != Falls {
 			continue
 		}
-		minX, minY := p.Col*Tile, p.Row*Tile
 		start := len(m.faces)
-		if typ == Falls || shoreMask(p) == 255 {
-			add(rectFace(minX, minY, minX+Tile, minY+Tile))
-		} else {
-			for q := range 4 {
-				vx, vy := p.Col+q%2, p.Row+q/2
-				var mask uint8
-				for j, c := range [4]Cell{At(vy-1, vx-1), At(vy-1, vx), At(vy, vx), At(vy, vx-1)} {
-					switch Land(c) {
-					case Water, Falls, Dock, Bridge:
-						mask |= 1 << j
-					}
-				}
-				faces, n := marchCoast(image.Pt(vx*Tile-Tile/2, vy*Tile-Tile/2), mask, inset)
-				x, y := minX+q%2*Tile/2, minY+q/2*Tile/2
-				for j := range n {
-					add(clipShoreFace(faces[j], image.Rect(x, y, x+Tile/2, y+Tile/2)))
-				}
+		emitBankFaces(p, typ == Falls || shoreMask(p) == 255, inset, func(c Cell) bool {
+			switch Land(c) {
+			case Water, Falls, Dock, Bridge:
+				return true
 			}
-		}
+			return false
+		}, add)
 		m.cells[i] = shoreRange{start, uint8(len(m.faces) - start)}
 	}
-	idx.finish(m)
+	idx.finish(m.addEdge)
 	return m
 }
 

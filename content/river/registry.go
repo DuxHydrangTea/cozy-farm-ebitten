@@ -27,22 +27,23 @@ const maxDocBytes = 2 << 20
 const maxDepth = 48
 const maxTokens = 256 << 10
 
-//go:embed objects.v1.json trees.v1.json terrain.v1.json town.v1.json town-life.v1.json
+//go:embed objects.v1.json trees.v1.json terrain.v1.json town.v1.json town-life.v1.json town-animals.v1.json
 var bundledDocs embed.FS
 
-var filenames = [...]string{"objects.v1.json", "trees.v1.json", "terrain.v1.json", "town.v1.json", "town-life.v1.json"}
+var filenames = [...]string{"objects.v1.json", "trees.v1.json", "terrain.v1.json", "town.v1.json", "town-life.v1.json", "town-animals.v1.json"}
 
 // Registry is one coherent, validated snapshot. Its documents and their slices
 // and maps are borrowed read-only. LoadDir/Bundled return independent versions;
 // Activate publishes a fresh copy, never the caller's mutable input.
 type Registry struct {
-	Objects  ObjectDocument
-	Trees    TreeDocument
-	Terrain  TerrainSpec
-	Town     TownSpec
-	TownLife TownLifeDocument
-	digest   string
-	source   [len(filenames)][]byte
+	Objects     ObjectDocument
+	Trees       TreeDocument
+	Terrain     TerrainSpec
+	Town        TownSpec
+	TownLife    TownLifeDocument
+	TownAnimals *TownAnimals
+	digest      string
+	source      [len(filenames)][]byte
 }
 
 // Digest identifies parsed, versioned gameplay AND art definitions. Whitespace,
@@ -57,14 +58,15 @@ func (r *Registry) Digest() string {
 
 func (r *Registry) contentDigest() (string, error) {
 	wire := struct {
-		Domain   string           `json:"domain"`
-		Schema   int              `json:"schema"`
-		Objects  ObjectDocument   `json:"objects"`
-		Trees    TreeDocument     `json:"trees"`
-		Terrain  TerrainSpec      `json:"terrain"`
-		Town     TownSpec         `json:"town"`
-		TownLife TownLifeDocument `json:"town_life"`
-	}{"cozyfarm.river.content", SchemaVersion, r.Objects, r.Trees, r.Terrain, r.Town, r.TownLife}
+		Domain      string           `json:"domain"`
+		Schema      int              `json:"schema"`
+		Objects     ObjectDocument   `json:"objects"`
+		Trees       TreeDocument     `json:"trees"`
+		Terrain     TerrainSpec      `json:"terrain"`
+		Town        TownSpec         `json:"town"`
+		TownLife    TownLifeDocument `json:"town_life"`
+		TownAnimals *TownAnimals     `json:"town_animals,omitempty"`
+	}{"cozyfarm.river.content", SchemaVersion, r.Objects, r.Trees, r.Terrain, r.Town, r.TownLife, r.TownAnimals}
 	b, err := json.Marshal(wire)
 	if err != nil {
 		return "", err
@@ -73,12 +75,17 @@ func (r *Registry) contentDigest() (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
+var errNoTownAnimals = errors.New("town animal companion absent")
+
 var errLegacyTownLife = errors.New("town life companion absent from earlier layout")
 
 func readDocs(open func(string) (fs.File, error)) (*Registry, error) {
 	var docs [len(filenames)][]byte
 	for i, name := range filenames {
 		f, err := open(name)
+		if i == 5 && errors.Is(err, errNoTownAnimals) {
+			continue
+		}
 		if i == 4 && errors.Is(err, errLegacyTownLife) {
 			docs[i] = []byte(`{"version":1,"routines":[]}`)
 			continue
@@ -139,6 +146,15 @@ func decodeDocs(docs [len(filenames)][]byte) (*Registry, error) {
 	if e := validateTownLife(&r.TownLife, &r.Town, r.Terrain.PlayerSole); e != nil {
 		return nil, fmt.Errorf("river content %s: %w", filenames[4], e)
 	}
+	if docs[5] != nil {
+		r.TownAnimals = new(TownAnimals)
+		if err := decodeDocument(docs[5], r.TownAnimals); err != nil {
+			return nil, fmt.Errorf("%s: %w", filenames[5], err)
+		}
+		if err := validateAnimals(r.TownAnimals, &r.Town); err != nil {
+			return nil, fmt.Errorf("%s: %w", filenames[5], err)
+		}
+	}
 	var e error
 	r.digest, e = r.contentDigest()
 	return r, e
@@ -177,6 +193,20 @@ func LoadDir(dir string) (*Registry, error) {
 					return nil, te
 				}
 				return nil, errLegacyTownLife
+			} else if e != nil {
+				return nil, e
+			}
+		}
+		if name == filenames[5] {
+			if _, e := root.Lstat(name); errors.Is(e, fs.ErrNotExist) {
+				// A real three-document pack opts into the complete bundled town; a
+				// custom town never receives animals with coordinates authored for ours.
+				if _, te := root.Lstat(filenames[3]); errors.Is(te, fs.ErrNotExist) {
+					return bundledDocs.Open(name)
+				} else if te != nil {
+					return nil, te
+				}
+				return nil, errNoTownAnimals
 			} else if e != nil {
 				return nil, e
 			}

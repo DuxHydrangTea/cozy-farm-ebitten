@@ -8,15 +8,22 @@ import (
 // Life is a read-only, optional companion to the layout; the array order is
 // not used to determine movement priority or who owns a counter.
 type TownLifeDocument struct {
-	Version  int           `json:"version"`
-	Routines []TownRoutine `json:"routines"`
+	Rigs            []TownRig  `json:"rigs,omitempty"`
+	Looks           []TownLook `json:"looks,omitempty"`
+	residentIndices []int
+	Version         int           `json:"version"`
+	Routines        []TownRoutine `json:"routines"`
 }
 type TownRoutine struct {
-	ResidentID string    `json:"resident_id"`
-	Role       string    `json:"role"` // merchant or ambient, never changes shop capabilities
-	Facing     string    `json:"facing"`
-	Lines      []string  `json:"lines"`
-	Walk       *TownWalk `json:"walk,omitempty"`
+	Look       string           `json:"look,omitempty"`
+	District   string           `json:"district,omitempty"`
+	Work       []TownWork       `json:"work,omitempty"`
+	Night      *TownNightOutfit `json:"night,omitempty"`
+	ResidentID string           `json:"resident_id"`
+	Role       string           `json:"role"` // merchant or ambient, never changes shop capabilities
+	Facing     string           `json:"facing"`
+	Lines      []string         `json:"lines"`
+	Walk       *TownWalk        `json:"walk,omitempty"`
 }
 type TownWalk struct {
 	Open   int      `json:"start_minute"`
@@ -27,7 +34,7 @@ type TownWalk struct {
 }
 
 const (
-	TownLifeMaxActors    = 7
+	TownLifeMaxActors    = 24
 	TownLifeCycleMinutes = 9
 	TownLifeSlotMinutes  = 3
 	TownLifeMaxLeg       = 12
@@ -42,6 +49,9 @@ func (d *TownLifeDocument) Passive(id string) bool {
 	return false
 }
 func validateTownLife(d *TownLifeDocument, t *TownSpec, sole SoleSpec) error {
+	if err := validateTownCast(d, t); err != nil {
+		return err
+	}
 	if d.Version != 1 || len(d.Routines) > TownLifeMaxActors {
 		return fmt.Errorf("life: expected version 1 and at most %d routines", TownLifeMaxActors)
 	}
@@ -66,6 +76,7 @@ func validateTownLife(d *TownLifeDocument, t *TownSpec, sole SoleSpec) error {
 	bounds := image.Rect(0, 0, t.Cols*16, t.Rows*16)
 	var solids []image.Rectangle
 	t.CollisionRects(func(r image.Rectangle) bool { solids = append(solids, r); return true })
+	t.WaterBounds(func(r image.Rectangle) bool { solids = append(solids, r); return true })
 	free := func(a, b [2]int) bool {
 		p, q := townPoint(a), townPoint(b)
 		rect := image.Rect(min(p.X, q.X)+sole.Left, min(p.Y, q.Y)+sole.Top, max(p.X, q.X)+sole.Right+1, max(p.Y, q.Y)+sole.Bottom+1)
@@ -81,7 +92,8 @@ func validateTownLife(d *TownLifeDocument, t *TownSpec, sole SoleSpec) error {
 	}
 	seen := map[string]bool{}
 	staff := map[string]bool{}
-	var slots [3]int
+	slots := map[string][3]int{}
+	d.residentIndices = make([]int, len(d.Routines))
 	for i, r := range d.Routines {
 		bad := func(why string) error { return fmt.Errorf("routines[%d] (%s): %s", i, r.ResidentID, why) }
 		person, ok := residents[r.ResidentID]
@@ -89,6 +101,12 @@ func validateTownLife(d *TownLifeDocument, t *TownSpec, sole SoleSpec) error {
 			return bad("unknown or duplicate resident_id")
 		}
 		seen[r.ResidentID] = true
+		for j := range t.Residents {
+			if t.Residents[j].ID == r.ResidentID {
+				d.residentIndices[i] = j
+				break
+			}
+		}
 		switch r.Facing {
 		case "south", "east", "west", "north":
 		default:
@@ -114,15 +132,23 @@ func validateTownLife(d *TownLifeDocument, t *TownSpec, sole SoleSpec) error {
 			return bad("ambient role requires a walk; merchant role cannot roam")
 		}
 		w := r.Walk
-		if w.Slot < 0 || w.Slot >= len(slots) {
+		if w.Slot < 0 || w.Slot >= 3 {
 			return bad("invalid movement slot")
 		}
-		slots[w.Slot]++
-		if slots[w.Slot] > 2 {
+		if r.District != "" && !validID(r.District) {
+			return bad("invalid walking district")
+		}
+		group := slots[r.District]
+		group[w.Slot]++
+		slots[r.District] = group
+		if len(slots) > 4 {
+			return bad("at most four walking districts")
+		}
+		if group[w.Slot] > 2 {
 			return bad("at most two residents may use one movement slot")
 		}
-		if len(w.Stops) < 1 || len(w.Stops) > 7 || w.Open < 0 || w.Close > 1440 || w.Close-w.Open < 90 {
-			return bad("expected 1..7 stops and a daytime shift of at least 90 minutes")
+		if len(w.Stops) < 1 || len(w.Stops) > 15 || w.Open < 0 || w.Close > 1440 || w.Close-w.Open < 90 {
+			return bad("expected 1..15 stops and a daytime shift of at least 90 minutes")
 		}
 		if reserved[person.Cell] {
 			return bad("home occupies a portal or public counter")
@@ -159,3 +185,5 @@ func validateTownLife(d *TownLifeDocument, t *TownSpec, sole SoleSpec) error {
 	}
 	return nil
 }
+
+func (d *TownLifeDocument) ResidentIndex(i int) int { return d.residentIndices[i] }

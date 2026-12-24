@@ -13,15 +13,17 @@ const TownLifeTicksPerMinute = 120
 const townLifeWalkCellTicks = 40 // 16 native px in ~0.67s at 60 Hz, never a diagonal shortcut
 const townLifeSpeechTicks = 150  // at most 2.5s in each 30s window; one nearby idle voice
 type TownLifeActor struct {
-	ID, Name string
-	Skin     int
-	Pos      world.Vec
-	Facing   string
-	Moving   bool
-	Column   int
-	Line     string
-	Merchant bool
-	Opacity  float64
+	ID, Name     string
+	Look, Motion string
+	PoseTick     int
+	Skin         int
+	Pos          world.Vec
+	Facing       string
+	Moving       bool
+	Column       int
+	Line         string
+	Merchant     bool
+	Opacity      float64
 }
 type TownLifeFrame struct {
 	Actors  [c.TownLifeMaxActors]TownLifeActor
@@ -82,13 +84,19 @@ func routinePose(n c.TownResident, r *c.TownRoutine, minute, subtick int) TownLi
 	// Complete full tours only. Waiting when a shift closes, save/reopen,
 	// changing zones or a fast-forward never jump a villager across a block.
 	dwell := 48 + lifeIDOffset(n.ID)%37
-	var durations [8]int
+	var durations, dwells [16]int
 	period := 0
 	for i := 0; i <= len(w.Stops); i++ {
 		p, q := offset(i-1), offset(i)
 		ticks := int((math.Abs(p.X-q.X)+math.Abs(p.Y-q.Y))/Tile) * townLifeWalkCellTicks
 		durations[i] = ticks
-		period += ticks + dwell
+		dwells[i] = dwell
+		for _, w := range r.Work {
+			if q == townCell(w.At).Center() {
+				dwells[i] = max(dwells[i], w.Dwell)
+			}
+		}
+		period += ticks + dwells[i]
 	}
 	if period == 0 || elapsed >= budget/period*period {
 		return a
@@ -96,6 +104,7 @@ func routinePose(n c.TownResident, r *c.TownRoutine, minute, subtick int) TownLi
 	phase := elapsed % period
 	for i := 0; i <= len(w.Stops); i++ {
 		duration := durations[i]
+		dwell := dwells[i]
 		if phase >= duration+dwell {
 			phase -= duration + dwell
 			continue
@@ -148,34 +157,60 @@ func (s *State) TownLife(subtick int, allowSpeech bool) TownLifeFrame {
 	bestDist := math.Inf(1)
 	for i := range reg.TownLife.Routines {
 		r := &reg.TownLife.Routines[i]
-		for _, n := range reg.Town.Residents {
-			if n.ID != r.ResidentID {
-				continue
+		n := reg.Town.Residents[reg.TownLife.ResidentIndex(i)]
+		a := routinePose(n, r, minute, subtick)
+		if a.Opacity <= 0 {
+			continue
+		}
+		a.Look = r.Look
+		a.Motion = "idle"
+		if a.Moving {
+			a.Motion = "walk"
+		}
+		a.PoseTick = minute*TownLifeTicksPerMinute + subtick + lifeIDOffset(a.ID)
+		if r.Night != nil && (minute >= 1080 || minute < 360) {
+			if a.Moving {
+				a.Motion = r.Night.Walk
+			} else {
+				a.Motion = r.Night.Idle
 			}
-			a := routinePose(n, r, minute, subtick)
-			if a.Opacity <= 0 {
-				break
-			}
-			d := world.Dist2(s.Player, a.Pos)
-			if a.Merchant && d <= 32*32 {
-				dx, dy := s.Player.X-a.Pos.X, s.Player.Y-a.Pos.Y
-				if math.Abs(dx) > math.Abs(dy) {
-					if dx < 0 {
+		}
+		if !a.Moving && a.Opacity == 1 {
+			for _, w := range r.Work {
+				if minute >= w.Hours[0] && minute < w.Hours[1] && a.Pos == townCell(w.At).Center() {
+					a.Motion = w.Motion
+					switch {
+					case w.Target[1] < w.At[1]:
 						a.Facing = "west"
-					} else {
+					case w.Target[1] > w.At[1]:
 						a.Facing = "east"
+					case w.Target[0] < w.At[0]:
+						a.Facing = "north"
+					default:
+						a.Facing = "south"
 					}
+					break
 				}
 			}
-			if speech && a.Opacity == 1 && !a.Moving && d <= 48*48 && (d < bestDist || d == bestDist && best >= 0 && a.ID < f.Actors[best].ID) && townSweep(a.Pos, s.Player) {
-				bestDist = d
-				best = f.Count
-				chosen = r
-			}
-			f.Actors[f.Count] = a
-			f.Count++
-			break
 		}
+		d := world.Dist2(s.Player, a.Pos)
+		if a.Merchant && d <= 32*32 {
+			dx, dy := s.Player.X-a.Pos.X, s.Player.Y-a.Pos.Y
+			if math.Abs(dx) > math.Abs(dy) {
+				if dx < 0 {
+					a.Facing = "west"
+				} else {
+					a.Facing = "east"
+				}
+			}
+		}
+		if speech && a.Opacity == 1 && !a.Moving && d <= 48*48 && (d < bestDist || d == bestDist && best >= 0 && a.ID < f.Actors[best].ID) && townSweep(a.Pos, s.Player) {
+			bestDist = d
+			best = f.Count
+			chosen = r
+		}
+		f.Actors[f.Count] = a
+		f.Count++
 	}
 	if best >= 0 {
 		a := &f.Actors[best]

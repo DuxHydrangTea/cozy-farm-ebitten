@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 
 	rivercontent "cozyfarm.local/golang/content/river"
+	"cozyfarm.local/golang/internal/actors"
 	"cozyfarm.local/golang/internal/desktop"
 	r "cozyfarm.local/golang/internal/world/river"
 )
@@ -137,6 +138,17 @@ func checkContentArt(c *rivercontent.Registry, dir string) error {
 			return fmt.Errorf("%s: frame [%d,%d,%d,%d] outside %s (%d×%d)", id, x, y, w, h, name, size.X, size.Y)
 		}
 		return nil
+	}
+	if yards := c.TownAnimals; yards != nil {
+		for _, look := range yards.Looks {
+			id := "town.animal." + look.ID
+			if err := check(id, look.Asset, 0, 0, look.Sheet[0], look.Sheet[1]); err != nil {
+				return err
+			}
+			if dims[look.Asset] != image.Pt(look.Sheet[0], look.Sheet[1]) {
+				return fmt.Errorf("%s: declared native dimensions %v do not match %s (%v)", id, look.Sheet, look.Asset, dims[look.Asset])
+			}
+		}
 	}
 	for _, m := range c.Town.FloorMaterials {
 		for name, b := range m.Frames {
@@ -316,5 +328,5 @@ func checkContentArt(c *rivercontent.Registry, dir string) error {
 			}
 		}
 	}
-	return nil
+	return actors.CheckTownCastAssets(dir, &c.TownLife)
 }

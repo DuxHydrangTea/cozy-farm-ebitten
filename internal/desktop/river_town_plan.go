@@ -66,6 +66,14 @@ func (g *riverGame) drawTownMap(dst *e.Image) {
 	toMap := func(vx, vy float64) (float64, float64) { return x + vx/r.Tile*scale, y + vy/r.Tile*scale }
 	fill(dst, 780, 149, 371, 472, deep)
 	u.label(dst, 800, 166, "ĐỊA ĐIỂM", 18, townSeed)
+	places := 0
+	for _, f := range t.Fixtures {
+		if f.Approach != nil {
+			places++
+		}
+	}
+	n := min(4, places) + 1 + len(t.Landmarks)
+	spacing := min(64., 335./float64(max(1, n-1)))
 	row := 0
 	pin := func(p r.Cell, key, name, detail string, ink rgb) {
 		v := p.Center()
@@ -74,7 +82,7 @@ func (g *riverGame) drawTownMap(dst *e.Image) {
 		py += 9
 		fill(dst, px-10, py-11, 21, 22, deep)
 		u.center(dst, px, py-11, key, 16, ink)
-		yy := 207 + float64(row)*64
+		yy := 207 + float64(row)*spacing
 		fill(dst, 800, yy, 28, 28, ink)
 		u.center(dst, 814, yy+1, key, 19, deep)
 		u.fitLabel(dst, 841, yy-2, 296, name, 20, cream)
@@ -95,6 +103,9 @@ func (g *riverGame) drawTownMap(dst *e.Image) {
 		}
 	}
 	pin(r.TownExit(), "V", "Lối về nông trại", "Đến cạnh biển rồi tương tác", cream)
+	for i, p := range t.Landmarks {
+		pin(townPt(p.Cell), fmt.Sprint(i+1), p.Name, "Đường đi bộ", townSeed)
+	}
 	px, py := toMap(g.s.Player.X, g.s.Player.Y)
 	border(dst, px-7, py-7, 15, 15, 3, white)
 	// Hollow marker leaves the actual player visible.

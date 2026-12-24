@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	c "cozyfarm.local/golang/content/river"
 	r "cozyfarm.local/golang/internal/world/river"
 )
 
@@ -12,6 +13,12 @@ import (
 func (g *riverGame) prepareTownStreetQA(scene string) (bool, error) {
 	var dst r.Cell
 	switch strings.TrimSuffix(scene, "-f8") {
+	case "town-yard-birds":
+		dst = r.At(35, 118)
+	case "town-yard-paddock":
+		dst = r.At(9, 56)
+	case "town-yard-apiary":
+		dst = r.At(6, 110)
 	case "town-west-street":
 		dst = r.At(21, 15)
 	case "town-mews":
@@ -27,7 +34,20 @@ func (g *riverGame) prepareTownStreetQA(scene string) (bool, error) {
 	case "town-forge":
 		dst = r.At(34, 40)
 	default:
-		return false, nil
+		id := strings.TrimSuffix(scene, "-f8")
+		switch {
+		case strings.HasPrefix(id, "town-landmark:"):
+			id = strings.TrimPrefix(id, "town-landmark:")
+		case strings.HasPrefix(id, "town-residential-"):
+			id = strings.TrimPrefix(id, "town-")
+		default:
+			return false, nil
+		}
+		point, ok := c.Active().Town.Landmark(id)
+		if !ok {
+			return true, fmt.Errorf("authored town landmark %q is unavailable", id)
+		}
+		dst = townPt(point.Cell)
 	}
 	if err := g.prepareTownQA("town-square"); err != nil {
 		return true, err

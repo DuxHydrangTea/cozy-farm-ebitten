@@ -8,7 +8,8 @@
       "lines": [
         "Mùi đất mới dễ chịu thật.",
         "Hạt giống đã chia gói rồi."
-      ]
+      ],
+      "look": "buba"
     },
     {
       "resident_id": "hai",
@@ -17,7 +18,8 @@
       "lines": [
         "Sáng nay rau còn đọng sương.",
         "Giỏ trứng này đều tay quá."
-      ]
+      ],
+      "look": "bruno"
     },
     {
       "resident_id": "thao",
@@ -46,7 +48,8 @@
           ]
         ],
         "retire_at_home": true
-      }
+      },
+      "look": "katy"
     },
     {
       "resident_id": "nam",
@@ -90,7 +93,8 @@
             0
           ]
         ]
-      }
+      },
+      "look": "nam"
     },
     {
       "resident_id": "hoa",
@@ -118,7 +122,8 @@
             0
           ]
         ]
-      }
+      },
+      "look": "chloe"
     },
     {
       "resident_id": "binh",
@@ -150,7 +155,8 @@
             3
           ]
         ]
-      }
+      },
+      "look": "binh"
     },
     {
       "resident_id": "son",
@@ -183,7 +189,1611 @@
           ]
         ],
         "retire_at_home": true
+      },
+      "look": "son"
+    },
+    {
+      "resident_id": "cuong",
+      "role": "ambient",
+      "facing": "south",
+      "lines": [
+        "Thớ gỗ này vừa đẹp.",
+        "Đợi nắng hong khúc gỗ đã."
+      ],
+      "walk": {
+        "start_minute": 420,
+        "end_minute": 1080,
+        "slot": 0,
+        "stops": [
+          [
+            0,
+            -3
+          ]
+        ],
+        "retire_at_home": true
+      },
+      "look": "jack",
+      "district": "craft",
+      "work": [
+        {
+          "motion": "chop",
+          "at": [
+            22,
+            57
+          ],
+          "target": [
+            21,
+            57
+          ],
+          "site": "res-chop-block",
+          "hours": [
+            390,
+            1100
+          ],
+          "dwell_ticks": 240
+        }
+      ]
+    },
+    {
+      "resident_id": "khoa",
+      "role": "ambient",
+      "facing": "south",
+      "lines": [
+        "Phiến đá còn một cạnh nhám.",
+        "Chạm nhẹ thôi, đá sẽ vào nét."
+      ],
+      "walk": {
+        "start_minute": 480,
+        "end_minute": 1080,
+        "slot": 1,
+        "stops": [
+          [
+            0,
+            -4
+          ],
+          [
+            -1,
+            -4
+          ],
+          [
+            0,
+            -4
+          ]
+        ],
+        "retire_at_home": true
+      },
+      "look": "mike",
+      "district": "craft",
+      "work": [
+        {
+          "motion": "chip",
+          "at": [
+            21,
+            65
+          ],
+          "target": [
+            21,
+            66
+          ],
+          "site": "res-mike-stone",
+          "hours": [
+            390,
+            1100
+          ],
+          "dwell_ticks": 240
+        }
+      ]
+    },
+    {
+      "resident_id": "tu",
+      "role": "ambient",
+      "facing": "south",
+      "lines": [
+        "Đất mềm rồi mới lên luống.",
+        "Tưới nhẹ kẻo dập mầm."
+      ],
+      "walk": {
+        "start_minute": 360,
+        "end_minute": 1080,
+        "slot": 0,
+        "stops": [
+          [
+            0,
+            3
+          ],
+          [
+            -1,
+            3
+          ],
+          [
+            -1,
+            4
+          ],
+          [
+            -2,
+            4
+          ],
+          [
+            -1,
+            4
+          ],
+          [
+            -1,
+            3
+          ],
+          [
+            0,
+            3
+          ]
+        ],
+        "retire_at_home": true
+      },
+      "look": "bob",
+      "district": "garden",
+      "work": [
+        {
+          "motion": "till",
+          "at": [
+            8,
+            107
+          ],
+          "target": [
+            7,
+            107
+          ],
+          "site": "res-prepared-herbs-sprouts",
+          "hours": [
+            360,
+            690
+          ],
+          "dwell_ticks": 240
+        },
+        {
+          "motion": "water",
+          "at": [
+            8,
+            107
+          ],
+          "target": [
+            7,
+            107
+          ],
+          "site": "res-prepared-herbs-sprouts",
+          "hours": [
+            690,
+            1080
+          ],
+          "dwell_ticks": 240
+        }
+      ]
+    },
+    {
+      "resident_id": "duc",
+      "role": "ambient",
+      "facing": "south",
+      "lines": [
+        "Phao khẽ động rồi kìa.",
+        "Mặt ao vừa yên trở lại."
+      ],
+      "walk": {
+        "start_minute": 390,
+        "end_minute": 1110,
+        "slot": 0,
+        "stops": [
+          [
+            0,
+            7
+          ],
+          [
+            -1,
+            7
+          ],
+          [
+            0,
+            7
+          ]
+        ],
+        "retire_at_home": true
+      },
+      "look": "fin",
+      "district": "quay",
+      "work": [
+        {
+          "motion": "fish",
+          "at": [
+            32,
+            118
+          ],
+          "target": [
+            31,
+            118
+          ],
+          "site": "terrain.water",
+          "hours": [
+            390,
+            1110
+          ],
+          "dwell_ticks": 390
+        }
+      ]
+    },
+    {
+      "resident_id": "mai",
+      "role": "ambient",
+      "facing": "south",
+      "lines": [
+        "Mình đi ngang hàng hiên nhé.",
+        "Bên luống rau thơm quá."
+      ],
+      "walk": {
+        "start_minute": 420,
+        "end_minute": 1140,
+        "slot": 1,
+        "stops": [
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ]
+        ],
+        "retire_at_home": true
+      },
+      "look": "mai",
+      "district": "garden"
+    },
+    {
+      "resident_id": "hanh",
+      "role": "ambient",
+      "facing": "south",
+      "lines": [
+        "Chỗ này mát từ sớm.",
+        "Hôm nay mình dạo đến ghế thôi."
+      ],
+      "walk": {
+        "start_minute": 450,
+        "end_minute": 1050,
+        "slot": 2,
+        "stops": [
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            -4
+          ],
+          [
+            1,
+            0
+          ]
+        ],
+        "retire_at_home": true
+      },
+      "look": "hanh",
+      "district": "garden"
+    },
+    {
+      "resident_id": "loc",
+      "role": "ambient",
+      "facing": "south",
+      "lines": [
+        "Đèn dầu vẫn còn sáng.",
+        "Đường tối rồi, đi chậm nhé."
+      ],
+      "walk": {
+        "start_minute": 615,
+        "end_minute": 1370,
+        "slot": 2,
+        "stops": [
+          [
+            2,
+            0
+          ],
+          [
+            2,
+            -3
+          ],
+          [
+            2,
+            0
+          ]
+        ],
+        "retire_at_home": true
+      },
+      "look": "loc",
+      "district": "garden",
+      "night": {
+        "idle": "lantern-idle",
+        "walk": "lantern-walk"
       }
+    },
+    {
+      "resident_id": "tram",
+      "role": "ambient",
+      "facing": "south",
+      "lines": [
+        "Hoa ven hiên nở rồi.",
+        "Lát nữa mình mang trà ra."
+      ],
+      "walk": {
+        "start_minute": 420,
+        "end_minute": 1140,
+        "slot": 1,
+        "stops": [
+          [
+            2,
+            0
+          ],
+          [
+            2,
+            -3
+          ],
+          [
+            2,
+            0
+          ]
+        ],
+        "retire_at_home": true
+      },
+      "look": "tram",
+      "district": "garden"
+    },
+    {
+      "resident_id": "van",
+      "role": "ambient",
+      "facing": "south",
+      "lines": [
+        "Xếp xong bàn rồi.",
+        "Bếp thơm mùi rau mới."
+      ],
+      "walk": {
+        "start_minute": 420,
+        "end_minute": 1160,
+        "slot": 2,
+        "stops": [
+          [
+            0,
+            3
+          ]
+        ],
+        "retire_at_home": true
+      },
+      "look": "van",
+      "district": "craft",
+      "work": [
+        {
+          "motion": "tend",
+          "at": [
+            22,
+            85
+          ],
+          "target": [
+            21,
+            85
+          ],
+          "site": "res-table",
+          "hours": [
+            420,
+            1160
+          ],
+          "dwell_ticks": 240
+        }
+      ]
+    },
+    {
+      "resident_id": "thuy",
+      "role": "ambient",
+      "facing": "south",
+      "lines": [
+        "Mình ghé qua nhà bên một chút.",
+        "Nắng đã tới tận cửa rồi."
+      ],
+      "walk": {
+        "start_minute": 420,
+        "end_minute": 1140,
+        "slot": 0,
+        "stops": [
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            3
+          ],
+          [
+            1,
+            0
+          ]
+        ],
+        "retire_at_home": true
+      },
+      "look": "thuy",
+      "district": "craft"
+    },
+    {
+      "resident_id": "nhi",
+      "role": "ambient",
+      "facing": "south",
+      "lines": [
+        "Màu khăn này lên nắng đẹp ghê.",
+        "Qua hiên bên kia thôi."
+      ],
+      "walk": {
+        "start_minute": 420,
+        "end_minute": 1140,
+        "slot": 1,
+        "stops": [
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            -3
+          ],
+          [
+            1,
+            0
+          ]
+        ],
+        "retire_at_home": true
+      },
+      "look": "nhi",
+      "district": "craft"
+    },
+    {
+      "resident_id": "phuc",
+      "role": "ambient",
+      "facing": "south",
+      "lines": [
+        "Tối nay có gió từ bờ ao.",
+        "Để mình soi lối về."
+      ],
+      "walk": {
+        "start_minute": 615,
+        "end_minute": 1380,
+        "slot": 1,
+        "stops": [
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            3
+          ],
+          [
+            1,
+            0
+          ]
+        ],
+        "retire_at_home": true
+      },
+      "look": "phuc",
+      "district": "quay",
+      "night": {
+        "idle": "torch-idle",
+        "walk": "torch-walk"
+      }
+    },
+    {
+      "resident_id": "tam",
+      "role": "ambient",
+      "facing": "south",
+      "lines": [
+        "Nghe xa xa có tiếng nước.",
+        "Dạo thêm một vòng rồi về."
+      ],
+      "walk": {
+        "start_minute": 420,
+        "end_minute": 1140,
+        "slot": 2,
+        "stops": [
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            -3
+          ],
+          [
+            1,
+            0
+          ]
+        ],
+        "retire_at_home": true
+      },
+      "look": "tam",
+      "district": "quay"
+    }
+  ],
+  "rigs": [
+    {
+      "id": "bar",
+      "size": [
+        384,
+        448
+      ],
+      "motions": {
+        "idle": {
+          "rows": [
+            0,
+            1,
+            2
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        },
+        "walk": {
+          "rows": [
+            3,
+            4,
+            5
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        }
+      }
+    },
+    {
+      "id": "farm",
+      "size": [
+        384,
+        832
+      ],
+      "motions": {
+        "idle": {
+          "rows": [
+            0,
+            1,
+            2
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        },
+        "walk": {
+          "rows": [
+            3,
+            4,
+            5
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        },
+        "till": {
+          "rows": [
+            8,
+            7,
+            9
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        },
+        "water": {
+          "rows": [
+            11,
+            10,
+            12
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        }
+      }
+    },
+    {
+      "id": "log",
+      "size": [
+        384,
+        640
+      ],
+      "motions": {
+        "idle": {
+          "rows": [
+            0,
+            1,
+            2
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        },
+        "walk": {
+          "rows": [
+            3,
+            4,
+            5
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        },
+        "chop": {
+          "rows": [
+            8,
+            7,
+            9
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        }
+      }
+    },
+    {
+      "id": "ore",
+      "size": [
+        384,
+        640
+      ],
+      "motions": {
+        "idle": {
+          "rows": [
+            0,
+            1,
+            2
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        },
+        "walk": {
+          "rows": [
+            3,
+            4,
+            5
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        },
+        "chip": {
+          "rows": [
+            8,
+            7,
+            9
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        }
+      }
+    },
+    {
+      "id": "angler",
+      "size": [
+        576,
+        832
+      ],
+      "motions": {
+        "idle": {
+          "rows": [
+            0,
+            1,
+            2
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        },
+        "walk": {
+          "rows": [
+            3,
+            4,
+            5
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        },
+        "fish": {
+          "rows": [
+            9,
+            7,
+            11
+          ],
+          "counts": [
+            9,
+            9,
+            9
+          ],
+          "next_rows": [
+            10,
+            8,
+            12
+          ],
+          "next_counts": [
+            8,
+            8,
+            8
+          ]
+        }
+      }
+    },
+    {
+      "id": "wardrobe",
+      "size": [
+        576,
+        3584
+      ],
+      "motions": {
+        "idle": {
+          "rows": [
+            0,
+            1,
+            2
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        },
+        "walk": {
+          "rows": [
+            3,
+            4,
+            5
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        },
+        "till": {
+          "rows": [
+            38,
+            39,
+            40
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        },
+        "water": {
+          "rows": [
+            41,
+            42,
+            43
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        },
+        "tend": {
+          "rows": [
+            32,
+            33,
+            34
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        },
+        "carry": {
+          "rows": [
+            26,
+            27,
+            28
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        },
+        "lantern-idle": {
+          "rows": [
+            0,
+            1,
+            2
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        },
+        "lantern-walk": {
+          "rows": [
+            3,
+            4,
+            5
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        },
+        "torch-idle": {
+          "rows": [
+            0,
+            1,
+            2
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        },
+        "torch-walk": {
+          "rows": [
+            3,
+            4,
+            5
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        }
+      }
+    },
+    {
+      "id": "barehand",
+      "size": [
+        576,
+        3584
+      ],
+      "motions": {
+        "idle": {
+          "rows": [
+            0,
+            1,
+            2
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        },
+        "walk": {
+          "rows": [
+            3,
+            4,
+            5
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        },
+        "till": {
+          "rows": [
+            38,
+            39,
+            40
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        },
+        "water": {
+          "rows": [
+            41,
+            42,
+            43
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        },
+        "tend": {
+          "rows": [
+            32,
+            33,
+            34
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        },
+        "carry": {
+          "rows": [
+            26,
+            27,
+            28
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        }
+      }
+    },
+    {
+      "id": "tool",
+      "size": [
+        384,
+        768
+      ],
+      "motions": {
+        "till": {
+          "rows": [
+            6,
+            7,
+            8
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        },
+        "water": {
+          "rows": [
+            9,
+            10,
+            11
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        }
+      }
+    },
+    {
+      "id": "lantern-hands",
+      "size": [
+        384,
+        768
+      ],
+      "motions": {
+        "lantern-idle": {
+          "rows": [
+            0,
+            1,
+            2
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        },
+        "lantern-walk": {
+          "rows": [
+            3,
+            4,
+            5
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        }
+      }
+    },
+    {
+      "id": "lantern-idle",
+      "size": [
+        384,
+        192
+      ],
+      "motions": {
+        "lantern-idle": {
+          "rows": [
+            0,
+            1,
+            2
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        }
+      }
+    },
+    {
+      "id": "lantern-walk",
+      "size": [
+        384,
+        192
+      ],
+      "motions": {
+        "lantern-walk": {
+          "rows": [
+            0,
+            1,
+            2
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        }
+      }
+    },
+    {
+      "id": "torch-hands",
+      "size": [
+        384,
+        768
+      ],
+      "motions": {
+        "torch-idle": {
+          "rows": [
+            6,
+            7,
+            8
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        },
+        "torch-walk": {
+          "rows": [
+            9,
+            10,
+            11
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        }
+      }
+    },
+    {
+      "id": "torch-idle",
+      "size": [
+        384,
+        192
+      ],
+      "motions": {
+        "torch-idle": {
+          "rows": [
+            0,
+            1,
+            2
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        }
+      }
+    },
+    {
+      "id": "torch-walk",
+      "size": [
+        384,
+        192
+      ],
+      "motions": {
+        "torch-walk": {
+          "rows": [
+            0,
+            1,
+            2
+          ],
+          "counts": [
+            6,
+            6,
+            6
+          ]
+        }
+      }
+    }
+  ],
+  "looks": [
+    {
+      "id": "buba",
+      "layers": [
+        {
+          "asset": "NPCs (Premade)/Farmer_Buba.png",
+          "rig": "farm"
+        }
+      ]
+    },
+    {
+      "id": "bruno",
+      "layers": [
+        {
+          "asset": "NPCs (Premade)/Bartender_Bruno.png",
+          "rig": "bar"
+        }
+      ]
+    },
+    {
+      "id": "katy",
+      "layers": [
+        {
+          "asset": "NPCs (Premade)/Bartender_Katy.png",
+          "rig": "bar"
+        }
+      ]
+    },
+    {
+      "id": "chloe",
+      "layers": [
+        {
+          "asset": "NPCs (Premade)/Chef_Chloe.png",
+          "rig": "bar"
+        }
+      ]
+    },
+    {
+      "id": "bob",
+      "layers": [
+        {
+          "asset": "NPCs (Premade)/Farmer_Bob.png",
+          "rig": "farm"
+        }
+      ]
+    },
+    {
+      "id": "fin",
+      "layers": [
+        {
+          "asset": "NPCs (Premade)/Fisherman_Fin.png",
+          "rig": "angler"
+        }
+      ]
+    },
+    {
+      "id": "jack",
+      "layers": [
+        {
+          "asset": "NPCs (Premade)/Lumberjack_Jack.png",
+          "rig": "log"
+        }
+      ]
+    },
+    {
+      "id": "mike",
+      "layers": [
+        {
+          "asset": "NPCs (Premade)/Miner_Mike.png",
+          "rig": "ore"
+        }
+      ]
+    },
+    {
+      "id": "nam",
+      "layers": [
+        {
+          "asset": "Player/Player_Base/Player_Base_animations.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Legs/OG_Pants/Pants_1_Blue.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Feet/Shoes_1_Black.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Chest/Farmer_Shirt/Farmer_Shirt_1_White_and_Brown.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Hands/Hands_1_Bare.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Head/Hair_1/Hair_1_Grey.png",
+          "rig": "wardrobe"
+        }
+      ]
+    },
+    {
+      "id": "binh",
+      "layers": [
+        {
+          "asset": "Player/Player_Base/Player_Base_animations.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Legs/OG_Pants/Pants_1_Brown.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Feet/Shoes_1_Brown.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Chest/Royal_Shirt/Royal_Shirt_1_Purple.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Hands/Hands_1_Bare.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Head/Hair_2/Hair_2_Black.png",
+          "rig": "wardrobe"
+        }
+      ]
+    },
+    {
+      "id": "son",
+      "layers": [
+        {
+          "asset": "Player/Player_Base/Player_Base_animations.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Legs/OG_Pants/Pants_1_Green.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Feet/Shoes_1_White.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Chest/Lumberjack_Shirt/Lumberjack_Shirt_1_Blue.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Hands/Hands_1_Bare.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Head/Hair_3/Hair_3_Ginger.png",
+          "rig": "wardrobe"
+        }
+      ]
+    },
+    {
+      "id": "mai",
+      "layers": [
+        {
+          "asset": "Player/Player_Base/Player_Base_animations.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Legs/OG_Pants/Pants_1_Purple.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Feet/Shoes_1_Black.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Chest/OG_Shirt/Shirt_1_Pink.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Hands/Hands_1_Bare.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Head/Hair_4/Hair_4_Blonde.png",
+          "rig": "wardrobe"
+        }
+      ]
+    },
+    {
+      "id": "hanh",
+      "layers": [
+        {
+          "asset": "Player/Player_Base/Player_Base_animations.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Legs/OG_Pants/Pants_1_Black.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Feet/Shoes_1_Brown.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Chest/Farmer_Shirt/Farmer_Shirt_1_Green.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Hands/Hands_1_Bare.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Head/Hair_5/Hair_5_Brown.png",
+          "rig": "wardrobe"
+        }
+      ]
+    },
+    {
+      "id": "loc",
+      "layers": [
+        {
+          "asset": "Player/Player_Base/Player_Base_animations.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Legs/OG_Pants/Pants_1_Pink.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Feet/Shoes_1_White.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Chest/Lumberjack_Shirt/Lumberjack_Shirt_1_Orange.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Tools/Other/Lantern_Idle.png",
+          "rig": "lantern-idle",
+          "behind_north": true
+        },
+        {
+          "asset": "Player/Tools/Other/Lantern_Running.png",
+          "rig": "lantern-walk",
+          "behind_north": true
+        },
+        {
+          "asset": "Player/Hands/Hands_1_Bare.png",
+          "rig": "barehand"
+        },
+        {
+          "asset": "Player/Hands/Hands_Bare_Lantern_Torch_Idle_Running.png",
+          "rig": "lantern-hands"
+        },
+        {
+          "asset": "Player/Head/Hair_6/Hair_6_Grey.png",
+          "rig": "wardrobe"
+        }
+      ]
+    },
+    {
+      "id": "tram",
+      "layers": [
+        {
+          "asset": "Player/Player_Base/Player_Base_animations.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Legs/OG_Pants/Pants_1_Orange.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Feet/Shoes_1_Black.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Chest/Royal_Shirt/Royal_Shirt_1_Red.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Hands/Hands_1_Bare.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Head/Hair_1/Hair_1_Black.png",
+          "rig": "wardrobe"
+        }
+      ]
+    },
+    {
+      "id": "van",
+      "layers": [
+        {
+          "asset": "Player/Player_Base/Player_Base_animations.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Legs/OG_Pants/Pants_1_Red.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Feet/Shoes_1_Brown.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Chest/OG_Shirt/Shirt_1_Brown.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Hands/Hands_1_Bare.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Head/Hair_2/Hair_2_Ginger.png",
+          "rig": "wardrobe"
+        }
+      ]
+    },
+    {
+      "id": "thuy",
+      "layers": [
+        {
+          "asset": "Player/Player_Base/Player_Base_animations.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Legs/OG_Pants/Pants_1_Blue.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Feet/Shoes_1_White.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Chest/Farmer_Shirt/Farmer_Shirt_1_Purple.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Hands/Hands_1_Bare.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Head/Hair_3/Hair_3_Blonde.png",
+          "rig": "wardrobe"
+        }
+      ]
+    },
+    {
+      "id": "nhi",
+      "layers": [
+        {
+          "asset": "Player/Player_Base/Player_Base_animations.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Legs/OG_Pants/Pants_1_Green.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Feet/Shoes_1_Brown.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Chest/Lumberjack_Shirt/Lumberjack_Shirt_1_White.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Hands/Hands_1_Bare.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Head/Hair_5/Hair_5_Grey.png",
+          "rig": "wardrobe"
+        }
+      ]
+    },
+    {
+      "id": "phuc",
+      "layers": [
+        {
+          "asset": "Player/Player_Base/Player_Base_animations.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Legs/OG_Pants/Pants_1_Purple.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Feet/Shoes_1_White.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Chest/OG_Shirt/Shirt_1_Orange.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Tools/Other/Torch_Idle.png",
+          "rig": "torch-idle",
+          "behind_north": true
+        },
+        {
+          "asset": "Player/Tools/Other/Torch_Running.png",
+          "rig": "torch-walk",
+          "behind_north": true
+        },
+        {
+          "asset": "Player/Hands/Hands_1_Bare.png",
+          "rig": "barehand"
+        },
+        {
+          "asset": "Player/Hands/Hands_Bare_Lantern_Torch_Idle_Running.png",
+          "rig": "torch-hands"
+        },
+        {
+          "asset": "Player/Head/Hair_6/Hair_6_Black.png",
+          "rig": "wardrobe"
+        }
+      ]
+    },
+    {
+      "id": "tam",
+      "layers": [
+        {
+          "asset": "Player/Player_Base/Player_Base_animations.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Legs/OG_Pants/Pants_1_Black.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Feet/Shoes_1_Black.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Chest/OG_Shirt/Shirt_1_Purple.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Hands/Hands_1_Bare.png",
+          "rig": "wardrobe"
+        },
+        {
+          "asset": "Player/Head/Hair_1/Hair_1_Ginger.png",
+          "rig": "wardrobe"
+        }
+      ]
     }
   ]
 }

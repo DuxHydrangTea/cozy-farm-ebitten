@@ -1,0 +1,147 @@
+package rivercontent
+
+import (
+	"fmt"
+	"image"
+)
+
+// Optional sixth v1 document. These are privately owned town-yard animals, not
+// farm inventory. Native sheet frames carry no gameplay or ledger quantities.
+type TownAnimals struct {
+	Version int          `json:"version"`
+	Looks   []YardLook   `json:"looks"`
+	Animals []YardAnimal `json:"animals"`
+}
+type YardLook struct {
+	ID     string              `json:"id"`
+	Asset  string              `json:"asset"`
+	Sheet  [2]int              `json:"sheet"`
+	Size   int                 `json:"frame_px"`
+	Pivot  [2]int              `json:"pivot"`
+	Radius int                 `json:"foot_radius"`
+	Clips  map[string]YardClip `json:"clips"`
+	North  string              `json:"north_stride,omitempty"`
+	South  string              `json:"south_stride,omitempty"`
+	Stride string              `json:"stride"`
+	Night  string              `json:"night,omitempty"` // empty: shelters overnight
+}
+type YardClip struct {
+	Row   int `json:"row"`
+	Count int `json:"count"`
+	Ticks int `json:"ticks"`
+}
+type YardStop struct {
+	Cell [2]int `json:"cell"`
+	Hold int    `json:"hold_ticks"`
+	Clip string `json:"clip"`
+}
+type YardAnimal struct {
+	ID        string     `json:"id"`
+	Look      string     `json:"look"`
+	Yard      [4]int     `json:"yard"`  // top,left,height,width in cells. Do not spill even one native pixel.
+	Stops     []YardStop `json:"stops"` // final leg closes the loop; no teleports
+	Travel    int        `json:"ticks_per_cell"`
+	Delay     int        `json:"dawn_delay_ticks"`
+	lookIndex int
+}
+
+func (a YardAnimal) LookIndex() int { return a.lookIndex }
+
+const MaxYardAnimals = 32
+
+func validateAnimals(d *TownAnimals, t *TownSpec) error {
+	if d.Version != 1 || len(d.Animals) > MaxYardAnimals || len(d.Looks) > 24 {
+		return fmt.Errorf("invalid version or animal count")
+	}
+	totalTexels := 0
+	looks := map[string]int{}
+	for i, l := range d.Looks {
+		if _, ok := looks[l.ID]; ok || !validID(l.ID) || !validAssetPath(l.Asset) || l.Size < 4 || l.Size > 64 || len(l.Clips) == 0 || len(l.Clips) > 12 || l.Radius < 1 || l.Radius > 16 || l.Pivot[0] < 0 || l.Pivot[0] > l.Size || l.Pivot[1] < 0 || l.Pivot[1] > l.Size {
+			return fmt.Errorf("invalid yard look %q", l.ID)
+		}
+		for _, n := range l.Sheet {
+			if n < l.Size || n > 1024 || n%l.Size != 0 {
+				return fmt.Errorf("%s: invalid native sheet", l.ID)
+			}
+		}
+		totalTexels += l.Sheet[0] * l.Sheet[1]
+		if totalTexels > 4<<20 {
+			return fmt.Errorf("animal atlas budget exceeded")
+		}
+		for _, s := range []string{l.North, l.South} {
+			if _, ok := l.Clips[s]; !ok && s != "" {
+				return fmt.Errorf("%s: unregistered directional stride", l.ID)
+			}
+		}
+		for key, c := range l.Clips {
+			if !validID(key) || c.Row < 0 || c.Row >= l.Sheet[1]/l.Size || c.Count < 1 || c.Count > l.Sheet[0]/l.Size || c.Ticks < 1 || c.Ticks > 240 {
+				return fmt.Errorf("%s: invalid clip %q", l.ID, key)
+			}
+		}
+		if _, ok := l.Clips[l.Stride]; !ok {
+			return fmt.Errorf("%s: missing walking clip", l.ID)
+		}
+		if _, ok := l.Clips[l.Night]; !ok && l.Night != "" {
+			return fmt.Errorf("%s: missing night clip", l.ID)
+		}
+		looks[l.ID] = i
+	}
+	ids := map[string]bool{}
+	for i := range d.Animals {
+		a := &d.Animals[i]
+		k, ok := looks[a.Look]
+		b := a.Yard
+		if !validID(a.ID) || ids[a.ID] || !ok || len(a.Stops) < 2 || len(a.Stops) > 16 || a.Travel < 16 || a.Travel > 240 || a.Delay < 0 || a.Delay > 1800 || b[0] < 0 || b[1] < 0 || b[2] < 1 || b[2] > 32 || b[3] < 1 || b[3] > 32 || b[0] > t.Rows-b[2] || b[1] > t.Cols-b[3] {
+			return fmt.Errorf("invalid actor, look, timing or yard for %q", a.ID)
+		}
+		ids[a.ID] = true
+		a.lookIndex = k
+		l := d.Looks[k]
+		yard := image.Rect(b[1]*16, b[0]*16, (b[1]+b[3])*16, (b[0]+b[2])*16)
+		for j, p := range a.Stops {
+			n := a.Stops[(j+1)%len(a.Stops)]
+			for _, c := range [][2]int{p.Cell, n.Cell} {
+				if c[0] < b[0] || c[0] >= b[0]+b[2] || c[1] < b[1] || c[1] >= b[1]+b[3] {
+					return fmt.Errorf("%s: stop outside yard", a.ID)
+				}
+			}
+			// A land animal may walk vertically only with a registered genuine
+			// front/back gait. Never slide a side-facing sheet up a building.
+			if _, ok := l.Clips[p.Clip]; !ok || p.Hold < 12 || p.Hold > 3600 || (p.Cell[0] != n.Cell[0] && p.Cell[1] != n.Cell[1]) || (n.Cell[0] > p.Cell[0] && l.South == "") || (n.Cell[0] < p.Cell[0] && l.North == "") || p.Cell == n.Cell {
+				return fmt.Errorf("%s: invalid facing, dwell, or stop %d", a.ID, j)
+			}
+			x, y := p.Cell[1]*16+8, p.Cell[0]*16+8
+			nx, ny := n.Cell[1]*16+8, n.Cell[0]*16+8
+			sweep := image.Rect(min(x, nx)-l.Radius, min(y, ny)-2, max(x, nx)+l.Radius+1, max(y, ny)+1)
+			if !sweep.In(yard) {
+				return fmt.Errorf("%s: footprint leaves yard", a.ID)
+			}
+			for _, solid := range t.contact {
+				if sweep.Overlaps(solid) {
+					return fmt.Errorf("%s: route crosses fixture or fence", a.ID)
+				}
+			}
+			for col := sweep.Min.X / 16; col <= (sweep.Max.X-1)/16; col++ {
+				for row := sweep.Min.Y / 16; row <= (sweep.Max.Y-1)/16; row++ {
+					if _, wet := t.WaterMask(row, col); wet {
+						return fmt.Errorf("%s: route crosses water", a.ID)
+					}
+					if t.GroundAt(row, col) != "grass" {
+						return fmt.Errorf("%s: route crosses paved ground", a.ID)
+					}
+				}
+			}
+			for _, v := range t.Fixtures {
+				if v.Approach != nil && townPoint(*v.Approach).In(sweep.Inset(-12)) {
+					return fmt.Errorf("%s: route overlaps service", a.ID)
+				}
+			}
+			for _, gate := range [][2]int{t.Portal.TownCell, t.Portal.TownArrival} {
+				if townPoint(gate).In(sweep.Inset(-12)) {
+					return fmt.Errorf("%s: route overlaps portal", a.ID)
+				}
+			}
+		}
+	}
+	return nil
+}

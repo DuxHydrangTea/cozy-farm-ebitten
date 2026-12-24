@@ -30,6 +30,9 @@ func (g *riverGame) townActor(dst *e.Image, t *c.TownSpec, f r.TownLifeFrame, in
 		return
 	}
 	a := f.Actors[index]
+	if a.Look != "" && g.cast.Draw(dst, a.Look, a.Motion, a.Facing, a.PoseTick, math.Round(a.Pos.X)-float64(ox), math.Round(a.Pos.Y)-float64(oy), a.Opacity) {
+		return
+	}
 	g.actors.DrawNPCOpacity(dst, a.Skin, math.Round(a.Pos.X)-float64(ox), math.Round(a.Pos.Y)-float64(oy), 1, a.Facing, a.Moving, a.Column, a.Opacity)
 }
 

@@ -1,0 +1,513 @@
+{
+  "version": 1,
+  "looks": [
+    {
+      "id": "hen",
+      "asset": "Animals/Chicken/Chicken_01.png",
+      "sheet": [
+        256,
+        512
+      ],
+      "frame_px": 32,
+      "pivot": [
+        16,
+        22
+      ],
+      "foot_radius": 5,
+      "clips": {
+        "idle": {
+          "row": 0,
+          "count": 2,
+          "ticks": 30
+        },
+        "walk": {
+          "row": 1,
+          "count": 6,
+          "ticks": 9
+        },
+        "peck": {
+          "row": 2,
+          "count": 8,
+          "ticks": 9
+        },
+        "nest": {
+          "row": 5,
+          "count": 3,
+          "ticks": 26
+        }
+      },
+      "stride": "walk",
+      "night": "nest"
+    },
+    {
+      "id": "rooster",
+      "asset": "Animals/Chicken/Rooster.png",
+      "sheet": [
+        256,
+        512
+      ],
+      "frame_px": 32,
+      "pivot": [
+        16,
+        22
+      ],
+      "foot_radius": 5,
+      "clips": {
+        "idle": {
+          "row": 0,
+          "count": 2,
+          "ticks": 30
+        },
+        "walk": {
+          "row": 1,
+          "count": 6,
+          "ticks": 9
+        },
+        "peck": {
+          "row": 2,
+          "count": 8,
+          "ticks": 9
+        },
+        "nest": {
+          "row": 5,
+          "count": 3,
+          "ticks": 26
+        }
+      },
+      "stride": "walk",
+      "night": "nest"
+    },
+    {
+      "id": "duck",
+      "asset": "Animals/Duck/Duck_01.png",
+      "sheet": [
+        256,
+        640
+      ],
+      "frame_px": 32,
+      "pivot": [
+        16,
+        22
+      ],
+      "foot_radius": 5,
+      "clips": {
+        "idle": {
+          "row": 0,
+          "count": 2,
+          "ticks": 30
+        },
+        "walk": {
+          "row": 1,
+          "count": 6,
+          "ticks": 10
+        },
+        "nest": {
+          "row": 4,
+          "count": 3,
+          "ticks": 29
+        }
+      },
+      "stride": "walk",
+      "night": "nest"
+    },
+    {
+      "id": "goose",
+      "asset": "Animals/Goose/Goose_01.png",
+      "sheet": [
+        384,
+        512
+      ],
+      "frame_px": 32,
+      "pivot": [
+        16,
+        22
+      ],
+      "foot_radius": 5,
+      "clips": {
+        "idle": {
+          "row": 0,
+          "count": 2,
+          "ticks": 30
+        },
+        "walk": {
+          "row": 1,
+          "count": 6,
+          "ticks": 10
+        },
+        "nest": {
+          "row": 5,
+          "count": 3,
+          "ticks": 26
+        }
+      },
+      "stride": "walk",
+      "night": "nest"
+    },
+    {
+      "id": "ewe",
+      "asset": "Animals/Sheep/Sheep_01.png",
+      "sheet": [
+        256,
+        480
+      ],
+      "frame_px": 32,
+      "pivot": [
+        16,
+        23
+      ],
+      "foot_radius": 7,
+      "clips": {
+        "idle": {
+          "row": 0,
+          "count": 2,
+          "ticks": 30
+        },
+        "walk": {
+          "row": 3,
+          "count": 8,
+          "ticks": 9
+        },
+        "graze": {
+          "row": 6,
+          "count": 8,
+          "ticks": 9
+        },
+        "rest": {
+          "row": 10,
+          "count": 4,
+          "ticks": 23
+        },
+        "walk-forward": {
+          "row": 4,
+          "count": 8,
+          "ticks": 9
+        },
+        "walk-away": {
+          "row": 5,
+          "count": 8,
+          "ticks": 9
+        }
+      },
+      "stride": "walk",
+      "night": "rest",
+      "north_stride": "walk-away",
+      "south_stride": "walk-forward"
+    },
+    {
+      "id": "pig",
+      "asset": "Animals/Pig/Pig_01.png",
+      "sheet": [
+        288,
+        480
+      ],
+      "frame_px": 32,
+      "pivot": [
+        16,
+        23
+      ],
+      "foot_radius": 7,
+      "clips": {
+        "idle": {
+          "row": 0,
+          "count": 2,
+          "ticks": 30
+        },
+        "walk": {
+          "row": 3,
+          "count": 8,
+          "ticks": 9
+        },
+        "graze": {
+          "row": 6,
+          "count": 9,
+          "ticks": 9
+        },
+        "rest": {
+          "row": 10,
+          "count": 4,
+          "ticks": 23
+        },
+        "walk-forward": {
+          "row": 4,
+          "count": 8,
+          "ticks": 9
+        },
+        "walk-away": {
+          "row": 5,
+          "count": 8,
+          "ticks": 9
+        }
+      },
+      "stride": "walk",
+      "night": "rest",
+      "north_stride": "walk-away",
+      "south_stride": "walk-forward"
+    },
+    {
+      "id": "honeybee",
+      "asset": "Animals/Bee/Bee_Flying_Animation.png",
+      "sheet": [
+        64,
+        32
+      ],
+      "frame_px": 16,
+      "pivot": [
+        8,
+        12
+      ],
+      "foot_radius": 3,
+      "clips": {
+        "fly": {
+          "row": 0,
+          "count": 4,
+          "ticks": 5
+        }
+      },
+      "stride": "fly"
+    }
+  ],
+  "animals": [
+    {
+      "id": "courtyard-hen",
+      "look": "hen",
+      "yard": [
+        28,
+        120,
+        6,
+        6
+      ],
+      "stops": [
+        {
+          "cell": [
+            29,
+            120
+          ],
+          "hold_ticks": 113,
+          "clip": "peck"
+        },
+        {
+          "cell": [
+            29,
+            122
+          ],
+          "hold_ticks": 193,
+          "clip": "idle"
+        }
+      ],
+      "ticks_per_cell": 59,
+      "dawn_delay_ticks": 119
+    },
+    {
+      "id": "courtyard-rooster",
+      "look": "rooster",
+      "yard": [
+        28,
+        120,
+        6,
+        6
+      ],
+      "stops": [
+        {
+          "cell": [
+            31,
+            120
+          ],
+          "hold_ticks": 213,
+          "clip": "idle"
+        },
+        {
+          "cell": [
+            31,
+            123
+          ],
+          "hold_ticks": 153,
+          "clip": "peck"
+        }
+      ],
+      "ticks_per_cell": 64,
+      "dawn_delay_ticks": 243
+    },
+    {
+      "id": "yard-duck",
+      "look": "duck",
+      "yard": [
+        28,
+        120,
+        6,
+        6
+      ],
+      "stops": [
+        {
+          "cell": [
+            30,
+            123
+          ],
+          "hold_ticks": 149,
+          "clip": "idle"
+        },
+        {
+          "cell": [
+            30,
+            125
+          ],
+          "hold_ticks": 197,
+          "clip": "nest"
+        }
+      ],
+      "ticks_per_cell": 76,
+      "dawn_delay_ticks": 357
+    },
+    {
+      "id": "yard-goose",
+      "look": "goose",
+      "yard": [
+        28,
+        120,
+        6,
+        6
+      ],
+      "stops": [
+        {
+          "cell": [
+            33,
+            121
+          ],
+          "hold_ticks": 157,
+          "clip": "idle"
+        },
+        {
+          "cell": [
+            33,
+            124
+          ],
+          "hold_ticks": 253,
+          "clip": "nest"
+        }
+      ],
+      "ticks_per_cell": 78,
+      "dawn_delay_ticks": 417
+    },
+    {
+      "id": "west-ewe",
+      "look": "ewe",
+      "yard": [
+        5,
+        53,
+        4,
+        4
+      ],
+      "stops": [
+        {
+          "cell": [
+            5,
+            53
+          ],
+          "hold_ticks": 173,
+          "clip": "graze"
+        },
+        {
+          "cell": [
+            5,
+            55
+          ],
+          "hold_ticks": 289,
+          "clip": "idle"
+        },
+        {
+          "cell": [
+            6,
+            55
+          ],
+          "hold_ticks": 81,
+          "clip": "idle"
+        },
+        {
+          "cell": [
+            6,
+            53
+          ],
+          "hold_ticks": 110,
+          "clip": "graze"
+        }
+      ],
+      "ticks_per_cell": 91,
+      "dawn_delay_ticks": 297
+    },
+    {
+      "id": "west-pig",
+      "look": "pig",
+      "yard": [
+        5,
+        53,
+        4,
+        4
+      ],
+      "stops": [
+        {
+          "cell": [
+            8,
+            54
+          ],
+          "hold_ticks": 237,
+          "clip": "graze"
+        },
+        {
+          "cell": [
+            8,
+            56
+          ],
+          "hold_ticks": 144,
+          "clip": "idle"
+        },
+        {
+          "cell": [
+            7,
+            56
+          ],
+          "hold_ticks": 81,
+          "clip": "idle"
+        },
+        {
+          "cell": [
+            7,
+            54
+          ],
+          "hold_ticks": 110,
+          "clip": "graze"
+        }
+      ],
+      "ticks_per_cell": 84,
+      "dawn_delay_ticks": 371
+    },
+    {
+      "id": "garden-pollinator",
+      "look": "honeybee",
+      "yard": [
+        1,
+        109,
+        3,
+        4
+      ],
+      "stops": [
+        {
+          "cell": [
+            2,
+            109
+          ],
+          "hold_ticks": 65,
+          "clip": "fly"
+        },
+        {
+          "cell": [
+            2,
+            112
+          ],
+          "hold_ticks": 89,
+          "clip": "fly"
+        }
+      ],
+      "ticks_per_cell": 52,
+      "dawn_delay_ticks": 467
+    }
+  ]
+}

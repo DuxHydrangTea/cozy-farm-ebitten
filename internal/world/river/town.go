@@ -56,7 +56,7 @@ func townSweep(a, b world.Vec) bool {
 		clear = !(l < float64(v.Max.X) && r >= float64(v.Min.X) && t < float64(v.Max.Y) && d >= float64(v.Min.Y))
 		return clear
 	})
-	return clear
+	return clear && !townWaterBlocks(l, t, r, d)
 }
 
 func (s *State) activeSweep(a, b world.Vec) bool {

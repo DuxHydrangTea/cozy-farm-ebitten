@@ -183,6 +183,9 @@ func (g *riverGame) loadRiver(path string) error {
 	if err := g.loadTownFrames(root, rivercontent.Active().Town.Frames); err != nil {
 		return err
 	}
+	if err := g.loadYardAnimals(root, rivercontent.Active().TownAnimals); err != nil {
+		return err
+	}
 	if err := g.loadTownLoops(root, &rivercontent.Active().Town); err != nil {
 		return err
 	}
@@ -214,6 +217,10 @@ func (g *riverGame) loadRiver(path string) error {
 	}
 	var report actors.Report
 	g.actors, report = actors.Load(path)
+	g.cast, err = actors.LoadTownCast(path, &rivercontent.Active().TownLife)
+	if err != nil {
+		return err
+	}
 	var animals int
 	g.crop, _ = cropart.LoadRiver(path)
 	g.animals, animals = animalart.Load(path)

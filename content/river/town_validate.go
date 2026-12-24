@@ -26,8 +26,11 @@ func validateTown(t *TownSpec, o *ObjectDocument, sole SoleSpec) error {
 	if t.Version != 1 || !validID(t.ID) || !townText(t.Name, 64) {
 		return fmt.Errorf("town: invalid version, scene id or name")
 	}
-	if t.Rows < 8 || t.Rows > 64 || t.Cols < 8 || t.Cols > 64 {
-		return fmt.Errorf("town: rows/cols must each be 8..64")
+	if !TownExtentOK(t.Rows, t.Cols) {
+		return fmt.Errorf("town: rows/cols must each be 8..128 with at most 8192 cells")
+	}
+	if err := t.areaLabelsOK(); err != nil {
+		return err
 	}
 	if err := validateTownLoops(t); err != nil {
 		return err
@@ -40,8 +43,8 @@ func validateTown(t *TownSpec, o *ObjectDocument, sole SoleSpec) error {
 	if !inside(q.TownCell) || !inside(q.TownArrival) || q.TownCell == q.TownArrival || !townNear(q.TownCell, q.TownArrival, 4) {
 		return fmt.Errorf("town.portal: town_cell/town_arrival must be distinct neighbouring locations in town")
 	}
-	if len(t.Ground) < 1 || len(t.Ground) > 96 || len(t.Fixtures) < 2 || len(t.Fixtures) > 192 || len(t.Residents) < 2 || len(t.Residents) > 32 {
-		return fmt.Errorf("town: expected 1..96 ground patches, 2..192 fixtures, 2..32 residents")
+	if len(t.Ground) < 1 || len(t.Ground) > 128 || len(t.Fixtures) < 2 || len(t.Fixtures) > 224 || len(t.Residents) < 2 || len(t.Residents) > 32 {
+		return fmt.Errorf("town: expected 1..128 ground patches, 2..224 fixtures, 2..32 residents")
 	}
 	floorIDs, err := validateTownFloors(t)
 	if err != nil {
@@ -176,16 +179,26 @@ func validateTown(t *TownSpec, o *ObjectDocument, sole SoleSpec) error {
 		}
 	}
 
+	if err := addTownLandmarks(t, ids, goals); err != nil {
+		return err
+	}
 	boundaryRects, boundaryErr := validateTownBoundaries(t, solids, goals)
 	if boundaryErr != nil {
 		return boundaryErr
 	}
 	solids = append(solids, boundaryRects...)
 
-	if err := validateTownRoutes(t, sole, solids, goals); err != nil {
+	if err := validateTownWater(t, solids); err != nil {
 		return err
 	}
-	if err := validateTownLanes(t, sole, solids, sprites); err != nil {
+	// Authoring a street/route requires a genuinely dry center lane. The live
+	// player's smaller sole still uses precise farm shore polygons at the lip.
+	authorSolids := solids
+	t.WaterBounds(func(q image.Rectangle) bool { authorSolids = append(authorSolids, q); return true })
+	if err := validateTownRoutes(t, sole, authorSolids, goals); err != nil {
+		return err
+	}
+	if err := validateTownLanes(t, sole, authorSolids, sprites); err != nil {
 		return err
 	}
 	t.contact = solids

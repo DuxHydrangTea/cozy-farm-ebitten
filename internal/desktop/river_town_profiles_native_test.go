@@ -18,6 +18,7 @@ func TestTownLocalBuildingAndStallSilhouettes(t *testing.T) {
 		t.Fatal(e)
 	}
 	count, pixels := 0, 0
+	old := map[string]bool{"town.timber": false, "town.stone-hall": false, "town.inn": false, "town.forge": false, "town.fisher": false, "town.limestone": false, "town.mews": false, "town.glasshouse": false, "town.stall-red": false, "town.stall-green": false, "town.stall-blue": false}
 	for _, p := range reg.Town.Art {
 		if !strings.HasPrefix(p.Asset, "Buildings/Buildings/") {
 			continue
@@ -62,11 +63,16 @@ func TestTownLocalBuildingAndStallSilhouettes(t *testing.T) {
 		if used == 0 || lost != 0 {
 			t.Errorf("%s: %d/%d nontransparent pixels outside crop %v", p.ID, lost, used, box)
 		}
+		if _, legacy := old[p.ID]; legacy {
+			old[p.ID] = true
+		}
 		pixels += used
 		count++
 	}
-	if count != 11 {
-		t.Fatalf("expected complete eight buildings and three staffed/decorative market frames, got %d", count)
+	for id, ok := range old {
+		if !ok {
+			t.Fatalf("missing one of the eleven required original structures: %s", id)
+		}
 	}
 	t.Logf("all %d native structure frames: %d nontransparent source pixels checked", count, pixels)
 }

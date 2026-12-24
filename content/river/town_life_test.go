@@ -21,7 +21,7 @@ func TestTownLifeRegistryOldPacksAndRouteValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	shipped, err := LoadDir(dir)
-	if err != nil || len(shipped.TownLife.Routines) != 7 {
+	if err != nil || len(shipped.TownLife.Routines) != len(shipped.Town.Residents) {
 		t.Fatal("true 3-file pack should receive coherent fallback", err)
 	}
 	testDocuments(t, dir)

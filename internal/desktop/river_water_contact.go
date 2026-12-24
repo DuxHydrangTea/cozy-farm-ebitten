@@ -16,6 +16,7 @@ type shoreCollisionCache struct {
 	img      *e.Image
 	bounds   image.Rectangle // native WORLD pixels, half-open
 	registry *c.Registry
+	town     bool
 }
 
 func shoreVisibleBounds(cam riverCamera, window image.Point) image.Rectangle {
@@ -34,10 +35,13 @@ func shoreToLayer(p image.Point, area image.Rectangle) (float32, float32) {
 	return float32(2 * (p.X - area.Min.X)), float32(2 * (p.Y - area.Min.Y))
 }
 func (g *riverGame) drawRiverShoreCollision(dst *e.Image, cam riverCamera) {
+	g.drawZoneShoreCollision(dst, cam, false)
+}
+func (g *riverGame) drawZoneShoreCollision(dst *e.Image, cam riverCamera, town bool) {
 	view := shoreVisibleBounds(cam, dst.Bounds().Size())
 	layer := &g.shoreDebug
 	reg := c.Active()
-	if layer.img == nil || layer.registry != reg || !view.In(layer.bounds) {
+	if layer.img == nil || layer.registry != reg || layer.town != town || !view.In(layer.bounds) {
 		bounds := shoreOverlayBounds(view)
 		size := bounds.Size().Mul(2)
 		if layer.img == nil || layer.img.Bounds().Size() != size {
@@ -48,7 +52,7 @@ func (g *riverGame) drawRiverShoreCollision(dst *e.Image, cam riverCamera) {
 		} else {
 			layer.img.Clear()
 		}
-		layer.bounds, layer.registry = bounds, reg
+		layer.bounds, layer.registry, layer.town = bounds, reg, town
 		layer.paint(bounds)
 	}
 	var op e.DrawImageOptions
@@ -60,10 +64,16 @@ func (cache *shoreCollisionCache) paint(area image.Rectangle) {
 	// adjacent water triangles, whole tiles and waterfall interiors have no seam.
 	var water vector.Path
 	haveFaces := false
-	mapArea := area.Intersect(image.Rect(0, 0, r.Cols*r.Tile, r.Rows*r.Tile))
+	cols, rows := r.Cols, r.Rows
+	faces, segments := r.ShoreFaces, r.ShoreSegments
+	if cache.town {
+		cols, rows = r.TownDimensions()
+		faces, segments = r.TownShoreFaces, r.TownShoreSegments
+	}
+	mapArea := area.Intersect(image.Rect(0, 0, cols*r.Tile, rows*r.Tile))
 	for row := mapArea.Min.Y / r.Tile; row*r.Tile < mapArea.Max.Y; row++ {
 		for col := mapArea.Min.X / r.Tile; col*r.Tile < mapArea.Max.X; col++ {
-			r.ShoreFaces(r.At(row, col), func(face r.ShoreFace) bool {
+			faces(r.At(row, col), func(face r.ShoreFace) bool {
 				if face.N < 3 {
 					return true
 				}
@@ -89,7 +99,7 @@ func (cache *shoreCollisionCache) paint(area image.Rectangle) {
 	// extending collision; antialiasing affects color coverage only.
 	var edges vector.Path
 	haveEdges := false
-	r.ShoreSegments(area.Inset(-1), func(a, b image.Point) bool {
+	segments(area.Inset(-1), func(a, b image.Point) bool {
 		if a == b {
 			return true
 		}

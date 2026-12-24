@@ -6,6 +6,10 @@ import "image"
 // Stable string IDs identify places/people; selling and buying are distinct
 // service categories, not building-name or scene-coordinate special cases.
 type TownSpec struct {
+	Areas            []TownArea `json:"areas,omitempty"`
+	WaterPatches     [][4]int   `json:"water_patches,omitempty"`
+	water            map[[2]int]uint8
+	Landmarks        []TownLandmark        `json:"landmarks,omitempty"`
 	BoundaryProfiles []TownBoundaryProfile `json:"boundary_profiles,omitempty"`
 	Boundaries       []TownBoundaryRun     `json:"boundaries,omitempty"`
 	boundaryTiles    []TownBoundaryTile

@@ -1,0 +1,7 @@
+# Riverside residential animals
+
+These are the neighbours' animals, not the player's livestock. Watch from the west meadow (sheep and pig), southeast poultry yard (hen, rooster, duck and goose), and northeast apiary (bee). They do not open a menu, pay out products or block a street. At night the birds and larger animals rest; the bee shelters. The existing farm pens are unchanged.
+
+**Authoring:** Optional `content/river/town-animals.v1.json` version 1. A custom town without this file remains animal-free. Each look selects its installed PNG and exact native frame size, foot pivot, row/count/tick clips, walking clip and optional front/back walking clips. An empty night clip shelters that actor. Each actor needs a stable ID, look, rectangular yard in [top,left,height,width] cells and a closed sequence of stops. Stops are [row,col], named actual resting/feeding animation and dwell in 60 Hz ticks. Travel time is ticks per cell. A route cannot cross fences, buildings, paving, the pond or a shop entrance. Side-only art walks sideways; to author a top/down leg supply real directional stride clips. No farm state or additional save keys are involved. Shops, collision and stock remain authoritative and independent.
+
+**Native review:** `cozy_farm.exe --river-debug --scene town-yard-birds`, `town-yard-paddock`, or `town-yard-apiary` (append `-f8` for contact shapes). Each starts a disposable session and walks the player from the normal town gate to a public viewpoint. F4 uses the same poses and depth sorting as the street view.

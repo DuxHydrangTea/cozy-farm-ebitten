@@ -182,6 +182,17 @@ func (g *riverGame) townCamera() riverCamera {
 func townPt(a [2]int) r.Cell { return r.At(a[0], a[1]) }
 func (g *riverGame) paintTownGround(dst *e.Image, t *c.TownSpec, p r.Cell, x, y int) {
 	m := &g.townGround
+	if stamp, rows := r.TownShoreArt(p); stamp != nil {
+		if stamp.ID() == 255 {
+			blitRiver(dst, g.art["water"], x, y, 1)
+		} else {
+			dry, wet := g.shoreSprites(stamp, rows)
+			op := riverMeadowDraw(p, x, y)
+			dst.DrawImage(dry, &op)
+			blitRiver(dst, wet, x, y, 1)
+		}
+		return
+	}
 	n := int(r.Hash(p.Row*271 + p.Col))
 	s := m.surface(p)
 	// Meadows fade softly between authored paths; no procedural replacement
@@ -232,12 +243,13 @@ func (g *riverGame) paintTownGround(dst *e.Image, t *c.TownSpec, p r.Cell, x, y 
 		}
 	}
 }
-func (g *riverGame) drawTownGround(t *c.TownSpec, ox, oy int) {
+
+// Draw the static terrain once for both the playable camera and native F4
+// survey. No schematic fallback or repeated full-map draw for large towns.
+func (g *riverGame) townGroundLayer(t *c.TownSpec) *e.Image {
 	m := &g.townGround
 	m.resolve(t)
-	// Bounded, static town surfaces are cached after the content generation
-	// changes. Oversized external towns render only the visible rectangles.
-	if m.img == nil && t.Cols*r.Tile <= 1536 && t.Rows*r.Tile <= 1536 {
+	if m.img == nil && c.TownExtentOK(t.Rows, t.Cols) {
 		m.img = e.NewImage(t.Cols*r.Tile, t.Rows*r.Tile)
 		for y := 0; y < t.Rows; y++ {
 			for x := 0; x < t.Cols; x++ {
@@ -245,6 +257,11 @@ func (g *riverGame) drawTownGround(t *c.TownSpec, ox, oy int) {
 			}
 		}
 	}
+	return m.img
+}
+func (g *riverGame) drawTownGround(t *c.TownSpec, ox, oy int) {
+	m := &g.townGround
+	g.townGroundLayer(t)
 	if m.img != nil {
 		blitRiver(g.view, m.img, -ox, -oy, 1)
 		return
@@ -257,9 +274,9 @@ func (g *riverGame) drawTownGround(t *c.TownSpec, ox, oy int) {
 }
 
 type townLayer struct {
-	y, index                    int
-	npc, player, sign, boundary bool
-	windLeaf                    bool
+	y, index                          int
+	npc, player, sign, boundary, yard bool
+	windLeaf                          bool
 }
 
 func townLayers(t *c.TownSpec, py int) []townLayer {
@@ -288,7 +305,8 @@ func (g *riverGame) drawTownFrame(screen *e.Image) {
 	op.GeoM.Scale(2, 2)
 	op.GeoM.Translate(-float64(cam.x%2), -float64(cam.y%2))
 	life := g.s.TownLife(g.frame%r.TownLifeTicksPerMinute, !g.townModalOpen() && !g.debugCollision)
-	layerList := townActorLayers(t, cam.py/2, life)
+	animals := g.s.TownAnimals(g.frame % r.TownLifeTicksPerMinute)
+	layerList := townYardLayers(townActorLayers(t, cam.py/2, life), animals)
 	if g.wind.active() {
 		for _, f := range t.Fixtures {
 			if g.wind.reg[f.Sprite].leaf == "" {
@@ -314,6 +332,10 @@ func (g *riverGame) drawTownFrame(screen *e.Image) {
 	for _, l := range layerList {
 		if l.windLeaf {
 			g.drawWindLeaf(g.view, g.wind.leaves[l.index], ox, oy)
+			continue
+		}
+		if l.yard {
+			g.drawYardAnimal(g.view, animals.Poses[l.index], ox, oy)
 			continue
 		}
 		if l.player {
@@ -413,6 +435,9 @@ func townProject(cam riverCamera, c r.Cell) (float64, float64) {
 	return 2*v.X - float64(cam.x), 2*v.Y - float64(cam.y)
 }
 func (g *riverGame) drawTownCollision(dst *e.Image, cam riverCamera) {
+	if len(c.Active().Town.WaterPatches) > 0 {
+		g.drawZoneShoreCollision(dst, cam, true)
+	}
 	// Movement also clips the player's sole to the walkable scene rectangle.
 	cols, rows := r.TownDimensions()
 	border(dst, -float64(cam.x), -float64(cam.y), float64(2*cols*r.Tile), float64(2*rows*r.Tile), 2, collisionObjectInk)
@@ -427,7 +452,11 @@ func (g *riverGame) drawTownCollision(dst *e.Image, cam riverCamera) {
 	x, y := math.Round(2*p[0].X)-float64(cam.x), math.Round(2*p[0].Y)-float64(cam.y)
 	border(dst, x, y, math.Round(2*p[2].X)-float64(cam.x)-x+1, math.Round(2*p[2].Y)-float64(cam.y)-y+1, 1, collisionFeetInk)
 	fill(dst, 947, 92, 305, 33, rgb{29, 49, 48, 245})
-	g.ui.fitLabel(dst, 958, 97, 284, "F8  ·  Cam: vật cản   /   Vàng: chân", 16, cream)
+	if len(c.Active().Town.WaterPatches) > 0 {
+		g.ui.fitLabel(dst, 958, 97, 284, "F8 · Cam: vật cản / Lam: nước / Vàng: chân", 15, cream)
+	} else {
+		g.ui.fitLabel(dst, 958, 97, 284, "F8  ·  Cam: vật cản   /   Vàng: chân", 16, cream)
+	}
 }
 func townWorldButtons() [3]box {
 	return [3]box{{28, 648, 332, 49}, {974, 648, 128, 49}, {1112, 648, 140, 49}}
@@ -482,7 +511,11 @@ func (g *riverGame) drawTownWorldHUD(dst *e.Image, t *c.TownSpec) {
 	const panelW = 260
 	fill(dst, 28, 21, panelW, 62, rgb{36, 55, 49, 244})
 	fill(dst, 28, 21, 4, 62, townSeed)
-	g.ui.label(dst, 45, 25, "THỊ TRẤN   /   QUẢNG TRƯỜNG", 13, townSeed)
+	area := "THỊ TRẤN"
+	if label := t.AreaLabel(int(g.s.Player.Y)/r.Tile, int(g.s.Player.X)/r.Tile); label != "" {
+		area += "   /   " + label
+	}
+	g.ui.fitLabel(dst, 45, 25, panelW-28, area, 13, townSeed)
 	g.ui.fitLabel(dst, 44, 44, panelW-28, t.Name, 25, cream)
 	fill(dst, 985, 21, 267, 55, rgb{36, 55, 49, 244})
 	g.ui.fitLabel(dst, 998, 35, 242, fmt.Sprintf("%02d:%02d     •     %d xu", g.s.Minutes/60%24, g.s.Minutes%60, g.s.Coins), 21, cream)

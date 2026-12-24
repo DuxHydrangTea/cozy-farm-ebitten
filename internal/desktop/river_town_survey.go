@@ -75,6 +75,7 @@ func (g *riverGame) townFacing() int {
 // floor, sprites, standing positions and depth order. Nothing is teleported
 // or staged to make a thumbnail; the player's current walking pose is shown.
 func (g *riverGame) townSurvey(t *c.TownSpec) *e.Image {
+	ground := g.townGroundLayer(t)
 	m := &g.townGround
 	w, h := t.Cols*r.Tile, t.Rows*r.Tile
 	if m.survey == nil {
@@ -82,8 +83,8 @@ func (g *riverGame) townSurvey(t *c.TownSpec) *e.Image {
 	}
 	dst := m.survey
 	dst.Clear()
-	if m.img != nil {
-		dst.DrawImage(m.img, nil)
+	if ground != nil {
+		dst.DrawImage(ground, nil)
 	} else {
 		for y := 0; y < t.Rows; y++ {
 			for x := 0; x < t.Cols; x++ {
@@ -92,7 +93,12 @@ func (g *riverGame) townSurvey(t *c.TownSpec) *e.Image {
 		}
 	}
 	life := g.s.TownLife(g.frame%r.TownLifeTicksPerMinute, false)
-	for _, l := range townActorLayers(t, int(g.s.Player.Y), life) {
+	animals := g.s.TownAnimals(g.frame % r.TownLifeTicksPerMinute)
+	for _, l := range townYardLayers(townActorLayers(t, int(g.s.Player.Y), life), animals) {
+		if l.yard {
+			g.drawYardAnimal(dst, animals.Poses[l.index], 0, 0)
+			continue
+		}
 		if l.player {
 			g.actors.DrawPlayer(dst, g.s.Player.X, g.s.Player.Y, 1, g.townFacing(), g.walk, g.playerTime())
 			continue

@@ -35,6 +35,7 @@ type riverGame struct {
 	footBrush                                   riverFootTrail
 	brushShapes                                 map[brushShapeID]brushShape
 	townLoops                                   map[string]townAnimatedArt
+	townYards                                   []yardView
 	townFrames                                  map[string]townNativeFrame
 	townGround                                  townGroundCache
 	townBoundaryImages                          map[string][16]*e.Image
@@ -78,6 +79,7 @@ type riverGame struct {
 	art                                         map[string]*e.Image
 	shoreArtGeneration                          *r.ShoreStamp
 	artSourcePaths                              map[string]string
+	cast                                        *actors.TownCast
 	actors                                      *actors.Sprites
 	animals                                     *animalart.Art
 	crop                                        *cropart.RiverArt
