@@ -537,7 +537,7 @@
   ],
   "floor_materials": [
     {"id":"plaza","asset":"Tiles/Pavement_Tiles.png","mode":"brick_rim","continuous_rim":true,"fill":[0,0,32,32],"outer":[80,0,32,32],"inner":[32,0,48,48],"open_to":["road","cobble"]},
-    {"id":"cobble","asset":"Tiles/Cobble_Road/Cobble_Road_2.png","mode":"cobble_3x5","sheet":[0,0,48,80],"open_to":["road","plaza"]}
+    {"id":"cobble","asset":"Tiles/Cobble_Road/Cobble_Road_2.png","mode":"cobble_3x5","sheet":[0,0,48,80],"open_to":["road","plaza"],"grass_overlap":{"asset":"Tiles/Grass/Grass_Tiles_3.png","source":[0,0,48,80]}}
   ],
   "roadside_sprites": [
     "town.leaf-box",

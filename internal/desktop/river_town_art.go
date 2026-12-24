@@ -95,6 +95,29 @@ func (m *townGroundCache) maskAt(p r.Cell) townFloorMask {
 
 // A walkable material join and a visible native brick trim are independent.
 // Old packs continue using their declared open joins for both.
+// Grass overhangs only where the adjacent surface is actually meadow. A
+// different paving material and a body of water never create a grass edge.
+func (m *townGroundCache) grassOverlapMaskAt(p r.Cell) (mask townFloorMask) {
+	for dy := -1; dy <= 1; dy++ {
+		for dx := -1; dx <= 1; dx++ {
+			if dx == 0 && dy == 0 {
+				continue
+			}
+			q := p.Add(dy, dx)
+			if q.Row < 0 || q.Col < 0 || q.Row >= m.spec.Rows || q.Col >= m.spec.Cols {
+				// Out-of-map coordinates are not actual meadow.
+				mask |= 1 << quarterIndex(dx, dy)
+				continue
+			}
+			_, wet := m.spec.WaterMask(q.Row, q.Col)
+			if wet || m.surface(q) != townGrass {
+				mask |= 1 << quarterIndex(dx, dy)
+			}
+		}
+	}
+	return
+}
+
 func (m *townGroundCache) trimMaskAt(p r.Cell) townFloorMask {
 	s := m.surface(p)
 	return m.floorMask(p, s, m.continuous[s])
@@ -212,6 +235,11 @@ func (g *riverGame) paintTownGround(dst *e.Image, t *c.TownSpec, p r.Cell, x, y 
 			}
 		}
 		blitRiver(dst, paint.tile(mask, p.Col, p.Row), x, y, 1)
+		if paint.grass != nil {
+			if lip := paint.grassTile(m.grassOverlapMaskAt(p)); lip != nil {
+				blitRiver(dst, lip, x, y, 1)
+			}
+		}
 		return
 	}
 	switch s {

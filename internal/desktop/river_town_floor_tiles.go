@@ -126,6 +126,8 @@ type townFloorPaint struct {
 	fill, outer, inner, sheet *image.NRGBA
 	outside                   map[image.Point]bool
 	tiles                     map[townFloorKey]*e.Image
+	grass                     *image.NRGBA
+	grassTiles                map[townFloorMask]*e.Image
 }
 
 func (v *townFloorPaint) prepare() {
@@ -211,10 +213,105 @@ func (v *townFloorPaint) tile(mask townFloorMask, col, row int) *e.Image {
 	v.tiles[k] = im
 	return im
 }
+
+// The donor is the artist's actual unbacked 3x5 grass edge; retain native
+// alpha (including its shadow). The fully connected centre is transparent.
+// It is not the opaque Grass_Tiles road/cliff or water-facing atlas.
+func townGrassOverlapSource(root *os.Root, q *c.TownGrassOverlap) (*image.NRGBA, error) {
+	im := townSourceRegion(root, q.Asset, q.Source)
+	if im == nil || im.Bounds().Size() != image.Pt(48, 80) {
+		return nil, fmt.Errorf("invalid grass overlap source %s", q.Asset)
+	}
+	for y := 16; y < 32; y++ {
+		for x := 16; x < 32; x++ {
+			if im.NRGBAAt(x, y).A != 0 {
+				return nil, fmt.Errorf("grass overlap %s: centre must be transparent", q.Asset)
+			}
+		}
+	}
+	for _, p := range []image.Point{{0, 0}, {47, 0}, {0, 47}, {47, 47}, {15, 63}} {
+		if im.NRGBAAt(p.X, p.Y).A == 0 {
+			return nil, fmt.Errorf("grass overlap %s: missing native outer or inner edge", q.Asset)
+		}
+	}
+	return im, nil
+}
+
+// CheckTownGrassOverlapArtwork is the same CPU-only check used by the
+// content author CLI before it can open a game save.
+func CheckTownGrassOverlapArtwork(root *os.Root, q *c.TownGrassOverlap) error {
+	_, err := townGrassOverlapSource(root, q)
+	return err
+}
+
+// Native artist edges are broad: a one-cell knee with a missing diagonal
+// can get four opaque corners. If the atlas would hide the entire road,
+// take the inward 4px strip of those *same* native edge donors. This keeps
+// a visible centre on such narrow custom routes without cutting a flat
+// rectangular window into the grass, recolouring it, or moving the road.
+func grassQuarterSources(mask townFloorMask, inset int) [4]image.Point {
+	a := cobbleQuarters(mask)
+	if inset == 0 {
+		return a
+	}
+	for q, s := range a {
+		dx, dy := 2*(q%2)-1, 2*(q/2)-1
+		h, v, d := mask.has(dx, 0), mask.has(0, dy), mask.has(dx, dy)
+		inward := h && v && !d
+		if !h || inward {
+			s.X -= inset * dx
+		}
+		if !v || inward {
+			s.Y -= inset * dy
+		}
+		a[q] = s
+	}
+	return a
+}
+func (v *townFloorPaint) nativeGrassTile(mask townFloorMask) *image.NRGBA {
+	out := image.NewNRGBA(image.Rect(0, 0, 16, 16))
+	if mask == 255 || v.grass == nil {
+		return out
+	}
+	for _, inset := range []int{0, 4} {
+		for q, s := range grassQuarterSources(mask, inset) {
+			a := image.Pt(8*(q%2), 8*(q/2))
+			draw.Draw(out, image.Rect(0, 0, 8, 8).Add(a), v.grass, s, draw.Src)
+		}
+		for y := 0; y < 16; y++ {
+			for x := 0; x < 16; x++ {
+				if out.NRGBAAt(x, y).A < 255 {
+					return out
+				}
+			}
+		}
+	}
+	// A malformed substitute that paints even all inward donors must not
+	// hide the path. The validated bundled grass never needs this fallback.
+	return image.NewNRGBA(out.Bounds())
+}
+func (v *townFloorPaint) grassTile(mask townFloorMask) *e.Image {
+	if mask == 255 || v.grass == nil {
+		return nil
+	}
+	if im := v.grassTiles[mask]; im != nil {
+		return im
+	}
+	if v.grassTiles == nil {
+		v.grassTiles = make(map[townFloorMask]*e.Image)
+	}
+	im := e.NewImageFromImage(v.nativeGrassTile(mask))
+	v.grassTiles[mask] = im
+	return im
+}
+
 func (g *riverGame) loadTownFloors(root *os.Root, t *c.TownSpec) error {
 	m := &g.townGround
 	for _, p := range m.paints {
 		for _, im := range p.tiles {
+			im.Deallocate()
+		}
+		for _, im := range p.grassTiles {
 			im.Deallocate()
 		}
 	}
@@ -244,6 +341,12 @@ func (g *riverGame) loadTownFloors(root *os.Root, t *c.TownSpec) error {
 		}
 		if v.sheet, err = get(p.Sheet); err != nil {
 			return err
+		}
+		if q := p.GrassOverlap; q != nil {
+			v.grass, err = townGrassOverlapSource(root, q)
+			if err != nil {
+				return fmt.Errorf("town floor %s: %w", p.ID, err)
+			}
 		}
 		v.prepare()
 		m.paints[p.ID] = v

@@ -151,6 +151,11 @@ func checkContentArt(c *rivercontent.Registry, dir string) error {
 		}
 	}
 	for _, m := range c.Town.FloorMaterials {
+		if q := m.GrassOverlap; q != nil {
+			if err := desktop.CheckTownGrassOverlapArtwork(root, q); err != nil {
+				return fmt.Errorf("town.floor_materials.%s.grass_overlap: %w", m.ID, err)
+			}
+		}
 		for name, b := range m.Frames {
 			if err := check(name, m.Asset, b[0], b[1], b[2], b[3]); err != nil {
 				return err
