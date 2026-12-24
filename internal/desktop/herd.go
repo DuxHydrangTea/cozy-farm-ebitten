@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"cozyfarm.local/golang/internal/animalart"
 	"cozyfarm.local/golang/internal/farm"
 	"cozyfarm.local/golang/internal/world"
 	"github.com/hajimehoshi/ebiten/v2"
@@ -65,7 +66,12 @@ func (g *Game) drawHerd(s *ebiten.Image) {
 			}
 			continue
 		}
-		p := g.camera.Screen(herdPlace(a.Kind, i, rank, sh, t))
+		sample := func(elapsed float64) world.Vec { return herdPlace(a.Kind, i, rank, sh, elapsed) }
+		p := g.camera.Screen(sample(t))
+		moving := localAnimalMotion(sample, t, .02, animalart.DefaultMotion(), false)
+		if g.reduced {
+			moving.Moving = false
+		}
 		x, y := p.X, p.Y
 		if x < -18*z || x > float64(g.w)+18*z || y < -20*z || y > float64(g.h)+36*z {
 			continue
@@ -75,7 +81,7 @@ func (g *Game) drawHerd(s *ebiten.Image) {
 		if a.Kind != farm.Bee {
 			r(-7, 0, 14, 2, moss)
 		}
-		if !g.countWorld(worldAnimal, g.livestock.Draw(s, a.Kind, x, y, z, t, i, g.state.Clock < farm.Dusk, sh, g.highContrast)) {
+		if !g.countWorld(worldAnimal, g.livestock.DrawMotion(s, a.Kind, x, y, z, t, i, moving, sh, g.highContrast)) {
 			if a.Kind == farm.Bee {
 				d(0, 0, 4, gold)
 				r(-1, -3, 1.5, 6, ink)

@@ -172,6 +172,9 @@ func (q *riverFarmQA) DrawFinalScreen(screen e.FinalScreen, offscreen *e.Image, 
 }
 
 func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
+	if matched, err := g.prepareRiverAnimalHeadingQA(scene); matched {
+		return err
+	}
 	if last, ok := woodScenes[scene]; ok {
 		at, err := g.prepareWoodWalk()
 		if err != nil {

@@ -84,6 +84,7 @@ type riverGame struct {
 	cast                                        *actors.TownCast
 	actors                                      *actors.Sprites
 	animals                                     *animalart.Art
+	animalHeadings                              riverAnimalHeadings
 	crop                                        *cropart.RiverArt
 	cropReview                                  *riverCropReview
 	view, ghost, foreground, playerLayer        *e.Image
@@ -475,6 +476,7 @@ func (g *riverGame) advanceRiverFrame() {
 		g.revalidateRiverBuildingReturnAfterTime()
 		g.farmPaymentNotice(previous)
 	}
+	g.updateRiverAnimalHeadings()
 }
 
 // Help consumes the opening and closing frames as other pause screens do.

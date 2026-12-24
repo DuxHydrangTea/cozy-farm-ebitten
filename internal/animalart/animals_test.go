@@ -65,7 +65,7 @@ func TestReferencePoses(t *testing.T) {
 	if f, _ := selectFrame(farm.Cow, 1, math.MaxInt, true, 0); f.row != 3 || f.col < 0 || f.col >= 8 {
 		t.Fatal("large index defaulted outside mapped range", f)
 	}
-	for i, expected := range []int{7, 12, 9, 9, 4} {
+	for i, expected := range []int{7, 12, 27, 27, 4} {
 		species := farm.Chicken + i
 		seen := map[frame]bool{}
 		s := specs[species]
@@ -213,6 +213,35 @@ func (g *probe) Draw(_ *ebiten.Image) {
 		}
 		if dst.At(x-1, translatedY) != (color.RGBA{}) || dst.At(x+zoom, translatedY) != (color.RGBA{}) {
 			g.t.Error("interpolated outside marker", p.name)
+		}
+	}
+	// The new world path must use the supplied heading in the genuine
+	// renderer, with the same foot anchor for mirrored and native vertical rows.
+	for _, p := range motionCases {
+		dst.Clear()
+		m := Motion{Facing: p.heading, Side: p.side, Moving: p.moving}
+		if !g.a.DrawMotion(dst, p.species, worldX, worldY, zoom, .2, 0, m, p.shelter, false) {
+			g.t.Fatal("motion art not drawn", p)
+		}
+		x := worldX + 3*zoom
+		if p.flip {
+			x = worldX - 4*zoom
+		}
+		y := worldY - 2*zoom
+		col := 0
+		if p.moving {
+			col = 1
+		}
+		expect := markColor(p.species, frame{p.row, col})
+		for dy := range zoom {
+			for dx := range zoom {
+				if got := dst.At(x+dx, y+dy); got != expect {
+					g.t.Fatalf("motion wrong actual source/position %v pixel %v want %v", p, got, expect)
+				}
+			}
+		}
+		if dst.At(x-1, y) != (color.RGBA{}) || dst.At(x+zoom, y) != (color.RGBA{}) {
+			g.t.Fatal("motion frame clipped or filtered", p)
 		}
 	}
 	dst.Clear()

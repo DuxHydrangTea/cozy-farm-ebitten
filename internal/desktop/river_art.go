@@ -469,10 +469,9 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 	boat := g.art["boat"]
 	add(boatPos.Y+boat.Bounds().Dy()-1, func() { blitRiver(g.view, boat, boatPos.X-ox, boatPos.Y-oy, 1) })
 	for j := 0; j < 3; j++ {
-		p := r.At(94+j*2, 154+j*2).Center()
+		p, motion := riverLakeDuckPose(j, g.frame)
 		add(int(p.Y), func() {
-			t := float64(g.frame) / 60
-			g.animals.Draw(g.view, farm.Duck, p.X-float64(ox)+16*math.Sin(t+float64(j)), p.Y-float64(oy), 1, t, j, true, 0, false)
+			g.animals.DrawMotion(g.view, farm.Duck, p.X-float64(ox), p.Y-float64(oy), 1, float64(g.frame)/60, j, motion, 0, false)
 		})
 	}
 	px, py := cam.px/2, cam.py/2
@@ -521,9 +520,9 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 			species = farm.Chicken
 		}
 		for j, animal := range o.Herd {
-			pos := g.s.AnimalPos(o, j, float64(g.frame%120)/120)
+			pos, motion := g.riverPenAnimalPose(o, j)
 			add(int(pos.Y), func() {
-				g.animals.Draw(g.view, species, pos.X-float64(ox), pos.Y-float64(oy), 1, float64(g.frame)/60, animal.ID, true, g.s.Rain(), false)
+				g.animals.DrawMotion(g.view, species, pos.X-float64(ox), pos.Y-float64(oy), 1, float64(g.frame)/60, animal.ID, motion, g.s.Rain(), false)
 			})
 		}
 		for p := range o.Cells {

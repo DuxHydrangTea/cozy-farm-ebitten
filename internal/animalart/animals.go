@@ -18,16 +18,17 @@ type spec struct {
 	path                     string
 	w, h, size, footX, footY int
 	walkRow, walkCount       int
+	vertical, sideRight      bool
 }
 
 // Exact sheets and rows from farm_chicken_sprite.odin,
 // farm_livestock_sprite.odin, and farm_bee_sprite.odin.
 var specs = [farm.Bee + 1]spec{
-	farm.Chicken: {"Animals/Chicken/Chicken_01.png", 256, 512, 32, 16, 24, 1, 6},
-	farm.Duck:    {"Animals/Duck/Duck_01.png", 256, 640, 32, 16, 24, 1, 6},
-	farm.Cow:     {"Animals/Cow/Cow_01.png", 256, 480, 32, 16, 27, 3, 8},
-	farm.Sheep:   {"Animals/Sheep/Sheep_01.png", 256, 480, 32, 16, 24, 3, 8},
-	farm.Bee:     {"Animals/Bee/Bee_Flying_Animation.png", 64, 32, 16, 8, 8, 0, 4},
+	farm.Chicken: {"Animals/Chicken/Chicken_01.png", 256, 512, 32, 16, 24, 1, 6, false, false},
+	farm.Duck:    {"Animals/Duck/Duck_01.png", 256, 640, 32, 16, 24, 1, 6, false, false},
+	farm.Cow:     {"Animals/Cow/Cow_01.png", 256, 480, 32, 16, 27, 3, 8, true, false},
+	farm.Sheep:   {"Animals/Sheep/Sheep_01.png", 256, 480, 32, 16, 24, 3, 8, true, false},
+	farm.Bee:     {"Animals/Bee/Bee_Flying_Animation.png", 64, 32, 16, 8, 8, 0, 4, false, true},
 }
 
 type frame struct{ row, col int }
@@ -79,6 +80,14 @@ func framesFor(species int) []frame {
 	}
 	if species == farm.Duck {
 		list = append(list, frame{7, 0}, frame{8, 0}, frame{8, 1}, frame{8, 2}, frame{8, 3})
+	}
+	if s.vertical {
+		list = append(list, frame{1, 0}, frame{2, 0})
+		for _, row := range []int{4, 5} {
+			for col := range s.walkCount {
+				list = append(list, frame{row, col})
+			}
+		}
 	}
 	return list
 }
@@ -162,6 +171,20 @@ func (a *Art) Draw(dst *ebiten.Image, species int, x, y, zoom, elapsed float64, 
 		return false
 	}
 	f, flip := selectFrame(species, elapsed, index, daylight, shelter)
+	return a.drawFrame(dst, species, x, y, zoom, f, flip)
+}
+
+// DrawMotion uses the caller's real ground displacement/last heading.
+// Animation time selects only the step frame; it never turns an animal.
+func (a *Art) DrawMotion(dst *ebiten.Image, species int, x, y, zoom, elapsed float64, index int, m Motion, shelter float64, highContrast bool) bool {
+	if a == nil || dst == nil || highContrast || !supported(species) || a.atlas[species] == nil ||
+		!(zoom > 0 && zoom <= 16) || math.IsNaN(x) || math.IsNaN(y) || math.IsInf(x, 0) || math.IsInf(y, 0) {
+		return false
+	}
+	f, flip := selectMotionFrame(species, elapsed, index, m, shelter)
+	return a.drawFrame(dst, species, x, y, zoom, f, flip)
+}
+func (a *Art) drawFrame(dst *ebiten.Image, species int, x, y, zoom float64, f frame, flip bool) bool {
 	p := a.view[species][f.row][f.col]
 	if p == nil {
 		return false
