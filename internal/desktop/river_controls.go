@@ -345,7 +345,7 @@ func (g *riverGame) riverDock(dst *e.Image) {
 		fill(dst, 338, 554, 329, 36, deep)
 		g.ui.center(dst, 502, 558, hint, 16, paper)
 	} else if id := g.hoverHUD(); id >= 1 && id <= 5 {
-		hint := [5]string{"Cuốc đất cỏ trống để gieo hạt", "Gieo hạt trên đất đã cuốc", g.riverHint("Giữ chuột để tưới nhiều ô", "Giữ A để tưới nhiều ô"), "Thu hoạch cây chín và cất vào túi", "Dọn cây và đá để lấy vật liệu"}[id-1]
+		hint := [5]string{"Cuốc đất cỏ trống để gieo hạt", "Gieo hạt trên đất đã cuốc", g.riverHint("Giữ chuột để tưới nhiều ô", "Giữ A để tưới nhiều ô"), "Thu hoạch cây chín và cất vào túi", "Rìu: cây lớn 3 nhát, cây non 1. Đến gần để nhặt gỗ."}[id-1]
 		fill(dst, 136, 560, 534, 36, deep)
 		g.ui.center(dst, 403, 565, hint, 17, paper)
 	}

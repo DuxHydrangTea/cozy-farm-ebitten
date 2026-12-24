@@ -12,13 +12,14 @@ import (
 // IDs, rather than numeric engine behavior kinds or selection order, identify
 // authored species in saves. A base chooses an existing mechanical family.
 type TreeSpec struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	Base       string `json:"base"`
-	Sprite     string `json:"sprite"`
-	LeafSprite string `json:"leaf_sprite,omitempty"`
-	DrawShift  [2]int `json:"draw_shift"` // relative to the base sprite pivot
-	Root       [4]int `json:"root"`       // native half-open rectangle from the object's anchor
+	HarvestProfile string `json:"harvest_profile,omitempty"`
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	Base           string `json:"base"`
+	Sprite         string `json:"sprite"`
+	LeafSprite     string `json:"leaf_sprite,omitempty"`
+	DrawShift      [2]int `json:"draw_shift"` // relative to the base sprite pivot
+	Root           [4]int `json:"root"`       // native half-open rectangle from the object's anchor
 }
 
 type TreeRule struct {
@@ -51,8 +52,15 @@ func (g TreeScatter) BaseAt(col, row int, seed uint32) string {
 	return g.Bases[seed/uint32(g.CycleEvery)%uint32(len(g.Bases))]
 }
 
+type WoodProfile struct {
+	Hits   int `json:"hits"`
+	Yield  int `json:"yield"`
+	Radius int `json:"attract_radius_px"`
+}
 type TreeDocument struct {
-	Scattering TreeScatter `json:"scattering"`
+	HarvestProfiles map[string]WoodProfile `json:"harvest_profiles,omitempty"`
+	DefaultHarvest  string                 `json:"default_harvest,omitempty"`
+	Scattering      TreeScatter            `json:"scattering"`
 
 	Version int        `json:"version"`
 	Types   []TreeSpec `json:"types"`
@@ -95,6 +103,41 @@ func (d *TreeDocument) Choose(base string, col, row int, hash uint32) (TreeSpec,
 	return TreeSpec{}, false
 }
 
+// A pre-harvest v1 pack inherits the bundled profiles, matching stable species IDs
+// when available. Custom species without an override inherit the pack default.
+func (d *TreeDocument) Harvest(t TreeSpec) WoodProfile {
+	if len(d.HarvestProfiles) == 0 {
+		fallback := bundledHarvest()
+		if old, ok := fallback.Lookup(t.ID); ok {
+			return fallback.Harvest(old)
+		}
+		return fallback.Harvest(TreeSpec{})
+	}
+	key := t.HarvestProfile
+	if key == "" {
+		key = d.DefaultHarvest
+	}
+	return d.HarvestProfiles[key]
+}
+
+var bundledHarvest = sync.OnceValue(func() *TreeDocument {
+	raw, err := bundledDocs.ReadFile("trees.v1.json")
+	if err != nil {
+		panic(err)
+	}
+	d := new(TreeDocument)
+	if err = json.Unmarshal(raw, d); err != nil {
+		panic(err)
+	}
+	if err = validateTrees(d); err != nil {
+		panic(err)
+	}
+	if len(d.HarvestProfiles) == 0 {
+		panic("bundled harvest profiles missing")
+	}
+	return d
+})
+
 func validateTrees(d *TreeDocument) error {
 	if d.Version != 1 {
 		return fmt.Errorf("trees: unsupported version %d; want 1", d.Version)
@@ -102,11 +145,29 @@ func validateTrees(d *TreeDocument) error {
 	if len(d.Types) < 1 || len(d.Types) > 1024 || len(d.Rules) > 4096 {
 		return fmt.Errorf("trees: invalid type or rule count")
 	}
+	if len(d.HarvestProfiles) > 0 || d.DefaultHarvest != "" {
+		if d.DefaultHarvest == "" || len(d.HarvestProfiles) > 32 {
+			return fmt.Errorf("trees: invalid default harvest or count")
+		}
+		if _, ok := d.HarvestProfiles[d.DefaultHarvest]; !ok {
+			return fmt.Errorf("trees: unknown default harvest %q", d.DefaultHarvest)
+		}
+		for id, p := range d.HarvestProfiles {
+			if !validID(id) || p.Hits < 1 || p.Hits > 16 || p.Yield < 1 || p.Yield > 8 || p.Radius < 8 || p.Radius > 48 {
+				return fmt.Errorf("trees: invalid harvest profile %q", id)
+			}
+		}
+	}
 	d.index = make(map[string]int, len(d.Types))
 	bases := map[string]bool{}
 	for i, t := range d.Types {
 		if !validID(t.ID) || !validID(t.Base) || !validID(t.Sprite) || strings.TrimSpace(t.Name) == "" || !utf8.ValidString(t.Name) || len(t.Name) > 160 {
 			return fmt.Errorf("trees.types[%d]: invalid id, base, sprite or name (%q)", i, t.ID)
+		}
+		if t.HarvestProfile != "" {
+			if _, ok := d.HarvestProfiles[t.HarvestProfile]; !ok {
+				return fmt.Errorf("tree %s: unknown harvest profile %q", t.ID, t.HarvestProfile)
+			}
 		}
 		if _, ok := d.index[t.ID]; ok {
 			return fmt.Errorf("trees.types: duplicate id %q", t.ID)

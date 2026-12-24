@@ -17,6 +17,7 @@ type fieldEffect struct {
 	typeID, leafArt string
 	age, life       int
 	wet             bool
+	survivingTree   bool
 }
 
 func (g *riverGame) captureEffects(level int) {
@@ -38,6 +39,7 @@ func (g *riverGame) captureEffects(level int) {
 				o := g.s.Objects[i]
 				fx.kind, fx.cell, fx.typeID = o.Kind, o.Foot, o.TypeID
 				if fx.tree() {
+					fx.survivingTree = o.RemainingStrikes() > 1
 					fx.life = 35
 					fx.leafArt = o.LeafSprite()
 				}
@@ -90,7 +92,7 @@ func (g *riverGame) drawEffect(fx fieldEffect, ox, oy int) {
 		g.drawSoilContact(fx, x, y)
 		return
 	}
-	if fx.tree() && age < 9 {
+	if fx.tree() && !fx.survivingTree && age < 9 {
 		// Gameplay has removed the tree. Briefly retain its recoiling silhouette.
 		dx := [...]int{1, 2, 1, -1, -2, -1, 0, 1, 0}[age]
 		g.riverObject(r.Object{Kind: fx.kind, Foot: fx.cell, TypeID: fx.typeID}, ox-dx, oy, float32(9-age)/12)
@@ -106,7 +108,11 @@ func (g *riverGame) drawEffect(fx fieldEffect, ox, oy int) {
 		count = 3
 	}
 	if fx.tree() {
-		count = 8
+		if fx.survivingTree {
+			count = 3
+		} else {
+			count = 8
+		}
 	}
 	for i := 0; i < count; i++ {
 		seed := r.Hash(fx.cell.ID()*13 + i)

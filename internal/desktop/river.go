@@ -524,6 +524,7 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 		g.velocity = world.Vec{}
 	}
 	g.advanceEffects()
+	g.s.StepWoodDrops()
 	if a := g.swing; a != nil {
 		a.tick++
 		impact := poseTicks

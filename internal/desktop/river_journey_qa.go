@@ -422,8 +422,19 @@ func qaRunLegacyRiverRecoveryJourney(g *riverGame, path string) error {
 		return fmt.Errorf("river journey: did not reach the real no-pen seed fallback")
 	}
 	for _, point := range points[:7] {
-		if err := qaTapRiverFarmTool(g, r.Clear, point); err != nil {
-			return err
+		for hit := 0; hit < 3 && s.Index(point) >= 0; hit++ {
+			if err := qaTapRiverFarmTool(g, r.Clear, point); err != nil {
+				return err
+			}
+		}
+		if s.Index(point) >= 0 || !s.Fits(point.Center()) {
+			return fmt.Errorf("river journey: legacy tree/trunk did not clear")
+		}
+		s.Player = point.Center()
+		for range 60 {
+			if err := g.stepRiver(riverInput{}, 0, 0, false); err != nil {
+				return err
+			}
 		}
 	}
 	if s.Wood != 26 {

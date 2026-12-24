@@ -172,6 +172,18 @@ func (q *riverFarmQA) DrawFinalScreen(screen e.FinalScreen, offscreen *e.Image, 
 }
 
 func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
+	if last, ok := woodScenes[scene]; ok {
+		at, err := g.prepareWoodWalk()
+		if err != nil {
+			return err
+		}
+		for tick := 0; tick <= last; tick++ {
+			if err = g.woodWalkTick(tick, at); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	if ok, err := g.prepareWindQA(scene); ok {
 		return err
 	}

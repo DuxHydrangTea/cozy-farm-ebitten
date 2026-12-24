@@ -99,7 +99,14 @@ func TestReclaimBeyondYard(t *testing.T) {
 	s.Economy.Bag[SeedItem(CropWheat)] = 700
 	for i := 0; i < 700; i++ {
 		p := At(15+i/70, 10+i%70)
-		s.Use(Clear, p, dir, 0)
+		s.Player = p.Add(1, 0).Center()
+		if idx := s.Index(p); idx >= 0 && s.Objects[idx].IsTree() {
+			for n := 0; s.Index(p) >= 0 && n < 3; n++ {
+				s.Use(Clear, p, dir, 0)
+			}
+		} else {
+			s.Use(Clear, p, dir, 0)
+		}
 		if s.Use(Hoe, p, dir, 0) != 1 || s.Use(Hoe, p, dir, 0) != 0 || s.Use(Sow, p, dir, 0) != 1 {
 			t.Fatal(p)
 		}

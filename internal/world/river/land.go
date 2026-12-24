@@ -119,8 +119,9 @@ func (k Kind) Natural() bool     { return ObjectSpecFor(k).Has("natural") }
 
 type Animal struct{ ID, Goods int }
 type Object struct {
-	TypeID string `json:"typeId,omitempty"` // stable authored species; empty on pre-content-pack saves
-	Kind   Kind
+	ChopDamage int    `json:"chopDamage,omitempty"`
+	TypeID     string `json:"typeId,omitempty"` // stable authored species; empty on pre-content-pack saves
+	Kind       Kind
 	// Foot is the bottom center tile. Offsets are in quarter tiles.
 	Foot                Cell
 	SubRow, SubCol      int
@@ -154,6 +155,8 @@ func (o Object) Solid() bool {
 }
 
 type State struct {
+	WoodDrops                                    []WoodDrop   `json:"woodDrops,omitempty"`
+	NextWoodID                                   uint64       `json:"nextWoodId,omitempty"`
 	TownVisit                                    *TownVisit   `json:"townVisit,omitempty"`
 	LegacyEconomyLoaded                          bool         `json:"-"`
 	Economy                                      *FarmEconomy `json:"farmEconomy,omitempty"`
@@ -606,7 +609,10 @@ func (s *State) Remove(i int) bool {
 			}
 		}
 	}
-	if o.Kind.Natural() {
+	if o.IsTree() {
+		// Non-interactive scene cleanup, not a harvest command: never fabricate materials.
+		// Gameplay calls strikeTree via the locked axe swing, never Remove for trees.
+	} else if o.Kind.Natural() {
 		s.Wood += 2
 	} else {
 		s.Stock[o.Kind]++
@@ -638,6 +644,9 @@ func (s *State) validate(loading bool) error {
 		return err
 	}
 	bad := fmt.Errorf("dữ liệu nông trại không hợp lệ")
+	if err := s.validateWoodDrops(); err != nil {
+		return err
+	}
 	if len(s.Objects) < 3 || s.Objects[0].Kind != House || s.Objects[1].Kind != Shed || s.Objects[2].Kind != Well {
 		return bad
 	}
@@ -655,10 +664,13 @@ func (s *State) validate(loading bool) error {
 			if !ok {
 				return fmt.Errorf("tree at %v: unknown or mismatched typeId %q (base %s)", o.Foot, o.TypeID, ObjectSpecFor(o.Kind).ID)
 			}
+			if o.ChopDamage < 0 || o.ChopDamage > maxTreeDamage {
+				return fmt.Errorf("tree at %v: invalid chop damage", o.Foot)
+			}
 			if loading && o.TypeID == "" {
 				s.Objects[i].TypeID = def.ID
 			}
-		} else if o.TypeID != "" {
+		} else if o.TypeID != "" || o.ChopDamage != 0 {
 			return fmt.Errorf("non-tree object at %v contains typeId %q", o.Foot, o.TypeID)
 		}
 		if o.Kind <= Well {

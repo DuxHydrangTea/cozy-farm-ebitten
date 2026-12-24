@@ -213,6 +213,9 @@ func (g *riverGame) riverHUDText(visitor bool) string {
 	if i := s.Index(g.aim); i >= 0 {
 		o := s.Objects[i]
 		msg = o.DisplayName()
+		if !g.build && g.tool == r.Clear && o.IsTree() {
+			msg += fmt.Sprintf("   •   Rìu: còn %d nhát", o.RemainingStrikes())
+		}
 		if o.Kind.Pen() {
 			msg += fmt.Sprintf("    •    %d/4 con", len(o.Herd))
 		}

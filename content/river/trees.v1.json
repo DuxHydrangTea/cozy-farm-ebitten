@@ -1,5 +1,10 @@
 {
   "version": 1,
+  "default_harvest": "mature",
+  "harvest_profiles": {
+    "mature": {"hits": 3, "yield": 2, "attract_radius_px": 22},
+    "sapling": {"hits": 1, "yield": 1, "attract_radius_px": 22}
+  },
   "types": [
     {
       "id": "tree.oak",
@@ -20,6 +25,7 @@
     },
     {
       "id": "tree.oak-young",
+      "harvest_profile": "sapling",
       "name": "Sồi non",
       "base": "oak",
       "sprite": "young",

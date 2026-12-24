@@ -578,6 +578,13 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 			g.cropGesture(px-ox, py-oy, ox, oy, a)
 		}
 	})
+	for _, drop := range g.s.WoodDrops {
+		x, y := int(math.Round(drop.Pos.X))-ox, int(math.Round(drop.Pos.Y))-oy
+		if x < -16 || x > g.view.Bounds().Dx()+16 || y < -16 || y > g.view.Bounds().Dy()+16 {
+			continue
+		}
+		add(int(math.Round(drop.Pos.Y)), func() { blitRiver(g.view, g.art["materials"], x-8, y-10-drop.Height(), 1) })
+	}
 	for _, fx := range g.effects {
 		add((fx.cell.Row+1)*16, func() { g.drawEffect(fx, ox, oy) })
 	}

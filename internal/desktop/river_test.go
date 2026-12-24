@@ -256,6 +256,10 @@ func TestClearEffectSnapshot(t *testing.T) {
 		g := riverGame{s: s, tool: r.Clear, dir: r.At(1, 0)}
 		for _, o := range s.Objects {
 			if o.Kind == kind {
+				s.Player = o.Door().Center()
+				for i := 0; i < o.RemainingStrikes()-1; i++ {
+					s.Use(r.Clear, o.Foot, g.dir, 0)
+				}
 				g.aim = o.Foot
 				g.applyTool(0)
 				break

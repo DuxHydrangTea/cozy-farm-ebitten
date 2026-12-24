@@ -214,6 +214,9 @@ func (s *State) Targets(t Tool, p, dir Cell, level int) []Target {
 						break
 					}
 					i := s.Index(q)
+					if i >= 0 && s.Objects[i].IsTree() && !s.canStrikeTree(i) {
+						break
+					}
 					if ok || i >= 0 && s.Objects[i].Kind.Natural() {
 						status = Ready
 						if i >= 0 && s.Objects[i].Kind == Weed && !s.CanCarry(RationItem, 1) {
@@ -266,6 +269,12 @@ func (s *State) Use(t Tool, p, dir Cell, level int) int {
 				continue
 			}
 			idx := s.Index(q.Cell)
+			if idx >= 0 && s.Objects[idx].IsTree() {
+				if !s.strikeTree(idx) {
+					n--
+				}
+				continue
+			}
 			if idx >= 0 && s.Objects[idx].Kind == Weed {
 				if !s.exchange(0, 0, RationItem, 1) {
 					n--

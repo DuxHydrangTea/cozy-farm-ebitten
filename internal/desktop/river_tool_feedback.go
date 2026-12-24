@@ -72,6 +72,8 @@ func (g *riverGame) riverToolFailure(level int) string {
 		}
 		if i := s.Index(p); i >= 0 {
 			switch k := s.Objects[i].Kind; {
+			case s.Objects[i].IsTree():
+				return "Đến gần gốc cây rồi dùng rìu (5). Gỗ rơi xuống đất, đến gần để nhặt."
 			case k == r.Weed && !s.CanCarry(r.RationItem, 1):
 				return "Túi đầy nên chưa nhặt được cám. Bụi cỏ vẫn còn."
 			case !k.Natural():
