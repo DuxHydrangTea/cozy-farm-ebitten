@@ -53,6 +53,8 @@ type riverGame struct {
 	residentOrders                              riverResidentOrdersUI
 	marketPanel                                 riverMarketPanel
 	fishing                                     riverFishingUI
+	journalUI                                   riverCollectionPanel
+	collectionNatureReady                       bool
 	fishingSprites                              *actors.FishingSprites
 	saveNotice                                  riverSaveNotice
 	saveRevision                                save.RiverRevision
@@ -365,6 +367,7 @@ func (g *riverGame) Update() error {
 	g.settleForgeOverlay()
 	defer g.settleForgeOverlay()
 	if g.saveExit.open {
+		g.collectionInterrupt()
 		g.interruptMarketInput()
 		g.fishingInterruptOldModal()
 		g.interruptFarmPanelInput()
@@ -375,6 +378,10 @@ func (g *riverGame) Update() error {
 		return g.finishRiverSaveExit(g.updateRiverSaveExit(), saveFirst, g.writeRiverObserved)
 	}
 	manual, closingWindow := inpututil.IsKeyJustPressed(e.KeyF5), e.IsWindowBeingClosed()
+	collectionSave := (manual || closingWindow) && g.collectionModal()
+	if collectionSave {
+		g.collectionInterrupt()
+	}
 	if (manual || closingWindow) && g.marketPanel.mode != 0 {
 		g.interruptMarketInput()
 	}
@@ -383,8 +390,12 @@ func (g *riverGame) Update() error {
 		g.fishingBeforeSave()
 	}
 	saveFrame, closing, saveErr := g.beginRiverSaveFrame(manual, closingWindow, g.writeRiverObserved)
-	if closing || saveErr != nil || fishSave {
+	if closing || saveErr != nil || fishSave || collectionSave {
 		return saveErr
+	}
+	if g.collectionModal() {
+		g.collectionInput()
+		return nil
 	}
 	if !e.IsFocused() && g.fishing.selected {
 		return nil

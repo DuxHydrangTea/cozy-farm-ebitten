@@ -18,8 +18,16 @@ type riverTownUI struct {
 	wantFeed      bool
 }
 
+func (g *riverGame) openTownCollectionPanel() bool {
+	if !g.townUI.bag || g.s == nil || !g.s.InTown() {
+		return false
+	}
+	g.townUI.bag = false
+	g.townUI.pressed = 0
+	return g.openCollectionPanel()
+}
 func (g *riverGame) townModalOpen() bool {
-	return g.marketPanel.mode != 0 || g.forge.owner != nil || g.fishingModal() || g.residentOrders.open || g.townTrade.open || g.townUI.bag || g.mapOpen || g.help || g.saveExit.open
+	return g.collectionModal() || g.marketPanel.mode != 0 || g.forge.owner != nil || g.fishingModal() || g.residentOrders.open || g.townTrade.open || g.townUI.bag || g.mapOpen || g.help || g.saveExit.open
 }
 func (g *riverGame) townActionCaption() string {
 	if g.s.NearTravel() {
@@ -57,6 +65,7 @@ func (g *riverGame) townActionCaption() string {
 	return "Tương tác"
 }
 func (g *riverGame) travelTown() bool {
+	g.closeCollectionPanel(false)
 	g.fishingDisarm(true)
 	g.fishing.selected = false
 	if !g.s.TryTravel() {
@@ -218,6 +227,7 @@ func (g *riverGame) townClick(buttons []box) int {
 }
 
 var townBookClose = riverControl{rhHelp, box{892, 120, 120, 42}, "Đóng", "Esc"}
+var townCollectionButton = box{282, 200, 339, 39}
 var townBookSave = box{435, 565, 138, 42}
 var townBookExit = box{705, 565, 138, 42}
 var townPagePrev = box{282, 564, 132, 44}
@@ -278,13 +288,25 @@ func (g *riverGame) updateTown(f *riverSaveFrame) error {
 		}
 		return nil
 	case g.townUI.bag:
-		click := g.townClick([]box{townBookClose.b, townPagePrev, townPageNext, townBookSave, townBookExit, fishTownBagRod, fishTownBagMode})
+		click := g.townClick([]box{townBookClose.b, townPagePrev, townPageNext, townBookSave, townBookExit, fishTownBagRod, fishTownBagMode, townCollectionButton})
 		if key(e.KeyArrowUp) || townPadTap(e.StandardGamepadButtonLeftTop) {
-			g.townUI.fishingFocus = 1
+			if g.townUI.fishingFocus == 0 {
+				g.townUI.fishingFocus = 1
+			} else {
+				g.townUI.fishingFocus = (g.townUI.fishingFocus+1)%3 + 1
+			}
 			return nil
 		}
 		if key(e.KeyArrowDown) || townPadTap(e.StandardGamepadButtonLeftBottom) {
-			g.townUI.fishingFocus = 2
+			if g.townUI.fishingFocus == 0 {
+				g.townUI.fishingFocus = 2
+			} else {
+				g.townUI.fishingFocus = g.townUI.fishingFocus%3 + 1
+			}
+			return nil
+		}
+		if click == 8 || ((key(e.KeyEnter) || townPadTap(e.StandardGamepadButtonRightBottom)) && g.townUI.fishingFocus == 3) {
+			g.openTownCollectionPanel()
 			return nil
 		}
 		if click == 6 || ((key(e.KeyEnter) || townPadTap(e.StandardGamepadButtonRightBottom)) && g.townUI.fishingFocus == 1) {
@@ -386,6 +408,7 @@ func (g *riverGame) drawTownOverlay(dst *e.Image) {
 		g.drawForge(dst)
 	}
 	g.drawFishingPanel(dst)
+	g.drawCollectionPanel(dst)
 	g.drawRiverSaveNotice(dst)
 }
 func (g *riverGame) drawTownBook(dst *e.Image, help bool) {
@@ -406,7 +429,12 @@ func (g *riverGame) drawTownBook(dst *e.Image, help bool) {
 	page := min(g.townUI.page, pages-1)
 	u.label(dst, 282, 119, "Túi nông sản", 30, farmCream)
 	u.fitLabel(dst, 608, 129, 260, fmt.Sprintf("%d xu   ·   %d vật liệu", g.s.Coins, g.s.Wood), 21, white)
-	u.fitLabel(dst, 282, 205, 325, "Hạt, nông sản và vật tư", 19, farmMuted)
+	b := townCollectionButton
+	fill(dst, float64(b.x), float64(b.y), float64(b.w), float64(b.h), invGreen)
+	if g.townUI.fishingFocus == 3 {
+		border(dst, float64(b.x), float64(b.y), float64(b.w), float64(b.h), 3, maize)
+	}
+	u.center(dst, float64(b.x+b.w/2), float64(b.y+7), "Bộ sưu tập", 22, white)
 	g.drawFishingTownBagButtons(dst)
 	for j := 0; j < 8 && page*8+j < len(items); j++ {
 		id := items[page*8+j]

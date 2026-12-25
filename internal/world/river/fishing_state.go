@@ -1,5 +1,7 @@
 package river
 
+import "cozyfarm.local/golang/internal/collection"
+
 // Fishing is attached to the canonical River State, never the desktop panel
 // or an independently saved scene. The public commands below are the only
 // production entry into its single State-owned private runtime. The domain constructor
@@ -248,7 +250,28 @@ func (s *State) FishingClaim(castID uint64) (EconomyEvent, error) {
 	if err != nil {
 		return EconomyEvent{}, err
 	}
-	return f.claim(s, castID)
+	session, err := f.session(s)
+	if err != nil {
+		return EconomyEvent{}, err
+	}
+	v := session.View()
+	if v.Pending == nil || v.Pending.CastID != castID || v.Phase != FishingPending {
+		return EconomyEvent{}, ErrFishingStale
+	}
+	item, ok := f.items[v.Pending.Species]
+	if !ok {
+		return EconomyEvent{}, ErrFishingSpecies
+	}
+	next, err := s.planCollectionAcquisition(collection.Fishing, []ItemAmount{{item, v.Pending.Quantity}})
+	if err != nil {
+		return EconomyEvent{}, err
+	}
+	event, err := f.claim(s, castID)
+	if err != nil {
+		return EconomyEvent{}, err
+	}
+	s.installCollection(next)
+	return event, nil
 }
 
 func (s *State) FishingRelease(castID uint64, confirmed bool) (bool, error) {

@@ -42,7 +42,7 @@ func (f *riverMiningFeel) settle() {
 }
 
 func (g *riverGame) settleMiningModal() {
-	if g.saveExit.open || g.mapOpen || g.help || g.build || g.inv.open || g.cropPicker || g.farmPanel.open || g.residentOrders.open || g.fishingModal() || (g.s != nil && g.s.InTown()) {
+	if g.collectionModal() || g.saveExit.open || g.mapOpen || g.help || g.build || g.inv.open || g.cropPicker || g.farmPanel.open || g.residentOrders.open || g.fishingModal() || (g.s != nil && g.s.InTown()) {
 		g.miningFeel.settle()
 	}
 }
@@ -136,7 +136,7 @@ func miningReceiptBounds(i int) box {
 
 func (g *riverGame) drawMiningFeel(dst *e.Image, cam riverCamera) {
 	f := &g.miningFeel
-	if f.owner != g.s || g.build || g.help || g.mapOpen || g.inv.open || g.cropPicker || g.farmPanel.open || g.saveExit.open || g.fishingModal() {
+	if f.owner != g.s || g.collectionModal() || g.build || g.help || g.mapOpen || g.inv.open || g.cropPicker || g.farmPanel.open || g.saveExit.open || g.fishingModal() {
 		return
 	}
 	x := f.impact

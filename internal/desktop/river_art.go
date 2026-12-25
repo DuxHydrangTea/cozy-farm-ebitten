@@ -199,6 +199,7 @@ func (g *riverGame) loadRiver(path string) error {
 	if err := g.loadTownLocalArt(root, rivercontent.Active().Town.Art); err != nil {
 		return err
 	}
+	g.collectionNatureReady = collectionNativeAssetsReady(root, &rivercontent.Active().Town)
 	if err := g.loadTownFloors(root, &rivercontent.Active().Town); err != nil {
 		return err
 	}
@@ -640,6 +641,7 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 	g.drawRiverWaypointHUD(screen)
 	g.drawFishingHUD(screen)
 	g.drawFishingPanel(screen)
+	g.drawCollectionPanel(screen)
 	g.drawRiverSaveNotice(screen)
 }
 

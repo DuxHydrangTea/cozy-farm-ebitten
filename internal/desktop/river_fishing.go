@@ -122,7 +122,7 @@ func (g *riverGame) fishingBeforeSave() {
 	g.fishingDisarm(true)
 }
 func (g *riverGame) fishingOtherModal() bool {
-	return g.marketPanel.mode != 0 || g.forge.owner != nil || g.help || g.mapOpen || g.build || g.inv.open || g.cropPicker || g.farmPanel.open ||
+	return g.collectionModal() || g.marketPanel.mode != 0 || g.forge.owner != nil || g.help || g.mapOpen || g.build || g.inv.open || g.cropPicker || g.farmPanel.open ||
 		g.townTrade.open || g.townUI.bag || g.residentOrders.open || g.saveExit.open || g.cropReview != nil
 }
 

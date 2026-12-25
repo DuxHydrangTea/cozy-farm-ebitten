@@ -4,6 +4,7 @@ import (
 	"math"
 	"slices"
 
+	"cozyfarm.local/golang/internal/collection"
 	"cozyfarm.local/golang/internal/world"
 )
 
@@ -310,7 +311,9 @@ func (s *State) Use(t Tool, p, dir Cell, level int) int {
 			f.Moist = 100
 			s.Can--
 		case Reap:
-			if !s.exchange(0, 0, ProduceItem(f.Crop), 1) {
+			item := ProduceItem(f.Crop) // original crop before annual reset
+			next, err := s.planCollectionAcquisition(collection.Harvest, []ItemAmount{{item, 1}})
+			if err != nil || !s.exchange(0, 0, item, 1) {
 				n--
 				continue
 			}
@@ -323,6 +326,9 @@ func (s *State) Use(t Tool, p, dir Cell, level int) int {
 			if s.Harvest == 3 {
 				s.Stock[Lamp]++
 			}
+			s.Fields[id] = f
+			s.installCollection(next) // successful actual yield and plot change
+			continue
 		}
 		s.Fields[id] = f
 	}

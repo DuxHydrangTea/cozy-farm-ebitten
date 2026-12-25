@@ -1,5 +1,7 @@
 package river
 
+import "cozyfarm.local/golang/internal/collection"
+
 // PenCollectPlan describes one pen collection against the current bag. Product
 // (eggs or milk) takes priority over retained legacy goods when a slot is shared.
 type PenCollectPlan struct {
@@ -48,6 +50,15 @@ func (s *State) CollectPenYield(i int) PenCollectPlan {
 	if p.Taken() == 0 {
 		return p
 	}
+	var next *collection.State
+	if p.ProductToBag > 0 {
+		var err error
+		next, err = s.planCollectionAcquisition(collection.Animal, []ItemAmount{{p.Item, p.ProductToBag}})
+		if err != nil {
+			p.ProductToBag, p.LegacyToBag = 0, 0
+			return p
+		}
+	}
 	o := &s.Objects[i]
 	if p.ProductToBag > 0 {
 		s.Economy.Bag[p.Item] += p.ProductToBag
@@ -65,5 +76,6 @@ func (s *State) CollectPenYield(i int) PenCollectPlan {
 		s.Economy.Bag[LegacyItem] += p.LegacyToBag
 		o.LegacyGoods -= p.LegacyToBag
 	}
+	s.installCollection(next)
 	return p
 }

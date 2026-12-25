@@ -1,6 +1,7 @@
 package river
 
 import (
+	"cozyfarm.local/golang/internal/collection"
 	"cozyfarm.local/golang/internal/world"
 	"fmt"
 	"strconv"
@@ -152,7 +153,23 @@ func (s *State) CommitStationCollect(i int, t *StationCollectTicket) (EconomyEve
 	if o.Foot != t.foot || o.Kind != t.kind || o.Processing != t.queue {
 		return EconomyEvent{}, ErrProcessingStale
 	}
-	return t.queue.CommitCollect(s, t.ticket)
+	if t.ticket == nil || t.ticket.economy == nil {
+		return EconomyEvent{}, ErrProcessingStale
+	}
+	tx := t.ticket.economy.Quote().Transaction
+	if tx.EventKind != EventItemProcessed {
+		return EconomyEvent{}, ErrProcessingStale
+	}
+	next, err := s.planCollectionAcquisition(collection.Processing, tx.Outputs)
+	if err != nil {
+		return EconomyEvent{}, err
+	}
+	event, err := t.queue.CommitCollect(s, t.ticket)
+	if err != nil {
+		return EconomyEvent{}, err
+	}
+	s.installCollection(next)
+	return event, nil
 }
 func (s *State) validateProcessingStations() error {
 	seen := map[uint64]bool{}
