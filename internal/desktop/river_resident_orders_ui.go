@@ -95,6 +95,20 @@ func (g *riverGame) residentOrderBack() {
 	g.pointer, g.mouseWorld = false, false
 	g.townUI.pressed = 0
 }
+
+// Preserve the selected/pinned order and board when focus or a higher
+// priority modal takes input, but never preserve an armed delivery.
+func (g *riverGame) interruptResidentOrderInput() {
+	p := &g.residentOrders
+	if !p.open {
+		return
+	}
+	p.disarm()
+	if p.review != nil {
+		g.residentOrderBack()
+	}
+}
+
 func (g *riverGame) residentSelected() (r.ResidentOrderOffer, bool) {
 	for _, o := range g.s.ResidentOffers() {
 		if o.ID == g.residentOrders.selected {
@@ -301,10 +315,7 @@ func (g *riverGame) residentOrderInput() {
 	p := &g.residentOrders
 	g.velocity = world.Vec{}
 	if !e.IsFocused() {
-		p.disarm()
-		if p.review != nil {
-			g.residentOrderBack()
-		}
+		g.interruptResidentOrderInput()
 		return
 	}
 	key := inpututil.IsKeyJustPressed
