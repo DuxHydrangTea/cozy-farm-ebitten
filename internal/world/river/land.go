@@ -157,6 +157,7 @@ func (o Object) Solid() bool {
 }
 
 type State struct {
+	CommunityGarden                              *GardenProgress     `json:"communityGarden,omitempty"`
 	Interior                                     *HouseInterior      `json:"interior,omitempty"`
 	ToolUpgrades                                 ToolProgress        `json:"toolUpgrades,omitzero"`
 	ResourceNodeDeltas                           []ResourceNodeState `json:"resourceNodes,omitempty"`
@@ -671,6 +672,9 @@ func (s *State) Validate() error { return s.validate(false) }
 // for old saves whose feet now overlap a quarter-tile-offset prop.
 func (s *State) ValidateLoaded() error { return s.validate(true) }
 func (s *State) validate(loading bool) error {
+	if err := validateGarden(s.CommunityGarden, s.Minutes, loading); err != nil {
+		return err
+	}
 	if err := s.ValidateEconomy(); err != nil {
 		return err
 	}
@@ -762,7 +766,10 @@ func (s *State) validate(loading bool) error {
 		}
 	}
 	if loading {
-		return s.bindLoadedFishing()
+		if err := s.bindLoadedFishing(); err != nil {
+			return err
+		}
+		s.settleCommunityGarden()
 	}
 	return nil
 }
