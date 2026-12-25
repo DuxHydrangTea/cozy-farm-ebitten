@@ -16,7 +16,7 @@ func (g *riverGame) prepareResidentOrdersQA(scene string) (bool, error) {
 		return false, nil
 	}
 	switch scene {
-	case "resident-orders-missing", "resident-orders-ready", "resident-orders-pinned", "resident-orders-confirm", "resident-orders-delivered":
+	case "resident-orders-missing", "resident-orders-ready", "resident-orders-pinned", "resident-orders-confirm", "resident-orders-delivered", "resident-orders-polish-press", "resident-orders-polish-early", "resident-orders-polish-mid", "resident-orders-polish-wallet":
 	default:
 		return true, fmt.Errorf("unknown resident orders scene %q", scene)
 	}
@@ -39,6 +39,13 @@ func (g *riverGame) prepareResidentOrdersQA(scene string) (bool, error) {
 		return true, fmt.Errorf("QA: market board not reachable")
 	}
 	g.openResidentOrders()
+	// Preserve existing captures as settled frames; only explicit polish
+	// scenes hold a particular transient update tick for visual QA.
+	defer func() {
+		if !strings.HasPrefix(scene, "resident-orders-polish-") {
+			g.residentOrders.feel.settle()
+		}
+	}()
 	o, ok := g.residentSelected()
 	if !ok || o.ResidentID != "lien" {
 		return true, fmt.Errorf("QA: missing resident's real offer")
@@ -82,10 +89,36 @@ func (g *riverGame) prepareResidentOrdersQA(scene string) (bool, error) {
 	if scene == "resident-orders-confirm" {
 		return true, nil
 	}
+	if scene == "resident-orders-polish-press" {
+		g.residentOrders.feel.settle()
+		for _, b := range g.residentBoardButtons() {
+			if b.id == roConfirm {
+				g.residentBoardPointer(b.b.x+b.b.w/2, b.b.y+b.b.h/2, true, false)
+			}
+		}
+		if g.residentOrders.pressed != roConfirm || g.residentOrders.feel.pressedOffset(roConfirm, g.residentOrders.pressed, true) != 2 || g.residentOrders.review == nil || s.Coins != before || s.Economy.TransactionSeq != 0 {
+			return true, fmt.Errorf("QA: pressed confirm must not commit")
+		}
+		return true, nil
+	}
 	g.residentBoardNavigate(1)
 	g.residentBoardActivate(g.residentOrders.focus)
 	if g.residentOrders.review != nil || !s.ResidentOffers()[0].Fulfilled || s.Coins != before+o.RewardCoins || s.Economy.TransactionSeq != 1 {
 		return true, fmt.Errorf("QA: confirm did not commit exactly once")
+	}
+	if strings.HasPrefix(scene, "resident-orders-polish-") {
+		if g.residentOrders.feel.lastSequence != s.Economy.TransactionSeq || g.residentOrders.feel.deliveryOffer != o.ID || g.residentOrders.feel.deliveryCoins != o.RewardCoins {
+			return true, fmt.Errorf("QA: successful event did not start polish")
+		}
+		age := 8
+		if scene == "resident-orders-polish-mid" {
+			age = 25
+		} else if scene == "resident-orders-polish-wallet" {
+			age = 42
+		}
+		for range age {
+			g.residentOrders.feel.advance()
+		}
 	}
 	return true, nil
 }

@@ -35,3 +35,27 @@ Trên Windows có assets local, dùng bản build từ PR/merged commit. Mỗi t
 Thêm `--size 960x600` và đường dẫn PNG khác để kiểm viewport nhỏ. Ảnh này là bằng chứng render native dùng thao tác scripted, không giả làm test tay cầm vật lý. Dot-On kiểm thực tế F2/menu/chuột/keyboard/controller focus, bố cục, chữ tiếng Việt, không đè hotbar/notice, asset icon thật, cancel/confirm và save/reload. Chỉ gửi ảnh/clip gameplay sau khi merge, không phân phối atlas. Cloud không có licensed PNG và không thể thay native Windows playtest.
 
 Đã đối chiếu tài liệu skill pin `47ad654288b1dfa9056d8109af64e0e337e9e4d9`: Ebitengine architecture/testing, game UI/UX, save systems và game feel. Logic nằm River, Update xử lý action edge; Draw đọc projection; feedback từ event thành công, không rung camera hoặc khóa input.
+
+## Nhánh polish game feel riêng (sau PR P1.2)
+
+- Chỉ trình bày trong `river_resident_orders_ui.go` và helper riêng `river_resident_orders_feel.go`. Không thay B0, giá/điều kiện giao đơn, save, layout/hitbox hoặc framework UI chung. Mở bảng dim nền nhẹ 8 UI ticks; chọn card có thanh highlight, focus amber rõ, hover khác focus, nút nhấn lún tối đa 2 px trong hitbox gốc. Focus modal mặc định Hủy khi mở phiếu; animation không tạo input delay, không dịch vị trí tương tác. Đóng ngay để không chặn người chơi. Không camera shake, hit-stop, flash hoặc âm thanh mới.
+- Chỉ `CommitResidentDelivery` **thành công** mới khởi tạo feedback bằng `EconomyEvent.Sequence` + ID offer: dấu tích xuất hiện/pop rồi trở về kích thước tĩnh, màu trạng thái ấm lên dịu nhẹ, tối đa 3 token vàng đồ họa UI chạy theo đường riêng ở mép panel lên ví, viền ví sáng nhẹ rồi trở lại màu cũ. Số xu thực hiển thị ngay từ State, không trì hoãn/suy ra số xu từ token. Đơn đã hoàn thành sau reload chỉ có nhãn và dấu tích tĩnh. Không phát hiệu ứng thưởng khi xem phiếu, ghim, hủy, thiếu hàng, túi đầy, stale ticket hoặc input lặp. Đủ chỗ sau khi trừ hàng thì thưởng thật vẫn có phản hồi. UI tick tiếp tục trong board nhưng game clock giữ nguyên; khi mất focus/đóng board, dừng motion. Nếu host truyền preference ReducedMotion hiện có, giữ focus/màu hover/nhãn/dấu tích tĩnh và bỏ chuyển động; chưa thay settings toàn River.
+- Đã đối chiếu skill pin `47ad654288b1dfa9056d8109af64e0e337e9e4d9` game-feel, game-ui-ux và Ebitengine architecture/testing: motion nhỏ và có easing, bám event thật, hình ảnh không thay hitbox, focus rõ, tránh shake/flash/blocking, test khi input lặp và rời modal. Tiến trình chỉ ở Update/feel tick, Draw đọc trạng thái. Không crop atlas hoặc thêm asset; chip/dấu tích/token là hình học UI với palette sẵn.
+- Regression headless `go test ./internal/desktop -run 'TestResident(Feel|Board)' -count=1`: giữ nút và drag-out, cancel, stale, giới hạn túi/slot freed, input lặp, event sai/replay/sequence tiếp theo, save/reopen River thật trong temp, đóng/mở, reduced motion, đường token không che panel/status/nút hoặc chữ, scene chuẩn bị qua commit thật. Chưa thay thế native/physical playtest; riêng PR #3 vẫn nguyên head đã review.
+
+### Kiểm ảnh và tương tác polish trên Windows
+
+Chạy bản build nhánh polish (không ghi save thật). Các scene cũ cố ý giữ trạng thái tĩnh sau khi animation kết thúc; 4 scene mới giữ mốc press, 8, 25, 42 UI ticks sau thao tác/commit thật để kiểm trạng thái và hình học ở cùng tick:
+
+```powershell
+$qaDir = Join-Path $env:TEMP ("resident-polish-" + [Guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $qaDir | Out-Null
+$scenes = @("resident-orders-polish-press", "resident-orders-polish-early", "resident-orders-polish-mid", "resident-orders-polish-wallet")
+foreach ($size in @("1280x720", "960x600")) {
+  foreach ($scene in $scenes) {
+    .\cozy_farm.exe --river-debug --scene $scene --size $size --capture (Join-Path $qaDir ("$scene-$size.png"))
+  }
+}
+```
+
+Dot-On kiểm riêng nhánh: bắt đầu kiểm base #3 trước; chơi thật mở board, chọn thẻ, hủy phiếu, drag khỏi Xác nhận, giao đúng, thử nhấn liên tục, mở/đóng nhanh, save/reopen, resize và kiểm bằng chuột/keyboard/controller. Dấu tích và ví phải nhận biết thành công ngay cả không thấy token; kiểm chuyển động 0.9 giây có gọn, không che text/header/notice, không gây lag hay cản input. Capture/review nhánh này chỉ là QA, phải rebase theo thứ tự merge do Dot-On chốt; capture gameplay thật từ main sau merge theo yêu cầu của người dùng.
