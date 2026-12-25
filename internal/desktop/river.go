@@ -47,6 +47,7 @@ type riverGame struct {
 	debugTileGrid, debugCollision               bool
 	inputHints                                  riverInputHints
 	farmPanel                                   riverFarmPanel
+	residentOrders                              riverResidentOrdersUI
 	saveNotice                                  riverSaveNotice
 	saveRevision                                save.RiverRevision
 	saveConflict                                bool
@@ -327,8 +328,9 @@ func riverControls() riverInput {
 }
 func (g *riverGame) charge() int { return min(g.s.Level, g.held/24) }
 func (g *riverGame) Update() error {
-	g.settleMiningModal()
-	defer g.settleMiningModal()
+	focused := e.IsFocused()
+	g.settleMiningUpdate(focused)
+	defer g.settleMiningUpdate(focused)
 	g.footBrush.advance(g.s)
 	if !g.build || g.saveExit.open || g.mapOpen || g.help || g.inv.open || g.cropPicker || g.farmPanel.open {
 		g.pathReclaim = riverPathReclaim{}
@@ -339,6 +341,7 @@ func (g *riverGame) Update() error {
 	}
 	g.trackRiverInputHints()
 	if g.saveExit.open {
+		g.interruptFarmPanelInput()
 		g.inv.cancelPointer()
 		g.plantClear = riverPlantClear{}
 		g.mouseSleep = riverMouseSleepPress{}
@@ -349,8 +352,11 @@ func (g *riverGame) Update() error {
 	if closing || saveErr != nil {
 		return saveErr
 	}
+	if g.residentOrders.open {
+		g.residentOrderInput()
+		return nil
+	}
 	if g.s.InTown() {
-		g.miningFeel.settle()
 		return g.updateTown(&saveFrame)
 	}
 	if g.mapOpen || g.help || g.build || g.inv.open || g.cropPicker || g.farmPanel.open {

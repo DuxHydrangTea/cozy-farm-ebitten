@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"io/fs"
 	"path/filepath"
 	"testing"
 
@@ -111,20 +112,27 @@ func TestMiningReceiptDeduplicatesAndAggregatesOneMaterial(t *testing.T) {
 
 func TestMiningPolishModalSettlesAndKeepsSequence(t *testing.T) {
 	type modal struct {
-		name        string
-		open, close func(*riverGame)
+		name  string
+		open  func(*testing.T, *riverGame, int)
+		close func(*riverGame)
 	}
 	for _, m := range []modal{
-		{"bag", func(g *riverGame) { g.openRiverBag() }, func(g *riverGame) { g.closeRiverInventory("") }},
-		{"map", func(g *riverGame) { g.showRiverMap() }, func(g *riverGame) { g.closeRiverMap() }},
-		{"help", func(g *riverGame) { g.riverHelpFrame(true, false) }, func(g *riverGame) { g.riverHelpFrame(true, false) }},
-		{"crop", func(g *riverGame) {
+		{"bag", func(_ *testing.T, g *riverGame, _ int) { g.openRiverBag() }, func(g *riverGame) { g.closeRiverInventory("") }},
+		{"map", func(_ *testing.T, g *riverGame, _ int) { g.showRiverMap() }, func(g *riverGame) { g.closeRiverMap() }},
+		{"help", func(_ *testing.T, g *riverGame, _ int) { g.riverHelpFrame(true, false) }, func(g *riverGame) { g.riverHelpFrame(true, false) }},
+		{"crop", func(t *testing.T, g *riverGame, _ int) {
 			if !g.tryOpenCropPicker(true) {
 				t.Fatal("crop not opened")
 			}
 		}, func(g *riverGame) { g.closeCropPicker() }},
-		{"farm", func(g *riverGame) { g.openFarmPanel(farmShipping, -1) }, func(g *riverGame) { g.farmPanel.open = false }},
-		{"save exit", func(g *riverGame) { g.saveExit.open = true; g.settleMiningModal() }, func(g *riverGame) { g.saveExit.open = false }},
+		{"shipping", func(_ *testing.T, g *riverGame, _ int) { g.openFarmPanel(farmShipping, -1) }, func(g *riverGame) { g.farmActivate(fClose) }},
+		{"jobs", func(t *testing.T, g *riverGame, mill int) {
+			g.openFarmPanel(farmWorkshop, mill)
+			farmClick(t, g, fTimedToggle)
+			if !g.farmPanel.timedOpen {
+				t.Fatal("jobs not opened")
+			}
+		}, func(g *riverGame) { g.farmActivate(fClose) }},
 	} {
 		t.Run(m.name, func(t *testing.T) {
 			g := &riverGame{s: r.New(), moving: -1}
@@ -140,8 +148,25 @@ func TestMiningPolishModalSettlesAndKeepsSequence(t *testing.T) {
 			if g.miningFeel.receipt[1].count != 2 {
 				t.Fatal("setup lost receipt")
 			}
+			mill := -1
+			if m.name == "jobs" {
+				g.s.Stock[r.Mill] = 1
+				for row := 53; row <= 76 && mill < 0; row++ {
+					for col := 72; col <= 121; col++ {
+						o := r.Object{Kind: r.Mill, Foot: r.At(row, col)}
+						if g.s.Fits(o.Door().Center()) && g.s.Place(o, -1, false) == "" && g.s.Place(o, -1, true) == "" {
+							mill = g.s.Index(o.Foot)
+							g.s.Player = o.Door().Center()
+							break
+						}
+					}
+				}
+				if mill < 0 {
+					t.Fatal("fixture could not place workshop")
+				}
+			}
 			minute, frame, coins, wood, seq := g.s.Minutes, g.frame, g.s.Coins, g.s.Wood, g.s.Economy.TransactionSeq
-			m.open(g)
+			m.open(t, g, mill)
 			m.close(g)
 			if g.miningFeel.impact != (riverMiningImpact{}) || g.miningFeel.receipt != ([2]riverMiningReceipt{}) ||
 				g.miningFeel.sequence != seq || g.s.Minutes != minute || g.frame != frame || g.s.Coins != coins || g.s.Wood != wood ||
@@ -173,5 +198,149 @@ func TestMiningPolishReducedMotionPreservesStaticFacts(t *testing.T) {
 	}
 	if g.miningMotion() || g.miningFeel.receipt[0].count != 2 || g.miningFeel.receipt[1].count != 2 {
 		t.Fatal("reduced motion lost actual pickup quantities")
+	}
+}
+
+// Both save-exit entry paths run the same Update guard as the live game.
+// Abandoned mouse releases must not restart Mine after Stay or Escape.
+func TestMiningPolishSaveExitDoesNotReplay(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		failedClose bool
+		resume      riverSaveExitInput
+	}{
+		{"failed-close-stay", true, riverSaveExitInput{confirm: true}},
+		{"failed-close-escape", true, riverSaveExitInput{cancel: true}},
+		{"bag-exit-stay", false, riverSaveExitInput{confirm: true}},
+		{"bag-exit-escape", false, riverSaveExitInput{cancel: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := &riverGame{s: r.New(), moving: -1}
+			if err := g.prepareRiverFarmQAScene("surface-mining-polish-rapid"); err != nil {
+				t.Fatal(err)
+			}
+			step := func(in riverInput) {
+				t.Helper()
+				if err := g.stepRiver(in, 0, 0, false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for g.swing != nil {
+				step(riverInput{})
+			}
+			anchor := r.At(60, 88) // a fresh node, distinct from the rapid rewards
+			node, ok := g.s.SurfaceResourceAt(anchor)
+			if !ok || node.Remaining <= 1 || g.miningFeel.receipt[1].count != 2 {
+				t.Fatal("fixture lacks fresh target or committed receipt")
+			}
+			g.s.Player = anchor.Add(1, 0).Center()
+			g.follow.reset(g.s.Player)
+			g.dir, g.tool, g.pointer = r.At(-1, 0), r.Clear, false
+			mouse := func(press, down, release bool) {
+				t.Helper()
+				var in riverInput
+				g.routeMouse(&in, 640, 460, press, down, release)
+				step(in)
+			}
+			mouse(true, true, false)
+			if !g.mouseWorld || g.held == 0 || g.swing != nil || g.aim != anchor {
+				t.Fatal("fixture did not arm a mining gesture")
+			}
+			minute, tick, seq := g.s.Minutes, g.frame, g.s.Economy.TransactionSeq
+			g.path = filepath.Join(t.TempDir(), "save.json")
+			write := func(string, *r.State) error { return fs.ErrPermission }
+			if tc.failedClose {
+				_, closing, err := g.beginRiverSaveFrame(false, true, write)
+				if !closing || err != nil || !g.saveExit.open || g.saveExit.failure != riverSaveExitPermission {
+					t.Fatal("fixture failed to open failed-save exit", err)
+				}
+			} else {
+				g.openRiverBag()
+				g.invAction(invExit)
+				if !g.saveExit.open || !g.saveExit.saveBeforeExit {
+					t.Fatal("fixture failed to open bag exit")
+				}
+			}
+			if err := g.Update(); err != nil {
+				t.Fatal(err)
+			}
+			saveFirst := g.saveExit.saveBeforeExit
+			exit := g.stepRiverSaveExit(tc.resume)
+			if exit || g.saveExit.open {
+				t.Fatal("resume unexpectedly exited")
+			}
+			if err := g.finishRiverSaveExit(exit, saveFirst, write); err != nil {
+				t.Fatal(err)
+			}
+			if !tc.failedClose {
+				g.closeRiverInventory("")
+			}
+			if g.s.Minutes != minute || g.frame != tick || g.held != 0 || g.mouseWorld {
+				t.Fatal("overlay stepped play or retained the armed edge")
+			}
+			mouse(false, false, true)
+			after, _ := g.s.SurfaceResourceAt(anchor)
+			if g.swing != nil || after.Remaining != node.Remaining || g.s.Economy.TransactionSeq != seq ||
+				g.miningFeel.sequence != seq || g.miningFeel.impact != (riverMiningImpact{}) ||
+				g.miningFeel.receipt != ([2]riverMiningReceipt{}) || g.s.BagQty(r.StoneItem) != 2 || g.s.BagQty(r.OreItem) != 2 {
+				t.Fatal("old release replayed mining feedback or changed gameplay")
+			}
+			mouse(true, true, false)
+			mouse(false, false, true)
+			if g.swing == nil || g.swing.mining.node.ID != node.ID {
+				t.Fatal("fresh mouse gesture didn't queue Mine")
+			}
+			for range poseTicks {
+				step(riverInput{})
+			}
+			after, _ = g.s.SurfaceResourceAt(anchor)
+			if after.Remaining != node.Remaining-1 || g.miningFeel.impact.remaining != after.Remaining || g.s.Economy.TransactionSeq != seq {
+				t.Fatal("fresh strike didn't hit exactly once")
+			}
+		})
+	}
+}
+
+func TestMiningPolishFocusSettlesOnlyMining(t *testing.T) {
+	g := &riverGame{s: r.New(), moving: -1}
+	if err := g.prepareRiverFarmQAScene("surface-mining-polish-rapid"); err != nil {
+		t.Fatal(err)
+	}
+	// Also verify a post-impact pose isn't reset; the credited reward stands.
+	sw := g.swing
+	g.settleMiningUpdate(false)
+	g.settleMiningUpdate(true)
+	if g.swing != sw || g.miningFeel.sequence != 2 || g.miningFeel.receipt != ([2]riverMiningReceipt{}) ||
+		g.s.Economy.TransactionSeq != 2 || g.s.BagQty(r.StoneItem) != 2 || g.s.BagQty(r.OreItem) != 2 {
+		t.Fatal("focus transition replayed or rolled back committed feedback")
+	}
+
+	g = &riverGame{s: r.New(), moving: -1}
+	if err := g.prepareRiverFarmQAScene("surface-mining-ready"); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.stepRiver(riverInput{use: true}, 0, 0, false); err != nil {
+		t.Fatal(err)
+	}
+	if g.swing == nil {
+		t.Fatal("fixture didn't queue the pre-impact swing")
+	}
+	node := g.swing.mining.node
+	g.settleMiningUpdate(false)
+	g.settleMiningUpdate(true)
+	for range poseTicks {
+		if err := g.stepRiver(riverInput{}, 0, 0, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	after, _ := g.s.SurfaceResourceAt(node.Anchor)
+	if g.swing != nil || after.Remaining != node.Remaining || g.miningFeel.impact != (riverMiningImpact{}) {
+		t.Fatal("uncommitted impact crossed focus loss")
+	}
+	g.held, g.mouseWorld, g.aim = 1, true, r.At(-1, -1)
+	g.swing = &toolSwing{} // legacy Clear does not carry a mining snapshot
+	g.settleMiningUpdate(false)
+	if g.held != 1 || !g.mouseWorld || g.swing == nil {
+		t.Fatal("mining interruption altered an unrelated Clear input")
 	}
 }

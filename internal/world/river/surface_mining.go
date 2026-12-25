@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"maps"
 	"math"
 
 	"cozyfarm.local/golang/internal/world"
@@ -236,26 +237,115 @@ func surfaceSpecs() []ResourceNodeSpec {
 	return specs
 }
 
-func (s *State) respawnSurfaceResources() {
+// Failed route checks are transient. Retry immediately after structural edits,
+// crossing a tile, or moving half a tile from the attempted origin, and always
+// at dawn. This avoids a full farm search every movement frame in an enclosure.
+type surfaceRouteAttempt struct {
+	epoch  uint64
+	player world.Vec
+}
+
+func (s *State) surfaceFarmPlayer() world.Vec {
+	if s.InTown() {
+		return s.TownVisit.FarmReturn
+	}
+	return s.Player
+}
+
+// trySurfaceRestore tests each proposed solid against the actual swept route
+// graph before committing it. The old slice is never changed in place.
+// The portal exception matches Place: a pre-existing blocked gate is tolerated,
+// but a restored deposit must never newly block it or any building entrance.
+func (s *State) trySurfaceRestore(id string, player world.Vec) bool {
+	old := s.ResourceNodeDeltas
+	var next []ResourceNodeState
+	for _, d := range old {
+		if d.ID != id {
+			next = append(next, d)
+		}
+	}
+	s.ResourceNodeDeltas = next
+	reason := s.farmRoutes(player, true)
+	if reason == "" {
+		return true
+	}
+	s.ResourceNodeDeltas = old
+	if reason == blockedTownGate && s.farmRoutes(player, true) == blockedTownGate {
+		s.ResourceNodeDeltas = next
+		return true
+	}
+	return false
+}
+
+// A newly introduced pristine deposit can sever an old save's exit without
+// touching the player's feet or a prop. Only defer pristine catalog nodes if
+// the underlying pre-deposit route was valid; keep all damaged/depleted deltas
+// authoritative and leave unrelated invalid saves to ordinary validation.
+func (s *State) preserveLegacySurfaceRoutes() {
+	player := s.surfaceFarmPlayer()
+	if s.farmRoutes(player, true) == "" {
+		return
+	}
+	old := s.ResourceNodeDeltas
+	s.ResourceNodeDeltas = append([]ResourceNodeState(nil), old...)
+	var candidates []string
+	for n := range s.SurfaceResources {
+		if n.Remaining == n.Hits {
+			candidates = append(candidates, n.ID)
+			s.ResourceNodeDeltas = append(s.ResourceNodeDeltas, ResourceNodeState{ID: n.ID, RespawnDay: max(1, careDay(s.Minutes))})
+		}
+	}
+	if why := s.farmRoutes(player, true); why != "" && why != blockedTownGate {
+		s.ResourceNodeDeltas = old
+		return
+	}
+	for _, id := range candidates {
+		s.trySurfaceRestore(id, player)
+	}
+	s.ResourceNodeDeltas = s.surfaceRuntime().Snapshot()
+}
+
+func (s *State) respawnSurfaceResources(dawn bool) {
 	if !s.surfaceNodesEnabled {
 		return
 	}
 	day := careDay(s.Minutes)
-	for _, d := range s.ResourceNodeDeltas {
-		if d.Remaining == 0 && d.RespawnDay <= day {
-			n := s.surfaceRuntime()
-			if len(n.Respawn(day, s.surfaceOccupied)) > 0 {
-				s.ResourceNodeDeltas = n.Snapshot()
-				s.structureEpoch++
+	player := s.surfaceFarmPlayer()
+	// Check due candidates in stable order against all previously restored
+	// solids. An individually safe pair can together close the last exit.
+	for _, id := range surfaceCatalog.order {
+		due := false
+		for _, d := range s.ResourceNodeDeltas {
+			if d.ID == id && d.Remaining == 0 && d.RespawnDay <= day {
+				due = true
+				break
 			}
-			return
+		}
+		if !due || s.surfaceOccupied(surfaceCatalog.ground[id]) {
+			continue
+		}
+		if prev, ok := s.surfaceRouteRetries[id]; !dawn && ok && prev.epoch == s.structureEpoch &&
+			Locate(prev.player) == Locate(player) && world.Dist2(prev.player, player) < Tile*Tile/4 {
+			continue
+		}
+		if s.trySurfaceRestore(id, player) {
+			s.structureEpoch++
+		} else {
+			// State is copied by value in previews/fixtures. Never mutate
+			// a map shared with another copy of the state.
+			retries := maps.Clone(s.surfaceRouteRetries)
+			if retries == nil {
+				retries = make(map[string]surfaceRouteAttempt)
+			}
+			retries[id] = surfaceRouteAttempt{s.structureEpoch, player}
+			s.surfaceRouteRetries = retries
 		}
 	}
 }
 
 func (s *State) settleRiverDawn() {
 	s.settleFarm()
-	s.respawnSurfaceResources()
+	s.respawnSurfaceResources(true)
 }
 
 const surfaceReach = 32

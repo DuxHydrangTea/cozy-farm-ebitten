@@ -39,6 +39,11 @@ const (
 var shipFilterLabels = [...]string{"Tất cả", "Có thể gửi", "Trong giỏ"}
 
 type riverFarmPanel struct {
+	timedOpen                    bool
+	timedKind, timedCrop         int
+	timedStart                   *r.StationStartTicket
+	timedCollect                 *r.StationCollectTicket
+	timedCollectID               uint64
 	open                         bool
 	mode                         farmView
 	shipFilter                   shippingFilter
@@ -304,6 +309,12 @@ func (g *riverGame) farmButtons() []farmButton {
 			add(3, label, enabled && giveBack > 0)
 		}
 	case farmWorkshop:
+		if p.timedOpen {
+			return append(a, g.timedWorkshopButtons()...)
+		}
+		if g.timedStationAvailable() {
+			a = append(a, farmButton{fTimedToggle, box{501, 244, 204, 35}, "Máy chế biến", true})
+		}
 		if batch, ok := g.legacyBatchPanel(); ok {
 			a = append(a, g.legacyBatchButtons(batch)...)
 		}
@@ -323,6 +334,7 @@ func (g *riverGame) farmButtons() []farmButton {
 			label = "Xác nhận giao"
 		}
 		add(0, label, s.CanFulfillLocalOrder(offer.Sequence))
+		add(1, "Đơn cư dân", true)
 	case farmPen:
 		if o, ok := g.farmPenInfo(); ok {
 			collect := s.PenCollection(p.object)
@@ -375,6 +387,7 @@ func (g *riverGame) farmNavigate(dx, dy int) {
 	previous := p.focus
 	defer func() {
 		if p.focus != previous {
+			p.cancelTimedPreview()
 			p.disarmPointer()
 		}
 	}()
@@ -481,6 +494,11 @@ func (g *riverGame) farmActivate(id int) {
 	if id == 0 {
 		return
 	}
+	if p.mode == farmWorkshop && (id == fTimedToggle || p.timedOpen && (id >= fTimedRecipe && id <= fTimedCollect+1 || id >= fWorkshopBatch && id < fWorkshopBatch+len(farmWorkshopSizes))) {
+		g.timedWorkshopActivate(id)
+		return
+	}
+	p.cancelTimedPreview()
 	if id == fLegacyStart || id == fLegacySell {
 		g.legacyBatchAction(id)
 		return
@@ -657,6 +675,10 @@ func (g *riverGame) farmActivate(id int) {
 			return
 		}
 	case farmOrders:
+		if i == 1 {
+			g.openResidentOrders()
+			return
+		}
 		offer := g.s.LocalOrder()
 		if i != 0 {
 			return
@@ -750,9 +772,7 @@ func (g *riverGame) farmPanelInput() {
 		return
 	}
 	if !e.IsFocused() {
-		p.disarmPointer()
-		p.confirm = false
-		p.legacyStartArmed = false
+		g.interruptFarmPanelInput()
 		return
 	}
 	key := inpututil.IsKeyJustPressed
@@ -798,6 +818,30 @@ func (p *riverFarmPanel) disarmPointer() {
 	p.pressed, p.shipPressedItem = 0, -1
 }
 
+// Save-exit owns input while it is open. Cancel the underlying gesture and
+// transaction preview before it handles Stay/Discard; an old release must not
+// confirm a workshop action after the overlay goes away. Keep selection and
+// gameplay, but move focus away from an armed confirmation.
+func (g *riverGame) interruptFarmPanelInput() {
+	p := &g.farmPanel
+	if !p.open {
+		return
+	}
+	timed, legacy := p.timedStart != nil || p.timedCollect != nil, p.legacyStartArmed
+	p.disarmPointer()
+	p.send.down, p.stall.down = 0, 0
+	p.confirm = false
+	p.cancelTimedPreview()
+	p.legacyStartArmed = false
+	if timed && p.timedOpen {
+		p.focus = fTimedRecipe + p.timedKind
+		p.message = "Đã hủy xác nhận. Hãy xem trước lại."
+	} else if legacy {
+		p.focus = fWorkshopBatch + p.workshopSize
+		p.message = "Đã hủy xác nhận. Hãy xem trước lại."
+	}
+}
+
 func (g *riverGame) farmPointer(x, y int, pressed, released bool) {
 	p := &g.farmPanel
 	if p.stall.open || p.send.open {
@@ -805,6 +849,9 @@ func (g *riverGame) farmPointer(x, y int, pressed, released bool) {
 	}
 	h := g.farmHit(x, y)
 	if pressed {
+		if p.timedOpen && h != fTimedStart && h != fTimedCollect && h != fTimedCollect+1 {
+			p.cancelTimedPreview()
+		}
 		p.disarmPointer()
 		if h != fLegacyStart {
 			p.legacyStartArmed = false
@@ -820,6 +867,9 @@ func (g *riverGame) farmPointer(x, y int, pressed, released bool) {
 	if released {
 		prev, item := p.pressed, p.shipPressedItem
 		p.disarmPointer()
+		if p.timedOpen && prev != h {
+			p.cancelTimedPreview()
+		}
 		if prev == fLegacyStart && h != fLegacyStart {
 			p.legacyStartArmed = false
 		}
@@ -858,6 +908,10 @@ func (g *riverGame) farmIcon(dst *e.Image, id r.FarmItem, x, y float64) {
 			im = cutRiver(sheet, 112, 144, 16, 16)
 		case r.CheeseItem:
 			im = cutRiver(sheet, 96, 128, 16, 16)
+		case r.BerryJamItem:
+			im = cutRiver(sheet, 112, 128, 16, 16)
+		case r.FruitJuiceItem:
+			im = cutRiver(sheet, 112, 112, 16, 16)
 		}
 	}
 	if id == r.RationItem {
@@ -868,6 +922,11 @@ func (g *riverGame) farmIcon(dst *e.Image, id r.FarmItem, x, y float64) {
 		op.GeoM.Scale(2, 2)
 		op.GeoM.Translate(x-16, y-16)
 		dst.DrawImage(im, &op)
+		return
+	}
+	// Verified product art may be absent in minimal installations; keep the
+	// item label, not an invented product icon.
+	if id == r.BerryJamItem || id == r.FruitJuiceItem {
 		return
 	}
 	// Small geometric stamps are legible even without a corresponding atlas icon.
@@ -1027,6 +1086,9 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 		}
 		if isItem {
 			bg = farmCream
+		}
+		if p.mode == farmWorkshop && p.timedOpen && c.id == fTimedRecipe+p.timedKind {
+			bg, fg = farmGreen, white
 		}
 		if !c.enabled {
 			bg = invField

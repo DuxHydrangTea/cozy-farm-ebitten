@@ -1,6 +1,7 @@
 package river
 
 import (
+	"encoding/json"
 	"image"
 	"testing"
 
@@ -187,5 +188,183 @@ func TestSurfacePlaceAndFieldOccupancy(t *testing.T) {
 	s.Move(1, 0)
 	if findSurface(t, s, n.ID).Remaining != n.Hits {
 		t.Fatal("freed crop footprint still blocked")
+	}
+}
+
+// A legal build may use a currently depleted node as its sole exit. A due
+// deposit must not become a solid that makes the current save invalid.
+func surfaceExitRing(t *testing.T, s *State, n SurfaceResource) Cell {
+	t.Helper()
+	center := n.Anchor.Add(-1, 0)
+	s.Player = center.Center()
+	s.Stock[Fence] = 7
+	for dr := -1; dr <= 1; dr++ {
+		for dc := -1; dc <= 1; dc++ {
+			p := center.Add(dr, dc)
+			if p == center || p == n.Anchor {
+				continue
+			}
+			if why := s.Place(Object{Kind: Fence, Foot: p}, -1, true); why != "" {
+				t.Fatalf("valid ring at %v: %s", p, why)
+			}
+		}
+	}
+	if why := s.Routes(); why != "" {
+		t.Fatal(why)
+	}
+	return center
+}
+
+func TestSurfaceRespawnKeepsLastExitOpen(t *testing.T) {
+	for _, variant := range []string{"ordinary", "dense", "legacy", "return from town"} {
+		t.Run(variant, func(t *testing.T) {
+			s := New()
+			n := findSurface(t, s, "yard.ore.east")
+			if variant == "legacy" {
+				s.surfaceNodesEnabled = false
+			} else {
+				for range n.Hits {
+					s.Player = n.Anchor.Add(-1, 0).Center()
+					hit, _ := s.StrikeSurface(n)
+					if hit != ResourceHitDamaged && hit != ResourceHitDepleted {
+						t.Fatal(hit)
+					}
+					n = findSurface(t, s, n.ID)
+				}
+			}
+			center := surfaceExitRing(t, s, n)
+			if variant == "legacy" {
+				if err := s.ValidateLoaded(); err != nil || s.Player != center.Center() || findSurface(t, s, n.ID).Remaining != 0 {
+					t.Fatal("legacy route changed", err, s.Player)
+				}
+			} else if err := s.Validate(); err != nil {
+				t.Fatal(err)
+			}
+			sequence, bag := s.Economy.TransactionSeq, s.BagQty(n.Item)
+			dawn := 360 + 2*Day
+			s.Minutes = dawn - 1
+			step := 1
+			if variant == "dense" {
+				for i := 0; len(s.Fields) < 64; i++ {
+					p := From(i)
+					if s.CanCultivate(p) {
+						s.Fields[i] = Plot{Moist: 80}
+					}
+				}
+				s.Minutes, step = dawn-480, 480
+			}
+			s.Advance(step)
+			if findSurface(t, s, n.ID).Remaining != 0 {
+				t.Fatal("respawn closed the only exit")
+			}
+			if err := s.Validate(); err != nil || s.Routes() != "" {
+				t.Fatal("save became invalid", err)
+			}
+			attempt := s.surfaceRouteRetries[n.ID]
+			if attempt.player != center.Center() {
+				t.Fatal("missing failed route attempt")
+			}
+			s.Move(.25, 0)
+			if s.surfaceRouteRetries[n.ID] != attempt {
+				t.Fatal("failed route retried every movement frame")
+			}
+			s.Move(-.25, 0)
+			// The deferred day does not move, or award a second grant.
+			for _, d := range s.ResourceNodeDeltas {
+				if d.ID == n.ID && d.RespawnDay > 2 {
+					t.Fatal("shifted due day", d)
+				}
+			}
+			raw, err := json.Marshal(s)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var reopened State
+			if err = json.Unmarshal(raw, &reopened); err != nil {
+				t.Fatal(err)
+			}
+			if err = reopened.ValidateLoaded(); err != nil || reopened.Player != center.Center() || findSurface(t, &reopened, n.ID).Remaining != 0 {
+				t.Fatal("deferred exit lost after reload", err)
+			}
+			s = &reopened
+			if variant == "return from town" {
+				// Escape below the node, walk onto the real gate and travel.
+				for i := 0; i < 32; i++ {
+					s.Move(0, 1)
+				}
+				if Locate(s.Player) != center.Add(2, 0) || findSurface(t, s, n.ID).Remaining == 0 {
+					t.Fatal("exit retry did not restore when safe", s.Player)
+				}
+				// Deplete again from the south, then travel from the declared portal.
+				n = findSurface(t, s, n.ID)
+				for range n.Hits {
+					hit, _ := s.StrikeSurface(n)
+					if hit != ResourceHitDamaged && hit != ResourceHitDepleted {
+						t.Fatal(hit)
+					}
+					n = findSurface(t, s, n.ID)
+				}
+				sequence, bag = s.Economy.TransactionSeq, s.BagQty(n.Item)
+				s.Player = FarmTownGate().Center()
+				if !s.TryTravel() || !s.InTown() {
+					t.Fatal("cannot enter town")
+				}
+				s.Advance(2 * Day)
+				if findSurface(t, s, n.ID).Remaining == 0 {
+					t.Fatal("safe farm return blocked respawn")
+				}
+				s.Player = TownExit().Center()
+				if !s.TryTravel() || s.InTown() {
+					t.Fatal("invalid farm return after respawn")
+				}
+			} else {
+				// Edit changes epoch, so the next movement retries even within
+				// the same cell. This also covers reopening an alternate exit.
+				if !s.Remove(s.Index(center.Add(-1, 0))) {
+					t.Fatal("remove ring fence")
+				}
+				s.Move(0, -1)
+				if findSurface(t, s, n.ID).Remaining != n.Hits {
+					t.Fatal("safe node failed to respawn after route restored")
+				}
+			}
+			if s.Routes() != "" || s.Economy.TransactionSeq != sequence || s.BagQty(n.Item) != bag {
+				t.Fatal("route retry changed grant or valid routes")
+			}
+		})
+	}
+}
+
+// Direct reproduction from review, plus an independent due node and a
+// synthetic away-return origin inside the enclosure.
+func TestSurfaceRespawnCloudExitRing(t *testing.T) {
+	for _, variant := range []string{"exact", "multiple due", "away return"} {
+		t.Run(variant, func(t *testing.T) {
+			s := New()
+			n := findSurface(t, s, "yard.ore.east")
+			s.ResourceNodeDeltas = []ResourceNodeState{{ID: n.ID, RespawnDay: 1}}
+			center := surfaceExitRing(t, s, n)
+			if variant == "multiple due" {
+				s.ResourceNodeDeltas = append(s.ResourceNodeDeltas, ResourceNodeState{ID: "yard.stone.south", RespawnDay: 1})
+			} else if variant == "away return" {
+				// Deliberately synthetic origin tests the farm return routing
+				// separately from the active town-local player coordinate.
+				s.TownVisit = &TownVisit{FarmReturn: center.Center()}
+				s.Player = TownExit().Center()
+			}
+			feet := s.Player
+			s.Advance(Day)
+			if findSurface(t, s, n.ID).Remaining != 0 || s.Player != feet || s.farmRoutes(center.Center(), true) != "" || findSurface(t, s, "yard.stone.south").Remaining != 2 {
+				t.Fatal("deferred exit or independent restoration wrong")
+			}
+			if len(s.ResourceNodeDeltas) != 1 || s.ResourceNodeDeltas[0].RespawnDay != 1 || s.Economy.TransactionSeq != 0 || s.BagQty(n.Item) != 0 {
+				t.Fatal("changed due day or paid a reward", s.ResourceNodeDeltas)
+			}
+			if !s.InTown() {
+				if err := s.Validate(); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
 	}
 }

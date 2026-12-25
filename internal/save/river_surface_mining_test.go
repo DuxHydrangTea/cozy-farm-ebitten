@@ -113,3 +113,57 @@ func TestRiverSurfaceMiningLegacyPositionAndCropAreNotMoved(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRiverSurfaceRespawnSavePreservesLastExit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "exit-ring.json")
+	s := r.New()
+	ore, center := r.At(59, 103), r.At(58, 103)
+	s.Player = center.Center()
+	node, ok := s.SurfaceResourceAt(ore)
+	if !ok {
+		t.Fatal("missing node")
+	}
+	for range node.Hits {
+		hit, _ := s.StrikeSurface(node)
+		if hit != r.ResourceHitDamaged && hit != r.ResourceHitDepleted {
+			t.Fatal(hit)
+		}
+		node, _ = s.SurfaceResourceAt(ore)
+	}
+	s.Stock[r.Fence] = 7
+	for dr := -1; dr <= 1; dr++ {
+		for dc := -1; dc <= 1; dc++ {
+			p := center.Add(dr, dc)
+			if p == center || p == ore {
+				continue
+			}
+			if why := s.Place(r.Object{Kind: r.Fence, Foot: p}, -1, true); why != "" {
+				t.Fatal(why)
+			}
+		}
+	}
+	s.Advance(2 * r.Day)
+	if _, active := s.SurfaceResourceAt(ore); active || s.Routes() != "" {
+		t.Fatal("closed last exit")
+	}
+	if err := SaveRiver(path, s); err != nil {
+		t.Fatal(err)
+	}
+	s, rev, err := OpenRiverObserved(path)
+	if err != nil || s.Player != center.Center() || s.BagQty(r.OreItem) != 2 || s.Economy.TransactionSeq != 1 {
+		t.Fatal("invalid reload after safe deferral", err)
+	}
+	for i := 0; i < 32; i++ {
+		s.Move(0, 1)
+	}
+	if n, active := s.SurfaceResourceAt(ore); !active || n.Remaining != 3 || s.Routes() != "" {
+		t.Fatal("node did not return after exiting ring", n)
+	}
+	if err := SaveRiverObserved(path, s, &rev); err != nil {
+		t.Fatal(err)
+	}
+	s, err = OpenRiver(path)
+	if err != nil || s.BagQty(r.OreItem) != 2 || s.Economy.TransactionSeq != 1 || len(s.ResourceNodeDeltas) != 0 {
+		t.Fatal("respawn lost reward or left a stale delta", err)
+	}
+}

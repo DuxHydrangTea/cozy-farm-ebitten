@@ -42,9 +42,31 @@ func (f *riverMiningFeel) settle() {
 }
 
 func (g *riverGame) settleMiningModal() {
-	if g.saveExit.open || g.mapOpen || g.help || g.build || g.inv.open || g.cropPicker || g.farmPanel.open || (g.s != nil && g.s.InTown()) {
+	if g.saveExit.open || g.mapOpen || g.help || g.build || g.inv.open || g.cropPicker || g.farmPanel.open || g.residentOrders.open || (g.s != nil && g.s.InTown()) {
 		g.miningFeel.settle()
 	}
+}
+
+// Save/exit and focus changes can consume the release edge. Invalidate
+// unfinished mining gestures instead of resuming them on a later play frame.
+// An impact already delivered is not undone or repeated.
+func (g *riverGame) interruptMiningInput() {
+	g.miningFeel.settle()
+	if g.s != nil && g.tool == r.Clear && !g.build && (g.held > 0 || g.mouseWorld) {
+		if _, mining := g.s.SurfaceResourceAt(g.aim); mining {
+			g.held, g.mouseWorld = 0, false
+		}
+	}
+	if a := g.swing; a != nil && a.mining.farm != nil && a.tick < poseTicks {
+		g.swing = nil
+	}
+}
+
+func (g *riverGame) settleMiningUpdate(focused bool) {
+	if g.saveExit.open || !focused {
+		g.interruptMiningInput()
+	}
+	g.settleMiningModal()
 }
 func (g *riverGame) miningMotion() bool {
 	return g.ui == nil || !g.ui.reduced

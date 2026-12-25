@@ -32,7 +32,16 @@ ledger reward. No tool tier, stamina, warehouse or watering change is included.
 - The same half-open native pixel ground rectangle feeds movement contact,
   construction/crop clearance, occupancy and F8. Held due nodes retry when
   player motion clears the block; placed objects/crops stay untouched. Both
-  ordinary ticks and dense field sleep call the same settlement hook. Town
+  ordinary ticks and dense field sleep call the same settlement hook. A due
+  node also defers if its solid would sever the player's (or town return's)
+  swept route to a building or a previously reachable town gate. Each candidate
+  is checked against earlier restores in stable ID order. A seven-fence ring
+  with the depleted mine as its only exit now remains valid across dawn/save/
+  reload; opening an alternate exit or walking out allows a later retry.
+  Failed route checks are cached transiently until a structural edit, tile
+  crossing, half-tile movement or dawn; no per-frame full route scan while
+  standing within a blocked area. Old pristine catalog additions that alone
+  block a legacy route are deferred without changing saved feet. Town
   player positions don't count as farm feet, but their real return is safe.
 - The existing River save writer records a sparse additive `resourceNodes`
   field of partial/depleted IDs; no separate file, pointer, art or map data is
@@ -126,15 +135,19 @@ from the final stone strike to the ore using actual movement and pointer aim.
 `surface-mining-hit` shows a real hit and notches, and `surface-mining-full` must
 show the capacity message without a success effect. On a live build, try
 successive hits, cancel before impact, fill the bag before the final impact, and
-save/reopen after a reward. The visuals never change input, collision or rewards.
+save/reopen after a reward. The visuals never change collision or rewards.
 
 Reviewed the repo-pinned Game Feel and Ebitengine skills: use committed events
 rather than polling, keep recoil on the rendered sprite, step it outside Draw,
-use nearest pixel-art sampling, and keep the clock and input untouched.
+use nearest pixel-art sampling, and keep the clock untouched.
 
 Opening Bag, Map, Help, crop picker, Jobs or a save-exit overlay settles
 the transient mining visuals without changing the transaction watermark or
-game clock. Reduced motion uses the existing desktop preference; it suppresses
+game clock. When save/exit interrupts a Clear gesture aimed at an active node,
+or when the active update observes focus loss, an armed strike that has not
+hit yet is canceled. After Stay/Escape or refocus, use a fresh press; a stale
+release does not strike. Completed hits and their Bag counts remain committed,
+with no delayed replay. Reduced motion uses the existing desktop preference; it suppresses
 sprite recoil and the pickup arc but retains the remaining-hit notches and real
 credited quantities. In the no-save capture fixture `surface-mining-polish-reduced`,
 the preference is enabled only for that QA scene.
