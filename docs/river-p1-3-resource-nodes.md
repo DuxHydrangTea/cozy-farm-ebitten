@@ -143,7 +143,7 @@ use nearest pixel-art sampling, and keep the clock untouched.
 
 Opening Bag, Map, Help, crop picker, Jobs or a save-exit overlay settles
 the transient mining visuals without changing the transaction watermark or
-game clock. When save/exit interrupts a Clear gesture aimed at an active node,
+game clock. When save/exit interrupts a Clear gesture that has aimed at an active node (even after dragging away),
 or when the active update observes focus loss, an armed strike that has not
 hit yet is canceled. After Stay/Escape or refocus, use a fresh press; a stale
 release does not strike. Completed hits and their Bag counts remain committed,

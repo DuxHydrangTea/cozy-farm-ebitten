@@ -344,3 +344,130 @@ func TestMiningPolishFocusSettlesOnlyMining(t *testing.T) {
 		t.Fatal("mining interruption altered an unrelated Clear input")
 	}
 }
+
+// A held gesture remains mining-related when the pointer leaves the rock.
+// The stale release after interruption must not become a fresh hit.
+func TestMiningPolishDraggedGestureInterruption(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		focus, keyboard bool
+	}{
+		{"mouse-focus", true, false},
+		{"mouse-failed-close", false, false},
+		{"keyboard-or-pad-focus", true, true},
+		{"keyboard-or-pad-failed-close", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := &riverGame{s: r.New(), moving: -1}
+			if err := g.prepareRiverFarmQAScene("surface-mining-ready"); err != nil {
+				t.Fatal(err)
+			}
+			anchor := g.aim
+			node, ok := g.s.SurfaceResourceAt(anchor)
+			if !ok {
+				t.Fatal("fixture lacks mining target")
+			}
+			other := r.Locate(g.s.Player)
+			if _, mining := g.s.SurfaceResourceAt(other); mining {
+				t.Fatal("fixture player must be off a mining node")
+			}
+			step := func(p r.Cell, press, down, release bool) {
+				t.Helper()
+				var in riverInput
+				mx, my := 0, 0
+				if tc.keyboard {
+					g.pointer = false
+					if p == anchor {
+						g.dir = r.At(-1, 0)
+					} else {
+						g.dir = r.At(0, 1)
+					}
+					in.use, in.down = press, down
+				} else {
+					cam := g.cameraPixels()
+					mx, my = p.Col*32+16-cam.x, p.Row*32+16-cam.y
+					if g.hitHUD(mx, my) != 0 {
+						t.Fatal("fixture world point intersects HUD")
+					}
+					over, _ := g.routeMouse(&in, mx, my, press, down, release)
+					g.routeRiverAim(in, mx, my, over, press, down, false)
+				}
+				if err := g.stepRiver(in, mx, my, false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			step(anchor, true, true, false)
+			if g.held == 0 || g.aim != anchor || g.swing != nil {
+				t.Fatal("fixture did not arm mining")
+			}
+			step(other, false, true, false)
+			if g.held == 0 || g.aim == anchor || g.swing != nil {
+				t.Fatal("fixture did not drag off target while held")
+			}
+			if _, mining := g.s.SurfaceResourceAt(g.aim); mining {
+				t.Fatal("fixture still aims at mining")
+			}
+			if tc.focus {
+				g.settleMiningUpdate(false)
+				g.settleMiningUpdate(true)
+			} else {
+				g.path = filepath.Join(t.TempDir(), "save.json")
+				write := func(string, *r.State) error { return fs.ErrPermission }
+				_, closing, err := g.beginRiverSaveFrame(false, true, write)
+				if err != nil || !closing || !g.saveExit.open {
+					t.Fatal("failed close fixture", err)
+				}
+				if err := g.Update(); err != nil {
+					t.Fatal(err)
+				}
+				if g.stepRiverSaveExit(riverSaveExitInput{confirm: true}) || g.saveExit.open {
+					t.Fatal("stay failed")
+				}
+			}
+			step(anchor, false, false, true)
+			for range poseTicks {
+				if err := g.stepRiver(riverInput{}, 0, 0, false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			now, _ := g.s.SurfaceResourceAt(anchor)
+			if now.Remaining != node.Remaining || g.swing != nil || g.miningFeel.impact != (riverMiningImpact{}) || g.s.Economy.TransactionSeq != 0 {
+				t.Fatalf("stale release hit node: %d -> %d", node.Remaining, now.Remaining)
+			}
+			step(anchor, true, true, false)
+			step(anchor, false, false, true)
+			if g.swing == nil {
+				t.Fatal("fresh press didn't schedule strike")
+			}
+			for range poseTicks {
+				if err := g.stepRiver(riverInput{}, 0, 0, false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			now, _ = g.s.SurfaceResourceAt(anchor)
+			if now.Remaining != node.Remaining-1 || g.s.Economy.TransactionSeq != 0 {
+				t.Fatal("fresh press did not strike once")
+			}
+		})
+	}
+}
+
+func TestMiningPolishLegacyClearHeldUnchanged(t *testing.T) {
+	g := &riverGame{s: r.New(), moving: -1, tool: r.Clear}
+	if err := g.prepareRiverFarmQAScene("surface-mining-ready"); err != nil {
+		t.Fatal(err)
+	}
+	g.dir = r.At(0, 1)
+	g.pointer = false
+	if err := g.stepRiver(riverInput{use: true, down: true}, 0, 0, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, mining := g.s.SurfaceResourceAt(g.aim); mining || g.held == 0 {
+		t.Fatal("fixture is not a non-mining Clear gesture")
+	}
+	held := g.held
+	g.settleMiningUpdate(false)
+	if g.held != held {
+		t.Fatal("unrelated Clear gesture invalidated")
+	}
+}

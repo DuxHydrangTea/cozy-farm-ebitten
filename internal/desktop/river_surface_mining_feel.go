@@ -53,10 +53,12 @@ func (g *riverGame) settleMiningModal() {
 func (g *riverGame) interruptMiningInput() {
 	g.miningFeel.settle()
 	if g.s != nil && g.tool == r.Clear && !g.build && (g.held > 0 || g.mouseWorld) {
-		if _, mining := g.s.SurfaceResourceAt(g.aim); mining {
+		_, mining := g.s.SurfaceResourceAt(g.aim)
+		if mining || g.miningGesture == g.s {
 			g.held, g.mouseWorld = 0, false
 		}
 	}
+	g.miningGesture = nil
 	if a := g.swing; a != nil && a.mining.farm != nil && a.tick < poseTicks {
 		g.swing = nil
 	}

@@ -73,6 +73,7 @@ type riverGame struct {
 	mouseSleep                                  riverMouseSleepPress
 	mouseWorld, inspectMouse                    bool
 	miningFeel                                  riverMiningFeel
+	miningGesture                               *r.State // held Clear gesture has aimed at a live node
 	effects                                     []fieldEffect
 	swing                                       *toolSwing
 	stride, idle                                float64
@@ -514,7 +515,12 @@ func (g *riverGame) riverHelpFrame(toggle, cancel bool) bool {
 }
 
 func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
-	defer g.settleMiningModal()
+	defer func() {
+		if g.held == 0 {
+			g.miningGesture = nil
+		}
+		g.settleMiningModal()
+	}()
 	if g.s.InTown() {
 		g.stepTown(in, run)
 		return nil
@@ -751,10 +757,18 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 		return nil
 	}
 	if in.use && g.held == 0 {
+		g.miningGesture = nil
 		g.held = 1
 	}
 	if g.held > 0 {
 		if in.down {
+			// Remember mining intent across aim changes. A drag off an active
+			// node cannot turn a stale release into a fresh mining action.
+			if g.tool == r.Clear {
+				if _, mining := g.s.SurfaceResourceAt(g.aim); mining {
+					g.miningGesture = g.s
+				}
+			}
 			g.held++
 		} else {
 			level := g.charge()
