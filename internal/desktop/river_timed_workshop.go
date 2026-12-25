@@ -67,7 +67,7 @@ func (g *riverGame) timedWorkshopButtons() []farmButton {
 		label = "Xác nhận nạp"
 	}
 	_, err := g.s.PreviewStationStart(p.object, p.timedKind, crop, g.workshopBatchCount())
-	out = append(out, farmButton{fTimedStart, box{763, 461, 351, 42}, label, ok && err == nil})
+	out = append(out, farmButton{fTimedStart, box{763, 468, 351, 42}, label, ok && err == nil})
 	jobs := g.s.ProcessingJobs(p.object)
 	for i, j := range jobs {
 		label := "Đang chờ"

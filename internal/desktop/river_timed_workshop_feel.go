@@ -238,10 +238,12 @@ func (g *riverGame) drawTimedJobFeel(dst *e.Image, j r.ProcessingJob, y float64)
 	}
 }
 
-func timedFlightPosition(row, age int) (float64, float64) {
+// Keep receipts in the dedicated strip below both queue cards. A long
+// flight across the panel used to obscure the bag count, tabs and labels.
+func timedFlightPosition(_ int, age int) (float64, float64) {
 	t := math.Max(0, math.Min(1, float64(age)/timedFlightTicks))
 	eased := t * t * (3 - 2*t)
-	return 782 + (650-782)*eased, 310 + 77*float64(row) + (119-310-77*float64(row))*eased - 45*math.Sin(math.Pi*t)
+	return 1067 + (1001-1067)*eased, 448
 }
 
 const timedFlightChipWidth = 65
@@ -252,10 +254,9 @@ type timedFlightChip struct {
 	x, y float64
 }
 
-// The newest receipt leaves the actual queue row without displacement.
-// Older simultaneous flights make room to its left in receipt order. Even
-// two row-zero collections one tick apart never hide each other's quantity.
-// Packing right-to-left also keeps the older chips beside the bag on arrival.
+// The newest receipt enters the reserved rail from the right. Older
+// receipts make room to its left in receipt order. The rail fits four chips
+// without covering queue cards, controls or the bag at any age.
 func layoutTimedFlightChips(chips []timedFlightChip) {
 	for i := len(chips) - 1; i >= 0; i-- {
 		c := &chips[i]
@@ -288,7 +289,7 @@ func (g *riverGame) drawTimedWorkshopFlights(dst *e.Image) {
 	chips, n := g.timedWorkshopFlightChips()
 	for _, chip := range chips[:n] {
 		fx, x, y := chip.fx, chip.x, chip.y
-		// Cream chip keeps the quantity legible even over the dark header.
+		// Cream chip keeps product and amount legible in the receipt rail.
 		fill(dst, x-17, y-17, timedFlightChipWidth, 34, farmCream)
 		border(dst, x-17, y-17, timedFlightChipWidth, 34, 1, farmLine)
 		// If the licensed atlas is absent, use product text rather than
@@ -308,7 +309,7 @@ func (g *riverGame) drawTimedWorkshopFlights(dst *e.Image) {
 			g.farmIcon(dst, fx.item, x, y)
 		}
 		if fx.age >= timedFlightTicks-8 {
-			// Land beside the bag readout; a real gain, not a second receipt.
+			// Briefly outline the bag readout without covering its text.
 			border(dst, 321, 98, 380, 33, 2, farmAmber)
 		}
 		g.ui.fitLabel(dst, x+18, y-10, 28, fmt.Sprintf("+%d", fx.quantity), 16, farmGreen)

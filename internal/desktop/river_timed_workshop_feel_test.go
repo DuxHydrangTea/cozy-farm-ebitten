@@ -25,11 +25,11 @@ func TestTimedWorkshopFeelProgress(t *testing.T) {
 	}
 	for row := 0; row < 2; row++ {
 		x, y := timedFlightPosition(row, 0)
-		if x != 782 || y != 310+77*float64(row) {
+		if x != 1067 || y != 448 {
 			t.Fatal(x, y)
 		}
 		x, y = timedFlightPosition(row, timedFlightTicks)
-		if x != 650 || y < 118.99 || y > 119.01 {
+		if x != 1001 || y != 448 {
 			t.Fatal(x, y)
 		}
 	}
@@ -218,7 +218,7 @@ func TestTimedWorkshopFeelReadyOnLoadDoesNotPulse(t *testing.T) {
 }
 
 func TestTimedWorkshopFeelCaptureScenes(t *testing.T) {
-	for _, scene := range []string{"progress", "pulse", "flight", "rapid", "rapid-early"} {
+	for _, scene := range []string{"progress", "pulse", "flight", "rapid", "rapid-early", "rapid-late", "rapid-last"} {
 		t.Run(scene, func(t *testing.T) {
 			g := farmCheckGame()
 			if ok, err := g.prepareTimedWorkshopQA("timed-workshop-polish-" + scene); !ok || err != nil {
@@ -235,10 +235,13 @@ func TestTimedWorkshopFeelCaptureScenes(t *testing.T) {
 				if len(jobs) != 1 || g.timedFeel.ready[timedReadyKey{timedStationKey(g.s, p.object), jobs[0].ID}] != 18 {
 					t.Fatal("missing live pulse")
 				}
-			case "rapid", "rapid-early":
+			case "rapid", "rapid-early", "rapid-late", "rapid-last":
 				chips, n := g.timedWorkshopFlightChips()
 				if n != 2 || chips[0].fx.row != 0 || chips[1].fx.row != 0 || chips[0].fx.item != r.BerryJamItem || chips[1].fx.item != r.FruitJuiceItem || chips[0].fx.quantity != 5 || chips[1].fx.quantity != 1 || chips[0].fx.age-chips[1].fx.age != 4 || len(jobs) != 0 {
 					t.Fatal("invalid rapid capture")
+				}
+				if scene == "rapid-late" && chips[0].fx.age != 25 || scene == "rapid-last" && chips[0].fx.age != 29 {
+					t.Fatal("incorrect late fixture")
 				}
 				if chips[0].x+timedFlightChipWidth+timedFlightChipGap > chips[1].x+.001 {
 					t.Fatal("rapid capture chip overlap")
@@ -273,6 +276,11 @@ func TestTimedWorkshopFlightChipPacking(t *testing.T) {
 					chips := []timedFlightChip{{fx: timedWorkshopActionFX{row: oldRow, age: oldAge, item: r.BerryJamItem, quantity: 5}}, {fx: timedWorkshopActionFX{row: newRow, age: newAge, item: r.FruitJuiceItem, quantity: 1}}}
 					layoutTimedFlightChips(chips)
 					x, y := timedFlightPosition(newRow, newAge)
+					for _, chip := range chips {
+						if chip.x-17 < 746 || chip.x+48 > 1131 || chip.y-17 <= 430 || chip.y+17 >= 468 {
+							t.Fatalf("receipt covers card/control at %d/%d: %+v", oldAge, newAge, chip)
+						}
+					}
 					if chips[1].x != x || chips[1].y != y || chips[0].x+timedFlightChipWidth+timedFlightChipGap > chips[1].x+.001 || chips[0].fx.quantity != 5 || chips[1].fx.quantity != 1 {
 						t.Fatalf("overlap or mutated identity: %+v", chips)
 					}
@@ -287,7 +295,7 @@ func TestTimedWorkshopFlightChipPacking(t *testing.T) {
 	}
 	layoutTimedFlightChips(chips)
 	for i, c := range chips {
-		if c.x-17 < 321 || c.x+48 > 1131 || c.y-17 < 82 || c.y+17 > 533 {
+		if c.x-17 < 746 || c.x+48 > 1131 || c.y-17 <= 430 || c.y+17 >= 468 {
 			t.Fatalf("chip outside readable panel: %v", c)
 		}
 		if i > 0 && chips[i-1].x+timedFlightChipWidth+timedFlightChipGap > c.x+.001 {
@@ -382,5 +390,78 @@ func TestTimedWorkshopFeelUnseenPulseAndReducedMotion(t *testing.T) {
 		} else if g.timedFeel.ready[key] != timedReadyTicks-1 {
 			t.Fatal("first view lost pending pulse")
 		}
+	}
+}
+
+// Manual F5 uses the normal observed-save path while a real receipt is
+// still in flight. The durable claim persists, not its presentation.
+func TestTimedWorkshopFeelF5CommittedReceipt(t *testing.T) {
+	g := farmCheckGame()
+	if ok, err := g.prepareTimedWorkshopQA("timed-workshop-polish-flight"); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if g.farmPanel.timedEffectCount == 0 {
+		t.Fatal("fixture missing committed FX")
+	}
+	seq := g.s.Economy.TransactionSeq
+	foot := g.s.Objects[g.farmPanel.object].Foot
+	g.path = filepath.Join(t.TempDir(), "river.json")
+	_, rev, err := save.OpenRiverObserved(g.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.saveRevision = rev
+	_, stop, err := g.beginRiverSaveFrame(true, false, g.writeRiverObserved)
+	if stop || err != nil || g.saveNotice.failed {
+		t.Fatal("F5 failed", stop, err, g.saveNotice)
+	}
+	loaded, _, err := save.OpenRiverObserved(g.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.BagQty(r.BerryJamItem) != 5 || loaded.Economy.TransactionSeq != seq {
+		t.Fatal("saved claim differs from committed receipt")
+	}
+	reopened := &riverGame{s: loaded}
+	reopened.openFarmPanel(farmWorkshop, loaded.Index(foot))
+	reopened.farmActivate(fTimedToggle)
+	reopened.advanceTimedWorkshopFeel()
+	if reopened.farmPanel.timedEffectCount != 0 || len(reopened.timedFeel.ready) != 0 {
+		t.Fatal("F5 persisted cosmetic motion")
+	}
+}
+
+// Check the rail against the actual pointer targets during two real
+// collections; starting another batch remains responsive while chips fly.
+func TestTimedWorkshopFeelRailControls(t *testing.T) {
+	g := farmCheckGame()
+	if ok, err := g.prepareTimedWorkshopQA("timed-workshop-polish-rapid-early"); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	for range timedFlightTicks {
+		chips, n := g.timedWorkshopFlightChips()
+		for _, chip := range chips[:n] {
+			for _, b := range g.farmButtons() {
+				if chip.x-17 < float64(b.b.x+b.b.w) && chip.x+48 > float64(b.b.x) && chip.y-17 < float64(b.b.y+b.b.h) && chip.y+17 > float64(b.b.y) {
+					t.Fatalf("rail receipt overlaps control %d, age %d", b.id, chip.fx.age)
+				}
+			}
+		}
+		g.advanceTimedWorkshopFeel()
+	}
+	g = farmCheckGame()
+	if ok, err := g.prepareTimedWorkshopQA("timed-workshop-polish-rapid-early"); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	g.s.Economy.Bag[r.ProduceItem(r.CropPurpleBerry)] = 10
+	farmClick(t, g, fTimedRecipe)
+	seq := g.s.Economy.TransactionSeq
+	farmClick(t, g, fTimedStart)
+	if g.s.Economy.TransactionSeq != seq || g.farmPanel.timedStart == nil {
+		t.Fatal("active receipt blocked fresh preview")
+	}
+	farmClick(t, g, fTimedStart)
+	if g.s.Economy.TransactionSeq != seq+1 || len(g.s.ProcessingJobs(g.farmPanel.object)) != 1 {
+		t.Fatal("active receipt blocked or duplicated commit")
 	}
 }

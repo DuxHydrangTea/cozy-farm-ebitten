@@ -7,7 +7,7 @@ import (
 
 func (g *riverGame) prepareTimedWorkshopQA(scene string) (bool, error) {
 	switch scene {
-	case "timed-workshop-idle", "timed-workshop-preview", "timed-workshop-running", "timed-workshop-ready", "timed-workshop-full", "timed-workshop-collected", "timed-workshop-juice-ready", "timed-workshop-queue-preview", "timed-workshop-queue-running", "timed-workshop-queue-second", "timed-workshop-polish-progress", "timed-workshop-polish-pulse", "timed-workshop-polish-flight", "timed-workshop-polish-rapid", "timed-workshop-polish-rapid-early":
+	case "timed-workshop-idle", "timed-workshop-preview", "timed-workshop-running", "timed-workshop-ready", "timed-workshop-full", "timed-workshop-collected", "timed-workshop-juice-ready", "timed-workshop-queue-preview", "timed-workshop-queue-running", "timed-workshop-queue-second", "timed-workshop-polish-progress", "timed-workshop-polish-pulse", "timed-workshop-polish-flight", "timed-workshop-polish-rapid", "timed-workshop-polish-rapid-early", "timed-workshop-polish-rapid-late", "timed-workshop-polish-rapid-last":
 	default:
 		return false, nil
 	}
@@ -57,7 +57,7 @@ func (g *riverGame) prepareTimedWorkshopQA(scene string) (bool, error) {
 	if len(s.ProcessingJobs(i)) != 1 || s.BagQty(r.ProduceItem(r.CropPurpleBerry)) != 0 {
 		return true, fmt.Errorf("timed workshop start failed")
 	}
-	if scene == "timed-workshop-queue-preview" || scene == "timed-workshop-queue-running" || scene == "timed-workshop-queue-second" || scene == "timed-workshop-polish-rapid" || scene == "timed-workshop-polish-rapid-early" {
+	if scene == "timed-workshop-queue-preview" || scene == "timed-workshop-queue-running" || scene == "timed-workshop-queue-second" || scene == "timed-workshop-polish-rapid" || scene == "timed-workshop-polish-rapid-early" || scene == "timed-workshop-polish-rapid-late" || scene == "timed-workshop-polish-rapid-last" {
 		g.farmActivate(fTimedRecipe + 1)
 		g.farmActivate(fWorkshopBatch)
 		g.farmActivate(fTimedStart)
@@ -73,7 +73,7 @@ func (g *riverGame) prepareTimedWorkshopQA(scene string) (bool, error) {
 		if len(jobs) != 2 || jobs[0].Phase(s.Minutes) != r.ProcessingWorking || jobs[1].Phase(s.Minutes) != r.ProcessingWaiting || jobs[1].Outputs[0].Item != r.FruitJuiceItem {
 			return true, fmt.Errorf("queue running QA failed")
 		}
-		if scene == "timed-workshop-polish-rapid" || scene == "timed-workshop-polish-rapid-early" {
+		if scene == "timed-workshop-polish-rapid" || scene == "timed-workshop-polish-rapid-early" || scene == "timed-workshop-polish-rapid-late" || scene == "timed-workshop-polish-rapid-last" {
 			s.Advance(345)
 			for range timedLoadTicks {
 				g.advanceTimedWorkshopFeel()
@@ -86,8 +86,17 @@ func (g *riverGame) prepareTimedWorkshopQA(scene string) (bool, error) {
 			// Removing the first job shifts the second to the same row 0.
 			g.farmActivate(fTimedCollect)
 			g.farmActivate(fTimedCollect)
-			if scene == "timed-workshop-polish-rapid" {
-				for range 12 {
+			extra := 0
+			switch scene {
+			case "timed-workshop-polish-rapid":
+				extra = 12
+			case "timed-workshop-polish-rapid-late":
+				extra = 21
+			case "timed-workshop-polish-rapid-last":
+				extra = 25
+			}
+			if extra > 0 {
+				for range extra {
 					g.advanceTimedWorkshopFeel()
 				}
 			}
