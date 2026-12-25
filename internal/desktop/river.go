@@ -54,6 +54,7 @@ type riverGame struct {
 	inputHints                                  riverInputHints
 	farmPanel                                   riverFarmPanel
 	timedFeel                                   timedWorkshopFeel
+	originalFX                                  riverOriginalFX
 	residentOrders                              riverResidentOrdersUI
 	marketPanel                                 riverMarketPanel
 	kitchenPanel                                riverKitchenPanel
@@ -372,8 +373,10 @@ func riverControls() riverInput {
 	return x
 }
 func (g *riverGame) charge() int { return min(g.s.Level, g.held/24) }
-func (g *riverGame) Update() error {
+func (g *riverGame) Update() (updateErr error) {
 	focused := e.IsFocused()
+	before := g.beginOriginalFX(focused)
+	defer func() { g.endOriginalFX(before, focused && updateErr == nil) }()
 	if g.gardenCeremonyFlash > 0 && (!focused || !g.s.InTown() || g.townModalOpen()) {
 		g.gardenCeremonyFlash = 0
 	}

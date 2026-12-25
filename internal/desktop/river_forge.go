@@ -96,6 +96,7 @@ func (g *riverGame) forgeReview() {
 		p.message = forgeError(err)
 		return
 	}
+	p.settleSparks() // an intervening quote must not replay a prior burst
 	p.ticket, p.confirm, p.pressed, p.message = t, false, 0, ""
 }
 

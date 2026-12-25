@@ -16,9 +16,9 @@ import (
 //go:embed *.png
 var assets embed.FS
 
-var names = [...]string{"bread_loaf", "salad_bowl", "cooked_fish_dish", "fruit_tart"}
+var names = [...]string{"bread_loaf", "salad_bowl", "cooked_fish_dish", "fruit_tart", "flour_sack"}
 
-// Names returns a new list of the four approved art keys, not game item IDs.
+// Names returns a new list of the five approved art keys, not game item IDs.
 func Names() []string { return slices.Clone(names[:]) }
 
 // readOnly prevents callers from mutating the shared cached pixel buffers.

@@ -494,7 +494,11 @@ func (g *riverGame) drawKitchen(dst *e.Image) {
 			u.label(dst, 320, y+4, fmt.Sprintf("Nấu %d phút · Xong ngày %d, %02d:%02d", j.ReadyMinute-j.StartMinute, r.FairCalendarDay(j.ReadyMinute), j.ReadyMinute%r.Day/60, j.ReadyMinute%60), 22, bark)
 		}
 	} else {
-		u.label(dst, 144, 143, "CÔNG THỨC", 15, farmMuted)
+		recipeX := 144.
+		if g.drawOriginalUIIcon(dst, "kitchen_recipe", 144, 144, 1) {
+			recipeX += 22
+		}
+		u.label(dst, recipeX, 143, "CÔNG THỨC", 15, farmMuted)
 		if c, ok := g.kitchenCandidate(); ok {
 			out, _ := r.KitchenProduct(c.ID)
 			g.farmIcon(dst, out, 680, 155)

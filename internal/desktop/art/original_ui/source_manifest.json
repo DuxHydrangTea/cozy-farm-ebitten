@@ -1,0 +1,272 @@
+{
+  "status": "preview_only",
+  "style": "V3 actual No Outline atlas category; hue-matched thin contour, saturated stepped shades, original pixels",
+  "provenance": "Original code-native pixel drawings, no asset-pack pixels or external inputs.",
+  "audited": {
+    "main": "b672a6a3bea28f3e1a4d40787f4d9a6c3fcc6335",
+    "kitchen_candidate": "65c21e2963db99430fd858ae6db96636f603e31e"
+  },
+  "color_swatches": [
+    "#fbf2dc",
+    "#342d43"
+  ],
+  "assets": [
+    {
+      "key": "resident_order",
+      "label_vi": "Đơn cư dân",
+      "description": "Phiếu giấy cuộn",
+      "intended_use": "Biểu tượng mục đơn, giữ nhãn + F2/LS.",
+      "file": "resident_order.png",
+      "mode": "RGBA",
+      "size": [
+        16,
+        16
+      ],
+      "opaque_pixels": 155,
+      "alpha": [
+        0,
+        255
+      ],
+      "contrast_3_to_1_pct": {
+        "#fbf2dc": 47.7,
+        "#342d43": 56.8
+      },
+      "bbox": [
+        1,
+        1,
+        15,
+        15
+      ],
+      "colors": [
+        "#77432e",
+        "#995333",
+        "#b16b39",
+        "#b53947",
+        "#d77934",
+        "#f4ae4c",
+        "#ffe19c",
+        "#fff3c5"
+      ],
+      "sha256": "49ae815e80651bbb75425fcc296d9abe5352d0e9f0b7cd52c61e3b89c6065714"
+    },
+    {
+      "key": "collection_journal",
+      "label_vi": "Bộ sưu tập",
+      "description": "Sổ mở có thẻ",
+      "intended_use": "Tiêu đề sổ, không thay icon món/loài.",
+      "file": "collection_journal.png",
+      "mode": "RGBA",
+      "size": [
+        16,
+        16
+      ],
+      "opaque_pixels": 162,
+      "alpha": [
+        0,
+        255
+      ],
+      "contrast_3_to_1_pct": {
+        "#fbf2dc": 43.2,
+        "#342d43": 63.0
+      },
+      "bbox": [
+        1,
+        2,
+        15,
+        15
+      ],
+      "colors": [
+        "#347b4a",
+        "#3b718c",
+        "#6c4937",
+        "#b16b39",
+        "#b2d66c",
+        "#e95f4e",
+        "#f4ae4c",
+        "#ffb28a",
+        "#ffe19c",
+        "#fff3c5"
+      ],
+      "sha256": "8984243818e66f26d5ec4ec68f698d1448d8d8c76d5301e5282c53ef635f196f"
+    },
+    {
+      "key": "affinity_gift",
+      "label_vi": "Tặng quà",
+      "description": "Hộp quà có nơ",
+      "intended_use": "Hành động tặng quà; không gán điểm.",
+      "file": "affinity_gift.png",
+      "mode": "RGBA",
+      "size": [
+        16,
+        16
+      ],
+      "opaque_pixels": 163,
+      "alpha": [
+        0,
+        255
+      ],
+      "contrast_3_to_1_pct": {
+        "#fbf2dc": 63.8,
+        "#342d43": 46.6
+      },
+      "bbox": [
+        1,
+        1,
+        15,
+        15
+      ],
+      "colors": [
+        "#722a3c",
+        "#b53947",
+        "#e95f4e",
+        "#f4ae4c",
+        "#ffb28a",
+        "#ffd473",
+        "#ffe19c"
+      ],
+      "sha256": "09f495a2c57bdc2bee44d86dd8d69837bde5724ec45aa30224c16207de6def7b"
+    },
+    {
+      "key": "kitchen_recipe",
+      "label_vi": "Bếp & công thức",
+      "description": "Nồi có cán và hơi",
+      "intended_use": "Tiêu đề bếp; không thay art món ăn.",
+      "file": "kitchen_recipe.png",
+      "mode": "RGBA",
+      "size": [
+        16,
+        16
+      ],
+      "opaque_pixels": 94,
+      "alpha": [
+        0,
+        255
+      ],
+      "contrast_3_to_1_pct": {
+        "#fbf2dc": 51.1,
+        "#342d43": 52.1
+      },
+      "bbox": [
+        1,
+        1,
+        15,
+        14
+      ],
+      "colors": [
+        "#274e54",
+        "#294e5d",
+        "#3b718c",
+        "#59a0aa",
+        "#b16b39",
+        "#b4ded0",
+        "#d77934",
+        "#ffd473"
+      ],
+      "sha256": "c30ee17c4f24be746a934631a2f7d69b2992ed9538a015758011684b95824d57"
+    },
+    {
+      "key": "market_stall",
+      "label_vi": "Quầy hàng",
+      "description": "Mái sọc, ô quầy",
+      "intended_use": "Tiêu đề chợ; giữ số tiền và ký hiệu map.",
+      "file": "market_stall.png",
+      "mode": "RGBA",
+      "size": [
+        16,
+        16
+      ],
+      "opaque_pixels": 154,
+      "alpha": [
+        0,
+        255
+      ],
+      "contrast_3_to_1_pct": {
+        "#fbf2dc": 66.9,
+        "#342d43": 45.5
+      },
+      "bbox": [
+        1,
+        2,
+        15,
+        15
+      ],
+      "colors": [
+        "#74372d",
+        "#995333",
+        "#b16b39",
+        "#b53947",
+        "#e95f4e",
+        "#f4ae4c",
+        "#ffd473",
+        "#ffe19c"
+      ],
+      "sha256": "99cb97b735b5d99c81f456f447457cc8d36097f30df608affcb29efdbe936f6c"
+    },
+    {
+      "key": "milestone_reward",
+      "label_vi": "Nhận thưởng",
+      "description": "Huy hiệu sao / đuôi ruy-băng",
+      "intended_use": "Mốc thưởng; không thay số xu.",
+      "file": "milestone_reward.png",
+      "mode": "RGBA",
+      "size": [
+        16,
+        16
+      ],
+      "opaque_pixels": 134,
+      "alpha": [
+        0,
+        255
+      ],
+      "contrast_3_to_1_pct": {
+        "#fbf2dc": 51.5,
+        "#342d43": 48.5
+      },
+      "bbox": [
+        2,
+        1,
+        14,
+        15
+      ],
+      "colors": [
+        "#59a0aa",
+        "#86482b",
+        "#995333",
+        "#d77934",
+        "#ffd473",
+        "#fff3c5"
+      ],
+      "sha256": "160b7cc83a73a15a0c51c39ed30f14253354815acc220c4568233460d77a2956"
+    }
+  ],
+  "palette": {
+    "ink": "#44303d",
+    "shade": "#995333",
+    "oak": "#b16b39",
+    "gold": "#f4ae4c",
+    "amber": "#d77934",
+    "butter": "#ffd473",
+    "white": "#fff3c5",
+    "cream": "#ffe19c",
+    "pale": "#f2d5a8",
+    "greenDark": "#274e54",
+    "green": "#347b4a",
+    "leaf": "#599751",
+    "lime": "#b2d66c",
+    "red": "#b53947",
+    "coral": "#e95f4e",
+    "pink": "#ffb28a",
+    "blue": "#3b718c",
+    "teal": "#59a0aa",
+    "mint": "#b4ded0"
+  },
+  "contour_colors": [
+    "#77432e",
+    "#6c4937",
+    "#722a3c",
+    "#294e5d",
+    "#74372d",
+    "#86482b"
+  ],
+  "min_pairwise_mask_differing_pixels": 29
+}

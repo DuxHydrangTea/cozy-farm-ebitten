@@ -82,6 +82,12 @@ func riverContactStrip(tool r.Tool) *image.NRGBA {
 }
 
 func (g *riverGame) drawSoilContact(fx fieldEffect, x, y int) {
+	// The confirmed original hoe art replaces (never stacks with) the old
+	// procedural hoe stamp. Its five frames fit the existing 16-tick
+	// contact/HUD lifetime; water remains byte-for-byte on the old path.
+	if fx.tool == r.Hoe && g.drawOriginalFX(g.view, "hoe_crumbs", fx.age*30/riverContactTicks, x, y+5, 1) {
+		return
+	}
 	key := "contactHoe"
 	if fx.tool == r.Pour {
 		key = "contactPour"

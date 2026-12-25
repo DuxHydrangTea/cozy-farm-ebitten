@@ -17,6 +17,10 @@ func TestApprovedFoodArt(t *testing.T) {
 		"salad_bowl":       "369cc10170ba05a2cd2bdd0b6c57bca6fe2b1c67cd93a2a67e24035efb1ef82e",
 		"cooked_fish_dish": "fa7e1b8b96cd53f2a5d5640456a252a411c806b34149e5130ffa0829cdbb2d2d",
 		"fruit_tart":       "4919b8914a778f2a08ac5ffc11ea9ecb2a36ad896f02ea30a67ee225bf955200",
+		"flour_sack":       "e37d15233973ffdd0471c0a104662a57203b4c58880b346be89ab5b68d5ec5c1",
+	}
+	if len(want) != len(Names()) {
+		t.Fatal("approved key count changed")
 	}
 	if err := Validate(); err != nil {
 		t.Fatal(err)

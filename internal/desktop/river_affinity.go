@@ -609,7 +609,13 @@ func (g *riverGame) drawAffinity(dst *e.Image) {
 			border(dst, x+1, y+1, w-2, h-2, 3, farmGreen)
 		}
 		labelX := x + 9
-		if p.mode == 0 && b.id >= affProfile && b.id < affProfile+len(r.AffinityProfiles()) {
+		// Only the two actual, enabled gift actions get the decorative cue.
+		// Keep disabled labels, item art, cancel and all interaction unchanged.
+		if b.enabled && ((p.mode == 0 && b.id == affGift) || (p.mode == 3 && b.id == affConfirm)) {
+			if g.drawOriginalUIIcon(dst, "affinity_gift", x+9, y+(h-32)/2, 2) {
+				labelX = x + 49
+			}
+		} else if p.mode == 0 && b.id >= affProfile && b.id < affProfile+len(r.AffinityProfiles()) {
 			id := r.AffinityProfiles()[b.id-affProfile].ID
 			if g.s.ResidentMet(id) && g.residentPortrait(dst, id, "neutral", x+5, y+5, 1) {
 				labelX = x + 43
