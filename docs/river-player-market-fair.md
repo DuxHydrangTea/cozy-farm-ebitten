@@ -40,3 +40,11 @@ Kiểm: invalid qty/ID/4 slot/10 món/giá; cùng item nhiều slot, shared bag 
 - QA selectors: `market-stall-stock`, `market-stall-preview`, `market-stall-open`, `market-stall-revenue`, `market-stall-full`, `market-fair-open`, `market-fair-reward`, `market-fair-full`, `market-fair-claimed`, `market-fair-calendar`, `market-stall-world`, `market-fair-world`, `market-map`. Each uses synthetic state, real route movement, venue action/commit, no live save. Windows native verification at 960×600/1280×720 still required; verify asset mapping in existing atlas (including Ghế in building stock), text, focus, F4 map/F8 reach, actual clock and receipts. No public release / manual physical-input claim.
 
 Pinned design references: DESIGN_ENV.md; engine-neutral game-feel/UI UX and Ebitengine (pin 47ad654288b1dfa9056d8109af64e0e337e9e4d9) for controls/focus, isolated update vs draw, event-origin feedback, no input lock, two viewport visual gating.
+
+## Native review layout correction
+
+- The common stall/fair/preview panel extends to logical y674, with a dedicated receipt row y585–624 and 17px control help at y633. Reserve bottom padding for ascenders/descenders at both sizes; controls and the real receipt stay unchanged.
+- F4 fishing label sits above-left of its actual stance, with an outlined leader to that cell so landmark 3 and F remain separate. No change to stance, map collision, world marker, routes or legend semantics.
+- Icon audit: the checked-in itemart manifest, hotbar food mapping, farmIcon and documented actual Windows atlas coordinates do not identify a verified flour sprite. Keep the existing intentional brown “B” text badge + full “Bột mì” item name. Do not assign a guessed food crop. Local licensed atlas contents are not available to this cloud checkout.
+
+Rechecked pinned game-feel, game-ui-ux and ebitengine-game references for this delta: actual receipt feedback unchanged, safe-area spacing with fixed logical letterboxing, measured text and separated map labels. Native rerender remains a distinct gate.

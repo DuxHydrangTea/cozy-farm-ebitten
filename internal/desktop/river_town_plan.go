@@ -43,6 +43,23 @@ func (g *riverGame) drawTownNotice(dst *e.Image) {
 	}
 }
 
+// Pin positions are presentation only. The fishing stance is close to
+// landmark 3; put its badge above-left and use a leader to the real stance.
+func townMapPinBox(px, py float64, key string) (float64, float64) {
+	if key == "F" {
+		return px - 14, py - 24
+	}
+	return px + 12, py + 9
+}
+
+func townMapGeometry(cols, rows int) (x, y, w, h, scale float64) {
+	scale = math.Min(625/float64(cols), 472/float64(rows))
+	w, h = scale*float64(cols), scale*float64(rows)
+	x = 127 + (625-w)*.5
+	y = 149 + (472-h)*.5
+	return
+}
+
 // A local plan, not a farm minimap or a fast-travel menu. World, markers,
 // roads and actual positions all come from the same validated town.
 func (g *riverGame) drawTownMap(dst *e.Image) {
@@ -53,10 +70,7 @@ func (g *riverGame) drawTownMap(dst *e.Image) {
 	bevel(dst, 96, 53, 1088, 612, paper)
 	u.label(dst, 123, 73, "Toàn cảnh  /  "+t.Name, 30, bark)
 	g.riverButton(dst, riverMapClose)
-	scale := math.Min(625/float64(t.Cols), 472/float64(t.Rows))
-	x := 127 + (625-scale*float64(t.Cols))*.5
-	y := 149 + (472-scale*float64(t.Rows))*.5
-	w, h := scale*float64(t.Cols), scale*float64(t.Rows)
+	x, y, w, h, scale := townMapGeometry(t.Cols, t.Rows)
 	fill(dst, x-4, y-4, w+8, h+8, deep)
 	var op e.DrawImageOptions
 	op.Filter = e.FilterNearest
@@ -78,8 +92,14 @@ func (g *riverGame) drawTownMap(dst *e.Image) {
 	pin := func(p r.Cell, key, name, detail string, ink rgb) {
 		v := p.Center()
 		px, py := toMap(v.X, v.Y)
-		px += 12
-		py += 9
+		ax, ay := px, py
+		px, py = townMapPinBox(ax, ay, key)
+		if key == "F" {
+			// Dark outline then contrast ink, ending at the true cell.
+			stroke(dst, px, py, ax, ay, 3, deep)
+			stroke(dst, px, py, ax, ay, 1.5, ink)
+			dot(dst, ax, ay, 2, ink)
+		}
 		fill(dst, px-10, py-11, 21, 22, deep)
 		u.center(dst, px, py-11, key, 16, ink)
 		yy := 207 + float64(row)*spacing

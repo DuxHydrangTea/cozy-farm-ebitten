@@ -41,6 +41,17 @@ const (
 )
 const marketPageSize = 8
 
+// Logical-pixel bounds shared by rendering and two-viewport regression.
+// Keep the receipt above the control help and reserve room for descenders.
+const (
+	marketPanelBottom = 674
+	marketReceiptY    = 585
+	marketReceiptH    = 39
+	marketHelpY       = 633
+	marketHelpSize    = 17
+	marketHelpText    = "Mũi tên / D-pad: chọn · Enter / A: dùng · Esc / B: trở lại"
+)
+
 type riverMarketPanel struct {
 	mode                                               r.MarketMode
 	tab, slot, page, qty, percent, day, focus, pressed int
@@ -478,7 +489,7 @@ func (g *riverGame) drawPlayerMarket(dst *e.Image) {
 	}
 	u := g.ui
 	fill(dst, 0, 0, 1280, 720, rgb{15, 32, 25, 175})
-	bevel(dst, 116, 72, 1046, 578, farmCream)
+	bevel(dst, 116, 72, 1046, marketPanelBottom-72, farmCream)
 	fill(dst, 126, 82, 1026, 61, farmGreen)
 	title := "Quầy hàng bên bến"
 	if p.mode == r.MarketFairMode {
@@ -646,12 +657,12 @@ func (g *riverGame) drawPlayerMarket(dst *e.Image) {
 	if msg == "" && p.ticket == nil {
 		msg = "Xem số lượng và xác nhận từng thao tác. Hủy không làm mất đồ."
 	}
-	fill(dst, 144, 585, 992, 39, invGreen)
+	fill(dst, 144, marketReceiptY, 992, marketReceiptH, invGreen)
 	if p.flash > 0 && !u.reduced {
-		border(dst, 144, 585, 992, 39, 2, farmAmber)
+		border(dst, 144, marketReceiptY, 992, marketReceiptH, 2, farmAmber)
 	}
 	u.fitLabel(dst, 156, 594, 967, msg, 18, white)
-	u.fitLabel(dst, 144, 630, 992, "Mũi tên / D-pad: chọn · Enter / A: dùng · Esc / B: trở lại", 15, farmMuted)
+	u.fitLabel(dst, 144, marketHelpY, 992, marketHelpText, marketHelpSize, farmMuted)
 }
 func (g *riverGame) consumeMarketClock() {
 	if g.s == nil {

@@ -1,9 +1,14 @@
 package desktop
 
 import (
+	rc "cozyfarm.local/golang/content/river"
 	r "cozyfarm.local/golang/internal/world/river"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"github.com/hajimehoshi/ebiten/v2/text/v2"
+	"image"
+	"math"
 	"testing"
 )
 
@@ -154,6 +159,99 @@ func TestPlayerMarketRoutesAtBusyHours(t *testing.T) {
 				t.Fatal("interaction", minute, dest)
 			}
 			g.closePlayerMarket()
+		}
+	}
+}
+
+// Regression for native clipping at y647: use the actual face's metrics,
+// conservative pixel coverage after letterboxing, and every panel state.
+func TestPlayerMarketFooterBothViewports(t *testing.T) {
+	for _, scene := range []string{"market-stall-stock", "market-stall-preview", "market-stall-open", "market-stall-revenue", "market-stall-full", "market-fair-open", "market-fair-reward", "market-fair-full", "market-fair-claimed", "market-fair-calendar"} {
+		t.Run(scene, func(t *testing.T) {
+			g := marketQA(t, scene)
+			g.ui = &Game{font: riverMetricsTestFont(t), riverMetrics: &riverTextMetrics{}}
+			lw, lh := g.Layout(960, 600)
+			w, h := text.Measure(marketHelpText, g.ui.labelFace(marketHelpSize), 0)
+			if w > 992 || marketHelpY+h+12 > marketPanelBottom-5 ||
+				marketHelpY-marketReceiptY-marketReceiptH < 8 {
+				t.Fatalf("footer lacks padding: %.1fx%.1f", w, h)
+			}
+			for _, button := range g.marketButtons() {
+				if button.b.y+button.b.h+2 >= marketReceiptY {
+					t.Fatalf("button/pulse overlaps receipt: %+v", button)
+				}
+			}
+			for _, screen := range [][2]int{{960, 600}, {1280, 720}} {
+				scale := math.Min(float64(screen[0])/float64(lw), float64(screen[1])/float64(lh))
+				offset := (float64(screen[1]) - float64(lh)*scale) / 2
+				footerBottom := math.Ceil(offset + (marketHelpY+h)*scale)
+				innerBottom := math.Floor(offset + (marketPanelBottom-5)*scale)
+				if innerBottom-footerBottom < 8 || marketHelpSize*scale < 12 {
+					t.Fatalf("clipped help at %v: %.1f..%.1f", screen, footerBottom, innerBottom)
+				}
+			}
+		})
+	}
+}
+
+func TestPlayerMarketTownPinSeparation(t *testing.T) {
+	town := &rc.Active().Town
+	x, y, w, h, tile := townMapGeometry(town.Cols, town.Rows)
+	type mark struct {
+		key string
+		p   r.Cell
+	}
+	var marks []mark
+	for _, f := range town.Fixtures {
+		if f.Approach == nil {
+			continue
+		}
+		key := map[string]string{"seed_shop": "G", "produce_market": "C", "blacksmith": "R"}[f.Service]
+		if f.Service == "talk" {
+			key = map[string]string{r.PlayerStallVenue: "Q", r.ProduceFairVenue: "H"}[f.ID]
+		}
+		if key == "" {
+			key = "N"
+		}
+		marks = append(marks, mark{key, townPt(*f.Approach)})
+	}
+	marks = append(marks, mark{"V", r.TownExit()})
+	for i, v := range town.Landmarks {
+		marks = append(marks, mark{fmt.Sprint(i + 1), townPt(v.Cell)})
+	}
+	for _, spot := range r.FishingSpots() {
+		if spot.ID == r.FishingTownPond {
+			marks = append(marks, mark{"F", spot.Stance})
+		}
+	}
+	for _, size := range [][2]int{{960, 600}, {1280, 720}} {
+		scale := math.Min(float64(size[0])/1280., float64(size[1])/720.)
+		ox, oy := (float64(size[0])-1280*scale)/2, (float64(size[1])-720*scale)/2
+		project := func(a, b, c, d float64) image.Rectangle {
+			return image.Rect(int(math.Floor(ox+a*scale)), int(math.Floor(oy+b*scale)),
+				int(math.Ceil(ox+c*scale)), int(math.Ceil(oy+d*scale)))
+		}
+		rects := map[string]image.Rectangle{}
+		area := project(x-4, y-4, x+w+4, y+h+4)
+		for _, m := range marks {
+			v := m.p.Center()
+			ax, ay := x+v.X/r.Tile*tile, y+v.Y/r.Tile*tile
+			px, py := townMapPinBox(ax, ay, m.key)
+			b := project(px-10, py-11, px+11, py+11)
+			if !b.In(area) {
+				t.Fatalf("%v pin %s outside map %v", size, m.key, b)
+			}
+			for k, other := range rects {
+				if b.Overlaps(other) {
+					t.Fatalf("%v pins %s/%s overlap %v %v", size, m.key, k, b, other)
+				}
+			}
+			rects[m.key] = b
+		}
+		for _, key := range []string{"F", "3", "Q", "H", "G"} {
+			if rects[key].Empty() {
+				t.Fatal("missing key", key)
+			}
 		}
 	}
 }
