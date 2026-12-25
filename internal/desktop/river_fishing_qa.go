@@ -22,6 +22,9 @@ func (g *riverGame) prepareRiverFishingQA(scene string) (bool, error) {
 		"fishing-town-cast-early", "fishing-town-cast-mid", "fishing-town-cast-late", "fishing-town-reel-mid",
 		"fishing-farm-cast-early", "fishing-farm-cast-mid", "fishing-farm-cast-late", "fishing-farm-reel-mid",
 		"fishing-town-cast-reduced", "fishing-farm-reel-reduced", "fishing-town-bite-reduced", "fishing-farm-bite-reduced", "fishing-farm-layout-f8":
+	case "fishing-guide-approach", "fishing-guide-water-edge", "fishing-guide-ready", "fishing-guide-equipped",
+		"fishing-guide-approach-reduced", "fishing-guide-water-edge-reduced", "fishing-guide-ready-reduced", "fishing-guide-equipped-reduced":
+		return true, g.runRiverFishingGuideQA(scene)
 	default:
 		return true, fmt.Errorf("unknown fishing QA scene: %s", scene)
 	}
@@ -225,6 +228,80 @@ func (g *riverGame) runRiverFishingQA(scene string) error {
 		if v.Pending != nil || s.Economy.TransactionSeq != 0 {
 			return fmt.Errorf("fishing QA: release granted reward")
 		}
+	}
+	return nil
+}
+
+// Start on the adjacent public street, never at the center of the fishing
+// stance. Driving production movement produces the same off-center arrival
+// and overshot shoreline that a regular player can reach.
+func (g *riverGame) fishQAPublicPondRoad() error {
+	if !g.s.InTown() {
+		g.s.Player = r.FarmTownGate().Center()
+		if !g.travelTown() {
+			return fmt.Errorf("fishing QA: portal refused")
+		}
+	}
+	road := r.At(35, 119).Center()
+	if !g.s.Fits(road) {
+		return fmt.Errorf("fishing QA: pond approach road blocked")
+	}
+	g.s.Player = road
+	g.dir = r.At(-1, 0)
+	g.follow.reset(road)
+	return nil
+}
+
+func (g *riverGame) fishQAWalkTown(axis float64, ticks int) {
+	for range ticks {
+		g.advanceRiverFrame()
+		g.stepTown(riverInput{dy: axis}, false)
+	}
+}
+
+func (g *riverGame) runRiverFishingGuideQA(scene string) error {
+	g.s.Minutes, g.s.Phase, g.s.Remaining = 720, 0, 200
+	g.fishingSyncOwner()
+	g.fishing.fixture = true
+	if err := g.fishQAPublicPondRoad(); err != nil {
+		return err
+	}
+	if strings.HasSuffix(scene, "-reduced") {
+		scene = strings.TrimSuffix(scene, "-reduced")
+		if g.ui == nil {
+			g.ui = &Game{}
+		}
+		g.ui.reduced = true
+	}
+	switch scene {
+	case "fishing-guide-approach":
+	case "fishing-guide-water-edge":
+		g.fishQAWalkTown(-1, 60)
+		if r.Locate(g.s.Player) != r.At(31, 119) || g.s.FishingCanIntroduce(r.FishingInput{Facing: r.FishNorth}) {
+			return fmt.Errorf("fishing QA: shoreline overshoot not reproduced")
+		}
+	case "fishing-guide-ready", "fishing-guide-equipped":
+		g.fishQAWalkTown(-1, 24)
+		g.fishQAWalkTown(0, 8)
+		spot, ok := g.s.FishingSpotAt(r.FishNorth)
+		if !ok || spot.ID != r.FishingTownPond || g.s.Player.Y-spot.Stance.Center().Y <= 7 ||
+			!g.s.FishingCanIntroduce(r.FishingInput{Facing: r.FishNorth}) {
+			return fmt.Errorf("fishing QA: approach did not yield an eligible off-center stance: %v", g.s.Player)
+		}
+		if scene == "fishing-guide-equipped" {
+			g.fishingToggle()
+			if g.fishing.panel != fishPanelIntro {
+				return fmt.Errorf("fishing QA: cannot open intro after public approach")
+			}
+			g.fishingPanelAccept(fishChoiceClaim, false, riverFishingRawInput{})
+			if _, rod := g.fishingStatus(); !rod || !g.fishing.selected {
+				return fmt.Errorf("fishing QA: intro did not auto-equip")
+			}
+		}
+	}
+	spot, nearby := g.fishingGuideSpot(g.fishingStatus())
+	if !nearby || spot.ID != r.FishingTownPond {
+		return fmt.Errorf("fishing QA: pond guide missing")
 	}
 	return nil
 }

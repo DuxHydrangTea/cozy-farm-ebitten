@@ -325,6 +325,7 @@ func (g *riverGame) drawTownFrame(screen *e.Image) {
 	// after crossing from the larger farm. Outside the map isn't walkable.
 	base.Fill(rgb{50, 75, 56, 255})
 	g.drawTownGround(t, ox, oy)
+	g.drawFishingStand(base, ox, oy)
 	night := float32(math.Min(1, math.Max(0, math.Cos(g.s.Hour()*math.Pi/12)*2+.25)))
 	red, green, blue := riverSceneTint(night, float32(g.s.Clouds())*.18)
 	var op e.DrawImageOptions
@@ -522,7 +523,7 @@ func (g *riverGame) drawTownLabels(dst *e.Image, cam riverCamera, t *c.TownSpec)
 			col = townSeed
 		case "produce_market":
 			col = townSale
-		case "talk":
+		case "talk", "blacksmith":
 			col = maize
 		default:
 			continue

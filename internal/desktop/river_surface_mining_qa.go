@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 
@@ -14,14 +15,105 @@ import (
 // capacity-pressure setup are synthetic. No scene loads or writes a save.
 func (g *riverGame) prepareSurfaceMiningQA(scene string) (bool, error) {
 	switch scene {
-	case "surface-mining-ready", "surface-mining-hit", "surface-mining-depleted", "surface-mining-full", "surface-mining-respawn":
+	case "surface-mining-polish-pin-f8", "surface-mining-polish-pin-f8-reduced", "surface-mining-polish-reduced", "surface-mining-polish-rapid", "surface-mining-ready", "surface-mining-hit", "surface-mining-depleted", "surface-mining-full", "surface-mining-respawn":
 	default:
 		return false, nil
 	}
 	if g.path != "" {
 		return true, fmt.Errorf("%s: requires an unsaved debug farm", scene)
 	}
+	if scene == "surface-mining-polish-pin-f8" || scene == "surface-mining-polish-pin-f8-reduced" {
+		return true, g.prepareMiningPinF8QA(scene == "surface-mining-polish-pin-f8-reduced")
+	}
+	if scene == "surface-mining-polish-reduced" {
+		if g.ui == nil {
+			g.ui = &Game{}
+		}
+		g.ui.reduced = true
+		return true, g.runSurfaceMiningQA("surface-mining-polish-rapid")
+	}
 	return true, g.runSurfaceMiningQA(scene)
+}
+
+// Native composition fixture: meet a real resident, run the normal rod
+// cast/hook/reel flow, stow through the hotbar, pin an offer and produce both
+// receipts through the existing strike path with F8 and fishing HUD visible.
+func (g *riverGame) prepareMiningPinF8QA(reduced bool) error {
+	if err := g.prepareTownQA("town-seed-list"); err != nil {
+		return err
+	}
+	g.townTradeBack()
+	if err := g.runRiverFishingQA("fishing-farm-reel-mid"); err != nil {
+		return err
+	}
+	before, _ := g.s.FishingSnapshot()
+	if g.s.InTown() || !g.fishing.selected || g.fishQAView().Phase != r.FishingReeling {
+		return fmt.Errorf("mining pin QA: real farm reel missing")
+	}
+	// The existing hotbar route stows the rod. A simultaneous held A/use
+	// must not become a legacy or surface-mining charge after the switch.
+	switchInput := riverInput{number: int(r.Clear) + 1, use: true, down: true, fishRaw: riverFishingRawInput{Pad: true}}
+	if err := g.stepRiver(switchInput, 0, 0, false); err != nil {
+		return err
+	}
+	after, _ := g.s.FishingSnapshot()
+	if g.fishing.selected || g.fishQAView().Phase != r.FishingIdle || before.Progress.CastSerial != after.Progress.CastSerial ||
+		g.held != 0 || g.swing != nil || g.tool != r.Clear {
+		return fmt.Errorf("mining pin QA: rod stow leaked into Clear")
+	}
+	// A held rod button followed by release on a mine still needs a fresh
+	// Clear press. Use the standard QA stance, not a fabricated transaction.
+	anchor := r.At(60, 88)
+	node, ok := g.s.SurfaceResourceAt(anchor)
+	if !ok {
+		return fmt.Errorf("mining pin QA: west stone missing")
+	}
+	g.s.Player = anchor.Add(1, 0).Center()
+	g.follow.reset(g.s.Player)
+	g.dir = r.At(-1, 0)
+	g.pointer = false
+	if err := g.stepRiver(riverInput{down: true, fishRaw: riverFishingRawInput{Pad: true}}, 0, 0, false); err != nil {
+		return err
+	}
+	if err := g.stepRiver(riverInput{}, 0, 0, false); err != nil {
+		return err
+	}
+	n, _ := g.s.SurfaceResourceAt(anchor)
+	if g.held != 0 || g.swing != nil || n.Remaining != node.Remaining || g.s.Economy.TransactionSeq != 0 {
+		return fmt.Errorf("mining pin QA: stale rod release hit a node")
+	}
+	g.openResidentOrders()
+	g.residentBoardActivate(roPin)
+	pinned, ok := g.residentSelected()
+	if !ok || !pinned.Pinned {
+		return fmt.Errorf("mining pin QA: resident offer was not pinned")
+	}
+	g.residentBoardActivate(roRoute)
+	if !g.mapOpen || !g.mapPin.hasPin || g.mapPin.pin != r.FarmTownGate() {
+		return fmt.Errorf("mining pin QA: resident route was not set")
+	}
+	g.closeRiverMap()
+	if reduced {
+		if g.ui == nil {
+			g.ui = &Game{}
+		}
+		g.ui.reduced = true
+	}
+	if err := g.runSurfaceMiningQA("surface-mining-polish-rapid"); err != nil {
+		return err
+	}
+	for g.swing != nil {
+		if err := g.stepRiver(riverInput{}, 0, 0, false); err != nil {
+			return err
+		}
+	}
+	g.fishingToggle()
+	g.debugCollision = true
+	if g.riverMapPinBearing() == "" || !g.riverCollisionVisible() || !g.fishing.selected ||
+		g.miningFeel.receipt[0].count != 2 || g.miningFeel.receipt[1].count != 2 {
+		return fmt.Errorf("mining pin QA: composed HUD is not visible")
+	}
+	return nil
 }
 
 func (g *riverGame) runSurfaceMiningQA(scene string) error {
@@ -31,12 +123,15 @@ func (g *riverGame) runSurfaceMiningQA(scene string) error {
 	fail := func(why string) error { return fmt.Errorf("%s: %s", scene, why) }
 
 	stone, ore := r.At(60, 88), r.At(64, 98)
-	stand := func(p r.Cell, item r.FarmItem) (r.SurfaceResource, error) {
+	aimAt := func(p r.Cell, item r.FarmItem, remaining int) (r.SurfaceResource, error) {
 		s.Player = p.Add(1, 0).Center()
 		g.follow.reset(s.Player)
 		g.dir, g.tool, g.moving = r.At(-1, 0), r.Clear, -1
 		n, ok := s.SurfaceResourceAt(p)
-		if !s.Fits(s.Player) || !ok || n.Item != item || n.Hits != n.Remaining || s.SurfaceTarget(n) != r.Ready {
+		if remaining == 0 {
+			remaining = n.Hits
+		}
+		if !s.Fits(s.Player) || !ok || n.Item != item || n.Remaining != remaining || s.SurfaceTarget(n) != r.Ready {
 			return n, fail("authored site or approach is not ready")
 		}
 		if err := step(riverInput{}); err != nil {
@@ -47,6 +142,8 @@ func (g *riverGame) runSurfaceMiningQA(scene string) error {
 		}
 		return n, nil
 	}
+
+	stand := func(p r.Cell, item r.FarmItem) (r.SurfaceResource, error) { return aimAt(p, item, 0) }
 
 	hit := func(fillAfterQueue, holdImpact bool) error {
 		if err := step(riverInput{use: true, down: true}); err != nil {
@@ -79,6 +176,72 @@ func (g *riverGame) runSurfaceMiningQA(scene string) error {
 		_, active := s.SurfaceResourceAt(n.Anchor)
 		if active || !s.Fits(n.Anchor.Center()) || s.BagQty(n.Item) != n.Quantity || s.Economy.TransactionSeq != seq {
 			return fail("depletion did not open the footprint and reward exactly once")
+		}
+		return nil
+	}
+
+	if scene == "surface-mining-polish-rapid" {
+		// Prime both nearby authored sites before the final strikes.
+		stone := r.At(65, 95)
+		for _, target := range [...]struct {
+			cell r.Cell
+			item r.FarmItem
+		}{{stone, r.StoneItem}, {ore, r.OreItem}} {
+			n, err := stand(target.cell, target.item)
+			if err != nil {
+				return err
+			}
+			for range n.Hits - 1 {
+				if err = hit(false, false); err != nil {
+					return err
+				}
+			}
+		}
+		n, err := aimAt(stone, r.StoneItem, 1)
+		if err != nil {
+			return err
+		}
+		if err = hit(false, false); err != nil {
+			return err
+		}
+		if err = checkDepleted(n, 1); err != nil {
+			return err
+		}
+		// Run the real movement loop; never teleport between the two
+		// committed pickups. Then target the ore with the live pointer.
+		to := ore.Add(1, 0).Center()
+		for i := 0; i < 35 && r.Locate(s.Player) != ore.Add(1, 0); i++ {
+			d := to.Sub(s.Player)
+			if err = g.stepRiver(riverInput{dx: math.Copysign(1, d.X), dy: math.Copysign(1, d.Y)}, 0, 0, true); err != nil {
+				return err
+			}
+		}
+		n, ok := s.SurfaceResourceAt(ore)
+		if !ok || n.Remaining != 1 || s.SurfaceTarget(n) != r.Ready || r.Locate(s.Player) != ore.Add(1, 0) {
+			return fail("could not run from south stone to south ore")
+		}
+		g.pointer = true
+		aim := ore.Center()
+		click := func(in riverInput) error {
+			c := g.cameraPixels()
+			return g.stepRiver(in, int(2*aim.X)-c.x, int(2*aim.Y)-c.y, false)
+		}
+		if err = click(riverInput{use: true, down: true}); err != nil {
+			return err
+		}
+		if err = click(riverInput{}); err != nil {
+			return err
+		}
+		for range poseTicks + 5 {
+			if err = click(riverInput{}); err != nil {
+				return err
+			}
+		}
+		if err = checkDepleted(n, 2); err != nil {
+			return err
+		}
+		if f := g.miningFeel; f.receipt[0].count != 2 || f.receipt[1].count != 2 || f.impact.id == "" {
+			return fail("the rapid receipts or short pickup arc are missing")
 		}
 		return nil
 	}

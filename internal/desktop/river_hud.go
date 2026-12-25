@@ -69,7 +69,7 @@ func (g *riverGame) riverToolReticleTargets() []r.Target {
 	if g.fishing.selected {
 		return nil
 	}
-	return g.s.Targets(g.tool, g.aim, g.dir, g.charge())
+	return g.toolTargets(g.charge())
 }
 
 func (g *riverGame) riverHUD(dst *e.Image, ox, oy int, visitor bool, top riverTopNoticeLayout, reservedGrid box) {
@@ -224,7 +224,7 @@ func (g *riverGame) riverHUDText(visitor bool) string {
 		o := s.Objects[i]
 		msg = o.DisplayName()
 		if !g.build && g.tool == r.Clear && o.IsTree() {
-			msg += fmt.Sprintf("   •   Rìu: còn %d nhát", o.RemainingStrikes())
+			msg += fmt.Sprintf("   •   Rìu: còn %d nhát", s.TreeStrikesRemaining(o))
 		}
 		if o.Kind.Pen() {
 			msg += fmt.Sprintf("    •    %d/4 con", len(o.Herd))

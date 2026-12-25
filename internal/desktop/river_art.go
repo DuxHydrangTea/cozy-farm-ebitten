@@ -199,6 +199,7 @@ func (g *riverGame) loadRiver(path string) error {
 	if err := g.loadTownLocalArt(root, rivercontent.Active().Town.Art); err != nil {
 		return err
 	}
+	g.collectionNatureReady = collectionNativeAssetsReady(root, &rivercontent.Active().Town)
 	if err := g.loadTownFloors(root, &rivercontent.Active().Town); err != nil {
 		return err
 	}
@@ -415,6 +416,7 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 		soilTrace = &tileTrace.soil
 	}
 	g.fields(ox, oy, soilTrace)
+	g.drawFishingStand(base, ox, oy)
 	// All freestanding sprites share one stable depth queue. Low vegetation
 	// and pathways have already been painted below the feet.
 	type layer struct {
@@ -548,7 +550,7 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 		}
 		if im := g.art[surfaceRockArt(n.Item)]; im != nil {
 			add(int(v.Y)+r.Tile/2, func() {
-				blitRiver(g.view, im, x-im.Bounds().Dx()/2, y+r.Tile/2-im.Bounds().Dy(), 1)
+				blitRiver(g.view, im, x-im.Bounds().Dx()/2+g.miningRecoil(n), y+r.Tile/2-im.Bounds().Dy(), 1)
 			})
 		}
 	}
@@ -630,6 +632,7 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 	topNotices := g.layoutRiverTopNotice(g.riverHUDText(visitor))
 	reservedGrid := g.drawRiverTileGrid(screen, cam, &tileTrace, topNotices.gridY)
 	g.riverHUD(screen, cam.x, cam.y, visitor, topNotices, reservedGrid)
+	g.drawMiningFeel(screen, cam)
 	g.drawCropPicker(screen)
 	g.drawRiverInventory(screen)
 	g.drawFarmPanel(screen)
@@ -638,6 +641,7 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 	g.drawRiverWaypointHUD(screen)
 	g.drawFishingHUD(screen)
 	g.drawFishingPanel(screen)
+	g.drawCollectionPanel(screen)
 	g.drawRiverSaveNotice(screen)
 }
 

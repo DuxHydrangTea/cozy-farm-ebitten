@@ -122,7 +122,7 @@ func (g *riverGame) fishingBeforeSave() {
 	g.fishingDisarm(true)
 }
 func (g *riverGame) fishingOtherModal() bool {
-	return g.help || g.mapOpen || g.build || g.inv.open || g.cropPicker || g.farmPanel.open ||
+	return g.collectionModal() || g.marketPanel.mode != 0 || g.forge.owner != nil || g.help || g.mapOpen || g.build || g.inv.open || g.cropPicker || g.farmPanel.open ||
 		g.townTrade.open || g.townUI.bag || g.residentOrders.open || g.saveExit.open || g.cropReview != nil
 }
 
@@ -149,12 +149,13 @@ func (g *riverGame) fishingToggle() {
 		in := r.FishingInput{Facing: fishingFacing(g.dir)}
 		if g.s.FishingCanIntroduce(in) {
 			g.fishingOpenPanel(fishPanelIntro)
+		} else if spot, nearby := g.fishingGuideSpot(view, rod); nearby {
+			message, _ := g.fishingGuideCaption(spot, rod)
+			g.say(message)
+		} else if g.s.InTown() {
+			g.say("F4 chỉ đường đến ao chú Đức. Tìm ô viền sáng ở bờ nam.")
 		} else {
-			if g.s.InTown() {
-				g.say("F4: tìm ao gần chú Đức, đứng bờ nam và nhìn bắc, bấm F.")
-			} else {
-				g.say("Qua cổng sang phố bằng E/X. Đến ao gần chú Đức để nhận cần miễn phí.")
-			}
+			g.say("Qua cổng sang phố bằng E/X. Đến ao gần chú Đức để nhận cần miễn phí.")
 		}
 		return
 	}
@@ -200,7 +201,7 @@ func (g *riverGame) fishingCastError(err error) string {
 	case errors.Is(err, r.ErrFishingNoFish):
 		return "Chưa có cá vào lúc này."
 	case errors.Is(err, r.ErrFishingSpot):
-		return "Đứng đúng bờ khô và hướng về ô nước phía bắc."
+		return "Đứng trong ô viền sáng và quay mặt về phía nước."
 	default:
 		return "Chưa thể thả câu. Hãy thử lại."
 	}
@@ -270,7 +271,7 @@ func (g *riverGame) fishingStep(in riverInput, tick int64) bool {
 	}
 	spot, ok := g.s.FishingSpotAt(input.Facing)
 	if !ok || len(spot.Targets) != 1 {
-		g.say("Đứng đúng bờ khô của ao phố, cầu hồ hoặc cầu sông và nhìn về bắc.")
+		g.say("Tìm ô viền sáng ở ao phố, cầu hồ hoặc cầu sông và quay ra nước.")
 		return true
 	}
 	if err := g.s.FishingCast(spot.ID, spot.Targets[0], input, f.mode, tick, true); err != nil {
@@ -323,11 +324,15 @@ func (g *riverGame) fishingIntro(write riverSaveWriter) {
 	}
 	yes, err := g.s.FishingIntroduce(true, r.FishingInput{Facing: fishingFacing(g.dir)}, seed, persist)
 	g.fishingDisarm(true)
+	if errors.Is(err, r.ErrFishingSpot) {
+		g.say("Chưa nhận cần · Trở lại ô viền sáng và quay về phía ao.")
+		return
+	}
 	if err != nil || !yes {
 		if err != nil {
 			g.saveNotice = riverSaveNotice{text: classifyRiverSaveExit(err).toast(), ticks: 240, failed: true}
 		}
-		g.say("Chưa nhận cần · Hãy thử lại sau khi lưu được.")
+		g.say("Chưa nhận cần · Không lưu được tiến trình. Hãy thử lại.")
 		return
 	}
 	g.saveConflict = false
@@ -335,7 +340,7 @@ func (g *riverGame) fishingIntro(write riverSaveWriter) {
 		g.saveNotice = riverSaveNotice{text: "Đã lưu cần câu", ticks: 195}
 	}
 	g.fishing.selected = true
-	g.say("Đã nhận cần miễn phí. Space/A hoặc nhấp mặt nước để câu.")
+	g.say("Đã nhận và trang bị cần · Space/A hoặc nhấp mặt nước để thả.")
 }
 
 func (g *riverGame) fishingPreview(action int) {
@@ -456,6 +461,18 @@ func (g *riverGame) fishingPanelAction(button int, mouse bool, press bool) {
 	}
 }
 
+// An Enter/click confirmation may already provide the neutral input sample.
+// Do not swallow the next fresh Space just because the panel closed this
+// tick. A Space/A used to confirm, or any held mouse/key, stays disarmed.
+func (g *riverGame) fishingPanelAccept(button int, mouse bool, raw riverFishingRawInput) {
+	wasIntro := g.fishing.panel == fishPanelIntro
+	g.fishingPanelAction(button, mouse, false)
+	if wasIntro && g.fishing.selected && g.fishing.panel == fishPanelNone &&
+		!raw.Keyboard && !raw.Pad && !raw.Mouse {
+		g.fishing.gate.sample(g.s, int64(g.frame), false, raw)
+	}
+}
+
 func (g *riverGame) fishingPanelInput() {
 	f := &g.fishing
 	if !e.IsFocused() {
@@ -495,7 +512,7 @@ func (g *riverGame) fishingPanelInput() {
 	}
 	if tap(e.KeyEnter) || tap(e.KeySpace) || townPadTap(e.StandardGamepadButtonRightBottom) {
 		f.pressed = 0
-		g.fishingPanelAction(f.focus, false, false)
+		g.fishingPanelAccept(f.focus, false, raw)
 		return
 	}
 	x, y := e.CursorPosition()
@@ -511,7 +528,7 @@ func (g *riverGame) fishingPanelInput() {
 		pressed := f.pressed
 		f.pressed = 0
 		if hit != 0 && pressed == hit {
-			g.fishingPanelAction(hit, true, false)
+			g.fishingPanelAccept(hit, true, raw)
 		} else {
 			f.confirm.pressed = riverFishingConfirmationKey{}
 		}
@@ -524,7 +541,10 @@ func (g *riverGame) fishingLabel() string {
 	case v.Pending != nil:
 		return "Cá đang chờ"
 	case !rod:
-		return "Nhận cần"
+		if g.s != nil && g.s.FishingCanIntroduce(r.FishingInput{Facing: fishingFacing(g.dir)}) {
+			return "Nhận cần"
+		}
+		return "Tìm ao câu"
 	case g.fishing.selected:
 		return "Cất cần"
 	default:
@@ -556,7 +576,17 @@ func fishingHUDForView(view r.FishingView, selected, rod, blocked bool) (box, bo
 
 func (g *riverGame) fishingHUDBounds() (box, bool) {
 	view, rod := g.fishingStatus()
-	return fishingHUDForView(view, g.fishing.selected, rod, g.fishingOtherModal() || g.fishingModal())
+	return g.fishingHUDWithGuide(view, rod)
+}
+
+func (g *riverGame) fishingHUDWithGuide(view r.FishingView, rod bool) (box, bool) {
+	b, visible := fishingHUDForView(view, g.fishing.selected, rod, g.fishingOtherModal() || g.fishingModal())
+	if !visible {
+		if _, nearby := g.fishingGuideSpot(view, rod); nearby {
+			return fishStatusHUD, true
+		}
+	}
+	return b, visible
 }
 
 func (g *riverGame) fishingHUDHit(x, y int) bool {
@@ -571,14 +601,17 @@ func fishingReelCaption(view r.FishingView) string {
 func (g *riverGame) drawFishingHUD(dst *e.Image) {
 	f := &g.fishing
 	view, rod := g.fishingStatus()
-	b, visible := fishingHUDForView(view, f.selected, rod, g.fishingOtherModal() || g.fishingModal())
+	b, visible := g.fishingHUDWithGuide(view, rod)
 	if !visible {
 		return
 	}
 	bx, by, bw, bh := float64(b.x), float64(b.y), float64(b.w), float64(b.h)
 	fill(dst, bx, by, bw, bh, rgb{25, 37, 29, 255})
 	border(dst, bx, by, bw, bh, 2, cream)
-	msg := "Đứng đúng điểm câu · Space / A / chuột"
+	msg := "Đến ô viền sáng ở điểm câu · F4 xem bản đồ"
+	if spot, nearby := g.fishingGuideSpot(view, rod); nearby {
+		msg, _ = g.fishingGuideCaption(spot, rod)
+	}
 	if view.Pending != nil {
 		msg = "Cá đang chờ · F / nút Cần câu để xem"
 	}
@@ -634,7 +667,8 @@ func (g *riverGame) drawFishingPanel(dst *e.Image) {
 		} else {
 			u.fitLabel(dst, 365, 340, 550, "Nếu lưu thất bại, cần vẫn khóa.", 19, bark)
 		}
-		u.fitLabel(dst, 365, 389, 550, "Space / A / chuột để câu · F chọn hoặc cất cần.", 19, bark)
+		u.fitLabel(dst, 365, 379, 550, "Nhận xong, cần tự trang bị ngay.", 21, bark)
+		u.fitLabel(dst, 365, 411, 550, "Space / A / chuột để thả câu · F để cất cần.", 19, bark)
 	} else if v.Pending != nil {
 		item := fishItem(v.Pending)
 		if item.Valid() {

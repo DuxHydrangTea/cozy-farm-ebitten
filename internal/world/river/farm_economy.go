@@ -101,6 +101,8 @@ type FarmEconomy struct {
 	LocalOrders              *LocalOrderProgress    `json:"localOrders,omitempty"`
 	TransactionSeq           uint64                 `json:"transactionSeq,omitempty"`
 	ResidentOrders           *ResidentOrderProgress `json:"residentOrders,omitempty"`
+	PlayerStall              *PlayerStall           `json:"playerStall,omitempty"`
+	ProduceFair              *ProduceFair           `json:"produceFair,omitempty"`
 }
 
 func careDay(m int) int {
@@ -409,6 +411,12 @@ func (s *State) ValidateEconomy() error {
 	}
 	if err := e.ResidentOrders.validate(careDay(s.Minutes)); err != nil {
 		return fmt.Errorf("dữ liệu đơn cư dân không hợp lệ: %w", err)
+	}
+	if e.PlayerStall != nil && (!e.PlayerStall.Valid() || e.PlayerStall.LastSimulatedMinute != s.Minutes) {
+		return fmt.Errorf("dữ liệu quầy hàng không hợp lệ")
+	}
+	if e.ProduceFair != nil && (!e.ProduceFair.Valid() || e.ProduceFair.LastMinute != s.Minutes) {
+		return fmt.Errorf("dữ liệu hội chợ không hợp lệ")
 	}
 	for i, n := range e.Bag {
 		if !i.valid() || n < 0 || n > StackLimit*BagSlots {

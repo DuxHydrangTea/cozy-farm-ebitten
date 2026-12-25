@@ -376,6 +376,12 @@ func (g *riverGame) riverDock(dst *e.Image) {
 		g.ui.center(dst, 502, tooltipY+4, hint, 16, paper)
 	} else if id := g.hoverHUD(); id >= 1 && id <= 5 {
 		hint := [5]string{"Cuốc đất cỏ trống để gieo hạt", "Gieo hạt trên đất đã cuốc", g.riverHint("Giữ chuột để tưới nhiều ô", "Giữ A để tưới nhiều ô"), "Thu hoạch cây chín và cất vào túi", "Rìu: cây lớn 3 nhát, cây non 1. Đến gần để nhặt gỗ."}[id-1]
+		if id == 1 && g.s.ToolUpgrades.Hoe == 1 {
+			hint = "Cuốc cấp 1 · Dải 1×2, chỉ cuốc các ô hợp lệ"
+		}
+		if id == 5 && g.s.ToolUpgrades.Axe == 1 {
+			hint = "Rìu cấp 1 · Cây lớn 2 nhát, cây non 1"
+		}
 		if id == 2 {
 			c := g.s.PrimarySeed()
 			hint = fmt.Sprintf("Hạt %s × %d  ·  Gieo trên đất đã cuốc", c.Name(), g.s.BagQty(r.SeedItem(c)))

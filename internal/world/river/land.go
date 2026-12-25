@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 
+	"cozyfarm.local/golang/internal/collection"
 	"cozyfarm.local/golang/internal/world"
 )
 
@@ -156,16 +157,20 @@ func (o Object) Solid() bool {
 }
 
 type State struct {
+	ToolUpgrades                                 ToolProgress        `json:"toolUpgrades,omitzero"`
 	ResourceNodeDeltas                           []ResourceNodeState `json:"resourceNodes,omitempty"`
 	surfaceNodesEnabled                          bool
-	NextProcessingStationID                      uint64       `json:"nextProcessingStationId,omitempty"`
-	WoodDrops                                    []WoodDrop   `json:"woodDrops,omitempty"`
-	NextWoodID                                   uint64       `json:"nextWoodId,omitempty"`
-	TownVisit                                    *TownVisit   `json:"townVisit,omitempty"`
-	LegacyEconomyLoaded                          bool         `json:"-"`
-	Economy                                      *FarmEconomy `json:"farmEconomy,omitempty"`
-	Fishing                                      *FishingSave `json:"fishing,omitempty"`
+	NextProcessingStationID                      uint64            `json:"nextProcessingStationId,omitempty"`
+	WoodDrops                                    []WoodDrop        `json:"woodDrops,omitempty"`
+	NextWoodID                                   uint64            `json:"nextWoodId,omitempty"`
+	TownVisit                                    *TownVisit        `json:"townVisit,omitempty"`
+	LegacyEconomyLoaded                          bool              `json:"-"`
+	Economy                                      *FarmEconomy      `json:"farmEconomy,omitempty"`
+	Fishing                                      *FishingSave      `json:"fishing,omitempty"`
+	Collection                                   *collection.State `json:"collectionJournal,omitempty"`
+	collectionWriting                            bool
 	fishingRuntime                               fishingLiveBinding
+	marketClockEvents                            MarketClockEvents
 	DebugGrowth                                  int `json:"-"`
 	Version                                      int
 	Player                                       world.Vec
@@ -668,9 +673,15 @@ func (s *State) validate(loading bool) error {
 	if err := s.validateFishingState(loading); err != nil {
 		return err
 	}
+	if err := s.validateCollectionState(); err != nil {
+		return err
+	}
 	bad := fmt.Errorf("dữ liệu nông trại không hợp lệ")
 	if err := s.validateProcessingStations(); err != nil {
 		return err
+	}
+	if !s.ToolUpgrades.Valid() {
+		return bad
 	}
 	if err := s.validateWoodDrops(); err != nil {
 		return err

@@ -101,6 +101,7 @@ func riverMapToggleTap() bool {
 }
 
 func (g *riverGame) showRiverMap() {
+	g.miningFeel.settle()
 	g.mapRain = g.s.ForecastRain() // The modal pauses the game clock.
 	g.mapOpen = true
 	g.resetRiverMapPinInput()
