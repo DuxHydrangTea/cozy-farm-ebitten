@@ -57,6 +57,7 @@ type StationStartTicket struct {
 	foot    Cell
 	kind    Kind
 	counter uint64
+	epoch   uint64 // transient structural generation; rebuilt stations expire old quotes
 	queue   *ProcessingQueue
 	new     bool
 	ticket  *ProcessingStartTicket
@@ -94,10 +95,10 @@ func (s *State) PreviewStationStart(i, kind int, c Crop, batch int) (*StationSta
 	if err != nil {
 		return nil, err
 	}
-	return &StationStartTicket{s, o.Foot, o.Kind, s.NextProcessingStationID, q, isNew, t}, nil
+	return &StationStartTicket{owner: s, foot: o.Foot, kind: o.Kind, counter: s.NextProcessingStationID, epoch: s.structureEpoch, queue: q, new: isNew, ticket: t}, nil
 }
 func (s *State) CommitStationStart(i int, t *StationStartTicket) (EconomyEvent, error) {
-	if t == nil || t.owner != s || !s.ProcessingStationNear(i) {
+	if t == nil || t.owner != s || !s.ProcessingStationNear(i) || t.epoch != s.structureEpoch {
 		return EconomyEvent{}, ErrProcessingStale
 	}
 	o := &s.Objects[i]
@@ -119,6 +120,7 @@ type StationCollectTicket struct {
 	owner  *State
 	foot   Cell
 	kind   Kind
+	epoch  uint64
 	queue  *ProcessingQueue
 	ticket *ProcessingCollectTicket
 }
@@ -140,10 +142,10 @@ func (s *State) PreviewStationCollect(i int, id uint64) (*StationCollectTicket, 
 	if err != nil {
 		return nil, err
 	}
-	return &StationCollectTicket{s, o.Foot, o.Kind, o.Processing, t}, nil
+	return &StationCollectTicket{owner: s, foot: o.Foot, kind: o.Kind, epoch: s.structureEpoch, queue: o.Processing, ticket: t}, nil
 }
 func (s *State) CommitStationCollect(i int, t *StationCollectTicket) (EconomyEvent, error) {
-	if t == nil || t.owner != s || !s.ProcessingStationNear(i) {
+	if t == nil || t.owner != s || !s.ProcessingStationNear(i) || t.epoch != s.structureEpoch {
 		return EconomyEvent{}, ErrProcessingStale
 	}
 	o := s.Objects[i]

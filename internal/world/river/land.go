@@ -156,6 +156,8 @@ func (o Object) Solid() bool {
 }
 
 type State struct {
+	ResourceNodeDeltas                           []ResourceNodeState `json:"resourceNodes,omitempty"`
+	surfaceNodesEnabled                          bool
 	NextProcessingStationID                      uint64       `json:"nextProcessingStationId,omitempty"`
 	WoodDrops                                    []WoodDrop   `json:"woodDrops,omitempty"`
 	NextWoodID                                   uint64       `json:"nextWoodId,omitempty"`
@@ -176,6 +178,7 @@ type State struct {
 	Seed                                         uint32
 	grid                                         [Size]int
 	structureEpoch                               uint64
+	surfaceRouteRetries                          map[string]surfaceRouteAttempt
 }
 
 func StarterPosition() Cell { return At(59, 93) }
@@ -253,6 +256,9 @@ func New() *State {
 			}
 		}
 	}
+	if err := s.hydrateSurfaceResources(true); err != nil {
+		panic(err)
+	}
 	return s
 }
 func Hash(i int) uint32 {
@@ -291,7 +297,7 @@ func (p Cell) cultivationNeighborhood(yield func(Cell) bool) {
 // CanCultivate checks terrain and occupancy independently of the plot stage.
 // The spatial index covers the whole footprint, including corners.
 func (s *State) CanCultivate(p Cell) bool {
-	if s.InTown() || !p.Valid() || Land(p) != Grass || s.Index(p) >= 0 {
+	if s.InTown() || !p.Valid() || Land(p) != Grass || s.Index(p) >= 0 || s.surfaceCovers(surfaceCellRect(p)) {
 		return false
 	}
 	for q := range p.cultivationNeighborhood {
@@ -358,7 +364,8 @@ func (s *State) Fits(v world.Vec) bool {
 	return s.activeSweep(v, v)
 }
 func (s *State) Move(dx, dy float64) {
-	v := s.Player
+	before := s.Player
+	v := before
 	v.X += dx
 	if s.activeSweep(s.Player, v) {
 		s.Player = v
@@ -367,6 +374,9 @@ func (s *State) Move(dx, dy float64) {
 	v.Y += dy
 	if s.activeSweep(s.Player, v) {
 		s.Player = v
+	}
+	if !s.InTown() && s.Player != before {
+		s.respawnSurfaceResources(false)
 	}
 }
 func (s *State) Routes() string {
@@ -531,7 +541,9 @@ func (s *State) Place(o Object, moving int, commit bool) string {
 	}
 	s.mark(i)
 	reason := ""
-	if o.Solid() || o.Kind.Interactive() {
+	if s.surfaceObjectBlocksResource(i) {
+		reason = "Trùng điểm khai thác"
+	} else if o.Solid() || o.Kind.Interactive() {
 		reason = s.farmRoutes(s.Player, true)
 		if reason == blockedTownGate {
 			// Legacy farms may already have an inaccessible marker. Reject
@@ -702,7 +714,12 @@ func (s *State) validate(loading bool) error {
 			return bad
 		}
 	}
+	if err := s.hydrateSurfaceResources(loading); err != nil {
+		return err
+	}
 	if loading {
+		s.surfaceRouteRetries = nil
+		s.preserveLegacySurfaceRoutes()
 		if s.InTown() {
 			s.rebindTownContent()
 		} else {

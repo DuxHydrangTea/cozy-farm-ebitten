@@ -21,9 +21,15 @@ func TestArtDiscoveryNeverWalksIntoOdin(t *testing.T) {
 		t.Fatal("unrequested smoke must not discover art")
 	}
 	temp := t.TempDir()
+	// On Windows the test temp directory can contain an 8.3 path alias.
+	// Compare the canonical directory without relaxing the smoke checks.
+	want, e := filepath.EvalSymlinks(temp)
+	if e != nil {
+		t.Fatal(e)
+	}
 	p, e = artDirectory(temp, true)
-	if e != nil || !strings.EqualFold(filepath.Clean(p), filepath.Clean(temp)) {
-		t.Fatalf("synthetic art %q: %v", p, e)
+	if e != nil || !strings.EqualFold(filepath.Clean(p), filepath.Clean(want)) {
+		t.Fatalf("synthetic art %q, want %q: %v", p, want, e)
 	}
 	if _, e = artDirectory(os.TempDir(), true); e == nil {
 		t.Fatal("must reject unrestricted temp root")

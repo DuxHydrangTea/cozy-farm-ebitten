@@ -336,6 +336,7 @@ func (g *riverGame) farmButtons() []farmButton {
 			label = "Xác nhận giao"
 		}
 		add(0, label, s.CanFulfillLocalOrder(offer.Sequence))
+		add(1, "Đơn cư dân", true)
 	case farmPen:
 		if o, ok := g.farmPenInfo(); ok {
 			collect := s.PenCollection(p.object)
@@ -676,6 +677,10 @@ func (g *riverGame) farmActivate(id int) {
 			return
 		}
 	case farmOrders:
+		if i == 1 {
+			g.openResidentOrders()
+			return
+		}
 		offer := g.s.LocalOrder()
 		if i != 0 {
 			return
@@ -769,10 +774,7 @@ func (g *riverGame) farmPanelInput() {
 		return
 	}
 	if !e.IsFocused() {
-		p.disarmPointer()
-		p.confirm = false
-		p.legacyStartArmed = false
-		p.cancelTimedPreview()
+		g.interruptFarmPanelInput()
 		return
 	}
 	key := inpututil.IsKeyJustPressed
@@ -816,6 +818,30 @@ func (g *riverGame) farmPanelInput() {
 // pad navigation/activation disarms the click before it can act on new context.
 func (p *riverFarmPanel) disarmPointer() {
 	p.pressed, p.shipPressedItem = 0, -1
+}
+
+// Save-exit owns input while it is open. Cancel the underlying gesture and
+// transaction preview before it handles Stay/Discard; an old release must not
+// confirm a workshop action after the overlay goes away. Keep selection and
+// gameplay, but move focus away from an armed confirmation.
+func (g *riverGame) interruptFarmPanelInput() {
+	p := &g.farmPanel
+	if !p.open {
+		return
+	}
+	timed, legacy := p.timedStart != nil || p.timedCollect != nil, p.legacyStartArmed
+	p.disarmPointer()
+	p.send.down, p.stall.down = 0, 0
+	p.confirm = false
+	p.cancelTimedPreview()
+	p.legacyStartArmed = false
+	if timed && p.timedOpen {
+		p.focus = fTimedRecipe + p.timedKind
+		p.message = "Đã hủy xác nhận. Hãy xem trước lại."
+	} else if legacy {
+		p.focus = fWorkshopBatch + p.workshopSize
+		p.message = "Đã hủy xác nhận. Hãy xem trước lại."
+	}
 }
 
 func (g *riverGame) farmPointer(x, y int, pressed, released bool) {
@@ -875,7 +901,7 @@ func (g *riverGame) farmIcon(dst *e.Image, id r.FarmItem, x, y float64) {
 	}
 	// Reuse the River hotbar's No Outline sheet and the verified itemart
 	// coordinates. Only fall back for items without a known sprite.
-	var im *e.Image
+	im := g.art[surfaceResourceIcon(id)]
 	if sheet := g.art["hotbarFood"]; sheet != nil {
 		switch id {
 		case r.EggItem:

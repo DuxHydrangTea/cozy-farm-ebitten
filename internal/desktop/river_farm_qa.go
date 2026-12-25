@@ -172,7 +172,13 @@ func (q *riverFarmQA) DrawFinalScreen(screen e.FinalScreen, offscreen *e.Image, 
 }
 
 func (g *riverGame) prepareRiverFarmQAScene(scene string) error {
+	if matched, err := g.prepareSurfaceMiningQA(scene); matched {
+		return err
+	}
 	if matched, err := g.prepareTimedWorkshopQA(scene); matched {
+		return err
+	}
+	if matched, err := g.prepareResidentOrdersQA(scene); matched {
 		return err
 	}
 	if matched, err := g.prepareRiverAnimalHeadingQA(scene); matched {
