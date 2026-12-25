@@ -18,7 +18,7 @@ type riverTownUI struct {
 }
 
 func (g *riverGame) townModalOpen() bool {
-	return g.townTrade.open || g.townUI.bag || g.mapOpen || g.help || g.saveExit.open
+	return g.residentOrders.open || g.townTrade.open || g.townUI.bag || g.mapOpen || g.help || g.saveExit.open
 }
 func (g *riverGame) townActionCaption() string {
 	if g.s.NearTravel() {
@@ -29,6 +29,12 @@ func (g *riverGame) townActionCaption() string {
 		return "Mua hạt / cám"
 	case "produce_market":
 		return "Bán nông sản"
+	}
+	if id := g.s.NearbyResidentGreeting(g.frame % r.TownLifeTicksPerMinute); id != "" {
+		if !g.s.ResidentMet(id) {
+			return "Làm quen " + r.ResidentOrderName(id)
+		}
+		return "Trò chuyện " + r.ResidentOrderName(id)
 	}
 	if g.s.NearbyResident() != "" || g.s.NearbyVenue() != "" {
 		return "Trò chuyện"
@@ -98,6 +104,18 @@ func (g *riverGame) townAct() {
 		return
 	}
 	town := rc.Active().Town
+	if id, first := g.s.GreetResident(g.frame % r.TownLifeTicksPerMinute); id != "" {
+		for _, n := range town.Residents {
+			if n.ID == id {
+				msg := n.Name + ": " + n.Line
+				if first {
+					msg = "Đã làm quen " + n.Name + " · " + n.Line
+				}
+				g.say(msg)
+				return
+			}
+		}
+	}
 	resident, venue := g.s.NearbyResident(), g.s.NearbyVenue()
 	for _, n := range town.Residents {
 		if n.ID == resident || resident == "" && venue != "" && n.Venue == venue {
@@ -112,7 +130,7 @@ func (g *riverGame) townAct() {
 		}
 	}
 	if len(rc.Active().TownLife.Routines) != 0 {
-		g.say("Đến gần quầy hoặc biển lối về. Người đi dạo sẽ tự trò chuyện.")
+		g.say("Đến gần cư dân để làm quen, quầy hoặc biển lối về.")
 	} else {
 		g.say("Đến gần người dân, quầy hàng hoặc lối về.")
 	}
@@ -244,8 +262,10 @@ func (g *riverGame) updateTown(f *riverSaveFrame) error {
 		return nil
 	}
 	btn := townWorldButtons()
-	click := g.townClick(btn[:])
+	click := g.townClick(append(btn[:], residentTownButton))
 	switch {
+	case farmToggleTap() || click == 4:
+		g.openResidentOrders()
 	case mapTap || click == 3:
 		g.mapOpen = true
 	case bagTap || click == 2:
@@ -285,6 +305,7 @@ func (g *riverGame) drawTownOverlay(dst *e.Image) {
 	if g.townTrade.open {
 		g.drawTownTrade(dst)
 	}
+	g.drawResidentOrders(dst)
 	g.drawRiverSaveNotice(dst)
 }
 func (g *riverGame) drawTownBook(dst *e.Image, help bool) {
@@ -295,7 +316,7 @@ func (g *riverGame) drawTownBook(dst *e.Image, help bool) {
 	g.riverButton(dst, townBookClose)
 	if help {
 		u.label(dst, 284, 121, "Sổ tay phố chợ", 30, farmCream)
-		for i, line := range []string{"Đi bằng WASD, phím mũi tên hoặc cần trái. Giữ Shift để chạy.", "E / X khi đứng trước người bán để xem giá. Xem trước rồi xác nhận.", "Tiệm giống chỉ bán hạt và cám. Chợ nông sản chỉ mua đồ từ túi.", "Xu bán ở chợ nhận ngay; giỏ giao tại trại vẫn trả tiền lúc 06:00.", "F4 / LT mở sơ đồ. I / Menu xem hàng trong túi. F8 xem va chạm.", "Muốn về trại, đi đến biển ở lối vào rồi bấm E / X.", "F5 lưu tiến độ. Esc / B đóng sổ."} {
+		for i, line := range []string{"Đi bằng WASD, phím mũi tên hoặc cần trái. Giữ Shift để chạy.", "E / X khi đứng trước người bán để xem giá. Xem trước rồi xác nhận.", "Tiệm giống chỉ bán hạt và cám. Chợ nông sản chỉ mua đồ từ túi.", "Xu bán ở chợ nhận ngay; giỏ giao tại trại vẫn trả tiền lúc 06:00.", "F2 / LS xem đơn cư dân; F4 / LT mở sơ đồ; I / Menu xem túi.", "Muốn về trại, đi đến biển ở lối vào rồi bấm E / X.", "F8 xem va chạm. F5 lưu tiến độ. Esc / B đóng sổ."} {
 			u.fitLabel(dst, 287, 209+float64(i)*48, 704, line, 20, bark)
 		}
 		return

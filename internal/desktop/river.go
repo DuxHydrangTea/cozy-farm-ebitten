@@ -47,6 +47,7 @@ type riverGame struct {
 	debugTileGrid, debugCollision               bool
 	inputHints                                  riverInputHints
 	farmPanel                                   riverFarmPanel
+	residentOrders                              riverResidentOrdersUI
 	saveNotice                                  riverSaveNotice
 	saveRevision                                save.RiverRevision
 	saveConflict                                bool
@@ -336,6 +337,7 @@ func (g *riverGame) Update() error {
 	}
 	g.trackRiverInputHints()
 	if g.saveExit.open {
+		g.interruptFarmPanelInput()
 		g.inv.cancelPointer()
 		g.plantClear = riverPlantClear{}
 		g.mouseSleep = riverMouseSleepPress{}
@@ -345,6 +347,10 @@ func (g *riverGame) Update() error {
 	saveFrame, closing, saveErr := g.beginRiverSaveFrame(inpututil.IsKeyJustPressed(e.KeyF5), e.IsWindowBeingClosed(), g.writeRiverObserved)
 	if closing || saveErr != nil {
 		return saveErr
+	}
+	if g.residentOrders.open {
+		g.residentOrderInput()
+		return nil
 	}
 	if g.s.InTown() {
 		return g.updateTown(&saveFrame)
