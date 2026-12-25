@@ -36,6 +36,7 @@ jobs:
           set -euo pipefail
           node --input-type=module --check < web/main.js
           node --input-type=module --check < web/runtime.js
+          node --test web/runtime.test.mjs
 
       - name: Build code-only static bundle
         shell: pwsh
