@@ -62,6 +62,10 @@ func riverRenderSources(reg *rivercontent.Registry) ([]artSource, error) {
 		{"glint", "Player/Tools/Iron/Iron_Tools", 90, 16, 1, 1},
 		{"wheat", "Crops/Crops", 80, 16, 32, 16},
 		{"materials", "Icons/No Outline/Resources_Icons_NO_Outline", 0, 64, 16, 16},
+		{surfaceStoneArt, dec + "Ores", 0, 0, 16, 16},
+		{surfaceOreArt, dec + "Ores", 0, 16, 16, 16},
+		{surfaceStoneIcon, "Icons/No Outline/Resources_Icons_NO_Outline", 0, 80, 16, 16},
+		{surfaceOreIcon, "Icons/No Outline/Resources_Icons_NO_Outline", 0, 16, 16, 16},
 		{"dirt", "Tiles/Grass/Grass_Tiles_1", 0, 80, 48, 80},
 		{"dry", "Tiles/FarmLand/FarmLand_Tile", 0, 0, 112, 128}, {"wet", "Tiles/FarmLand/FarmLand_Wet_Tile", 0, 0, 112, 128},
 		{"water", "Tiles/Water/Water_Middle", 0, 0, 16, 16}, {"bank", bank.Asset, bank.X, bank.Y, bank.Width, bank.Height},
@@ -535,6 +539,18 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 			})
 		}
 	}
+	for n := range g.s.SurfaceResources {
+		v := n.Anchor.Center()
+		x, y := int(v.X)-ox, int(v.Y)-oy
+		if x < -16 || x > g.view.Bounds().Dx()+16 || y < -16 || y > g.view.Bounds().Dy()+16 {
+			continue
+		}
+		if im := g.art[surfaceRockArt(n.Item)]; im != nil {
+			add(int(v.Y)+r.Tile/2, func() {
+				blitRiver(g.view, im, x-im.Bounds().Dx()/2, y+r.Tile/2-im.Bounds().Dy(), 1)
+			})
+		}
+	}
 	for _, leaf := range g.wind.leaves[:g.wind.n] {
 		add(leaf.depth, func() { g.drawWindLeaf(g.view, leaf, ox, oy) })
 	}
@@ -615,6 +631,7 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 	g.drawCropPicker(screen)
 	g.drawRiverInventory(screen)
 	g.drawFarmPanel(screen)
+	g.drawResidentOrders(screen)
 	g.drawRiverMap(screen)
 	g.drawRiverWaypointHUD(screen)
 	g.drawRiverSaveNotice(screen)

@@ -119,8 +119,9 @@ func (k Kind) Natural() bool     { return ObjectSpecFor(k).Has("natural") }
 
 type Animal struct{ ID, Goods int }
 type Object struct {
-	ChopDamage int    `json:"chopDamage,omitempty"`
-	TypeID     string `json:"typeId,omitempty"` // stable authored species; empty on pre-content-pack saves
+	Processing *ProcessingQueue `json:"processing,omitempty"`
+	ChopDamage int              `json:"chopDamage,omitempty"`
+	TypeID     string           `json:"typeId,omitempty"` // stable authored species; empty on pre-content-pack saves
 	Kind       Kind
 	// Foot is the bottom center tile. Offsets are in quarter tiles.
 	Foot                Cell
@@ -155,6 +156,9 @@ func (o Object) Solid() bool {
 }
 
 type State struct {
+	ResourceNodeDeltas                           []ResourceNodeState `json:"resourceNodes,omitempty"`
+	surfaceNodesEnabled                          bool
+	NextProcessingStationID                      uint64       `json:"nextProcessingStationId,omitempty"`
 	WoodDrops                                    []WoodDrop   `json:"woodDrops,omitempty"`
 	NextWoodID                                   uint64       `json:"nextWoodId,omitempty"`
 	TownVisit                                    *TownVisit   `json:"townVisit,omitempty"`
@@ -174,6 +178,7 @@ type State struct {
 	Seed                                         uint32
 	grid                                         [Size]int
 	structureEpoch                               uint64
+	surfaceRouteRetries                          map[string]surfaceRouteAttempt
 }
 
 func StarterPosition() Cell { return At(59, 93) }
@@ -251,6 +256,9 @@ func New() *State {
 			}
 		}
 	}
+	if err := s.hydrateSurfaceResources(true); err != nil {
+		panic(err)
+	}
 	return s
 }
 func Hash(i int) uint32 {
@@ -289,7 +297,7 @@ func (p Cell) cultivationNeighborhood(yield func(Cell) bool) {
 // CanCultivate checks terrain and occupancy independently of the plot stage.
 // The spatial index covers the whole footprint, including corners.
 func (s *State) CanCultivate(p Cell) bool {
-	if s.InTown() || !p.Valid() || Land(p) != Grass || s.Index(p) >= 0 {
+	if s.InTown() || !p.Valid() || Land(p) != Grass || s.Index(p) >= 0 || s.surfaceCovers(surfaceCellRect(p)) {
 		return false
 	}
 	for q := range p.cultivationNeighborhood {
@@ -356,7 +364,8 @@ func (s *State) Fits(v world.Vec) bool {
 	return s.activeSweep(v, v)
 }
 func (s *State) Move(dx, dy float64) {
-	v := s.Player
+	before := s.Player
+	v := before
 	v.X += dx
 	if s.activeSweep(s.Player, v) {
 		s.Player = v
@@ -365,6 +374,9 @@ func (s *State) Move(dx, dy float64) {
 	v.Y += dy
 	if s.activeSweep(s.Player, v) {
 		s.Player = v
+	}
+	if !s.InTown() && s.Player != before {
+		s.respawnSurfaceResources(false)
 	}
 }
 func (s *State) Routes() string {
@@ -479,11 +491,16 @@ func (s *State) Place(o Object, moving int, commit bool) string {
 	}
 	if moving >= 0 {
 		old := s.Objects[moving]
+		if old.Processing != nil && len(old.Processing.Jobs) > 0 {
+			return "Nhận hết thành phẩm trước khi di dời"
+		}
 		if old.Kind != o.Kind {
 			return "Sai công trình"
 		}
 		old.Foot, old.SubRow, old.SubCol = o.Foot, o.SubRow, o.SubCol
 		o = old
+	} else if o.Processing != nil {
+		return "Không thể đặt bản sao trạm chế biến"
 	} else if s.Stock[o.Kind] <= 0 {
 		return "Hết vật phẩm"
 	}
@@ -524,7 +541,9 @@ func (s *State) Place(o Object, moving int, commit bool) string {
 	}
 	s.mark(i)
 	reason := ""
-	if o.Solid() || o.Kind.Interactive() {
+	if s.surfaceObjectBlocksResource(i) {
+		reason = "Trùng điểm khai thác"
+	} else if o.Solid() || o.Kind.Interactive() {
 		reason = s.farmRoutes(s.Player, true)
 		if reason == blockedTownGate {
 			// Legacy farms may already have an inaccessible marker. Reject
@@ -645,6 +664,9 @@ func (s *State) validate(loading bool) error {
 		return err
 	}
 	bad := fmt.Errorf("dữ liệu nông trại không hợp lệ")
+	if err := s.validateProcessingStations(); err != nil {
+		return err
+	}
 	if err := s.validateWoodDrops(); err != nil {
 		return err
 	}
@@ -692,7 +714,12 @@ func (s *State) validate(loading bool) error {
 			return bad
 		}
 	}
+	if err := s.hydrateSurfaceResources(loading); err != nil {
+		return err
+	}
 	if loading {
+		s.surfaceRouteRetries = nil
+		s.preserveLegacySurfaceRoutes()
 		if s.InTown() {
 			s.rebindTownContent()
 		} else {

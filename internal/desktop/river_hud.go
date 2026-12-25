@@ -250,6 +250,16 @@ func (g *riverGame) riverHUDText(visitor bool) string {
 	if !g.build && !g.help && s.CanRefillAt(g.aim) {
 		msg = g.riverHint("E", "X") + "    ·    Châm nước"
 	}
+	if !g.build {
+		if node, ok := s.SurfaceResourceAt(g.aim); ok {
+			msg = fmt.Sprintf("Mỏ %s   •   Còn %d nhát", node.Item.Name(), node.Remaining)
+			if g.tool != r.Clear {
+				msg += "   •   Chọn Dọn (5)"
+			} else {
+				msg += g.riverHint("   •   Nhấp / Space để đập", "   •   A để đập")
+			}
+		}
+	}
 	if prompt := g.riverBuildingReturnPrompt(); prompt != "" {
 		msg = prompt
 	} else if g.notice > 0 {

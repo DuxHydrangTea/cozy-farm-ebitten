@@ -381,6 +381,9 @@ func (g *riverGame) toolIcon(tool r.Tool) (string, r.Crop) {
 	case r.Pour:
 		return "wateringCan", 0
 	case r.Clear:
+		if _, ok := g.s.SurfaceResourceAt(g.aim); ok {
+			return "pickaxe", 0
+		}
 		if g.aim.Valid() {
 			if i := g.s.Index(g.aim); i >= 0 && g.s.Objects[i].Kind == r.Rock {
 				return "pickaxe", 0
