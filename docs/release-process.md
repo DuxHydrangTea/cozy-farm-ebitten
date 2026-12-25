@@ -11,7 +11,10 @@ cho pull request vào `main`, kể cả draft PR. Các bước:
 
 1. Checkout merge commit của PR (không giữ credential trong Git).
 2. Dùng phiên bản Go từ `go.mod`.
-3. `go test ./... -count=1` và `go vet ./...`.
+3. `go test ./... -count=1` và `go vet ./...`. Riêng bước Go test đặt
+   `TEMP`/`TMP` vào thư mục tạm của runner (`runner.temp`) để tránh alias tên
+   ngắn 8.3 của Windows trong đường dẫn profile người dùng. Vẫn chạy toàn bộ
+   test, gồm kiểm soát thư mục asset synthetic; không nới lỏng kiểm tra.
 4. Build Windows EXE vào thư mục tạm của runner với revision của commit được kiểm tra.
 5. Chạy EXE với `--river-content-check --content content/river`, **không** truyền
    `--assets`. Kiểm tra JSON, liên kết/định nghĩa và digest, không xác thực PNG thực tế.
