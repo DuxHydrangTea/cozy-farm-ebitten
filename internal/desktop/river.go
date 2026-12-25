@@ -71,6 +71,7 @@ type riverGame struct {
 	mouseAcquire                                riverMouseAcquirePress
 	mouseSleep                                  riverMouseSleepPress
 	mouseWorld, inspectMouse                    bool
+	miningFeel                                  riverMiningFeel
 	effects                                     []fieldEffect
 	swing                                       *toolSwing
 	stride, idle                                float64
@@ -347,6 +348,7 @@ func (g *riverGame) Update() error {
 		return saveErr
 	}
 	if g.s.InTown() {
+		g.miningFeel = riverMiningFeel{}
 		return g.updateTown(&saveFrame)
 	}
 	if g.mapOpen || g.help || g.build || g.inv.open || g.cropPicker || g.farmPanel.open {
@@ -532,6 +534,7 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 		g.velocity = world.Vec{}
 	}
 	g.advanceEffects()
+	g.miningFeel.advance(g.s)
 	g.s.StepWoodDrops()
 	if a := g.swing; a != nil && a.mining.farm != nil && a.tick < poseTicks &&
 		(in.build || in.cycle != 0 || in.number != 0 || padQuick) {

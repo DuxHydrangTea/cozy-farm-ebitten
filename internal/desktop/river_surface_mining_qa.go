@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 
@@ -14,7 +15,7 @@ import (
 // capacity-pressure setup are synthetic. No scene loads or writes a save.
 func (g *riverGame) prepareSurfaceMiningQA(scene string) (bool, error) {
 	switch scene {
-	case "surface-mining-ready", "surface-mining-hit", "surface-mining-depleted", "surface-mining-full", "surface-mining-respawn":
+	case "surface-mining-polish-rapid", "surface-mining-ready", "surface-mining-hit", "surface-mining-depleted", "surface-mining-full", "surface-mining-respawn":
 	default:
 		return false, nil
 	}
@@ -31,12 +32,15 @@ func (g *riverGame) runSurfaceMiningQA(scene string) error {
 	fail := func(why string) error { return fmt.Errorf("%s: %s", scene, why) }
 
 	stone, ore := r.At(60, 88), r.At(64, 98)
-	stand := func(p r.Cell, item r.FarmItem) (r.SurfaceResource, error) {
+	aimAt := func(p r.Cell, item r.FarmItem, remaining int) (r.SurfaceResource, error) {
 		s.Player = p.Add(1, 0).Center()
 		g.follow.reset(s.Player)
 		g.dir, g.tool, g.moving = r.At(-1, 0), r.Clear, -1
 		n, ok := s.SurfaceResourceAt(p)
-		if !s.Fits(s.Player) || !ok || n.Item != item || n.Hits != n.Remaining || s.SurfaceTarget(n) != r.Ready {
+		if remaining == 0 {
+			remaining = n.Hits
+		}
+		if !s.Fits(s.Player) || !ok || n.Item != item || n.Remaining != remaining || s.SurfaceTarget(n) != r.Ready {
 			return n, fail("authored site or approach is not ready")
 		}
 		if err := step(riverInput{}); err != nil {
@@ -47,6 +51,8 @@ func (g *riverGame) runSurfaceMiningQA(scene string) error {
 		}
 		return n, nil
 	}
+
+	stand := func(p r.Cell, item r.FarmItem) (r.SurfaceResource, error) { return aimAt(p, item, 0) }
 
 	hit := func(fillAfterQueue, holdImpact bool) error {
 		if err := step(riverInput{use: true, down: true}); err != nil {
@@ -79,6 +85,72 @@ func (g *riverGame) runSurfaceMiningQA(scene string) error {
 		_, active := s.SurfaceResourceAt(n.Anchor)
 		if active || !s.Fits(n.Anchor.Center()) || s.BagQty(n.Item) != n.Quantity || s.Economy.TransactionSeq != seq {
 			return fail("depletion did not open the footprint and reward exactly once")
+		}
+		return nil
+	}
+
+	if scene == "surface-mining-polish-rapid" {
+		// Prime both nearby authored sites before the final strikes.
+		stone := r.At(65, 95)
+		for _, target := range [...]struct {
+			cell r.Cell
+			item r.FarmItem
+		}{{stone, r.StoneItem}, {ore, r.OreItem}} {
+			n, err := stand(target.cell, target.item)
+			if err != nil {
+				return err
+			}
+			for range n.Hits - 1 {
+				if err = hit(false, false); err != nil {
+					return err
+				}
+			}
+		}
+		n, err := aimAt(stone, r.StoneItem, 1)
+		if err != nil {
+			return err
+		}
+		if err = hit(false, false); err != nil {
+			return err
+		}
+		if err = checkDepleted(n, 1); err != nil {
+			return err
+		}
+		// Run the real movement loop; never teleport between the two
+		// committed pickups. Then target the ore with the live pointer.
+		to := ore.Add(1, 0).Center()
+		for i := 0; i < 35 && r.Locate(s.Player) != ore.Add(1, 0); i++ {
+			d := to.Sub(s.Player)
+			if err = g.stepRiver(riverInput{dx: math.Copysign(1, d.X), dy: math.Copysign(1, d.Y)}, 0, 0, true); err != nil {
+				return err
+			}
+		}
+		n, ok := s.SurfaceResourceAt(ore)
+		if !ok || n.Remaining != 1 || s.SurfaceTarget(n) != r.Ready || r.Locate(s.Player) != ore.Add(1, 0) {
+			return fail("could not run from south stone to south ore")
+		}
+		g.pointer = true
+		aim := ore.Center()
+		click := func(in riverInput) error {
+			c := g.cameraPixels()
+			return g.stepRiver(in, int(2*aim.X)-c.x, int(2*aim.Y)-c.y, false)
+		}
+		if err = click(riverInput{use: true, down: true}); err != nil {
+			return err
+		}
+		if err = click(riverInput{}); err != nil {
+			return err
+		}
+		for range poseTicks + 5 {
+			if err = click(riverInput{}); err != nil {
+				return err
+			}
+		}
+		if err = checkDepleted(n, 2); err != nil {
+			return err
+		}
+		if f := g.miningFeel; f.receipt[0].count != 2 || f.receipt[1].count != 2 || f.impact.id == "" {
+			return fail("the rapid receipts or short pickup arc are missing")
 		}
 		return nil
 	}

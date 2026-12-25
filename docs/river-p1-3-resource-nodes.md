@@ -109,3 +109,25 @@ foreach ($size in @("960x600", "1280x720")) {
 
 Project references: `AGENTS.md`, `DESIGN_ENV.md`, River B0 contract and the
 [pinned Ebitengine skill](https://github.com/gamedev-skills/awesome-gamedev-agent-skills/blob/47ad654288b1dfa9056d8109af64e0e337e9e4d9/skills/ebitengine/ebitengine-game/SKILL.md).
+
+### Mining feedback polish (separate from the core mining PR)
+
+A successful non-final impact gives the authored rock a brief one-pixel recoil
+and shows remaining strikes as notches. The last strike reuses the existing
+Stone/Ore inventory sprite for a short arc into the player. Its actual credited
+count appears under the Bag shortcuts. Stone and Ore have separate positions so
+rapid mixed rewards do not cover one another; a second reward of the same type
+updates that brief subtotal. Receipt feedback lasts 72 farm ticks (about 1.2 s).
+
+Use the same capture command above with scene name
+`surface-mining-polish-rapid` at 960×600 and 1280×720 to inspect the two receipts
+and the short arc. It primes two authored nodes, then runs
+from the final stone strike to the ore using actual movement and pointer aim.
+`surface-mining-hit` shows a real hit and notches, and `surface-mining-full` must
+show the capacity message without a success effect. On a live build, try
+successive hits, cancel before impact, fill the bag before the final impact, and
+save/reopen after a reward. The visuals never change input, collision or rewards.
+
+Reviewed the repo-pinned Game Feel and Ebitengine skills: use committed events
+rather than polling, keep recoil on the rendered sprite, step it outside Draw,
+use nearest pixel-art sampling, and keep the clock and input untouched.
