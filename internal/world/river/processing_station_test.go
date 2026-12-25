@@ -89,3 +89,108 @@ func TestTimedRecipePriceAndArtContract(t *testing.T) {
 		t.Fatal("unverified recipe")
 	}
 }
+
+func TestStationStartTicketCannotSurviveRebuild(t *testing.T) {
+	for _, previouslyUsed := range []bool{false, true} {
+		s, i := legacyBatchTestStation(t, Mill)
+		berry := ProduceItem(CropPurpleBerry)
+		s.Economy.Bag[berry] = 6
+		if previouslyUsed {
+			start, err := s.PreviewStationStart(i, 0, CropPurpleBerry, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = s.CommitStationStart(i, start); err != nil {
+				t.Fatal(err)
+			}
+			s.Advance(60)
+			claim, err := s.PreviewStationCollect(i, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = s.CommitStationCollect(i, claim); err != nil {
+				t.Fatal(err)
+			}
+		}
+		o := s.Objects[i]
+		old, err := s.PreviewStationStart(i, 0, CropPurpleBerry, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		quote, status := s.PreviewBuildingReturn(o.Foot)
+		if status != BuildingReturnReady || s.CommitBuildingReturn(quote) != BuildingReturnDone {
+			t.Fatal("reclaim", status)
+		}
+		if why := s.Place(Object{Kind: o.Kind, Foot: o.Foot}, -1, true); why != "" {
+			t.Fatal("rebuild", why)
+		}
+		i = s.Index(o.Foot)
+		before, seq, counter := s.BagQty(berry), s.Economy.TransactionSeq, s.NextProcessingStationID
+		if _, err = s.CommitStationStart(i, old); !errors.Is(err, ErrProcessingStale) {
+			t.Fatalf("rebuilt station accepted stale ticket: %v", err)
+		}
+		if s.BagQty(berry) != before || s.Economy.TransactionSeq != seq || s.NextProcessingStationID != counter || len(s.ProcessingJobs(i)) != 0 {
+			t.Fatal("stale start changed bag, sequence, queue or counter")
+		}
+		fresh, err := s.PreviewStationStart(i, 0, CropPurpleBerry, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = s.CommitStationStart(i, fresh); err != nil {
+			t.Fatal(err)
+		}
+		if s.BagQty(berry) != before-2 || s.Economy.TransactionSeq != seq+1 || len(s.ProcessingJobs(i)) != 1 {
+			t.Fatal("fresh start failed")
+		}
+	}
+}
+
+func TestStationCollectTicketExpiresAfterStructureEdit(t *testing.T) {
+	s, i := legacyBatchTestStation(t, Mill)
+	s.Economy.Bag[ProduceItem(CropPurpleBerry)] = 2
+	start, err := s.PreviewStationStart(i, 0, CropPurpleBerry, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.CommitStationStart(i, start); err != nil {
+		t.Fatal(err)
+	}
+	s.Advance(60)
+	old, err := s.PreviewStationCollect(i, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Place from existing stock; no B0 balance changes can explain rejection.
+	foot, wood, coins := s.Objects[i].Foot, s.Wood, s.Coins
+	s.Stock[Fence] = 1
+	placed := false
+	for row := 53; row <= 76 && !placed; row++ {
+		for col := 72; col <= 121; col++ {
+			if s.Place(Object{Kind: Fence, Foot: At(row, col)}, -1, true) == "" {
+				placed = true
+				break
+			}
+		}
+	}
+	if !placed || s.Wood != wood || s.Coins != coins {
+		t.Fatal("fixture needs structural edit without economy change")
+	}
+	i = s.Index(foot)
+	seq := s.Economy.TransactionSeq
+	if _, err = s.CommitStationCollect(i, old); !errors.Is(err, ErrProcessingStale) {
+		t.Fatal("stale collect after edit", err)
+	}
+	if s.Economy.TransactionSeq != seq || s.BagQty(BerryJamItem) != 0 || len(s.ProcessingJobs(i)) != 1 {
+		t.Fatal("stale collect mutated state")
+	}
+	fresh, err := s.PreviewStationCollect(i, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.CommitStationCollect(i, fresh); err != nil {
+		t.Fatal(err)
+	}
+	if s.Economy.TransactionSeq != seq+1 || s.BagQty(BerryJamItem) != 1 || len(s.ProcessingJobs(i)) != 0 {
+		t.Fatal("fresh collect failed")
+	}
+}
