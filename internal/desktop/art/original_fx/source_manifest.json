@@ -1,0 +1,317 @@
+{
+  "title": "Bộ 3 v2: Hiệu ứng pixel gốc Cozy Farm",
+  "revision": "Original warm-gray/cream steam variation only; other three effects unchanged from v1.",
+  "provenance": "Original hand-authored pixel coordinates and palette. No asset-pack pixels, external imagery, audio, or game code. DejaVu is system font used in review only.",
+  "frame_size": [
+    16,
+    16
+  ],
+  "alpha_values": [
+    0,
+    255
+  ],
+  "timeline_tick_hz": 60,
+  "nearest_neighbor": true,
+  "palette": {
+    "outline": "#4d3444",
+    "earth": "#875043",
+    "clay": "#b98155",
+    "sand": "#ebbb84",
+    "coal": "#8a493d",
+    "cinder": "#d17a41",
+    "fire": "#f8b757",
+    "light": "#fff1a8",
+    "steam_edge": "#8b8075",
+    "steam_mid": "#b7a99b",
+    "steam_light": "#f7eddf",
+    "star_edge": "#7e5d63",
+    "star_gold": "#e7af66",
+    "star_glint": "#fff4bc"
+  },
+  "effects": {
+    "hoe_crumbs": {
+      "name": "Vụn đất cuốc",
+      "kind": "one-shot",
+      "anchor_px": [
+        8,
+        13
+      ],
+      "frame_ticks_each": 6,
+      "preview_frame_ms": 100,
+      "duration_ticks": 30,
+      "frames": [
+        {
+          "name": "sprites/hoe_crumbs/00.png",
+          "sha256": "4d14fb6a792b8c3f2e6892a4b1c56b1cba7aaa163f8fb0390b9ab32db3d3dc36",
+          "bbox": [
+            5,
+            10,
+            11,
+            14
+          ]
+        },
+        {
+          "name": "sprites/hoe_crumbs/01.png",
+          "sha256": "42f555e52dcbc2190dfc75f95bbb5ede62fb8285842e45db2baa2811f8fcf8b5",
+          "bbox": [
+            4,
+            8,
+            13,
+            13
+          ]
+        },
+        {
+          "name": "sprites/hoe_crumbs/02.png",
+          "sha256": "007fd912539903b6a757b02c5f218f92400f970f6fb916b7afac31448612d8d5",
+          "bbox": [
+            3,
+            7,
+            14,
+            12
+          ]
+        },
+        {
+          "name": "sprites/hoe_crumbs/03.png",
+          "sha256": "e9319bcb8bd3b0fcb1d6d23320342f903184e4d67bb673be0c12c3d4f73d7945",
+          "bbox": [
+            2,
+            9,
+            13,
+            14
+          ]
+        },
+        {
+          "name": "sprites/hoe_crumbs/04.png",
+          "sha256": "9d454b54b7fe276ad3eda3748e222bda4fe5afd47afe59b3f4e0d411a8d3da7c",
+          "bbox": [
+            4,
+            12,
+            12,
+            14
+          ]
+        }
+      ],
+      "strip": {
+        "name": "sprites/hoe_crumbs_strip.png",
+        "sha256": "d0f57403070237ee36e2d0da1295b87e5dd43019c7deeb35e03352f4eead41a1"
+      },
+      "reduced": {
+        "name": "sprites/hoe_crumbs_reduced.png",
+        "sha256": "bdfd15f8ba6510c50e32adf059c55b8056bffb6855a014e69f17bcd2162fb4d4"
+      }
+    },
+    "forge_sparks": {
+      "name": "Tia lửa lò rèn",
+      "kind": "one-shot",
+      "anchor_px": [
+        8,
+        12
+      ],
+      "frame_ticks_each": 6,
+      "preview_frame_ms": 100,
+      "duration_ticks": 30,
+      "frames": [
+        {
+          "name": "sprites/forge_sparks/00.png",
+          "sha256": "292529998e553ad7d9c19d407564d3013769db18b70ab1e2eca6bc9e432592bd",
+          "bbox": [
+            6,
+            9,
+            11,
+            13
+          ]
+        },
+        {
+          "name": "sprites/forge_sparks/01.png",
+          "sha256": "36b8b9113e1382bac6af8635ae21b92044e23368bd2e2aa4e8e7799c8693ec77",
+          "bbox": [
+            4,
+            6,
+            13,
+            12
+          ]
+        },
+        {
+          "name": "sprites/forge_sparks/02.png",
+          "sha256": "7ca19cf6d457c43fb65b7da30dabfd814eeb389827adb2e48c1cca9684ada91a",
+          "bbox": [
+            3,
+            4,
+            14,
+            11
+          ]
+        },
+        {
+          "name": "sprites/forge_sparks/03.png",
+          "sha256": "cba53427b5e499201790c57627591472fc332c173b20d2f5f2e8f9d53f5f1049",
+          "bbox": [
+            3,
+            5,
+            14,
+            11
+          ]
+        },
+        {
+          "name": "sprites/forge_sparks/04.png",
+          "sha256": "a9206fe7adeef9642af1f76bbd78dc6b0e3759e734c30121c9cc3caa0227b247",
+          "bbox": [
+            5,
+            6,
+            13,
+            12
+          ]
+        }
+      ],
+      "strip": {
+        "name": "sprites/forge_sparks_strip.png",
+        "sha256": "71556354af0be4589b32caa76760f4329a0264c299204d371c97d122fa34e08e"
+      },
+      "reduced": {
+        "name": "sprites/forge_sparks_reduced.png",
+        "sha256": "887b9450c9257b3c7238a93570c8fb5811badf84a4fffdb65996b4b0d864eea3"
+      }
+    },
+    "cooking_steam": {
+      "name": "Hơi bếp",
+      "kind": "loop",
+      "anchor_px": [
+        8,
+        14
+      ],
+      "frame_ticks_each": 9,
+      "preview_frame_ms": 150,
+      "duration_ticks": 45,
+      "frames": [
+        {
+          "name": "sprites/cooking_steam/00.png",
+          "sha256": "5013072155e4d4198161d87f1b86ec3fa3816b71dbac29bf735a064c4565de52",
+          "bbox": [
+            5,
+            5,
+            12,
+            14
+          ]
+        },
+        {
+          "name": "sprites/cooking_steam/01.png",
+          "sha256": "3604f165dbe88849a45d0192713f0a23061896f98d82f838df5cd6e1acdaa3ec",
+          "bbox": [
+            5,
+            4,
+            12,
+            14
+          ]
+        },
+        {
+          "name": "sprites/cooking_steam/02.png",
+          "sha256": "c9c0096f0ffc4ab0fa4247760f64c5e2dc25022e3c31a0bb0f23a3d8a77bb502",
+          "bbox": [
+            5,
+            4,
+            12,
+            14
+          ]
+        },
+        {
+          "name": "sprites/cooking_steam/03.png",
+          "sha256": "505ce289fa2fa9a7cfa7ac9ae420af74c00bd040b1401d677572f13d056bf5fe",
+          "bbox": [
+            5,
+            4,
+            12,
+            14
+          ]
+        },
+        {
+          "name": "sprites/cooking_steam/04.png",
+          "sha256": "35ca10717a67ca79a8febe2a7fd3e7d5be4aa069db0bd97c928bf04222319c35",
+          "bbox": [
+            5,
+            4,
+            12,
+            14
+          ]
+        }
+      ],
+      "strip": {
+        "name": "sprites/cooking_steam_strip.png",
+        "sha256": "dedb5f1a13985c6983b0501c91a2d645a188ea90a1c5281254cef2f0d2f04468"
+      },
+      "reduced": {
+        "name": "sprites/cooking_steam_reduced.png",
+        "sha256": "5013072155e4d4198161d87f1b86ec3fa3816b71dbac29bf735a064c4565de52"
+      }
+    },
+    "discovery_twinkle": {
+      "name": "Sao khám phá",
+      "kind": "one-shot",
+      "anchor_px": [
+        8,
+        8
+      ],
+      "frame_ticks_each": 6,
+      "preview_frame_ms": 100,
+      "duration_ticks": 30,
+      "frames": [
+        {
+          "name": "sprites/discovery_twinkle/00.png",
+          "sha256": "d81e846757f731d42c1df8e48986f5e96c4cb45e26c59aeb0fdf885b8fed0f25",
+          "bbox": [
+            5,
+            7,
+            10,
+            13
+          ]
+        },
+        {
+          "name": "sprites/discovery_twinkle/01.png",
+          "sha256": "99c1a53b4242844550c857086c7085815cc813cacad54816d48f3859481028fd",
+          "bbox": [
+            4,
+            4,
+            13,
+            12
+          ]
+        },
+        {
+          "name": "sprites/discovery_twinkle/02.png",
+          "sha256": "11b4f4995d7321c34a7498e1d7e248ede0610557ef32b12ce1b3ace85077eef8",
+          "bbox": [
+            2,
+            3,
+            14,
+            13
+          ]
+        },
+        {
+          "name": "sprites/discovery_twinkle/03.png",
+          "sha256": "114b97ad11280177c5f7b5f2472ebcf263b2d47df2557430783122acfc4ca503",
+          "bbox": [
+            3,
+            4,
+            13,
+            14
+          ]
+        },
+        {
+          "name": "sprites/discovery_twinkle/04.png",
+          "sha256": "2394579925fae39f1c5907ca262b7ceecbe5ecb828572419e37dd50b33c4bd93",
+          "bbox": [
+            7,
+            4,
+            13,
+            10
+          ]
+        }
+      ],
+      "strip": {
+        "name": "sprites/discovery_twinkle_strip.png",
+        "sha256": "b9ea21014a6daf967d883ce2be4d6d1ca45c24fb97ed3e97e58615f91d5bcdef"
+      },
+      "reduced": {
+        "name": "sprites/discovery_twinkle_reduced.png",
+        "sha256": "85b2c5fe04efd89c9cf33367da44f1ac8d4b3fcafe7593fbb66e2f99a41fe799"
+      }
+    }
+  }
+}

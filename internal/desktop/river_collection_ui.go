@@ -695,7 +695,11 @@ func (g *riverGame) drawCollectionPanel(dst *e.Image) {
 	fill(dst, 0, 0, 1280, 720, rgb{14, 31, 24, 181})
 	bevel(dst, 65, 44, 1150, 632, farmCream)
 	fill(dst, 79, 56, 1122, 58, farmGreen)
-	u.label(dst, 94, 68, "SỔ BỘ SƯU TẬP", 31, farmCream)
+	titleX := 94.
+	if g.drawOriginalUIIcon(dst, "collection_journal", 94, 68, 2) {
+		titleX += 42
+	}
+	u.fitLabel(dst, titleX, 68, 430-titleX, "SỔ BỘ SƯU TẬP", 31, farmCream)
 	u.label(dst, 448, 76, fmt.Sprintf("Đã khám phá %d/%d mục", v.discovered, v.total), 23, white)
 	u.fitLabel(dst, 793, 77, 247, fmt.Sprintf("%d xu", g.s.Coins), 20, white)
 	controls := g.collectionControls(v)
@@ -779,8 +783,13 @@ func (g *riverGame) drawCollectionPanel(dst *e.Image) {
 		} else if m.Earned {
 			status = "Chờ nhận và lưu"
 		}
-		u.fitLabel(dst, float64(b.x+10), float64(b.y+5), float64(b.w-20), fmt.Sprintf("%d%%  ·  %d xu", m.Percent, m.Coins), 21, bark)
-		u.fitLabel(dst, float64(b.x+10), float64(b.y+30), float64(b.w-20), status, 18, invInk)
+		textX, textWidth := float64(b.x+10), float64(b.w-20)
+		if g.drawOriginalUIIcon(dst, "milestone_reward", float64(b.x+10), float64(b.y+12), 2) {
+			textX += 38
+			textWidth -= 38
+		}
+		u.fitLabel(dst, textX, float64(b.y+5), textWidth, fmt.Sprintf("%d%%  ·  %d xu", m.Percent, m.Coins), 21, bark)
+		u.fitLabel(dst, textX, float64(b.y+30), textWidth, status, 18, invInk)
 	}
 	msg := p.message
 	if msg == "" {

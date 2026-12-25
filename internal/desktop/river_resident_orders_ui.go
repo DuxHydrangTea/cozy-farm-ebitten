@@ -401,7 +401,11 @@ func (g *riverGame) drawResidentOrders(dst *e.Image) {
 	if p.review != nil {
 		title = "Phiếu giao cư dân"
 	}
-	u.label(dst, 165, 99, title, 30, farmCream)
+	titleX := 165.
+	if g.drawOriginalUIIcon(dst, "resident_order", 165, 102, 2) {
+		titleX += 42
+	}
+	u.fitLabel(dst, titleX, 99, 700-titleX, title, 30, farmCream)
 	u.fitLabel(dst, 720, 110, 275, fmt.Sprintf("Ngày %d · %d xu", s.Minutes/r.Day+1, s.Coins), 19, farmCream)
 	u.fitLabel(dst, 164, 164, 942, "Ghim giữ qua ngày · Giao ở Chợ (món của Hoa cũng tại bếp) · Hủy không mất đồ", 19, farmMuted)
 	fill(dst, 156, 211, 378, 306, invField)

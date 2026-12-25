@@ -13,11 +13,14 @@ const originalFoodPrefix = "original_food."
 var originalFoodItems = [...]struct {
 	item r.FarmItem
 	key  string
+	// metadataKey allows an existing catalog icon key to retain its identity.
+	metadataKey string
 }{
-	{r.BreadItem, "bread_loaf"},
-	{r.SaladItem, "salad_bowl"},
-	{r.CookedFishItem, "cooked_fish_dish"},
-	{r.FruitTartItem, "fruit_tart"},
+	{r.BreadItem, "bread_loaf", originalFoodPrefix + "bread_loaf"},
+	{r.SaladItem, "salad_bowl", originalFoodPrefix + "salad_bowl"},
+	{r.CookedFishItem, "cooked_fish_dish", originalFoodPrefix + "cooked_fish_dish"},
+	{r.FruitTartItem, "fruit_tart", originalFoodPrefix + "fruit_tart"},
+	{r.FlourItem, "flour_sack", "processed.flour"},
 }
 
 func validateOriginalFood() error {
@@ -26,8 +29,8 @@ func validateOriginalFood() error {
 	}
 	for _, row := range originalFoodItems {
 		v, ok := r.FarmItemInfo(row.item)
-		if !ok || v.IconKey != originalFoodPrefix+row.key {
-			return fmt.Errorf("original food: item %d icon must be %s%s", row.item, originalFoodPrefix, row.key)
+		if !ok || v.IconKey != row.metadataKey {
+			return fmt.Errorf("original food: item %d icon must be %s", row.item, row.metadataKey)
 		}
 		if _, err := originalfood.Load(row.key); err != nil {
 			return err

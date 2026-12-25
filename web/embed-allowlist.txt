@@ -40,3 +40,17 @@ internal/desktop/art/original_npc/portraits/tu_smile.png
 internal/desktop/art/original_npc/portraits/tu_thoughtful.png
 internal/desktop/webfont/NotoSans.ttf
 internal/world/river/resource-nodes.v1.json
+internal/desktop/art/original_food/flour_sack.png
+internal/desktop/art/original_fx/cooking_steam_strip.png
+internal/desktop/art/original_fx/discovery_twinkle_reduced.png
+internal/desktop/art/original_fx/discovery_twinkle_strip.png
+internal/desktop/art/original_fx/forge_sparks_reduced.png
+internal/desktop/art/original_fx/forge_sparks_strip.png
+internal/desktop/art/original_fx/hoe_crumbs_reduced.png
+internal/desktop/art/original_fx/hoe_crumbs_strip.png
+internal/desktop/art/original_ui/affinity_gift.png
+internal/desktop/art/original_ui/collection_journal.png
+internal/desktop/art/original_ui/kitchen_recipe.png
+internal/desktop/art/original_ui/market_stall.png
+internal/desktop/art/original_ui/milestone_reward.png
+internal/desktop/art/original_ui/resident_order.png

@@ -1,6 +1,6 @@
 {
-  "status": "approved_assets_not_integrated",
-  "provenance": "Original hand-authored pixel grids created for this Cozy Farm preview. No packaged/external pixels, no images used as source.",
+  "status": "approved_project_owned_assets",
+  "provenance": "Original hand-authored pixel grids created for Cozy Farm. No packaged/external pixels copied; no images used as pixel sources.",
   "assets": [
     {
       "slug": "bread_loaf",
@@ -103,7 +103,29 @@
         "#f7a685",
         "#ffce7c"
       ]
+    },
+    {
+      "slug": "flour_sack",
+      "label_vi": "Bột mì",
+      "file": "flour_sack.png",
+      "width": 16,
+      "height": 16,
+      "color_mode": "RGBA",
+      "byte_size": 284,
+      "opaque_pixels": 137,
+      "transparent_pixels": 119,
+      "sha256": "e37d15233973ffdd0471c0a104662a57203b4c58880b346be89ab5b68d5ec5c1",
+      "palette": [
+        "#795035",
+        "#b97c47",
+        "#cfba83",
+        "#d8a25b",
+        "#f2e3b2",
+        "#f6ce87",
+        "#fff4d8"
+      ],
+      "approval": "Variant A reviewed against actual Food/Resources atlas by Dot-On and approved in Slack 1798218586.803719; only A included."
     }
   ],
-  "approval": "Dũng approved all four previews in Slack 1798212563.375369 (2026-12-25). No gameplay binding in this package."
+  "approval": "Dũng approved four food sprites in Slack 1798212563.375369; Dot-On approved original flour sack A after reference atlas comparison in Slack 1798218586.803719. This package registers no gameplay IDs or recipes."
 }

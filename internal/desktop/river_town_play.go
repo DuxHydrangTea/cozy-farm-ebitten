@@ -442,6 +442,7 @@ func (g *riverGame) drawTownOverlay(dst *e.Image) {
 	g.drawResidentOrders(dst)
 	g.drawPlayerMarket(dst)
 	g.drawKitchen(dst)
+	g.drawOriginalSteamFX(dst)
 	if g.forge.owner != nil {
 		g.drawForge(dst)
 	}

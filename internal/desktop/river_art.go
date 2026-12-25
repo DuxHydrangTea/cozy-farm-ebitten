@@ -369,6 +369,7 @@ func (g *riverGame) Draw(screen *e.Image) {
 	if p := g.cropReview; p != nil && p.capture != "" && !p.done {
 		frame := e.NewImage(1280, 720)
 		g.drawRiverFrame(frame)
+		g.drawOriginalDiscoveryFX(frame)
 		p.err = p.write(frame)
 		p.done = true
 		screen.DrawImage(frame, nil)
@@ -376,6 +377,7 @@ func (g *riverGame) Draw(screen *e.Image) {
 		return
 	}
 	g.drawRiverFrame(screen)
+	g.drawOriginalDiscoveryFX(screen)
 }
 
 // Night keeps ground and props at their normal ambience. The actor retains

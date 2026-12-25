@@ -495,7 +495,11 @@ func (g *riverGame) drawPlayerMarket(dst *e.Image) {
 	if p.mode == r.MarketFairMode {
 		title = "Hội chợ nông sản"
 	}
-	u.label(dst, 148, 94, title, 27, farmCream)
+	titleX := 148.
+	if g.drawOriginalUIIcon(dst, "market_stall", 148, 94, 2) {
+		titleX += 42
+	}
+	u.fitLabel(dst, titleX, 94, 640-titleX, title, 27, farmCream)
 	u.fitLabel(dst, 660, 98, 350, fmt.Sprintf("Ngày %d · %02d:%02d · %d xu", r.FairCalendarDay(g.s.Minutes), g.s.Minutes%r.Day/60, g.s.Minutes%60, g.s.Coins), 20, farmCream)
 	if p.ticket != nil {
 		q := p.ticket.Quote()
