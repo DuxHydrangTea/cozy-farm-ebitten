@@ -18,13 +18,18 @@ func (g *riverGame) drawTownNotice(dst *e.Image) {
 	const w = 588.
 	fill(dst, x, y, w, 66, rgb{40, 51, 43, 246})
 	fill(dst, x, y, 3, 66, townSeed)
+	offset := 14.0
+	if g.affinityNoticeID != "" && g.residentPortrait(dst, g.affinityNoticeID, "neutral", x+7, y+1, 2) {
+		offset = 82
+	}
+	available := w - offset - 14
 	txt := g.msg
 	lines := []string{txt}
-	if g.ui.measure(txt, 17) > w-30 {
+	if g.ui.measure(txt, 17) > available {
 		words := strings.Fields(txt)
 		a := ""
 		for i, z := range words {
-			if i > 0 && g.ui.measure(a+" "+z, 17) > w-30 {
+			if i > 0 && g.ui.measure(a+" "+z, 17) > available {
 				lines = []string{a, strings.Join(words[i:], " ")}
 				break
 			}
@@ -35,11 +40,11 @@ func (g *riverGame) drawTownNotice(dst *e.Image) {
 		}
 	}
 	if len(lines) == 1 {
-		g.ui.fitLabel(dst, x+14, y+20, w-28, txt, 18, cream)
+		g.ui.fitLabel(dst, x+offset, y+20, available, txt, 18, cream)
 		return
 	}
 	for i, l := range lines {
-		g.ui.fitLabel(dst, x+14, y+7+float64(i*24), w-28, l, 17, cream)
+		g.ui.fitLabel(dst, x+offset, y+7+float64(i*24), available, l, 17, cream)
 	}
 }
 

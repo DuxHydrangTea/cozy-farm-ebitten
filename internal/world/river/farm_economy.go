@@ -114,6 +114,7 @@ type FarmEconomy struct {
 	LocalOrders              *LocalOrderProgress    `json:"localOrders,omitempty"`
 	TransactionSeq           uint64                 `json:"transactionSeq,omitempty"`
 	ResidentOrders           *ResidentOrderProgress `json:"residentOrders,omitempty"`
+	Affinity                 *AffinityProgress      `json:"affinity,omitempty"`
 	PlayerStall              *PlayerStall           `json:"playerStall,omitempty"`
 	Kitchen                  *ProcessingQueue       `json:"kitchen,omitempty"`
 	ProduceFair              *ProduceFair           `json:"produceFair,omitempty"`
@@ -425,6 +426,9 @@ func (s *State) ValidateEconomy() error {
 	}
 	if err := e.ResidentOrders.validate(careDay(s.Minutes)); err != nil {
 		return fmt.Errorf("dữ liệu đơn cư dân không hợp lệ: %w", err)
+	}
+	if err := e.Affinity.validate(s); err != nil {
+		return fmt.Errorf("dữ liệu thiện cảm không hợp lệ: %w", err)
 	}
 	if e.PlayerStall != nil && (!e.PlayerStall.Valid() || e.PlayerStall.LastSimulatedMinute != s.Minutes) {
 		return fmt.Errorf("dữ liệu quầy hàng không hợp lệ")

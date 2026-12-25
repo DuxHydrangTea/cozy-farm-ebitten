@@ -71,7 +71,7 @@ func TestResidentOrdersSaveV1V2PinDawnAndReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, err = OpenRiver(path)
-	if err != nil || !s.InTown() || s.Version != 2 || !s.ResidentMet("lien") || !reflect.DeepEqual(s.ResidentOffers()[0], pin) {
+	if err != nil || !s.InTown() || s.Version != r.AffinitySaveVersion || !s.ResidentMet("lien") || !reflect.DeepEqual(s.ResidentOffers()[0], pin) {
 		t.Fatal("town pinned reload", err)
 	}
 	if _, err := s.CommitResidentDelivery(oldTicket); err == nil {
@@ -106,7 +106,7 @@ func TestResidentOrdersSaveV1V2PinDawnAndReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, err = OpenRiver(path)
-	if err != nil || s.Version != 1 || s.InTown() || !s.ResidentMet("lien") || !s.ResidentOffers()[0].Fulfilled || s.Economy.TransactionSeq != 1 {
+	if err != nil || s.Version != r.AffinitySaveVersion || s.InTown() || !s.ResidentMet("lien") || !s.ResidentOffers()[0].Fulfilled || s.Economy.TransactionSeq != 1 {
 		t.Fatal("farm roundtrip", err)
 	}
 	if !s.LocalOrder().Available {

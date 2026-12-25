@@ -27,7 +27,7 @@ func (g *riverGame) openTownCollectionPanel() bool {
 	return g.openCollectionPanel()
 }
 func (g *riverGame) townModalOpen() bool {
-	return g.collectionModal() || g.kitchenPanel.owner != nil || g.marketPanel.mode != 0 || g.forge.owner != nil || g.fishingModal() || g.residentOrders.open || g.townTrade.open || g.townUI.bag || g.mapOpen || g.help || g.saveExit.open
+	return g.affinityModal() || g.collectionModal() || g.kitchenPanel.owner != nil || g.marketPanel.mode != 0 || g.forge.owner != nil || g.fishingModal() || g.residentOrders.open || g.townTrade.open || g.townUI.bag || g.mapOpen || g.help || g.saveExit.open
 }
 func (g *riverGame) townActionCaption() string {
 	if g.s.NearTravel() {
@@ -68,6 +68,7 @@ func (g *riverGame) townActionCaption() string {
 	return "Tương tác"
 }
 func (g *riverGame) travelTown() bool {
+	g.closeAffinity(false)
 	g.closeCollectionPanel(false)
 	g.fishingDisarm(true)
 	g.fishing.selected = false
@@ -144,14 +145,27 @@ func (g *riverGame) townAct() {
 		return
 	}
 	town := rc.Active().Town
+	before := g.s.ResidentAffinity(g.s.NearbyResidentGreeting(g.affinityTick()), g.affinityTick()).Score
 	if id, first := g.s.GreetResident(g.frame % r.TownLifeTicksPerMinute); id != "" {
 		for _, n := range town.Residents {
 			if n.ID == id {
-				msg := n.Name + ": " + n.Line
+				line := g.s.AffinityGreeting(id)
+				if line == "" {
+					line = n.Line
+				}
+				msg := n.Name + ": " + line
 				if first {
 					msg = "Đã làm quen " + n.Name + " · " + n.Line
 				}
+				after := g.s.ResidentAffinity(id, g.affinityTick()).Score
+				if after > before {
+					msg += fmt.Sprintf(" · +%d thiện cảm", after-before)
+				}
+				if after/25 > before/25 {
+					msg += " · Mẩu chuyện mới!"
+				}
 				g.say(msg)
+				g.affinityNoticeID = id
 				return
 			}
 		}
@@ -234,7 +248,8 @@ func (g *riverGame) townClick(buttons []box) int {
 }
 
 var townBookClose = riverControl{rhHelp, box{892, 120, 120, 42}, "Đóng", "Esc"}
-var townCollectionButton = box{282, 200, 339, 39}
+var townCollectionButton = box{282, 200, 164, 39}
+var townAffinityButton = box{456, 200, 165, 39}
 var townBookSave = box{435, 565, 138, 42}
 var townBookExit = box{705, 565, 138, 42}
 var townPagePrev = box{282, 564, 132, 44}
@@ -295,12 +310,12 @@ func (g *riverGame) updateTown(f *riverSaveFrame) error {
 		}
 		return nil
 	case g.townUI.bag:
-		click := g.townClick([]box{townBookClose.b, townPagePrev, townPageNext, townBookSave, townBookExit, fishTownBagRod, fishTownBagMode, townCollectionButton})
+		click := g.townClick([]box{townBookClose.b, townPagePrev, townPageNext, townBookSave, townBookExit, fishTownBagRod, fishTownBagMode, townCollectionButton, townAffinityButton})
 		if key(e.KeyArrowUp) || townPadTap(e.StandardGamepadButtonLeftTop) {
 			if g.townUI.fishingFocus == 0 {
 				g.townUI.fishingFocus = 1
 			} else {
-				g.townUI.fishingFocus = (g.townUI.fishingFocus+1)%3 + 1
+				g.townUI.fishingFocus = (g.townUI.fishingFocus+2)%4 + 1
 			}
 			return nil
 		}
@@ -308,8 +323,12 @@ func (g *riverGame) updateTown(f *riverSaveFrame) error {
 			if g.townUI.fishingFocus == 0 {
 				g.townUI.fishingFocus = 2
 			} else {
-				g.townUI.fishingFocus = g.townUI.fishingFocus%3 + 1
+				g.townUI.fishingFocus = g.townUI.fishingFocus%4 + 1
 			}
+			return nil
+		}
+		if click == 9 || ((key(e.KeyEnter) || townPadTap(e.StandardGamepadButtonRightBottom)) && g.townUI.fishingFocus == 4) {
+			g.openTownAffinity()
 			return nil
 		}
 		if click == 8 || ((key(e.KeyEnter) || townPadTap(e.StandardGamepadButtonRightBottom)) && g.townUI.fishingFocus == 3) {
@@ -417,6 +436,7 @@ func (g *riverGame) drawTownOverlay(dst *e.Image) {
 	}
 	g.drawFishingPanel(dst)
 	g.drawCollectionPanel(dst)
+	g.drawAffinity(dst)
 	g.drawRiverSaveNotice(dst)
 }
 func (g *riverGame) drawTownBook(dst *e.Image, help bool) {
@@ -427,7 +447,7 @@ func (g *riverGame) drawTownBook(dst *e.Image, help bool) {
 	g.riverButton(dst, townBookClose)
 	if help {
 		u.label(dst, 284, 121, "Sổ tay phố chợ", 30, farmCream)
-		for i, line := range []string{"Đi bằng WASD, phím mũi tên hoặc cần trái. Giữ Shift để chạy.", "E / X khi đứng trước người bán để xem giá. Xem trước rồi xác nhận.", "Tiệm giống chỉ bán hạt và cám. Chợ nông sản chỉ mua đồ từ túi.", "Xu bán ở chợ nhận ngay; giỏ giao tại trại vẫn trả tiền lúc 06:00.", "F2 / LS xem đơn cư dân; F4 / LT mở sơ đồ; I / Menu xem túi.", "Ao cạnh chú Đức: F4 tìm ao, đứng ở bờ nam và nhìn bắc, F để nhận cần.", "Muốn về trại, đi đến biển ở lối vào rồi bấm E / X.", "F8 xem va chạm. F5 lưu tiến độ. Esc / B đóng sổ."} {
+		for i, line := range []string{"Đi bằng WASD, phím mũi tên hoặc cần trái. Giữ Shift để chạy.", "E / X khi đứng trước người bán để xem giá. Xem trước rồi xác nhận.", "Tiệm giống chỉ bán hạt và cám. Chợ nông sản chỉ mua đồ từ túi.", "Xu bán ở chợ nhận ngay; giỏ giao tại trại vẫn trả tiền lúc 06:00.", "F2 / LS xem đơn cư dân; F4 / LT sơ đồ; I / Menu túi và nhật ký.", "Ao cạnh chú Đức: F4 tìm ao, đứng ở bờ nam và nhìn bắc, F để nhận cần.", "Muốn về trại, đi đến biển ở lối vào rồi bấm E / X.", "F8 xem va chạm. F5 lưu tiến độ. Esc / B đóng sổ."} {
 			u.fitLabel(dst, 287, 209+float64(i)*42, 704, line, 20, bark)
 		}
 		return
@@ -442,7 +462,13 @@ func (g *riverGame) drawTownBook(dst *e.Image, help bool) {
 	if g.townUI.fishingFocus == 3 {
 		border(dst, float64(b.x), float64(b.y), float64(b.w), float64(b.h), 3, maize)
 	}
-	u.center(dst, float64(b.x+b.w/2), float64(b.y+7), "Bộ sưu tập", 22, white)
+	u.center(dst, float64(b.x+b.w/2), float64(b.y+9), "Bộ sưu tập", 18, white)
+	b = townAffinityButton
+	fill(dst, float64(b.x), float64(b.y), float64(b.w), float64(b.h), invGreen)
+	if g.townUI.fishingFocus == 4 {
+		border(dst, float64(b.x), float64(b.y), float64(b.w), float64(b.h), 3, maize)
+	}
+	u.center(dst, float64(b.x+b.w/2), float64(b.y+9), "Nhật ký cư dân", 18, white)
 	g.drawFishingTownBagButtons(dst)
 	for j := 0; j < 8 && page*8+j < len(items); j++ {
 		id := items[page*8+j]

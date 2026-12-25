@@ -119,26 +119,38 @@ func (s *State) GreetResident(subtick int) (id string, first bool) {
 	id = s.NearbyResidentGreeting(subtick)
 	if id != "" {
 		first = s.recordResidentMeeting(id)
+		s.recordAffinityTalk(id)
 	}
 	return
 }
 
 // Opening the real shop is a genuine introduction to its resident. This
 // validates the same public approach and does not grant goods or money.
-func (s *State) MeetResidentAtCounter() (id string, first bool) {
+func (s *State) nearbyCounterResident() string {
 	if s == nil || !s.InTown() || s.NearTravel() {
-		return "", false
+		return ""
 	}
 	f := s.nearbyTownFixture()
 	if f == nil || f.Service != "seed_shop" && f.Service != "produce_market" {
-		return "", false
+		return ""
 	}
 	for _, n := range rivercontent.Active().Town.Residents {
 		if n.Venue == f.ID && !rivercontent.Active().TownLife.Passive(n.ID) {
-			return n.ID, s.recordResidentMeeting(n.ID)
+			return n.ID
 		}
 	}
-	return "", false
+	return ""
+}
+
+func (s *State) MeetResidentAtCounter() (id string, first bool) {
+	id = s.nearbyCounterResident()
+	if id != "" {
+		first = s.recordResidentMeeting(id)
+		if s.NearbyAffinityResident(0) == id {
+			s.recordAffinityTalk(id)
+		}
+	}
+	return
 }
 
 // All current produce/animal/old processed items in the catalog are
@@ -389,12 +401,13 @@ func (s *State) CommitResidentDelivery(d *ResidentOrderDelivery) (EconomyEvent, 
 		return EconomyEvent{}, ErrResidentOrderStale
 	}
 	w := &residentOrderEconomyWallet{s: s, ticket: d.ticket}
-	_, ok := d.progress.Book.Fulfill(d.quote, s.EconomyClock().DawnDay, s.residentOrderDeliveryAt(d.quote.Offer.ID), w)
+	fulfilled, ok := d.progress.Book.Fulfill(d.quote, s.EconomyClock().DawnDay, s.residentOrderDeliveryAt(d.quote.Offer.ID), w)
 	if !ok {
 		return EconomyEvent{}, ErrResidentOrderStale
 	}
 	if d.quote.Offer.ResidentID == KitchenChef && (chefRestaurantOffer(d.quote.Offer.TemplateID) || d.quote.Offer.TemplateID == "hoa-fruit") && d.progress.ChefOrders < 2 {
 		d.progress.ChefOrders++
 	}
+	s.applyAffinityOrder(fulfilled, w.event)
 	return w.event, nil
 }

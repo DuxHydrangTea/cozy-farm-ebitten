@@ -109,7 +109,7 @@ func TestRiverRecordRejectsInvalidNewState(t *testing.T) {
 // The browser backend uses the same validated State as desktop. Actual
 // kitchen and journal acquisitions survive the new v3 room and CAS round
 // trips; furnishings never invent a journal discovery or reset a reward.
-func TestRiverRecordInteriorV3KitchenJournalCrossSave(t *testing.T) {
+func TestRiverRecordInteriorV4KitchenJournalCrossSave(t *testing.T) {
 	m := &memoryRiverRecord{}
 	s, write, err := OpenRiverRecord(m)
 	if err != nil {
@@ -148,8 +148,8 @@ func TestRiverRecordInteriorV3KitchenJournalCrossSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, write, err = OpenRiverRecord(m)
-	if err != nil || s.Version != 2 || len(s.KitchenJobs()) != 1 || s.Collection.Cursor != 1 {
-		t.Fatal("v2 queue reload", err)
+	if err != nil || s.Version != river.AffinitySaveVersion || len(s.KitchenJobs()) != 1 || s.Collection.Cursor != 1 {
+		t.Fatal("v4 queue reload", err)
 	}
 	jobs := s.KitchenJobs()
 	journal, err := json.Marshal(s.Collection)
@@ -161,8 +161,8 @@ func TestRiverRecordInteriorV3KitchenJournalCrossSave(t *testing.T) {
 		t.Fatal("return")
 	}
 	s.Player = s.Objects[0].Door().Center()
-	if !s.EnterInterior() || s.Version != 3 || len(s.InteriorPlacements()) != 1 {
-		t.Fatal("v3 starter")
+	if !s.EnterInterior() || s.Version != river.AffinitySaveVersion || len(s.InteriorPlacements()) != 1 {
+		t.Fatal("v4 interior starter")
 	}
 	buy, err := s.PreviewInterior(river.InteriorRequest{Operation: river.InteriorBuy, Decor: "interior.chair"})
 	if err != nil {
@@ -183,15 +183,15 @@ func TestRiverRecordInteriorV3KitchenJournalCrossSave(t *testing.T) {
 	}
 	exported := bytes.Clone(m.primary)
 	if err = stale(old); !errors.Is(err, ErrRiverSaveConflict) || !bytes.Equal(exported, m.primary) {
-		t.Fatal("stale tab overwrote v3", err)
+		t.Fatal("stale tab overwrote v4", err)
 	}
 	path := filepath.Join(t.TempDir(), "v3-browser-to-desktop.json")
 	if err = os.WriteFile(path, exported, 0600); err != nil {
 		t.Fatal(err)
 	}
 	desk, rev, err := OpenRiverObserved(path)
-	if err != nil || !desk.InInterior() || desk.Version != 3 || len(desk.InteriorPlacements()) != 2 || !reflect.DeepEqual(jobs, desk.KitchenJobs()) || desk.Economy.TransactionSeq != 3 {
-		t.Fatal("desktop decoded v3", err)
+	if err != nil || !desk.InInterior() || desk.Version != river.AffinitySaveVersion || len(desk.InteriorPlacements()) != 2 || !reflect.DeepEqual(jobs, desk.KitchenJobs()) || desk.Economy.TransactionSeq != 3 {
+		t.Fatal("desktop decoded v4", err)
 	}
 	after, _ := json.Marshal(desk.Collection)
 	if !bytes.Equal(after, journal) {
@@ -216,15 +216,15 @@ func TestRiverRecordInteriorV3KitchenJournalCrossSave(t *testing.T) {
 	}
 	other := &memoryRiverRecord{primary: imported}
 	s, write, err = OpenRiverRecord(other)
-	if err != nil || !s.InInterior() || s.InteriorPlacements()[1].ID != o.ID || s.InteriorPlacements()[1].X != 124 || s.Version != 3 {
-		t.Fatal("browser decoded v3 desktop state", err)
+	if err != nil || !s.InInterior() || s.InteriorPlacements()[1].ID != o.ID || s.InteriorPlacements()[1].X != 124 || s.Version != river.AffinitySaveVersion {
+		t.Fatal("browser decoded v4 desktop state", err)
 	}
 	if !s.LeaveInterior() {
 		t.Fatal("leave")
 	}
 	s.Advance(river.Day)
 	s.Player = river.FarmTownGate().Center()
-	if !s.TryTravel() || s.Version != 3 {
+	if !s.TryTravel() || s.Version != river.AffinitySaveVersion {
 		t.Fatal("town with interior")
 	}
 	s.Player = river.At(13, 24).Center()
@@ -242,8 +242,8 @@ func TestRiverRecordInteriorV3KitchenJournalCrossSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, _, err = OpenRiverRecord(other)
-	if err != nil || !s.InTown() || s.Version != 3 || len(s.InteriorPlacements()) != 2 || s.BagQty(river.OmeletteItem) != 1 || s.Collection.Cursor != 2 || s.Collection.Discoveries["food.omelette"].Quantity != 1 {
-		t.Fatal("v3 town persisted with exactly one new cooked-food discovery", err)
+	if err != nil || !s.InTown() || s.Version != river.AffinitySaveVersion || len(s.InteriorPlacements()) != 2 || s.BagQty(river.OmeletteItem) != 1 || s.Collection.Cursor != 2 || s.Collection.Discoveries["food.omelette"].Quantity != 1 {
+		t.Fatal("v4 town persisted with exactly one new cooked-food discovery", err)
 	}
 }
 
