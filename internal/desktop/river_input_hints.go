@@ -119,6 +119,8 @@ func (g *riverGame) riverPresentControl(c riverControl) riverControl {
 		c.key = "RT"
 	case rhMap:
 		c.key = "LT"
+	case rhRod, rhFishMode:
+		c.key = "Túi"
 	case 6, 7, 8:
 		if g.build {
 			// Those numbers are mouse/key shortcuts only while building.
@@ -129,7 +131,7 @@ func (g *riverGame) riverPresentControl(c riverControl) riverControl {
 		}
 	case 1, 2, 3, 4, 5:
 		c.key = ""
-		if int(g.tool)+1 == c.id {
+		if int(g.tool)+1 == c.id && !g.fishing.selected {
 			c.key = "A"
 		}
 	}

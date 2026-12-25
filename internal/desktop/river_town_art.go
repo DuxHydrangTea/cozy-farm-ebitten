@@ -372,7 +372,10 @@ func (g *riverGame) drawTownFrame(screen *e.Image) {
 			g.view.Clear()
 			g.playerLayer.Clear()
 			face := g.townFacing()
-			g.actors.DrawPlayer(g.playerLayer, 32, 41, 1, face, g.walk, g.playerTime())
+			if !g.drawFishingPose(g.playerLayer, face) {
+				g.actors.DrawPlayer(g.playerLayer, 32, 41, 1, face, g.walk, g.playerTime())
+			}
+			g.drawFishingLine(g.playerLayer)
 			pop := op
 			pop.GeoM.Reset()
 			pop.GeoM.Scale(2, 2)
@@ -407,6 +410,7 @@ func (g *riverGame) drawTownFrame(screen *e.Image) {
 		}
 		g.drawTownWorldHUD(screen, t)
 	}
+	g.drawFishingHUD(screen)
 	g.drawTownOverlay(screen)
 }
 
@@ -573,4 +577,5 @@ func (g *riverGame) drawTownWorldHUD(dst *e.Image, t *c.TownSpec) {
 		g.ui.fitLabel(dst, x+48, y+12, w-57, labels[i], 18, ink)
 	}
 	g.drawResidentTownButton(dst)
+	g.drawFishingTownHUD(dst)
 }

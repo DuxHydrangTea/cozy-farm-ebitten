@@ -1,204 +1,216 @@
-# P3.1: Fishing domain contract (draft)
+# P3.1: Fishing world, economy and save contract
 
-This slice supplies rules for the River game under `internal/world/river`.
-It is **not** a playable fishing feature: no world hook, NPC prompt, tool
-selection, save adapter, item ID, atlas frame, or live spot has been added.
-The default game has no way to start it. Existing inventory/world systems
-are unchanged.
+First playable slice: free rod introduction, three audited places, three stable
+fish species, deterministic waiting/bite/reel, pending catch, and the existing
+River inventory and atomic save. The core below is wired into the real River
+`State` and observed save API. The original standalone domain tests remain;
+desktop input, art, native window acceptance and balance are separate gates.
+This is not the final complete species roster or a new fishing economy.
 
-## Integrating after the shared base and assets have been approved
+## Player interaction contract
 
-- The **canonical save adapter** is the only proposed construction site:
-  `NewFishingAuthority(state, seed, config, progress, approvedItems)` once
-  per canonical loaded `*river.State`. Keep that authority for the entire
-  State lifetime and retrieve the session using `authority.Session(state)`;
-  repeated retrieval and handle copies alias the same private session, so
-  competing UI routes cannot fork its grant. Never rebuild or replace the
-  authority on the same State from an earlier snapshot, or run it
-  concurrently. Both the authority lookup and State-taking commands
-  reject a foreign owner before input, clock or economy changes. Reload
-  creates one new authority bound to the **new** validated State and its
-  matching progress, with the same separate stable per-save fishing seed;
-  do not derive that seed from River's weather-mutating seed.
-- **Integration gate, not yet enforced by this draft:** State/save ownership
-  is deliberately untouched. An arbitrary caller could construct two
-  independent authorities for the same State from a stale snapshot; the
-  domain has no global registry or cross-authority duplicate protection.
-  The real adapter must own a single authoritative runtime session, never
-  offer independent constructors to panels/renderer, and attach its
-  progress to the canonical atomic payload. Before enabling the feature,
-  test reopening two real UI paths to the same pending catch, stale
-  snapshots and reload after a committed claim: exactly one transferred
-  item/event, and no replacement of the authority on the old State. No
-  command or renderer should mutate a copy of the live owner's State.
-  `View()` and `Progress()` yield detached, read-only observations.
-- `FishingConfig` contains approved spot IDs, tags, dry stance cells, facing,
-  explicitly allowed water targets and cooldown (5–10 absolute game
-  minutes); and species logical keys with bounded weights, tags, rain bonus,
-  and optional local time window. Bounds are validated; gameplay never
-  infers a spot from blue pixels. Stance uses the active scene's real
-  movement sole, and the cast uses the current water collider and solid
-  footprints. The reviewed test pairs below use the existing lake pier,
-  town pond and separate river bridge, not a fountain. They do not
-  register live locations.
-  Production spot IDs, rod interaction, species-to-item IDs/prices and
-  complete species/icon mappings remain with Dot-On and the mapper/audit
-  owners. No commercial asset or reserved inventory/stock ID is supplied
-  here. The optional
-  `approvedItems map[string]FarmItem` is cloned on authority creation; its
-  keys must be configured species and its values valid existing item IDs,
-  distinct across species. Unknown keys, invalid IDs and aliases reject
-  construction. Absence or an incomplete map permits pending data to load
-  unchanged, but an unmapped catch cannot be claimed. Once the catalog is
-  approved, verify each mapping's fish category/tag, price, persistence
-  semantics and icon separately before passing it to the authority. The
-  draft's valid-ID check does **not** establish a fish category: Egg/Milk
-  are synthetic B0 test tokens only, not production mappings.
-- `UnlockRod()` is idempotent, called only by the approved introductory
-  interaction (proposed one free wooden rod). The domain has no new hotkey
-  or bag slot. The adapter dispatches `Cast(state, spotID, target, input,
-  mode, tick)` only on a **fresh action edge**, not every frame a binding is
-  held. Pass the actual combined action-down sample, actual facing, and
-  currently blocked UI/build/transition state. Do not forward the same
-  cast edge directly as a second hook edge.
-- Call `Advance(state, tick, input)` only from the foreground **60 Hz
-  fishing-active Update counter**. Do not increment that counter while
-  paused, during focus loss, or under unrelated modal UI. Never pass wall
-  clock, draw frame counter, or a global counter that advances during pause.
-  The caller should explicitly cancel on travel/build or route conflicting
-  UI input away from fishing. The fishing down sample is for one merged
-  action, not a per-device call. Same-tick updates cannot add an edge;
-  release is needed before a later press. A context-canceling Update also
-  consumes that active tick, preventing a second route from casting on it.
-  Waiting is 2–5 seconds, bite is 1.5 seconds (assist 2.5), then two
-  successful timing presses in three
-  rounds (assist wider, easy lands on a timely bite). Windows are
-  start-inclusive and end-exclusive. No stamina, bait, coins, per-day
-  cap, or heavy penalty.
-- An accepted cast consumes a monotonic `CastSerial`; use the stable seed
-  and serial, not a tick, frame, tab, or wall clock, to derive its wait and
-  eligibility roll. The selected species is frozen at accepted cast from
-  the spot/current in-game minute/weather. With no eligible species in
-  the current time/spot, `Cast` returns `ErrFishingNoFish` without changing
-  the cast serial, clock, pending data or economy. On a successful reel,
-  the pending catch is a fixed `{CastID, Spot, Species, Quantity: 1}` and
-  reserves this spot's cooldown. No event is emitted at landing, cancel,
-  release, view, or load. `Cancel()` only clears a not-yet-landed cast;
-  leaving the valid stance cancels it without a loss. A successful pending
-  result cannot disappear on hide, movement, or bag-capacity failure.
-- Use `Claim(state, pending.CastID)` only for the current live pending
-  catch when the player confirms. The command has no item parameter,
-  callback or override. It resolves solely through the authority's
-  immutable approved map; missing entries return `ErrFishingSpecies`
-  without reward/event or pending loss. Never replace a pending catch's
-  mapping from a UI selection, and do not enable a live cast catalog until
-  every available species has its approved item. Claim previews canonical
-  B0 bag capacity, including room inside an existing stack. It commits one
-  item with `EventFishCaught` and `fishing:<spot>:<castID>` before consuming the
-  pending value and marking discovery. A stale/failed claim emits nothing
-  and does not change the result. `Release(castID, confirmed)` is an
-  explicitly confirmed opt-out for that exact pending result, no event.
-  Never serialize a B0 ticket or invoke it from Draw.
-- Save `FishingProgress` (rod flag, consumed serial, spot cooldowns,
-  claimed discoveries, exact pending catch) in the **same atomic save
-  payload and update as the existing River State/B0 economy and event
-  consumers**. Perform no fallible spinoff update between B0 commit,
-  pending consumption, and the existing save boundary; no second journal
-  of event grants. Do not wire claim/release or enable live fishing if the
-  real save path cannot preserve pending results. In-flight timing is
-  transient on quit; retain its already-consumed serial, and never
-  create a new roll from a loaded pending catch. Old saves need an additive
-  empty default validated by the future real adapter. The tests use an
-  in-memory synthetic combined JSON payload only; no live save or format
-  change is included in this draft.
+- **First rod**: go to the residential district pond beside Chú Đức. On the
+  exact dry south bank at `[32,119]` face north toward `[31,119]`. Invoke the
+  explicit fishing selector and confirm **receiving the free rod saves
+  progress**. The rod becomes available only when the existing observed
+  whole-State writer succeeds. No wallet charge, hotbar item, bag space,
+  separate stock, automatic grant when approaching, or ambient NPC E/X
+  takeover. A failed save leaves fishing locked; the same introduction can
+  be retried once writing is possible. No-save QA is a separate deterministic
+  synthetic fixture, never substituted for a real gameplay save.
+- **Select/stow**: approved desktop contract is F or explicit `Cần câu` HUD
+  button; controller uses existing Menu → Túi → select Cần câu → A. F is
+  unused in River world input; 1–5 tools, 6–8 QuickSlots, E/X interactions,
+  existing shoulder cycling, watering/refill, mining swing and build/save
+  preemption retain their meanings. Do not auto-select the rod near water.
+- When equipped, one fresh merged Space/A/world-pointer action casts/hooks;
+  held action through bite does not hook. Wait 2–5 active seconds, bite
+  window 1.5 s (Assist 2.5 s), then two timely presses in up to three windows;
+  Assist widens the target, Easy lands on one timely bite. End boundaries
+  are exclusive, start inclusive. No stamina, bait, coins, button mashing,
+  daily cap or extra penalty. Move away, change context or cancel before
+  landing without loss; a consumed cast serial stays consumed.
+- After landing, a pending fish is exact and durable. Keep it until an
+  explicit claim succeeds, or explicitly confirm release of that exact
+  fish. A full bag is not a failure that deletes a catch. Free capacity or
+  space in an existing matching stack permits the same pending fish to be
+  claimed. Walking away, hiding a panel, pausing, travel, or save/reload
+  must not lose or reroll a pending result. Cooldown is reserved after
+  landing, not after claim. Claim grants one item and one B0 event.
 
-## Reviewed integration metadata (not registered in gameplay)
+## Authored stances and provisional balance
 
-Mai/Dot-On approved these design coordinates against the current map,
-using native **row, column** order (16-pixel cells). All face north.
+All coordinates are native **row, column** (16-pixel tiles); all face north.
+The same active scene terrain/water mesh, sole, current solid-object foot
+rectangles and active surface mining `Ground` rectangles gate casting and
+landing. An arbitrary water tile/fountain, blue art pixel, occluded ray,
+wrong facing/scene or wet/blocked sole never authorizes fishing. Depleted
+surface deposits do not block rays.
 
-| Scene | Dry stance | Allowed wet target | Approach |
-| --- | --- | --- | --- |
-| Farm lake pier | `[94,145]` | `[93,145]` | Western approach `[94,141]`, walk east on deck; cast north, away from moored boat. |
-| Town residential pond | `[32,119]` | `[31,119]` | Real town gate and public walkable path; cast north from the dry south bank. |
-| Farm flowing river bridge | `[55,170]` | `[54,170]` | From `[59,93]` via `[56,93]` and `[56,170]`, then north one dry deck cell; world `(2728,888)` to `(2728,872)`. Separate habitat from the lake, avoids the reported existing detail. |
+| Stable ID | Scene | Dry stance | Wet target | Approach |
+| --- | --- | --- | --- | --- |
+| `lake-pier` | Farm lake | `[94,145]` | `[93,145]` | West approach `[94,141]`, east along deck away from boat |
+| `town-pond` | Town residential pond | `[32,119]` | `[31,119]` | Actual town gate, public path east; only introduction here |
+| `river-bridge` | Farm flowing river | `[55,170]` | `[54,170]` | Starter `[59,93]`, via `[56,93]` and `[56,170]`, then north one deck cell |
 
-`TestFishingReviewedNorthSpotsReachCastAndLand` verifies native walking,
-not teleporting to these fishing stances. It traverses from the starter
-farm `[59,93]` to the west approach in 83 cardinal cells, then four deck
-cells; walks through the actual town gate, from arrival `[32,24]` to the
-pond; and follows the audited 81-cell cardinal route from `[59,93]` via
-`[56,93]`, `[56,170]` to `[55,170]` across the native bridge. For all three,
-it checks the dry sole fits, the wet target is physically inaccessible
-through native `Move`, and the cast's segment has no solid foot-collider
-intersection. It rejects an unaudited neighbouring target, stages one
-exact synthetic pending catch, walks away, and verifies no item or B0
-event was granted. `TestFishingReviewedBridgeRejectsShiftedFootprintAtCastAndLanding`
-also uses a temporary adjacent wet-cell lamp footprint (fault injection,
-**not** legal player construction or a registered world change). Its native
-collision rectangle crosses the north ray without touching the sole;
-it rejects pre-cast and newly obstructed landing without rewarding or
-reserving cooldown, then restores the clear ray and catches next time.
-The older east-facing `[95,147]` to `[95,148]` physics fixture is intentionally
-**not** an approved live spot. Revalidate all three approved pairs against
-the final integrated base; no new terrain, NPC placement, colliders or spot
-registry is added here.
+`FishingSpotAt` returns the approved cell only if its physical stance and ray
+are currently valid. `FishingSpots` exposes detached metadata for wayfinding;
+it does not itself authorize a cast. A custom layout incompatible with an
+existing fishing payload must fail validation rather than silently deleting
+pending data; choose the compatible content. Legacy saves with no fishing
+member remain valid without inventing a seed.
 
-Asset audit metadata reported by Mai/Dot-On, for the later renderer only:
+Current measured-tuning starting point (not shipping lock): cooldown **7 game
+minutes per spot**, absolute game time. Fish catalog entries are the only new
+IDs, with the approved semantic names and prices. Weather bonus means the
+existing `State` rain intensity is positive; local-hour intervals are
+start-inclusive/end-exclusive, and repeats by 1440 game minutes.
 
-- Fish inventory icons: `Food_Icons_NO_Outline.png` (128×192), eight
-  16×16 cells with top-left x = `0,16,32,48,64,80,96,112`, y = `32`.
-  These are reported candidate icon cells, not species-to-item assignments;
-  do not confuse a water animation with an inventory fish icon.
-- Fishing rod sheet reported as 576×384: rows `0–2` cast (9 frames per
-  row), rows `3–5` reel (8 frames per row). Matching player base rows
-  `44–46` cast (9 frames), `47–49` reel (8 frames). Confirm exact direction,
-  alignment/pivot and frame pairing in the approved local asset pipeline.
-- No atlas rectangle, sprite, asset bytes, renderer or item IDs changed
-  in this slice. Asset contents were audited by the mapper/manager; these
-  recorded dimensions do not establish a rendered or animated fishing
-  feature on this cloud checkout. Final native Windows visual/interaction
-  checks are still required.
+| Stable species | FarmItem ID | Display | Base weight | Habitat/time | Rain bonus | Sale coins |
+| --- | ---: | --- | ---: | --- | ---: | ---: |
+| `common` | 74 | Cá thường | 70 | All three, any time | 0 | 8 |
+| `river` | 75 | Cá sông | 25 | River only, 06:00–22:00 | +5 | 14 |
+| `rare` | 76 | Cá hiếm | 5 | All three, 12:00–22:00 | +5 | 25 |
 
-## Balance remains provisional
+Weights are normalized only over the eligible species for that actual spot,
+hour and weather. Catalog category `fish`, logical icon keys `fish.common`,
+`fish.river`, `fish.rare`. Existing shipping and produce-market sell paths
+use the canonical item and price; no separate wallet. Fish do not become
+resident order requirements, old recipes or seed-shop products. No other
+persistent ID or inventory range is repurposed. The cooked/collection/etc.
+future content must coordinate with the catalog rather than bypass it.
 
-The current domain accepts per-spot cooldown parameters of 5–10 game
-minutes and reserves cooldown after a successfully landed catch. These
-bounds and the geometry test fixtures are **not** locked shipping values;
-no fish prices are set by this slice. With separate cooldowns, the Easy
-mode's quicker catch and rotating between the lake, river and pond can
-change actual reward rates even without a daily cap. Do not infer a final
-income rate from the synthetic timing tests. Before choosing item prices
-and cooldowns, run real five-minute wall-clock play sessions in the final
-integrated game: Standard and Easy, staying at one spot versus cycling
-multiple reachable spots. Use comparable initial seed/time/weather, record
-attempts, successful claims, released/pending results and elapsed world
-minutes including travel, and compare income at the proposed prices with
-other farm activities. Review measured results with Dot-On/Pauli before
-locking balance. No provisional tuning, global cross-spot cap/cooldown,
-or changes to the current mechanics are introduced by this draft.
+Before locking prices/cooldowns, compare actual five-minute wall-clock
+Standard/Easy journeys at one spot versus rotating multiple reachable spots,
+with comparable seed/hour/weather. Record attempts, earned claims, pending /
+released fish, travel and game minutes, and compare resulting coins with
+other farm activities. Separate balance from renderer/FPS and don't impose
+an unapproved global cap or per-day penalty.
 
-## QA boundaries
+## Canonical authority and saves
 
-- Native Go cases cover actual dry pier/town pond and collision-ray
-  refusal, modal/facing/scene cancellation, held/double/same-tick input,
-  timing boundaries, alternative sampling cadence, seeded catalog
-  time/weather eligibility including no eligible species, persisted
-  sequence through canceled/failed casts, owner isolation, cooldown,
-  corrupted pending, full bag versus matching partial stack, synthetic
-  reload, immutable one-to-one catalog with invalid/missing mappings,
-  detached views in all five phases, and exactly-once B0 delivery across
-  handles from the same authority. Also checks a cast becoming obstructed
-  before landing (including a synthetic bridge ray blocker), and native
-  route/cast/landing at all three reviewed north-facing sites. The real
-  owning State/save adapter and Windows input
-  path are still required acceptance work, not claims made by this draft.
-- Verify the eventual wired interaction with keyboard, mouse, controller,
-  high contrast, real Windows input and disposable saves. Audit exact art
-  and world placements before that. A Windows cross-build or pre-existing
-  Linux synthetic graphical regression does not prove Windows fishing
-  gameplay.
-- Reviewed repository-pinned gamedev-agent references at `47ad654…`:
-  save-systems and Ebitengine architecture/testing and gameplay-systems.
-  The slice keeps fixed-tick rules and simple saved IDs separate from
-  rendering and uses existing B0 rather than new inventory storage.
+The only production mutation entry is `*river.State`: private
+`newFishingAuthority` is used by the State-owned binding and pure domain
+fixtures. Desktop/renderer cannot construct a second independent authority.
+`State.Fishing` is an optional member of the same saved `State` (the pointer
+is serialization state, not an editing API); `fishingRuntime` is private and
+transient. One binding is created on confirmed first introduction or after
+successful `ValidateLoaded` on a newly decoded State. Loading/validation
+never rerolls pending, and an absent legacy member remains absent. Same
+State pointer persists through farm↔town travel. A replacement or in-place
+edit of the durable member, stale binding, shallow State copy with a foreign
+runtime, malformed pending, unknown species/spot, future cooldown beyond
+supported bounds, or unbound nonempty payload submitted to the writer fails
+closed. Do not replace a live authority from an earlier snapshot.
+
+Save shape: optional `"fishing":{"version":1,"seed":1234,"progress":{…}}`.
+`FishingProgress` stores unlocked rod, consumed monotonic `CastSerial`, spot
+cooldowns, claimed discoveries and exact pending `{CastID,Spot,Species,Quantity:1}`.
+The separate stable seed is generated by `save.NewFishingSeed()` only for a
+confirmed actual introduction, never from weather-mutating `State.Seed`,
+UI tick, map, draw, save load or open. Deterministic no-save fixtures inject a
+fixed positive seed. The private adapter stages the candidate in the same
+`State` during the synchronous `SaveRiverObserved` writer; all gameplay
+commands remain blocked during that writer. A failed observed write rolls
+back the absent member and retains that seed for the next explicit retry in
+this session. It cannot enable any cast. If the process exits before a
+successful introduction write there was no accepted roll; normal observed
+revision/reload semantics remain authoritative for uncertain write failures.
+
+`save.decodeRiver` uses `MigrateFarm` and `ValidateLoaded`; `SaveRiverObserved`
+uses the existing State validation, full JSON marshal, observed revision and
+atomic replacement. During intro pass that actual writer; never use a no-op
+writer for live gameplay. No second save/journal or save-format/zone-version
+bump. After a successful cast the consumed serial is copied immediately to
+`State.Fishing`; in-flight timing is transient upon load. Landing copies the
+exact result and cooldown, no grant/event. Claim commits a B0 transaction
+for the one fixed approved item, consumes pending/discovery, and publishes
+matching progress synchronously before returning the single `EventFishCaught`
+(`SourceID=fishing:<spot>:<castID>`). Failure, stale claim, cancel, release,
+view and load emit no event. No fallible callback or separate write between
+B0 grant and the synchronized progress. Ordinary saves persist both as one
+payload. A competing process with a stale observed revision cannot overwrite
+the committed file. Independent in-memory unsaved sessions are not a shared
+online economy. Avoid a downgrade: older builds may reject new item IDs or
+ignore/remove the new fishing member. Keep a real backup before opening an
+older executable; rolling back a new progress format is unsupported.
+
+## State API and desktop integration seam
+
+- `FishingStatus() (FishingView, bool, error)` and `FishingSnapshot()` give
+  detached view/rod committed flag/durable snapshot. Read-only, safe in Draw;
+  never allocate a new binding or advance the clock.
+- `FishingSpots()`, `(*State).FishingSpotAt(facing)`,
+  `FishingItemForSpecies(key)` provide detached/immutable metadata. Verify
+  actual fish category/tag and approved icon mapping, no per-claim resolver.
+- `FishingCanIntroduce(in)` checks the actual pond stance/facing/ray/blocked
+  context. `FishingIntroduce(confirmed,in,seed,write)` only after explicit
+  confirmation, where `seed func()(uint64,error)` and
+  `write func(*State)error` is the existing observed whole-State writer.
+  Returns changed only on successful commitment.
+- `FishingCast(spotID,target,in,mode,tick,fresh)` requires actual fresh
+  merged action-down, valid dry stance/wet target/ray and stable approved
+  species. `FishingAdvance(tick,in)` uses the separate **60 Hz fishing-active**
+  clock; do not increment during unrelated menus, focus loss or pause and
+  never pass raw global elapsed ticks. Do not forward a cast edge as a
+  second hook. `FishingCancel()` clears unlanded active attempt only.
+- `FishingClaim(castID)` returns the one B0 event only on successful transfer;
+  `FishingRelease(castID,confirmed)` explicit exact pending opt-out. Check
+  actual focus/action ownership before these commands. Never call from Draw.
+
+The desktop adapter owns one `riverFishingInputGate` per current State and
+one `riverFishingConfirmation`. Pass one merged physical keyboard/pad and
+world-owned mouse-down sample after modal/HUD routing. A duplicate/stale
+active tick is rejected; require every physical action source neutral after
+selection/focus/modal/exit/scene interruption before a fresh edge. A mouse
+press begun on HUD never becomes a world cast by dragging onto the map.
+Exact preview binds State pointer, pending catch and Claim/Release action;
+interrupt on save-exit (before Stay/Discard), focus, other menu, tool/context
+or owner replacement. Reopening requires fresh preview and confirmation;
+old pressed mouse release cannot spend or release. Keyboard/pad acceptance
+uses a fresh action, consumes preview and disarms pointer. Keep F5/HUD save
+preemption consistent with existing world updates so a same-frame mutation
+is not falsely described as already saved. Pending remains through all
+these UI transitions. Existing watering/rain, B0, resident orders, mining,
+workshop and save-exit behavior remain separate, not replaced.
+
+## Art and acceptance boundaries
+
+Prior mapper/manager audited candidate food atlas `Food_Icons_NO_Outline.png`
+128×192: 16×16 cells x 0/16/32/48/64/80/96/112, y 32; use only the exact
+approved per-species cells. Water fish animation is not the inventory icon.
+Rod sheet reported 576×384 rows 0–2 cast 9 frames, 3–5 reel 8 frames; player
+base rows 44–46 cast 9 and 47–49 reel 8. Confirm actual local filename,
+direction/alignment/pivot, clothing pair, rod icon and same existing y-sort
+foot anchor in the desktop asset/renderer gate. No licensed art bytes or
+real saves are supplied here.
+
+Core evidence includes pure domain timing/input/window and immutable
+catalog tests, exact actual `State.Move` routes through all three places on
+the merged surface-mining base, real sole/water/ray refusals, synthetic
+injected solid-object and active/depleted surface-node ray blockers (not
+legal production placements), wrong-location intro, same-State alias and
+stale payload/copy rejection, actual same-seed hour/weather results and
+frozen accepted roll. Actual disposable observed writer tests cover a busy
+writer rollback/retry, legacy absence, active cast sequence reload, pending
+full bag reload, one item/event with free slot or matching stack, stale
+writer conflict, shipping and real V2/V1 travel/reload, malformed file
+refusal without rewriting. Desktop helper tests exercise one merged edge,
+neutral rearm, exact preview stale release on simulated save-exit/focus/menu,
+and feed the actual State commands in a no-save fixture. These are not
+native Windows manual/physical gamepad/asset render acceptance.
+
+Core checks:
+
+```
+go test ./internal/world/river ./internal/save ./internal/desktop -run '^(TestFishing|TestRiverFishing|TestEconomyCatalogPersistentIDs)' -count=1
+go test ./internal/world/river ./internal/save -count=1
+go vet ./...
+```
+
+Run exact-head Windows CI, real-asset native smoke/visual checks at 960×600
+and 1280×720, and real input/play/balance acceptance separately. Reviewed
+repository-pinned gamedev-agent references at `47ad654…` (Ebitengine
+architecture/testing, gameplay systems and save systems); deterministic
+rules stay out of rendering and the existing B0/observed writer stay the
+single gameplay and persistence boundaries.

@@ -19,6 +19,7 @@ const (
 	CategoryFeed      ItemCategory = "feed"
 	CategoryLegacy    ItemCategory = "legacy"
 	CategoryMaterial  ItemCategory = "material"
+	CategoryFish      ItemCategory = "fish"
 )
 
 type ItemInfo struct {
@@ -66,6 +67,12 @@ func FarmItemInfo(i FarmItem) (ItemInfo, bool) {
 			v.Category, v.IconKey = CategoryProcessed, "processed.berry_jam"
 		case FruitJuiceItem:
 			v.Category, v.IconKey = CategoryProcessed, "processed.fruit_juice"
+		case CommonFishItem:
+			v.Category, v.IconKey = CategoryFish, "fish.common"
+		case RiverFishItem:
+			v.Category, v.IconKey = CategoryFish, "fish.river"
+		case RareFishItem:
+			v.Category, v.IconKey = CategoryFish, "fish.rare"
 		default:
 			return ItemInfo{}, false
 		}

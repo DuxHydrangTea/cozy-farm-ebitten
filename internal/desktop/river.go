@@ -48,6 +48,8 @@ type riverGame struct {
 	inputHints                                  riverInputHints
 	farmPanel                                   riverFarmPanel
 	residentOrders                              riverResidentOrdersUI
+	fishing                                     riverFishingUI
+	fishingSprites                              *actors.FishingSprites
 	saveNotice                                  riverSaveNotice
 	saveRevision                                save.RiverRevision
 	saveConflict                                bool
@@ -248,6 +250,7 @@ type riverInput struct {
 	mouseAct                                                         bool
 	mouseSleep                                                       riverMouseSleepPress
 	keyDawn                                                          riverDawnPlan
+	fishRaw                                                          riverFishingRawInput
 }
 
 // Convert the stick's circular deadzone to a proportional 0–1 input.
@@ -327,6 +330,18 @@ func riverControls() riverInput {
 }
 func (g *riverGame) charge() int { return min(g.s.Level, g.held/24) }
 func (g *riverGame) Update() error {
+	g.fishingSyncOwner()
+	if !e.IsFocused() && (g.fishing.selected || g.fishingModal()) {
+		g.fishingInterruptOldModal()
+	}
+	if g.fishingOtherModal() {
+		g.fishingInterruptOldModal()
+	}
+	defer func() {
+		if g.fishingOtherModal() {
+			g.fishingInterruptOldModal()
+		}
+	}()
 	g.footBrush.advance(g.s)
 	if !g.build || g.saveExit.open || g.mapOpen || g.help || g.inv.open || g.cropPicker || g.farmPanel.open {
 		g.pathReclaim = riverPathReclaim{}
@@ -337,6 +352,7 @@ func (g *riverGame) Update() error {
 	}
 	g.trackRiverInputHints()
 	if g.saveExit.open {
+		g.fishingInterruptOldModal()
 		g.interruptFarmPanelInput()
 		g.inv.cancelPointer()
 		g.plantClear = riverPlantClear{}
@@ -344,9 +360,21 @@ func (g *riverGame) Update() error {
 		saveFirst := g.saveExit.saveBeforeExit
 		return g.finishRiverSaveExit(g.updateRiverSaveExit(), saveFirst, g.writeRiverObserved)
 	}
-	saveFrame, closing, saveErr := g.beginRiverSaveFrame(inpututil.IsKeyJustPressed(e.KeyF5), e.IsWindowBeingClosed(), g.writeRiverObserved)
-	if closing || saveErr != nil {
+	manual, closingWindow := inpututil.IsKeyJustPressed(e.KeyF5), e.IsWindowBeingClosed()
+	fishSave := (manual || closingWindow) && (g.fishing.selected || g.fishingModal())
+	if fishSave {
+		g.fishingBeforeSave()
+	}
+	saveFrame, closing, saveErr := g.beginRiverSaveFrame(manual, closingWindow, g.writeRiverObserved)
+	if closing || saveErr != nil || fishSave {
 		return saveErr
+	}
+	if !e.IsFocused() && g.fishing.selected {
+		return nil
+	}
+	if g.fishingModal() {
+		g.fishingPanelInput()
+		return nil
 	}
 	if g.residentOrders.open {
 		g.residentOrderInput()
@@ -434,6 +462,19 @@ func (g *riverGame) Update() error {
 	if tap(e.KeyF8) {
 		g.toggleRiverCollision()
 	}
+	if (tap(e.KeyF) || cmd == rhRod) && !in.act && !in.build && in.number == 0 && in.cycle == 0 {
+		g.fishingToggle()
+		return nil
+	}
+	if (g.fishingModeTap() || cmd == rhFishMode) && g.fishing.selected && !in.act && !in.build && in.number == 0 && in.cycle == 0 {
+		g.fishingCycleMode()
+		return nil
+	}
+	if cmd == rhSave && g.fishing.selected {
+		g.fishingBeforeSave()
+		return saveFrame.save(g, true, false, false, g.writeRiverObserved)
+	}
+	in.fishRaw = fishingRaw(g.mouseWorld && g.hitHUD(mx, my) == 0)
 	g.advanceRiverInputFrame(&in)
 	if cmd == rhMap && !g.help && !g.build && g.moving < 0 && g.swing == nil && g.held == 0 {
 		g.showRiverMap()
@@ -512,6 +553,11 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 		return nil
 	}
 	padQuick := g.routeRiverPadDpad(&in)
+	g.fishingToolSwitch(&in, padQuick)
+	if g.fishing.selected && in.cancel {
+		g.fishingStep(in, int64(g.frame))
+		return nil
+	}
 	if in.cancel || in.build || padQuick || in.use || g.swing != nil || in.act && !in.mouseAct {
 		g.mouseSleep = riverMouseSleepPress{}
 		in.mouseSleep = riverMouseSleepPress{}
@@ -664,6 +710,9 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 	}
 	if g.mouseSleep.source != nil && (g.mouseSleep.aim != g.aim || !g.mouseSleep.sameTarget(g.riverMouseSleepAt(g.aim))) {
 		g.mouseSleep = riverMouseSleepPress{}
+	}
+	if g.fishingStep(in, int64(g.frame)) {
+		return nil
 	}
 	if g.build {
 		g.construction(in, subR, subC)

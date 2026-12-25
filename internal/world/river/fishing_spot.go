@@ -24,8 +24,8 @@ const (
 )
 
 // FishingSpot is a content contract, not an automatic "near any water" rule.
-// No live spots are registered by this pure domain. The caller must supply
-// reviewed stances and cast targets from the active content.
+// This pure domain receives explicitly reviewed stances and cast targets;
+// the canonical live registration is in fishing_state.go.
 type FishingSpot struct {
 	ID, Tag         string
 	Site            FishingSite
@@ -129,6 +129,14 @@ func fishingCastClear(s *State, spot FishingSpot, target Cell) bool {
 			return clear
 		})
 		return clear
+	}
+	// Surface deposits are not indexed ordinary objects. Use the same
+	// live physical ground rectangles that movement/F8 uses; depleted
+	// nodes intentionally do not obstruct a line.
+	for node := range s.SurfaceResources {
+		if hits(node.Ground) {
+			return false
+		}
 	}
 	l, r := int(math.Min(a.X, b.X))/Tile, int(math.Max(a.X, b.X))/Tile
 	t, d := int(math.Min(a.Y, b.Y))/Tile, int(math.Max(a.Y, b.Y))/Tile

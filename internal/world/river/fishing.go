@@ -65,8 +65,8 @@ type FishingCatch struct {
 	Quantity int    `json:"quantity"`
 }
 
-// FishingProgress must be persisted in the same atomic save payload as the
-// canonical State by the future adapter. Active casts aren't restored, but
+// FishingProgress is persisted in the same atomic save payload as the
+// canonical State by its owner adapter. Active casts aren't restored, but
 // their consumed CastSerial is: quitting can't reroll the same attempt.
 type FishingProgress struct {
 	Rod           bool            `json:"rod,omitempty"`
@@ -102,11 +102,11 @@ type fishingAttempt struct {
 	round, hits uint8
 }
 
-// FishingAuthority is the domain seam for the future canonical State/save
+// FishingAuthority is the private domain seam for the canonical State/save
 // adapter. Each loaded State must have exactly one authority, created by the
 // adapter, not by UI panels or individual commands. No global registry is
-// used. This draft cannot prevent a second independently created authority
-// for the same State until that integration owns the lifetime.
+// used. The constructor is package-private. Production commands are restricted
+// to the single State-owned binding; callers cannot construct another.
 type FishingAuthority struct {
 	session FishingSession
 }
@@ -153,13 +153,13 @@ func validFishingID(id string) bool {
 	return true
 }
 
-// NewFishingAuthority is for the canonical save adapter, not individual
-// actions. approvedItems may be absent or partial while catalog work is
+// newFishingAuthority is private to the canonical save adapter and pure
+// domain tests, never a public action/renderer API. approvedItems may be absent or partial while catalog work is
 // pending; an unmapped catch cannot be claimed. A supplied map must use
 // configured species and distinct, valid existing FarmItems. The integration
 // adapter must additionally approve the fish category/tag when that catalog
 // exists; no production fish IDs are assigned by this draft.
-func NewFishingAuthority(owner *State, seed uint64, cfg FishingConfig, saved FishingProgress, approvedItems map[string]FarmItem) (*FishingAuthority, error) {
+func newFishingAuthority(owner *State, seed uint64, cfg FishingConfig, saved FishingProgress, approvedItems map[string]FarmItem) (*FishingAuthority, error) {
 	if owner == nil {
 		return nil, ErrFishingOwner
 	}

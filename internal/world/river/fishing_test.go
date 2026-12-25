@@ -45,7 +45,7 @@ func fishingFixtureItems(cfg FishingConfig) map[string]FarmItem {
 
 func fishingFixtureSession(t *testing.T, s *State, cfg FishingConfig, save FishingProgress) FishingSession {
 	t.Helper()
-	a, err := NewFishingAuthority(s, 1234, cfg, save, fishingFixtureItems(cfg))
+	a, err := newFishingAuthority(s, 1234, cfg, save, fishingFixtureItems(cfg))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,7 +324,7 @@ func TestFishingReviewedNorthSpotsReachCastAndLand(t *testing.T) {
 			cfg := FishingConfig{Spots: []FishingSpot{p}, Species: []FishingSpecies{{ID: "fixture", SpotTags: []string{p.Tag}, Weight: 1}}}
 			// Geometry and reward staging require no production fish item
 			// mapping. The synthetic pending result does not touch B0.
-			a, err := NewFishingAuthority(s, 1234, cfg, FishingProgress{}, nil)
+			a, err := newFishingAuthority(s, 1234, cfg, FishingProgress{}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -694,7 +694,7 @@ func TestFishingRejectsInvalidConfigAndSnapshot(t *testing.T) {
 		cfg, _, _ := fishingFixture()
 		var p FishingProgress
 		mutate(&cfg, &p)
-		if _, err := NewFishingAuthority(New(), 9, cfg, p, nil); !errors.Is(err, ErrFishingConfig) {
+		if _, err := newFishingAuthority(New(), 9, cfg, p, nil); !errors.Is(err, ErrFishingConfig) {
 			t.Fatal("invalid configuration/snapshot accepted", err)
 		}
 	}
@@ -783,7 +783,7 @@ func TestFishingCancellationContextsAndDurableCastSequence(t *testing.T) {
 
 func TestFishingRejectsForeignStateWithoutMutation(t *testing.T) {
 	cfg, p, target := fishingFixture()
-	if _, err := NewFishingAuthority(nil, 9, cfg, FishingProgress{}, nil); !errors.Is(err, ErrFishingOwner) {
+	if _, err := newFishingAuthority(nil, 9, cfg, FishingProgress{}, nil); !errors.Is(err, ErrFishingOwner) {
 		t.Fatal("unbound owner accepted")
 	}
 	a, b := New(), New()
@@ -824,7 +824,7 @@ func TestFishingRejectsMalformedPendingPayload(t *testing.T) {
 	} {
 		corrupt := f.Progress()
 		mutate(&corrupt)
-		if _, err := NewFishingAuthority(s, 9, cfg, corrupt, nil); !errors.Is(err, ErrFishingConfig) {
+		if _, err := newFishingAuthority(s, 9, cfg, corrupt, nil); !errors.Is(err, ErrFishingConfig) {
 			t.Fatal("malformed pending was accepted", err)
 		}
 	}
@@ -834,7 +834,7 @@ func TestFishingAuthorityAliasesOnePendingAcrossCallers(t *testing.T) {
 	cfg, p, target := fishingFixture()
 	s := New()
 	s.Player = p.Stance.Center()
-	a, err := NewFishingAuthority(s, 1234, cfg, FishingProgress{Rod: true}, fishingFixtureItems(cfg))
+	a, err := newFishingAuthority(s, 1234, cfg, FishingProgress{Rod: true}, fishingFixtureItems(cfg))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -894,7 +894,7 @@ func TestFishingImmutableApprovedCatalogAndUnavailableClaim(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := New()
 			bag := maps.Clone(s.Economy.Bag)
-			a, err := NewFishingAuthority(s, 1234, cfg, saved, invalid)
+			a, err := newFishingAuthority(s, 1234, cfg, saved, invalid)
 			if a != nil || !errors.Is(err, ErrFishingConfig) || s.Economy.TransactionSeq != 0 || !maps.Equal(bag, s.Economy.Bag) {
 				t.Fatal("invalid mapping provided a claim authority or changed economy", err)
 			}
@@ -910,7 +910,7 @@ func TestFishingImmutableApprovedCatalogAndUnavailableClaim(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := New()
 			bag := maps.Clone(s.Economy.Bag)
-			a, err := NewFishingAuthority(s, 1234, cfg, saved, catalog)
+			a, err := newFishingAuthority(s, 1234, cfg, saved, catalog)
 			if err != nil {
 				t.Fatal("pending must load unchanged when a mapping is unavailable", err)
 			}
@@ -928,7 +928,7 @@ func TestFishingImmutableApprovedCatalogAndUnavailableClaim(t *testing.T) {
 	s := New()
 	catalog := fishingFixtureItems(cfg)
 	want := catalog[pending.Species]
-	a, err := NewFishingAuthority(s, 1234, cfg, saved, catalog)
+	a, err := newFishingAuthority(s, 1234, cfg, saved, catalog)
 	if err != nil {
 		t.Fatal(err)
 	}

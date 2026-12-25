@@ -911,6 +911,11 @@ func (g *riverGame) farmIcon(dst *e.Image, id r.FarmItem, x, y float64) {
 			im = cutRiver(sheet, 112, 128, 16, 16)
 		case r.FruitJuiceItem:
 			im = cutRiver(sheet, 112, 112, 16, 16)
+		case r.CommonFishItem, r.RiverFishItem, r.RareFishItem:
+			if sheet.Bounds().Dx() >= 128 && sheet.Bounds().Dy() >= 192 {
+				x := map[r.FarmItem]int{r.CommonFishItem: 0, r.RiverFishItem: 48, r.RareFishItem: 112}[id]
+				im = cutRiver(sheet, x, 32, 16, 16)
+			}
 		}
 	}
 	if id == r.RationItem {
@@ -925,7 +930,7 @@ func (g *riverGame) farmIcon(dst *e.Image, id r.FarmItem, x, y float64) {
 	}
 	// Verified product art may be absent in minimal installations; keep the
 	// item label, not an invented product icon.
-	if id == r.BerryJamItem || id == r.FruitJuiceItem {
+	if id == r.BerryJamItem || id == r.FruitJuiceItem || id == r.CommonFishItem || id == r.RiverFishItem || id == r.RareFishItem {
 		return
 	}
 	// Small geometric stamps are legible even without a corresponding atlas icon.

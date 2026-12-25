@@ -23,6 +23,8 @@ const (
 	rhFarm
 	rhGuide
 	rhMap
+	rhRod
+	rhFishMode
 	rhRow = 30
 )
 
@@ -69,6 +71,10 @@ func (g *riverGame) controlsHUD() []riverControl {
 		{rhHelp, box{997, 658, 150, 40}, "Trợ giúp", "F1"},
 	}
 	a = append(a, riverControl{rhFarm, box{1050, 157, 155, 40}, "Nông vụ", "F2"}, riverControl{rhMap, box{1050, 204, 155, 40}, "Bản đồ", "F4"})
+	a = append(a, riverControl{rhRod, fishRodHUD, g.fishingLabel(), "F"})
+	if g.fishing.selected {
+		a = append(a, riverControl{rhFishMode, fishModeHUD, fishingModeName(g.fishing.mode), "J"})
+	}
 	cropLabel := "Hạt giống"
 	if g.tool == r.Sow {
 		cropLabel = fmt.Sprintf("%s · %d hạt", g.s.SelectedCrop.Name(), g.s.BagQty(r.SeedItem(g.s.SelectedCrop)))
@@ -109,7 +115,7 @@ func (g *riverGame) hitHUD(x, y int) int {
 	if g.riverGuideVisible() && riverGuideBox.contains(x, y) {
 		return -1
 	}
-	if riverTray.contains(x, y) || (box{22, 20, 306, 70}).contains(x, y) || (box{972, 20, 285, 70}).contains(x, y) || riverWorldNoticeBounds(riverWorldNoticeY).contains(x, y) || g.hitRiverVisibleTopNotices(x, y) {
+	if (g.fishing.selected && (box{414, 557, 452, 43}).contains(x, y)) || riverTray.contains(x, y) || (box{22, 20, 306, 70}).contains(x, y) || (box{972, 20, 285, 70}).contains(x, y) || riverWorldNoticeBounds(riverWorldNoticeY).contains(x, y) || g.hitRiverVisibleTopNotices(x, y) {
 		return -1
 	}
 	return 0
@@ -237,7 +243,7 @@ func (g *riverGame) routeMouse(in *riverInput, x, y int, press, down, release bo
 		in.cancel = true
 	case rhMove, rhRemove:
 		g.armedHUD = hit
-	case rhHelp, rhSave, rhInventory, rhCrop, rhFarm, rhGuide, rhMap:
+	case rhHelp, rhSave, rhInventory, rhCrop, rhFarm, rhGuide, rhMap, rhRod, rhFishMode:
 		return true, hit
 	default:
 		if hit >= rhRow {
@@ -270,7 +276,7 @@ func (g *riverGame) riverButton(dst *e.Image, c riverControl) {
 	if (c.id == 2 && !g.build) || c.id >= 6 && c.id <= 8 {
 		id := g.seedHUDItem(c.id)
 		if seed, ok := id.Seed(); ok {
-			selected := !g.build && g.tool == r.Sow && g.s.SelectedCrop == seed
+			selected := !g.build && !g.fishing.selected && g.tool == r.Sow && g.s.SelectedCrop == seed
 			g.drawSeedSlot(dst, b, seed, c.key, selected, g.hoverHUD() == c.id)
 			return
 		}
@@ -288,7 +294,7 @@ func (g *riverGame) riverButton(dst *e.Image, c riverControl) {
 		}
 	}
 	tool := c.id >= 1 && c.id <= 5
-	if tool && int(g.tool) == c.id-1 || g.armedHUD == c.id {
+	if tool && int(g.tool) == c.id-1 && !g.fishing.selected || g.armedHUD == c.id || c.id == rhRod && g.fishing.selected {
 		color = honey
 		y -= 4
 		fill(dst, x+3, y-2, w-6, h+4, maize)
