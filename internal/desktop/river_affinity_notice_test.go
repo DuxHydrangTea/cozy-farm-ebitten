@@ -54,6 +54,21 @@ func TestAffinityPortraitNoticeWrapPreservesReceipt(t *testing.T) {
 				t.Fatal(lines)
 			}
 			height := townPortraitNoticeHeight(len(lines))
+			large := townPortraitNoticeGeometry(len(lines), true)
+			largeBox := box{int(large.x), int(large.y), int(large.w), int(large.h)}
+			for _, b := range []box{fishStatusHUD, fishReelHUD, fishTownRodHUD, fishTownModeHUD, residentTownButton} {
+				if cropOverlap(largeBox, b) != 0 {
+					t.Fatal("large portrait overlaps HUD", largeBox, b)
+				}
+			}
+			for _, b := range townWorldButtons() {
+				if cropOverlap(largeBox, b) != 0 {
+					t.Fatal("large portrait overlaps town controls", largeBox, b)
+				}
+			}
+			if large.portrait > large.h || large.x+7+large.portrait > large.x+large.textOffset || (large.w-large.textOffset-townPortraitNoticeWidth)*.75 < 20 {
+				t.Fatal("large notice margin/portrait geometry", large)
+			}
 			panel := box{373, 705 - int(height), 588, int(height)}
 			for _, b := range townWorldButtons() {
 				if cropOverlap(panel, b) != 0 {
@@ -65,6 +80,10 @@ func TestAffinityPortraitNoticeWrapPreservesReceipt(t *testing.T) {
 				got = append(got, l.text)
 				if l.y < 0 || l.y+20 > height {
 					t.Fatal("vertical overflow", l)
+				}
+				dy := (large.h - height) / 2
+				if l.y+dy < 0 || l.y+dy+20 > large.h {
+					t.Fatal("large notice vertical overflow", l, large)
 				}
 				if u.measure(l.text, l.size) > townPortraitNoticeWidth+1 {
 					t.Fatal("horizontal overflow before fit", l, u.measure(l.text, l.size))

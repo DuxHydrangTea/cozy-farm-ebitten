@@ -479,7 +479,10 @@ func (g *riverGame) affinityInput() {
 	in.viewport = [2]int{w, h}
 	g.stepAffinityInput(in)
 }
-func (g *riverGame) residentPortrait(dst *e.Image, id, expr string, x, y, scale float64) bool {
+
+// residentPortraitImage caches only a validated portrait for the existing
+// resident/expression key. Missing art is handled by visible text labels.
+func (g *riverGame) residentPortraitImage(id, expr string) *e.Image {
 	key := id + "/" + expr
 	if g.affinityPortraits == nil {
 		g.affinityPortraits = map[string]*e.Image{}
@@ -492,9 +495,21 @@ func (g *riverGame) residentPortrait(dst *e.Image, id, expr string, x, y, scale 
 		}
 		g.affinityPortraits[key] = img
 	}
-	if img == nil {
+	return img
+}
+
+func (g *riverGame) largeResidentPortrait(id, expr string) bool {
+	img := g.residentPortraitImage(id, expr)
+	return img != nil && img.Bounds().Dx() == 64 && img.Bounds().Dy() == 64
+}
+
+// size is an explicit logical display size, independent of source resolution.
+func (g *riverGame) residentPortrait(dst *e.Image, id, expr string, x, y, size float64) bool {
+	img := g.residentPortraitImage(id, expr)
+	if img == nil || img.Bounds().Dx() != img.Bounds().Dy() || (img.Bounds().Dx() != 32 && img.Bounds().Dx() != 64) {
 		return false
 	}
+	scale := size / float64(img.Bounds().Dx())
 	op := e.DrawImageOptions{Filter: e.FilterNearest}
 	op.GeoM.Scale(scale, scale)
 	op.GeoM.Translate(x, y)
@@ -535,7 +550,11 @@ func (g *riverGame) drawAffinity(dst *e.Image) {
 	if p.mode == 3 && p.ticket != nil {
 		q := p.ticket.Quote()
 		u.center(dst, 640, 165, "Xem trước tặng quà · chưa thay đổi túi", 26, bark)
-		g.residentPortrait(dst, q.ResidentID, "neutral", 394, 222, 3)
+		if g.largeResidentPortrait(q.ResidentID, "neutral") {
+			g.residentPortrait(dst, q.ResidentID, "neutral", 352, 222, 128)
+		} else {
+			g.residentPortrait(dst, q.ResidentID, "neutral", 394, 222, 96)
+		}
 		u.label(dst, 510, 220, v.Name, 26, bark)
 		g.farmIcon(dst, q.Item, 530, 275)
 		u.label(dst, 555, 264, fmt.Sprintf("Túi bớt 1 %s · còn %d", q.Item.Name(), q.Owned-1), 21, bark)
@@ -549,7 +568,11 @@ func (g *riverGame) drawAffinity(dst *e.Image) {
 	} else if p.mode == 2 {
 		story := v.Stories[p.story]
 		u.center(dst, 640, 167, fmt.Sprintf("Mẩu chuyện · %s · mốc %d", v.Name, story.Threshold), 26, bark)
-		g.residentPortrait(dst, v.ID, "thoughtful", 350, 220, 4)
+		if g.largeResidentPortrait(v.ID, "thoughtful") {
+			g.residentPortrait(dst, v.ID, "thoughtful", 300, 214, 192)
+		} else {
+			g.residentPortrait(dst, v.ID, "thoughtful", 350, 220, 128)
+		}
 		g.affinityText(dst, 510, 232, 430, 23, story.Text, bark, 5)
 		u.center(dst, 640, 430, "Đã đọc · không có thưởng xu hoặc vật phẩm.", 19, farmMuted)
 	} else if p.mode == 1 {
@@ -566,18 +589,25 @@ func (g *riverGame) drawAffinity(dst *e.Image) {
 		if expr == "" {
 			expr = "neutral"
 		}
+		textX, hintWidth, barY, scoreY := 600., 520., 278., 303.
 		if v.Met {
-			g.residentPortrait(dst, v.ID, expr, 490, 166, 3)
+			if g.largeResidentPortrait(v.ID, expr) {
+				g.residentPortrait(dst, v.ID, expr, 490, 146, 128)
+				// Give a 10px breathing gap between portrait box and score bar.
+				textX, hintWidth, barY, scoreY = 636, 484, 284, 309
+			} else {
+				g.residentPortrait(dst, v.ID, expr, 490, 166, 96)
+			}
 		}
-		u.label(dst, 600, 164, v.Name, 29, bark)
-		u.label(dst, 600, 204, v.Role, 20, farmMuted)
-		u.fitLabel(dst, 600, 235, 520, v.Hint, 19, bark)
-		fill(dst, 490, 278, 633, 18, invField)
-		fill(dst, 490, 278, 633*float64(v.Score)/100, 18, farmGreen)
-		u.label(dst, 490, 303, fmt.Sprintf("Thiện cảm %d/100", v.Score), 20, bark)
+		u.label(dst, textX, 164, v.Name, 29, bark)
+		u.label(dst, textX, 204, v.Role, 20, farmMuted)
+		u.fitLabel(dst, textX, 235, hintWidth, v.Hint, 19, bark)
+		fill(dst, 490, barY, 633, 18, invField)
+		fill(dst, 490, barY, 633*float64(v.Score)/100, 18, farmGreen)
+		u.label(dst, 490, scoreY, fmt.Sprintf("Thiện cảm %d/100", v.Score), 20, bark)
 		if v.Met {
 			likes := "Thích: " + v.Likes[0].Name() + ", " + v.Likes[1].Name()
-			u.fitLabel(dst, 720, 303, 398, likes, 19, bark)
+			u.fitLabel(dst, 720, scoreY, 398, likes, 19, bark)
 			talk, gift := "Chưa nói chuyện hôm nay", "Chưa tặng quà hôm nay"
 			if v.TalkToday {
 				talk = "Đã nói chuyện hôm nay"
@@ -617,7 +647,7 @@ func (g *riverGame) drawAffinity(dst *e.Image) {
 			}
 		} else if p.mode == 0 && b.id >= affProfile && b.id < affProfile+len(r.AffinityProfiles()) {
 			id := r.AffinityProfiles()[b.id-affProfile].ID
-			if g.s.ResidentMet(id) && g.residentPortrait(dst, id, "neutral", x+5, y+5, 1) {
+			if g.s.ResidentMet(id) && g.residentPortrait(dst, id, "neutral", x+5, y+5, 32) {
 				labelX = x + 43
 			}
 		} else if p.mode == 1 && b.id >= affItem && b.id < affItem+affinityGiftPageSize {

@@ -18,17 +18,18 @@ func (g *riverGame) drawTownNotice(dst *e.Image) {
 	const w = 588.
 	if _, ok := r.AffinityProfile(g.affinityNoticeID); ok {
 		lines := townPortraitNoticeLayout(g.ui, g.msg)
-		h := townPortraitNoticeHeight(len(lines))
-		y = 705 - h
-		fill(dst, x, y, w, h, rgb{40, 51, 43, 246})
-		fill(dst, x, y, 3, h, townSeed)
-		g.residentPortrait(dst, g.affinityNoticeID, "neutral", x+7, y+(h-64)/2, 2)
+		large := g.largeResidentPortrait(g.affinityNoticeID, "neutral")
+		geom := townPortraitNoticeGeometry(len(lines), large)
+		fill(dst, geom.x, geom.y, geom.w, geom.h, rgb{40, 51, 43, 246})
+		fill(dst, geom.x, geom.y, 3, geom.h, townSeed)
+		g.residentPortrait(dst, g.affinityNoticeID, "neutral", geom.x+7, geom.y+(geom.h-geom.portrait)/2, geom.portrait)
+		textDY := (geom.h - townPortraitNoticeHeight(len(lines))) / 2
 		for _, l := range lines {
 			color := cream
 			if l.receipt {
 				color = townSeed
 			}
-			g.ui.fitLabel(dst, x+82, y+l.y, townPortraitNoticeWidth, l.text, l.size, color)
+			g.ui.fitLabel(dst, geom.x+geom.textOffset, geom.y+l.y+textDY, townPortraitNoticeWidth, l.text, l.size, color)
 		}
 		return
 	}
@@ -64,6 +65,21 @@ func (g *riverGame) drawTownNotice(dst *e.Image) {
 const townPortraitNoticeWidth = 472.0
 
 func townPortraitNoticeHeight(lines int) float64 { return max(66., float64(lines*20+8)) }
+
+type portraitNoticeGeometry struct {
+	x, y, w, h, portrait, textOffset float64
+}
+
+func townPortraitNoticeGeometry(lines int, large bool) portraitNoticeGeometry {
+	h := townPortraitNoticeHeight(lines)
+	if large {
+		// Keep the notice below the fishing HUD (ends at 599) and
+		// between the town action and bag buttons, with text width unchanged.
+		h = max(104., h)
+		return portraitNoticeGeometry{362, 705 - h, 610, h, 96, 110}
+	}
+	return portraitNoticeGeometry{373, 705 - h, 588, h, 64, 82}
+}
 
 type townPortraitNoticeLine struct {
 	text    string
