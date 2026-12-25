@@ -7,7 +7,7 @@ import (
 
 func (g *riverGame) prepareTimedWorkshopQA(scene string) (bool, error) {
 	switch scene {
-	case "timed-workshop-idle", "timed-workshop-preview", "timed-workshop-running", "timed-workshop-ready", "timed-workshop-full", "timed-workshop-collected":
+	case "timed-workshop-idle", "timed-workshop-preview", "timed-workshop-running", "timed-workshop-ready", "timed-workshop-full", "timed-workshop-collected", "timed-workshop-juice-ready", "timed-workshop-queue-preview", "timed-workshop-queue-running", "timed-workshop-queue-second":
 	default:
 		return false, nil
 	}
@@ -34,6 +34,17 @@ func (g *riverGame) prepareTimedWorkshopQA(scene string) (bool, error) {
 	if scene == "timed-workshop-idle" {
 		return true, nil
 	}
+	if scene == "timed-workshop-juice-ready" {
+		g.farmActivate(fTimedRecipe + 1)
+		g.farmActivate(fTimedStart)
+		g.farmActivate(fTimedStart)
+		s.Advance(45)
+		jobs := s.ProcessingJobs(i)
+		if len(jobs) != 1 || jobs[0].Phase(s.Minutes) != r.ProcessingReady || jobs[0].Outputs[0].Item != r.FruitJuiceItem || s.BagQty(r.ProduceItem(r.CropApple)) != 8 {
+			return true, fmt.Errorf("juice QA failed")
+		}
+		return true, nil
+	}
 	g.farmActivate(fWorkshopBatch + 1)
 	g.farmActivate(fTimedStart)
 	if g.farmPanel.timedStart == nil || s.BagQty(r.ProduceItem(r.CropPurpleBerry)) != 10 {
@@ -45,6 +56,31 @@ func (g *riverGame) prepareTimedWorkshopQA(scene string) (bool, error) {
 	g.farmActivate(fTimedStart)
 	if len(s.ProcessingJobs(i)) != 1 || s.BagQty(r.ProduceItem(r.CropPurpleBerry)) != 0 {
 		return true, fmt.Errorf("timed workshop start failed")
+	}
+	if scene == "timed-workshop-queue-preview" || scene == "timed-workshop-queue-running" || scene == "timed-workshop-queue-second" {
+		g.farmActivate(fTimedRecipe + 1)
+		g.farmActivate(fWorkshopBatch)
+		g.farmActivate(fTimedStart)
+		t := g.farmPanel.timedStart
+		if t == nil || t.Job().StartMinute != s.Minutes+300 || t.Job().ReadyMinute != s.Minutes+345 || s.BagQty(r.ProduceItem(r.CropApple)) != 10 {
+			return true, fmt.Errorf("queued juice preview wrong")
+		}
+		if scene == "timed-workshop-queue-preview" {
+			return true, nil
+		}
+		g.farmActivate(fTimedStart)
+		jobs := s.ProcessingJobs(i)
+		if len(jobs) != 2 || jobs[0].Phase(s.Minutes) != r.ProcessingWorking || jobs[1].Phase(s.Minutes) != r.ProcessingWaiting || jobs[1].Outputs[0].Item != r.FruitJuiceItem {
+			return true, fmt.Errorf("queue running QA failed")
+		}
+		if scene == "timed-workshop-queue-second" {
+			s.Advance(300)
+			jobs = s.ProcessingJobs(i)
+			if jobs[0].Phase(s.Minutes) != r.ProcessingReady || jobs[1].Phase(s.Minutes) != r.ProcessingWorking {
+				return true, fmt.Errorf("second job did not start after first finished")
+			}
+		}
+		return true, nil
 	}
 	if scene == "timed-workshop-running" {
 		return true, nil

@@ -139,7 +139,7 @@ func (g *riverGame) timedWorkshopActivate(id int) {
 				return
 			}
 			p.focus = fTimedRecipe + p.timedKind
-			p.message = fmt.Sprintf("Đã nạp mẻ %d. Đóng bảng để thời gian tiếp tục.", job.ID)
+			p.message = fmt.Sprintf("Đã nạp mẻ %d · Xong %s. Đóng bảng để giờ tiếp tục.", job.ID, processingClock(job.ReadyMinute))
 			return
 		}
 		p.cancelTimedPreview()
@@ -153,7 +153,7 @@ func (g *riverGame) timedWorkshopActivate(id int) {
 			return
 		}
 		p.timedStart = t
-		p.message = "Xác nhận nạp nguyên liệu; chưa thay đổi túi."
+		p.message = "Xác nhận nạp nguyên liệu · " + processingSchedule(t.Job()) + " · Chưa trừ đồ."
 	case id == fTimedCollect || id == fTimedCollect+1:
 		jobs := g.s.ProcessingJobs(p.object)
 		i := id - fTimedCollect
@@ -188,6 +188,9 @@ func (g *riverGame) timedWorkshopActivate(id int) {
 func processingClock(minute int) string {
 	return fmt.Sprintf("Ngày %d · %02d:%02d", minute/r.Day+1, minute%r.Day/60, minute%60)
 }
+func processingSchedule(j r.ProcessingJob) string {
+	return fmt.Sprintf("Bắt đầu %s → Xong %s", processingClock(j.StartMinute), processingClock(j.ReadyMinute))
+}
 func (g *riverGame) drawTimedWorkshop(dst *e.Image) {
 	p, s, u := &g.farmPanel, g.s, g.ui
 	if !g.timedStationAvailable() {
@@ -195,7 +198,7 @@ func (g *riverGame) drawTimedWorkshop(dst *e.Image) {
 		return
 	}
 	u.label(dst, 166, 252, "Công thức theo giờ", 24, bark)
-	def, _, ok := g.timedRecipe()
+	def, crop, ok := g.timedRecipe()
 	if ok {
 		input, output := def.Inputs[0], def.Outputs[0]
 		batch := g.workshopBatchCount()
@@ -204,6 +207,13 @@ func (g *riverGame) drawTimedWorkshop(dst *e.Image) {
 		u.fitLabel(dst, 264, 378, 240, fmt.Sprintf("Có %d / Cần %d", s.BagQty(input.Item), input.Quantity*batch), 16, farmMuted)
 		g.farmIcon(dst, output.Item, 620, 370)
 		u.fitLabel(dst, 166, 401, 535, fmt.Sprintf("%d %s → %d %s · %d phút game", input.Quantity*batch, input.Item.Name(), output.Quantity*batch, output.Item.Name(), def.DurationMinutes*batch), 17, farmGreen)
+		ticket := p.timedStart
+		if ticket == nil {
+			ticket, _ = s.PreviewStationStart(p.object, p.timedKind, crop, batch)
+		}
+		if ticket != nil {
+			u.fitLabel(dst, 166, 423, 535, processingSchedule(ticket.Job()), 15, farmMuted)
+		}
 		u.label(dst, 166, 453, "Cỡ mẻ", 17, bark)
 		u.fitLabel(dst, 166, 493, 535, fmt.Sprintf("Giá bán dự kiến: %d xu · Lãi so với bán thô: %d xu", output.Item.Price()*batch, (output.Item.Price()-input.Quantity*input.Item.Price())*batch), 16, farmMuted)
 	}
