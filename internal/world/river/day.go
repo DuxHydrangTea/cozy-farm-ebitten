@@ -64,6 +64,7 @@ func (s *State) Advance(minutes int) {
 		if s.Minutes%60 == 0 {
 			s.advanceWorkshopHour()
 		}
+		s.advanceTownMarkets()
 	}
 }
 
@@ -112,6 +113,7 @@ func (s *State) advanceDenseFields(minutes int) {
 		if s.Minutes%60 == 0 {
 			s.advanceWorkshopHour()
 		}
+		s.advanceTownMarkets()
 	}
 	for _, e := range dense {
 		s.Fields[e.id] = e.p
