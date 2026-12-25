@@ -143,6 +143,9 @@ func residentOrderTerms(t ResidentOrderTemplate, day int, price func(FarmItem) i
 		}
 		o.Needs = append(o.Needs, ResidentOrderNeed{n.Item, n.Quantity, price(n.Item)})
 	}
+	if len(o.ID) > 128 {
+		return ResidentOrderOffer{}, fmt.Errorf("resident offer ID too long")
+	}
 	var ok bool
 	o.RewardCoins, ok = residentOrderReward(o.Needs, o.PremiumPercent, o.BonusCoins)
 	if !ok {
@@ -184,7 +187,7 @@ func (b ResidentOrderBook) Validate(nowDay int) error {
 	for _, o := range b.Offers {
 		reward, ok := residentOrderReward(o.Needs, o.PremiumPercent, o.BonusCoins)
 		if !ok || reward != o.RewardCoins || !validResidentRewardItem(o.RewardItem) || !validResidentOrderKey(o.TemplateID) || !validResidentOrderKey(o.ResidentID) ||
-			o.CycleDay < -1 || o.CycleDay > b.Day || o.ID != residentOrderID(o.TemplateID, o.CycleDay) ||
+			o.CycleDay < -1 || o.CycleDay > b.Day || o.ID != residentOrderID(o.TemplateID, o.CycleDay) || len(o.ID) > 128 ||
 			ids[o.ID] || templates[o.TemplateID] || residents[o.ResidentID] || (o.CycleDay < b.Day && !o.Pinned && !o.Fulfilled) || (o.Pinned && o.Fulfilled) {
 			return fmt.Errorf("invalid resident order offer %q", o.ID)
 		}

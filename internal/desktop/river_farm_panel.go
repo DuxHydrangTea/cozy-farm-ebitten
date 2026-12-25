@@ -322,6 +322,7 @@ func (g *riverGame) farmButtons() []farmButton {
 			label = "Xác nhận giao"
 		}
 		add(0, label, s.CanFulfillLocalOrder(offer.Sequence))
+		add(1, "Đơn cư dân", true)
 	case farmPen:
 		if o, ok := g.farmPenInfo(); ok {
 			collect := s.PenCollection(p.object)
@@ -656,6 +657,10 @@ func (g *riverGame) farmActivate(id int) {
 			return
 		}
 	case farmOrders:
+		if i == 1 {
+			g.openResidentOrders()
+			return
+		}
 		offer := g.s.LocalOrder()
 		if i != 0 {
 			return

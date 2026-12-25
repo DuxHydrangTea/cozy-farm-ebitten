@@ -97,7 +97,7 @@ func (g *riverGame) drawTownMap(dst *e.Image) {
 		case "seed_shop":
 			pin(townPt(*f.Approach), "G", f.Name, "Mua hạt giống và thức ăn", townSeed)
 		case "produce_market":
-			pin(townPt(*f.Approach), "C", f.Name, "Bán hàng trong túi · nhận xu ngay", townSale)
+			pin(townPt(*f.Approach), "C", f.Name, "Bán hàng · giao đơn cư dân", townSale)
 		case "talk":
 			pin(townPt(*f.Approach), "N", f.Name, "Gặp người dân", maize)
 		}
