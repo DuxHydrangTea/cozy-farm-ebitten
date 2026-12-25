@@ -37,6 +37,27 @@ const roLinesPerPage = 4
 
 var residentTownButton = box{748, 24, 220, 49}
 
+// Keep the ingredient rows, pagination and feedback in separate rails.
+// The logical 1280x720 layout is scaled by the existing River viewport.
+var (
+	residentDetailsArea = box{547, 211, 560, 275}
+	residentStatusArea  = box{547, 492, 560, 42}
+	residentPagePrevBox = box{555, 461, 132, 24}
+	residentPageNextBox = box{964, 461, 132, 24}
+)
+
+func residentOrderLineBox(row int) box { return box{558, 278 + row*46, 538, 41} }
+func residentOrderLineStatus(fulfilled bool, have, need int) (string, rgb) {
+	if fulfilled {
+		return fmt.Sprintf("Đã giao %d/%d", need, need), farmGreen
+	}
+	ink := clay
+	if have >= need {
+		ink = farmGreen
+	}
+	return fmt.Sprintf("Túi %d / %d", have, need), ink
+}
+
 func (g *riverGame) openResidentOrders() {
 	if g.s == nil || g.s.Economy == nil {
 		return
@@ -101,7 +122,7 @@ func (g *riverGame) residentBoardButtons() []farmButton {
 	if p.review != nil {
 		a := []farmButton{{roCancel, box{714, 545, 168, 45}, "Hủy", true}, {roConfirm, box{899, 545, 197, 45}, "Xác nhận giao", true}}
 		if n := len(p.review.Quote().Offer.Needs); n > roLinesPerPage {
-			a = append(a, farmButton{roPrev, box{555, 471, 132, 32}, "‹ Trước", p.page > 0}, farmButton{roNext, box{964, 471, 132, 32}, "Tiếp ›", (p.page+1)*roLinesPerPage < n})
+			a = append(a, farmButton{roPrev, residentPagePrevBox, "‹ Trước", p.page > 0}, farmButton{roNext, residentPageNextBox, "Tiếp ›", (p.page+1)*roLinesPerPage < n})
 		}
 		return a
 	}
@@ -123,8 +144,8 @@ func (g *riverGame) residentBoardButtons() []farmButton {
 		q, _ := g.s.QuoteResidentDelivery(o.ID)
 		a = append(a, farmButton{roDeliver, box{919, 545, 177, 45}, "Xem phiếu giao", q.Ready})
 		if len(o.Needs) > roLinesPerPage {
-			a = append(a, farmButton{roPrev, box{555, 471, 132, 32}, "‹ Trước", p.page > 0},
-				farmButton{roNext, box{964, 471, 132, 32}, "Tiếp ›", (p.page+1)*roLinesPerPage < len(o.Needs)})
+			a = append(a, farmButton{roPrev, residentPagePrevBox, "‹ Trước", p.page > 0},
+				farmButton{roNext, residentPageNextBox, "Tiếp ›", (p.page+1)*roLinesPerPage < len(o.Needs)})
 		}
 	}
 	a = append(a, farmButton{roClose, box{1019, 96, 93, 36}, "Đóng", true})
@@ -345,8 +366,10 @@ func (g *riverGame) drawResidentOrders(dst *e.Image) {
 	u.fitLabel(dst, 164, 164, 942, "Ghim để giữ qua ngày · Giao một lần trước Chợ Nông Sản · Không mất đồ khi hủy", 19, farmMuted)
 	fill(dst, 156, 211, 378, 306, invField)
 	border(dst, 156, 211, 378, 306, 1, farmLine)
-	fill(dst, 547, 211, 560, 306, invLight)
-	border(dst, 547, 211, 560, 306, 1, farmLine)
+	details := residentDetailsArea
+	dx, dy, dw, dh := float64(details.x), float64(details.y), float64(details.w), float64(details.h)
+	fill(dst, dx, dy, dw, dh, invLight)
+	border(dst, dx, dy, dw, dh, 1, farmLine)
 	offers := s.ResidentOffers()
 	if len(offers) == 0 {
 		u.fitLabel(dst, 170, 249, 348, "Chưa có đơn cư dân", 23, bark)
@@ -388,7 +411,7 @@ func (g *riverGame) drawResidentOrders(dst *e.Image) {
 		legacyStatus += "đã giao hôm nay"
 	}
 	u.fitLabel(dst, 170, 469, 350, legacyStatus, 16, farmMuted)
-	u.fitLabel(dst, 170, 493, 350, "Đơn khách cũ vẫn giữ nguyên.", 15, farmMuted)
+	u.fitLabel(dst, 170, 493, 350, "Đơn mới luân phiên lúc 06:00.", 15, farmMuted)
 	o, ok := g.residentSelected()
 	if ok {
 		q, reason := s.QuoteResidentDelivery(o.ID)
@@ -404,26 +427,33 @@ func (g *riverGame) drawResidentOrders(dst *e.Image) {
 		start := min(p.page*roLinesPerPage, max(0, len(o.Needs)-1))
 		for i := start; i < min(start+roLinesPerPage, len(o.Needs)); i++ {
 			n := o.Needs[i]
-			y := 278. + float64(i-start)*46
+			line := residentOrderLineBox(i - start)
+			x, y, w, h := float64(line.x), float64(line.y), float64(line.w), float64(line.h)
 			have := s.BagQty(n.Item)
 			if i < len(q.Have) {
 				have = q.Have[i]
 			}
 			bg := farmCream
-			fill(dst, 558, y, 538, 41, bg)
-			border(dst, 558, y, 538, 41, 1, farmLine)
+			fill(dst, x, y, w, h, bg)
+			border(dst, x, y, w, h, 1, farmLine)
 			g.farmIcon(dst, n.Item, 582, y+20)
 			u.fitLabel(dst, 609, y+10, 274, n.Item.Name(), 18, bark)
-			ink := clay
-			if have >= n.Quantity {
-				ink = farmGreen
-			}
-			u.fitLabel(dst, 890, y+10, 192, fmt.Sprintf("Túi %d / %d", have, n.Quantity), 18, ink)
+			label, ink := residentOrderLineStatus(o.Fulfilled, have, n.Quantity)
+			u.fitLabel(dst, 890, y+10, 192, label, 18, ink)
 		}
 		if len(o.Needs) > roLinesPerPage {
-			u.center(dst, 825, 475, fmt.Sprintf("%d / %d", p.page+1, (len(o.Needs)+roLinesPerPage-1)/roLinesPerPage), 16, bark)
+			u.center(dst, 825, 464, fmt.Sprintf("%d / %d", p.page+1, (len(o.Needs)+roLinesPerPage-1)/roLinesPerPage), 16, bark)
 		}
-		u.fitLabel(dst, 565, 501, 525, reason, 17, farmMuted)
+		rail := residentStatusArea
+		rx, ry, rw, rh := float64(rail.x), float64(rail.y), float64(rail.w), float64(rail.h)
+		fill(dst, rx, ry, rw, rh, farmCream)
+		border(dst, rx, ry, rw, rh, 1, farmLine)
+		ink := farmMuted
+		if o.Fulfilled {
+			ink = farmGreen
+			reason = "Đã hoàn thành · Không cần giao lại."
+		}
+		u.fitLabel(dst, rx+16, ry+9, rw-32, reason, 17, ink)
 	} else {
 		u.fitLabel(dst, 565, 249, 522, "Đơn ở phố sẽ mở khi bạn làm quen cư dân.", 22, bark)
 		u.fitLabel(dst, 565, 288, 520, "Gặp cô Liên ở Nhà Hạt Giống hoặc cư dân đi dạo.", 17, farmMuted)

@@ -117,3 +117,33 @@ func TestResidentBoardNativeScenePreparation(t *testing.T) {
 		})
 	}
 }
+
+// Regression from Dot-On's native 1280×720 and 960×600 captures.
+// All boxes use the same logical River viewport; scaling cannot cause these
+// separated rails to touch each other.
+func TestResidentBoardStatusRailAndPagingDoNotOverlap(t *testing.T) {
+	details, rail := residentDetailsArea, residentStatusArea
+	lastLine := residentOrderLineBox(roLinesPerPage - 1)
+	if details.y+details.h+6 > rail.y || rail.y+rail.h+10 > 545 {
+		t.Fatal("status rail overlaps the details or action buttons", details, rail)
+	}
+	for _, page := range []box{residentPagePrevBox, residentPageNextBox} {
+		if page.y < lastLine.y+lastLine.h+3 || page.y+page.h > details.y+details.h-1 || page.y+page.h >= rail.y {
+			t.Fatal("pagination overlaps ingredient rows, status or panel edge", page)
+		}
+	}
+}
+func TestResidentBoardCompletedLinesShowDeliveredNotMissing(t *testing.T) {
+	for _, have := range []int{0, 1, 2, 99} {
+		label, ink := residentOrderLineStatus(true, have, 2)
+		if label != "Đã giao 2/2" || ink != farmGreen {
+			t.Fatal("completed row looked incomplete", label, ink)
+		}
+	}
+	if label, ink := residentOrderLineStatus(false, 0, 2); label != "Túi 0 / 2" || ink != clay {
+		t.Fatal("missing row lost warning", label, ink)
+	}
+	if label, ink := residentOrderLineStatus(false, 3, 2); label != "Túi 3 / 2" || ink != farmGreen {
+		t.Fatal("ready row incorrect", label, ink)
+	}
+}
