@@ -88,9 +88,10 @@ type FarmEconomy struct {
 	Shipping                 map[FarmItem]int
 	LastPaidDay, LastPayment int
 	LastForageDay            int
-	LatestReceipt            *ShipmentReceipt    `json:"latestReceipt,omitempty"`
-	LocalOrders              *LocalOrderProgress `json:"localOrders,omitempty"`
-	TransactionSeq           uint64              `json:"transactionSeq,omitempty"`
+	LatestReceipt            *ShipmentReceipt       `json:"latestReceipt,omitempty"`
+	LocalOrders              *LocalOrderProgress    `json:"localOrders,omitempty"`
+	TransactionSeq           uint64                 `json:"transactionSeq,omitempty"`
+	ResidentOrders           *ResidentOrderProgress `json:"residentOrders,omitempty"`
 }
 
 func careDay(m int) int {
@@ -383,6 +384,8 @@ func (s *State) settleFarm() {
 	s.Coins += s.Economy.LastPayment
 	clear(s.Economy.Shipping)
 	s.Economy.LastPaidDay = day
+	// Optional orders rotate on the same care-day boundary; no rewards here.
+	_ = s.RefreshResidentOrders()
 	for i := range s.Objects {
 		if o := &s.Objects[i]; o.Kind.Pen() {
 			o.settlePenDawn(day)
@@ -394,6 +397,9 @@ func (s *State) ValidateEconomy() error {
 	e := s.Economy
 	if e == nil || e.Version != 1 || e.Bag == nil || e.Shipping == nil || e.LastPaidDay > careDay(s.Minutes) || e.LastPaidDay < -1 || e.LastForageDay > careDay(s.Minutes) || e.LastForageDay < -2 || e.LastPayment < 0 || !e.LatestReceipt.valid(e.LastPaidDay) || !e.LocalOrders.valid(careDay(s.Minutes)) {
 		return bad
+	}
+	if err := e.ResidentOrders.validate(careDay(s.Minutes)); err != nil {
+		return fmt.Errorf("dữ liệu đơn cư dân không hợp lệ: %w", err)
 	}
 	for i, n := range e.Bag {
 		if !i.valid() || n < 0 || n > StackLimit*BagSlots {

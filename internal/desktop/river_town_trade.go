@@ -25,6 +25,7 @@ func (g *riverGame) openTownTrade(mode r.TownTradeMode) bool {
 	}
 	g.townTrade.ticket.Cancel()
 	g.townTrade = riverTownTradePanel{open: true, mode: mode, quantity: 1, items: g.s.TownTradeItems(mode)}
+	_, _ = g.s.MeetResidentAtCounter()
 	g.held, g.pressedHUD, g.armedHUD = 0, 0, 0
 	g.mouseWorld, g.pointer = false, false
 	return true
