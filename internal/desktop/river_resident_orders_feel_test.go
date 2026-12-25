@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -288,5 +289,107 @@ func TestResidentFeelReducedMotionRetainsRealSuccess(t *testing.T) {
 	g.residentBoardActivate(roConfirm)
 	if p.feel.deliveryOffer != "" || p.feel.walletPulse() || p.feel.checkScale(o.ID) != 1 || p.feel.lastSequence != 1 || !s.ResidentOffers()[0].Fulfilled || s.Coins != coins+o.RewardCoins || !strings.Contains(p.message, "Đã giao") {
 		t.Fatal("reduced motion hid real success or replayed")
+	}
+}
+
+// Both deliveries use real B0 confirmation handlers and distinct resident
+// offers in one open board. In particular the first animation is still live
+// when the second commit arrives, not settled or cleared by reopening.
+func TestResidentFeelRapidDistinctDeliveries(t *testing.T) {
+	for _, delay := range []int{1, 25, residentDeliveryTicks - 1} {
+		t.Run(fmt.Sprintf("after_%d_ticks", delay), func(t *testing.T) {
+			g := farmCheckGame()
+			s := g.s
+			commerceAtCounter(t, g, r.TownBuy)
+			g.townTradeBack()
+			s.Minutes = 720
+			// Use the real current actor position and explicit greeting. No
+			// fabricated offer IDs, completion flags, or economy events.
+			frame := s.TownLife(0, false)
+			for i := 0; i < frame.Count; i++ {
+				if frame.Actors[i].ID == "tu" {
+					s.Player = frame.Actors[i].Pos
+					break
+				}
+			}
+			if id, first := s.GreetResident(0); id != "tu" || !first || !s.ResidentMet("lien") {
+				t.Fatalf("could not meet two actual residents: %q", id)
+			}
+			_, market, err := townQACounter("produce_market")
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.Player = market.Center()
+			g.openResidentOrders()
+			p := &g.residentOrders
+			offers := s.ResidentOffers()
+			if len(offers) != 2 || offers[0].ID == offers[1].ID || offers[0].ResidentID == offers[1].ResidentID {
+				t.Fatalf("need two different real offers: %+v", offers)
+			}
+			first, second := offers[0], offers[1]
+			needs := map[r.FarmItem]int{}
+			for _, o := range offers {
+				for _, n := range o.Needs {
+					needs[n.Item] += n.Quantity
+				}
+			}
+			// Synthetic harvested goods, including one spare per item.
+			s.Economy.Bag = map[r.FarmItem]int{}
+			for item, qty := range needs {
+				s.Economy.Bag[item] = qty + 1
+			}
+			balance, minute, seq := s.Coins, s.Minutes, s.Economy.TransactionSeq
+			g.residentBoardActivate(roDeliver)
+			g.residentBoardActivate(roConfirm)
+			if !s.ResidentOffers()[0].Fulfilled || s.ResidentOffers()[1].Fulfilled ||
+				s.Coins != balance+first.RewardCoins || s.Economy.TransactionSeq != seq+1 ||
+				p.feel.deliveryOffer != first.ID || p.feel.deliveryCoins != first.RewardCoins {
+				t.Fatal("first transaction and feedback did not commit")
+			}
+			for range delay {
+				p.feel.advance()
+			}
+			if p.feel.deliveryOffer != first.ID || p.feel.deliveryAge != delay {
+				t.Fatal("first effect must still be active")
+			}
+			g.residentBoardActivate(roCard + 1)
+			g.residentBoardActivate(roDeliver)
+			if p.review == nil || p.feel.deliveryOffer != first.ID || s.Coins != balance+first.RewardCoins {
+				t.Fatal("review blocked by animation or faked second success")
+			}
+			g.residentBoardActivate(roConfirm)
+			after := s.ResidentOffers()
+			if len(after) != 2 || after[0].ID != first.ID || !after[0].Fulfilled ||
+				after[1].ID != second.ID || !after[1].Fulfilled ||
+				s.Coins != balance+first.RewardCoins+second.RewardCoins ||
+				s.Economy.TransactionSeq != seq+2 || s.Minutes != minute ||
+				p.feel.lastSequence != seq+2 || p.feel.deliveryOffer != second.ID ||
+				p.feel.deliveryCoins != second.RewardCoins || p.feel.deliveryAge != 0 ||
+				p.feel.checkScale(first.ID) != 1 || p.feel.checkScale(second.ID) <= 1 ||
+				!strings.Contains(p.message, fmt.Sprintf("+%d xu", second.RewardCoins)) {
+				t.Fatal("second commit must replace transient feedback, preserving first completion and both payments")
+			}
+			for item := range needs {
+				if s.BagQty(item) != 1 {
+					t.Fatal("ingredients not consumed exactly once", item, s.BagQty(item))
+				}
+			}
+			for i := range offers {
+				g.residentBoardActivate(roCard + i)
+				g.residentBoardActivate(roDeliver)
+				g.residentBoardActivate(roConfirm)
+			}
+			if p.review != nil || s.Economy.TransactionSeq != seq+2 ||
+				s.Coins != balance+first.RewardCoins+second.RewardCoins ||
+				p.feel.deliveryOffer != second.ID || p.feel.deliveryAge != 0 {
+				t.Fatal("completed orders could replay payment or animation")
+			}
+			for range residentDeliveryTicks {
+				p.feel.advance()
+			}
+			if p.feel.deliveryOffer != "" || !s.ResidentOffers()[0].Fulfilled || !s.ResidentOffers()[1].Fulfilled {
+				t.Fatal("settling feedback changed persistent completion")
+			}
+		})
 	}
 }
