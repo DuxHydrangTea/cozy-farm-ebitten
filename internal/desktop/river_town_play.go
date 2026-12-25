@@ -19,11 +19,23 @@ type riverTownUI struct {
 }
 
 func (g *riverGame) townModalOpen() bool {
-	return g.forge.owner != nil || g.fishingModal() || g.residentOrders.open || g.townTrade.open || g.townUI.bag || g.mapOpen || g.help || g.saveExit.open
+	return g.marketPanel.mode != 0 || g.forge.owner != nil || g.fishingModal() || g.residentOrders.open || g.townTrade.open || g.townUI.bag || g.mapOpen || g.help || g.saveExit.open
 }
 func (g *riverGame) townActionCaption() string {
 	if g.s.NearTravel() {
 		return "Về nông trại"
+	}
+	switch g.s.NearbyMarket() {
+	case r.MarketStallMode:
+		if g.s.PlayerMarketView().IsOpen {
+			return "Quầy của bạn · đang mở"
+		}
+		return "Quầy của bạn · đã đóng"
+	case r.MarketFairMode:
+		if r.FairPhaseAt(r.FairCalendarDay(g.s.Minutes), g.s.Minutes) == r.FairOpen {
+			return "Hội chợ đang diễn ra"
+		}
+		return fmt.Sprintf("Hội chợ · ngày %d", r.FairNextDay(g.s.Minutes))
 	}
 	switch g.s.NearbyTownService() {
 	case "seed_shop":
@@ -90,6 +102,10 @@ func (g *riverGame) townAct() {
 		if !g.travelTown() {
 			g.say("Lối đi đang bị chắn.")
 		}
+		return
+	}
+	if mode := g.s.NearbyMarket(); mode != 0 {
+		g.openPlayerMarket(mode)
 		return
 	}
 	switch g.s.NearbyTownService() {
@@ -365,6 +381,7 @@ func (g *riverGame) drawTownOverlay(dst *e.Image) {
 		g.drawTownTrade(dst)
 	}
 	g.drawResidentOrders(dst)
+	g.drawPlayerMarket(dst)
 	if g.forge.owner != nil {
 		g.drawForge(dst)
 	}

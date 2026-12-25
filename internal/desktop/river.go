@@ -51,6 +51,7 @@ type riverGame struct {
 	farmPanel                                   riverFarmPanel
 	timedFeel                                   timedWorkshopFeel
 	residentOrders                              riverResidentOrdersUI
+	marketPanel                                 riverMarketPanel
 	fishing                                     riverFishingUI
 	fishingSprites                              *actors.FishingSprites
 	saveNotice                                  riverSaveNotice
@@ -351,6 +352,7 @@ func (g *riverGame) Update() error {
 		}
 	}()
 	g.advanceTimedWorkshopFeel()
+	g.consumeMarketClock()
 	g.footBrush.advance(g.s)
 	if !g.build || g.saveExit.open || g.mapOpen || g.help || g.inv.open || g.cropPicker || g.farmPanel.open {
 		g.pathReclaim = riverPathReclaim{}
@@ -361,6 +363,7 @@ func (g *riverGame) Update() error {
 	}
 	g.trackRiverInputHints()
 	if g.saveExit.open {
+		g.interruptMarketInput()
 		g.fishingInterruptOldModal()
 		g.interruptFarmPanelInput()
 		g.inv.cancelPointer()
@@ -370,6 +373,9 @@ func (g *riverGame) Update() error {
 		return g.finishRiverSaveExit(g.updateRiverSaveExit(), saveFirst, g.writeRiverObserved)
 	}
 	manual, closingWindow := inpututil.IsKeyJustPressed(e.KeyF5), e.IsWindowBeingClosed()
+	if (manual || closingWindow) && g.marketPanel.mode != 0 {
+		g.interruptMarketInput()
+	}
 	fishSave := (manual || closingWindow) && (g.fishing.selected || g.fishingModal())
 	if fishSave {
 		g.fishingBeforeSave()
@@ -383,6 +389,10 @@ func (g *riverGame) Update() error {
 	}
 	if g.fishingModal() {
 		g.fishingPanelInput()
+		return nil
+	}
+	if g.marketPanel.mode != 0 {
+		g.marketInput()
 		return nil
 	}
 	if g.residentOrders.open {
