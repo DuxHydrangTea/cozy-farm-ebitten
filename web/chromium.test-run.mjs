@@ -57,7 +57,13 @@ for (let i = 0; i < 50 && !port; i++) {
   port = /^DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//m.exec(dump)?.[1];
   if (!port) await wait(200);
 }
-if (!port) throw new Error("Chrome did not start: "+dump);
+if (!port) {
+  browser.kill();
+  browser.stderr.destroy();
+  web.closeAllConnections();
+  web.close();
+  throw new Error("Chrome did not start: " + dump);
+}
 const client = async (target) => {
   const ws = new WebSocket(target.webSocketDebuggerUrl);
   const log = [];
@@ -224,7 +230,17 @@ try {
   if (tab.log.length) console.log("Browser log:\n"+tab.log.join("\n"));
   console.log("E2E PASS "+uri);
 } finally {
+  if (allClients.length) {
+    // Ask the isolated browser to exit normally so its storage and child
+    // processes are closed; Browser.close may drop the CDP reply.
+    await Promise.race([
+      allClients[0].call("Browser.close").catch(() => {}),
+      wait(1000),
+    ]);
+  }
   for (const t of allClients) t.close();
-  browser.kill();
-  web.close();
+  if (browser.exitCode === null) browser.kill();
+  browser.stderr.destroy();
+  web.closeAllConnections();
+  await new Promise((done) => web.close(done));
 }
