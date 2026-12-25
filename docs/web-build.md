@@ -29,15 +29,16 @@ duyệt. Không cấp quyền Pages cho PR.
 
 1. Trong **Settings → Pages → Build and deployment**, đặt **Source: GitHub Actions**.
 2. Với environment `github-pages`, kiểm tra deployment branch chỉ là `main`.
-3. Trong **Settings → Secrets and variables → Actions → Variables**, thêm
-   repository variable `COZYFARM_ENABLE_PAGES` giá trị `true`. Không cần PAT,
-   service login hay secret bên ngoài. Thiếu biến thì build vẫn có artifact,
-   không publish.
-4. Chạy **Cozy Farm Web → Run workflow → main** cho bản đầu; mở URL output của
-   job publish. Các push main tiếp theo tự build/deploy. Workflow kiểm tra
-   chính xác SHA từ `build.json` trên site sau publish.
-5. Để dừng cập nhật, bỏ biến hoặc đổi thành `false`. Nếu cần gỡ bản đang sống,
-   vào **Settings → Pages → Unpublish site**; dừng workflow không gỡ bản cũ.
+3. Sau khi đặt Source, không cần thêm repository variable, PAT hoặc secret
+   bên ngoài. Workflow tự kiểm tra cấu hình Pages thực tế: chưa bật hoặc
+   Source không phải GitHub Actions thì chỉ lưu artifact, không publish.
+4. Chạy **Cozy Farm Web → Run workflow → main** cho bản đầu (nếu workflow
+   chưa tự chạy sau merge mới); mở URL output của job publish. Các push
+   main tiếp theo tự build/deploy. Workflow kiểm tra SHA từ build.json
+   trên site sau publish.
+5. Để dừng hoặc gỡ bản đang sống, vào **Settings → Pages → Unpublish site**
+   và tắt Pages nếu cần. Nếu Source vẫn để GitHub Actions, một lần push
+   mới có thể publish lại.
 
 ## Asset và đường dẫn tải
 

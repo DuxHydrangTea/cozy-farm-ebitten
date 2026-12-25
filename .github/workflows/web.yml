@@ -15,6 +15,11 @@ jobs:
     name: Build and verify Go WebAssembly
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      pages_enabled: ${{ steps.pages.outputs.enabled }}
     concurrency:
       group: cozy-farm-web-build-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -51,15 +56,37 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Check live Pages configuration (main only)
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        id: pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          has_pages="$(gh api "repos/$GITHUB_REPOSITORY" --jq '.has_pages')"
+          if [[ "$has_pages" != true ]]; then
+            echo 'enabled=false' >> "$GITHUB_OUTPUT"
+            echo 'Pages is not enabled; preserving the verified artifact.'
+            exit 0
+          fi
+          build_type="$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '.build_type')"
+          if [[ "$build_type" == workflow ]]; then
+            echo 'enabled=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'enabled=false' >> "$GITHUB_OUTPUT"
+            echo 'Set Settings > Pages > Source to GitHub Actions to publish these builds.'
+          fi
+
       - name: Upload the verified Pages artifact
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.COZYFARM_ENABLE_PAGES == 'true'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.pages.outputs.enabled == 'true'
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: dist/web
 
   deploy:
     name: Deploy verified main to GitHub Pages
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.COZYFARM_ENABLE_PAGES == 'true'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.build.outputs.pages_enabled == 'true'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
