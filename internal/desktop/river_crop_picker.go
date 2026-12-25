@@ -47,6 +47,7 @@ func (g *riverGame) tryOpenCropPicker(requested bool) bool {
 }
 
 func (g *riverGame) openCropPicker() {
+	g.miningFeel.settle()
 	g.cropTarget = 0
 	g.cropPicker = true
 	g.cropFocus = max(0, slices.Index(r.Crops(), g.s.SelectedCrop))

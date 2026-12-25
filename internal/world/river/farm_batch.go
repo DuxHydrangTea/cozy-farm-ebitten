@@ -1,5 +1,7 @@
 package river
 
+import "cozyfarm.local/golang/internal/collection"
+
 // FarmRecipe describes an existing conversion in units per batch. Quantities
 // and prices of those products remain independent of the workshop UI.
 type FarmRecipe struct {
@@ -75,5 +77,13 @@ func (s *State) planFarmExchange(r FarmRecipe, batches int) FarmBatchPlan {
 
 func (s *State) ProcessFarmBatch(recipe, batches int) bool {
 	p := s.PlanFarmBatch(recipe, batches)
-	return p.Status == FarmBatchReady && s.exchange(p.Input, p.Need, p.Output, p.Give)
+	if p.Status != FarmBatchReady {
+		return false
+	}
+	next, err := s.planCollectionAcquisition(collection.Processing, []ItemAmount{{p.Output, p.Give}})
+	if err != nil || !s.exchange(p.Input, p.Need, p.Output, p.Give) {
+		return false
+	}
+	s.installCollection(next)
+	return true
 }

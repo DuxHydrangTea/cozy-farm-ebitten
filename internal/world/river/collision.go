@@ -47,7 +47,14 @@ func (s *State) contactsFree(a, b world.Vec) bool {
 }
 
 func (s *State) freeBounds(l, rr, t, bb float64, rev groundRevision) bool {
+	return s.freeBoundsExceptSurface(l, rr, t, bb, rev, "")
+}
+
+func (s *State) freeBoundsExceptSurface(l, rr, t, bb float64, rev groundRevision, except string) bool {
 	if !(l >= 0 && t >= 0 && rr < Cols*Tile && bb < Rows*Tile) {
+		return false
+	}
+	if rev == currentGround && s.surfaceCollision(l, t, rr, bb, except) {
 		return false
 	}
 	c0, c1, r0, r1 := int(l)/Tile, int(rr)/Tile, int(t)/Tile, int(bb)/Tile

@@ -43,6 +43,23 @@ func (g *riverGame) drawTownNotice(dst *e.Image) {
 	}
 }
 
+// Pin positions are presentation only. The fishing stance is close to
+// landmark 3; put its badge above-left and use a leader to the real stance.
+func townMapPinBox(px, py float64, key string) (float64, float64) {
+	if key == "F" {
+		return px - 14, py - 24
+	}
+	return px + 12, py + 9
+}
+
+func townMapGeometry(cols, rows int) (x, y, w, h, scale float64) {
+	scale = math.Min(625/float64(cols), 472/float64(rows))
+	w, h = scale*float64(cols), scale*float64(rows)
+	x = 127 + (625-w)*.5
+	y = 149 + (472-h)*.5
+	return
+}
+
 // A local plan, not a farm minimap or a fast-travel menu. World, markers,
 // roads and actual positions all come from the same validated town.
 func (g *riverGame) drawTownMap(dst *e.Image) {
@@ -53,10 +70,7 @@ func (g *riverGame) drawTownMap(dst *e.Image) {
 	bevel(dst, 96, 53, 1088, 612, paper)
 	u.label(dst, 123, 73, "Toàn cảnh  /  "+t.Name, 30, bark)
 	g.riverButton(dst, riverMapClose)
-	scale := math.Min(625/float64(t.Cols), 472/float64(t.Rows))
-	x := 127 + (625-scale*float64(t.Cols))*.5
-	y := 149 + (472-scale*float64(t.Rows))*.5
-	w, h := scale*float64(t.Cols), scale*float64(t.Rows)
+	x, y, w, h, scale := townMapGeometry(t.Cols, t.Rows)
 	fill(dst, x-4, y-4, w+8, h+8, deep)
 	var op e.DrawImageOptions
 	op.Filter = e.FilterNearest
@@ -72,39 +86,64 @@ func (g *riverGame) drawTownMap(dst *e.Image) {
 			places++
 		}
 	}
-	n := min(4, places) + 1 + len(t.Landmarks)
-	spacing := min(64., 335./float64(max(1, n-1)))
+	n := places + 2 + len(t.Landmarks)
+	spacing := min(58., 310./float64(max(1, n-1)))
 	row := 0
 	pin := func(p r.Cell, key, name, detail string, ink rgb) {
 		v := p.Center()
 		px, py := toMap(v.X, v.Y)
-		px += 12
-		py += 9
+		ax, ay := px, py
+		px, py = townMapPinBox(ax, ay, key)
+		if key == "F" {
+			// Dark outline then contrast ink, ending at the true cell.
+			stroke(dst, px, py, ax, ay, 3, deep)
+			stroke(dst, px, py, ax, ay, 1.5, ink)
+			dot(dst, ax, ay, 2, ink)
+		}
 		fill(dst, px-10, py-11, 21, 22, deep)
 		u.center(dst, px, py-11, key, 16, ink)
 		yy := 207 + float64(row)*spacing
 		fill(dst, 800, yy, 28, 28, ink)
 		u.center(dst, 814, yy+1, key, 19, deep)
-		u.fitLabel(dst, 841, yy-2, 296, name, 20, cream)
-		u.fitLabel(dst, 841, yy+21, 291, detail, 15, paper)
+		if n >= 9 {
+			u.fitLabel(dst, 841, yy-2, 296, name, 18, cream)
+			u.fitLabel(dst, 841, yy+17, 291, detail, 14, paper)
+		} else {
+			u.fitLabel(dst, 841, yy-2, 296, name, 20, cream)
+			u.fitLabel(dst, 841, yy+21, 291, detail, 15, paper)
+		}
 		row++
 	}
 	for _, f := range t.Fixtures {
-		if f.Approach == nil || row >= 4 {
+		if f.Approach == nil {
 			continue
 		}
 		switch f.Service {
 		case "seed_shop":
 			pin(townPt(*f.Approach), "G", f.Name, "Mua hạt giống và thức ăn", townSeed)
 		case "produce_market":
-			pin(townPt(*f.Approach), "C", f.Name, "Bán hàng trong túi · nhận xu ngay", townSale)
+			pin(townPt(*f.Approach), "C", f.Name, "Bán hàng · giao đơn cư dân", townSale)
+		case "blacksmith":
+			pin(townPt(*f.Approach), "R", f.Name, "Nâng cấp rìu và cuốc", maize)
 		case "talk":
-			pin(townPt(*f.Approach), "N", f.Name, "Gặp người dân", maize)
+			switch f.ID {
+			case r.PlayerStallVenue:
+				pin(townPt(*f.Approach), "Q", f.Name, "Trưng bày · 09:00–17:00", townSale)
+			case r.ProduceFairVenue:
+				pin(townPt(*f.Approach), "H", f.Name, fmt.Sprintf("Hội ngày %d · 09:00–17:00", r.FairNextDay(g.s.Minutes)), maize)
+			default:
+				pin(townPt(*f.Approach), "N", f.Name, "Gặp người dân", maize)
+			}
 		}
 	}
 	pin(r.TownExit(), "V", "Lối về nông trại", "Đến cạnh biển rồi tương tác", cream)
 	for i, p := range t.Landmarks {
 		pin(townPt(p.Cell), fmt.Sprint(i+1), p.Name, "Đường đi bộ", townSeed)
+	}
+	for _, spot := range r.FishingSpots() {
+		if spot.ID == r.FishingTownPond {
+			pin(spot.Stance, "F", "Ao câu · Chú Đức", "Bờ nam, hướng bắc · nhận cần", maize)
+		}
 	}
 	px, py := toMap(g.s.Player.X, g.s.Player.Y)
 	border(dst, px-7, py-7, 15, 15, 3, white)

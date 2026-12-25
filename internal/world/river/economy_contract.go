@@ -19,6 +19,7 @@ const (
 	CategoryFeed      ItemCategory = "feed"
 	CategoryLegacy    ItemCategory = "legacy"
 	CategoryMaterial  ItemCategory = "material"
+	CategoryFish      ItemCategory = "fish"
 )
 
 type ItemInfo struct {
@@ -62,6 +63,16 @@ func FarmItemInfo(i FarmItem) (ItemInfo, bool) {
 			v.Category, v.IconKey = CategoryMaterial, "material.stone"
 		case OreItem:
 			v.Category, v.IconKey = CategoryMaterial, "material.ore"
+		case BerryJamItem:
+			v.Category, v.IconKey = CategoryProcessed, "processed.berry_jam"
+		case FruitJuiceItem:
+			v.Category, v.IconKey = CategoryProcessed, "processed.fruit_juice"
+		case CommonFishItem:
+			v.Category, v.IconKey = CategoryFish, "fish.common"
+		case RiverFishItem:
+			v.Category, v.IconKey = CategoryFish, "fish.river"
+		case RareFishItem:
+			v.Category, v.IconKey = CategoryFish, "fish.rare"
 		default:
 			return ItemInfo{}, false
 		}
@@ -109,14 +120,22 @@ func (k EconomyEventKind) valid() bool {
 // SourceID identifies the feature's own stable offer/job/node/placement.
 // Feature-specific availability, location and persisted one-time claim state
 // must be checked by the caller before preview AND immediately before commit.
+// BuildStockAmount denotes an existing placeable build-stock output. V1
+// deliberately permits only the audited fair Bench reward.
+type BuildStockAmount struct {
+	Kind     Kind
+	Quantity int
+}
 type EconomyTransaction struct {
 	Inputs, Outputs      []ItemAmount
+	BuildStockGrant      *BuildStockAmount `json:",omitempty"`
 	CoinDelta, WoodDelta int
 	EventKind            EconomyEventKind
 	SourceID             string
 }
 type EconomyQuote struct {
 	Transaction                                                             EconomyTransaction
+	StockBefore, StockAfter                                                 int
 	CoinsBefore, CoinsAfter, WoodBefore, WoodAfter, SlotsBefore, SlotsAfter int
 }
 type EconomyEvent struct {
@@ -149,6 +168,10 @@ type economyIntent struct {
 func cloneTx(tx EconomyTransaction) EconomyTransaction {
 	tx.Inputs = append([]ItemAmount(nil), tx.Inputs...)
 	tx.Outputs = append([]ItemAmount(nil), tx.Outputs...)
+	if tx.BuildStockGrant != nil {
+		grant := *tx.BuildStockGrant
+		tx.BuildStockGrant = &grant
+	}
 	return tx
 }
 func (t *EconomyTicket) Quote() EconomyQuote {
@@ -199,7 +222,7 @@ func (s *State) PreviewEconomyTransaction(tx EconomyTransaction) (*EconomyTicket
 	if err != nil {
 		return nil, err
 	}
-	if len(tx.Inputs)+len(tx.Outputs) == 0 && tx.CoinDelta == 0 && tx.WoodDelta == 0 {
+	if len(tx.Inputs)+len(tx.Outputs) == 0 && tx.CoinDelta == 0 && tx.WoodDelta == 0 && tx.BuildStockGrant == nil {
 		return nil, ErrEconomyInvalid
 	}
 	coins, ok := balanceAfter(s.Coins, tx.CoinDelta)
@@ -209,6 +232,17 @@ func (s *State) PreviewEconomyTransaction(tx EconomyTransaction) (*EconomyTicket
 	wood, ok := balanceAfter(s.Wood, tx.WoodDelta)
 	if !ok {
 		return nil, ErrEconomyFunds
+	}
+	stockBefore, stockAfter := 0, 0
+	if grant := tx.BuildStockGrant; grant != nil {
+		if grant.Kind != Bench || grant.Quantity != 1 || tx.EventKind != EventFairClaimed || len(tx.Inputs)+len(tx.Outputs) != 0 || tx.CoinDelta != 0 || tx.WoodDelta != 0 {
+			return nil, ErrEconomyInvalid
+		}
+		stockBefore = s.Stock[grant.Kind]
+		stockAfter, ok = balanceAfter(stockBefore, grant.Quantity)
+		if !ok {
+			return nil, ErrEconomyFunds
+		}
 	}
 	before := maps.Clone(s.Economy.Bag)
 	for id, n := range before {
@@ -240,7 +274,7 @@ func (s *State) PreviewEconomyTransaction(tx EconomyTransaction) (*EconomyTicket
 	if afterSlots > BagSlots {
 		return nil, ErrEconomyCapacity
 	}
-	q := EconomyQuote{Transaction: cloneTx(tx), CoinsBefore: s.Coins, CoinsAfter: coins, WoodBefore: s.Wood, WoodAfter: wood, SlotsBefore: slots, SlotsAfter: afterSlots}
+	q := EconomyQuote{Transaction: cloneTx(tx), StockBefore: stockBefore, StockAfter: stockAfter, CoinsBefore: s.Coins, CoinsAfter: coins, WoodBefore: s.Wood, WoodAfter: wood, SlotsBefore: slots, SlotsAfter: afterSlots}
 	return &EconomyTicket{&economyIntent{s, s.Economy, s.Economy.TransactionSeq, before, after, q, false}}, nil
 }
 func (s *State) CommitEconomyTransaction(t *EconomyTicket) (EconomyEvent, error) {
@@ -252,10 +286,16 @@ func (s *State) CommitEconomyTransaction(t *EconomyTicket) (EconomyEvent, error)
 	if s.Economy != i.economy || s.Economy.Bag == nil || s.Economy.TransactionSeq != i.sequence || s.Coins != i.quote.CoinsBefore || s.Wood != i.quote.WoodBefore || !maps.Equal(s.Economy.Bag, i.before) || s.Minutes < 0 {
 		return EconomyEvent{}, ErrEconomyStale
 	}
+	if grant := i.quote.Transaction.BuildStockGrant; grant != nil && s.Stock[grant.Kind] != i.quote.StockBefore {
+		return EconomyEvent{}, ErrEconomyStale
+	}
 	// All checks precede all mutations. Single-threaded domain only.
 	s.Economy.Bag = maps.Clone(i.after)
 	s.Coins = i.quote.CoinsAfter
 	s.Wood = i.quote.WoodAfter
+	if grant := i.quote.Transaction.BuildStockGrant; grant != nil {
+		s.Stock[grant.Kind] = i.quote.StockAfter
+	}
 	s.Economy.TransactionSeq++
 	return EconomyEvent{Sequence: s.Economy.TransactionSeq, Minute: s.Minutes, Transaction: cloneTx(i.quote.Transaction)}, nil
 }
