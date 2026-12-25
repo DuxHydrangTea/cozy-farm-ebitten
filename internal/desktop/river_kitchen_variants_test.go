@@ -122,7 +122,7 @@ func TestKitchenVariantsSelectAggregateGuardAndCancel(t *testing.T) {
 		t.Fatal("same vegetable should be selectable twice")
 	}
 	g.kitchenActivate(kitchenBatch10)
-	if got := find(kitchenChoice).label; !strings.Contains(got, "×20 · Có 30") {
+	if got := find(kitchenChoice).label; !strings.Contains(got, "tổng cần 20 · Có 30") {
 		t.Fatal(got)
 	}
 	g.kitchenActivate(kitchenStart)

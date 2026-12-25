@@ -24,6 +24,8 @@ const (
 	kitchenOption  = 80
 )
 
+const kitchenDefaultReceipt = "Nạp nguyên liệu · chơi tiếp · nhận món. Hủy xem trước không mất đồ."
+
 type riverKitchenPanel struct {
 	owner                         *r.State
 	recipe, batch, focus, pressed int
@@ -155,7 +157,7 @@ func (g *riverGame) kitchenButtons() []farmButton {
 		for j, id := range c.Ingredients[i].Allowed {
 			label := fmt.Sprintf("%s · cần %d / có %d", id.Name(), g.kitchenNeed(c, i, id), g.s.BagQty(id))
 			if id == p.choices[i] {
-				label = "✓ " + label
+				label = "Đã chọn: " + label
 			}
 			out = append(out, add(kitchenOption+j, 180+(j%2)*466, 220+(j/2)*53, 454, 45, label, true))
 		}
@@ -180,7 +182,12 @@ func (g *riverGame) kitchenButtons() []farmButton {
 			if slot.Label != name {
 				name = slot.Label + ": " + name
 			}
-			out = append(out, add(kitchenChoice+i, 656, 174+i*47, 480, 42, fmt.Sprintf("%s ×%d · Có %d%s", name, g.kitchenNeed(c, i, item), g.s.BagQty(item), func() string {
+			need := g.kitchenNeed(c, i, item)
+			quantity := fmt.Sprintf(" ×%d", need)
+			if need > slot.Units*p.batch {
+				quantity = fmt.Sprintf(" · tổng cần %d", need)
+			}
+			out = append(out, add(kitchenChoice+i, 656, 174+i*47, 480, 42, fmt.Sprintf("%s%s · Có %d%s", name, quantity, g.s.BagQty(item), func() string {
 				if len(slot.Allowed) > 1 {
 					return " ›"
 				}
@@ -568,7 +575,7 @@ func (g *riverGame) drawKitchen(dst *e.Image) {
 	}
 	msg := p.message
 	if msg == "" && p.ticket == nil && p.picker == 0 {
-		msg = "Nạp nguyên liệu → chơi tiếp → nhận món. Hủy xem trước không mất đồ."
+		msg = kitchenDefaultReceipt
 	}
 	if msg == "" && p.picker > 0 {
 		msg = "Chọn để đổi nguyên liệu. Không trừ hàng trong túi."
