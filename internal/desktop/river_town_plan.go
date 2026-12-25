@@ -72,8 +72,8 @@ func (g *riverGame) drawTownMap(dst *e.Image) {
 			places++
 		}
 	}
-	n := min(4, places) + 2 + len(t.Landmarks)
-	spacing := min(64., 335./float64(max(1, n-1)))
+	n := places + 2 + len(t.Landmarks)
+	spacing := min(58., 310./float64(max(1, n-1)))
 	row := 0
 	pin := func(p r.Cell, key, name, detail string, ink rgb) {
 		v := p.Center()
@@ -85,12 +85,17 @@ func (g *riverGame) drawTownMap(dst *e.Image) {
 		yy := 207 + float64(row)*spacing
 		fill(dst, 800, yy, 28, 28, ink)
 		u.center(dst, 814, yy+1, key, 19, deep)
-		u.fitLabel(dst, 841, yy-2, 296, name, 20, cream)
-		u.fitLabel(dst, 841, yy+21, 291, detail, 15, paper)
+		if n >= 9 {
+			u.fitLabel(dst, 841, yy-2, 296, name, 18, cream)
+			u.fitLabel(dst, 841, yy+17, 291, detail, 14, paper)
+		} else {
+			u.fitLabel(dst, 841, yy-2, 296, name, 20, cream)
+			u.fitLabel(dst, 841, yy+21, 291, detail, 15, paper)
+		}
 		row++
 	}
 	for _, f := range t.Fixtures {
-		if f.Approach == nil || row >= 4 {
+		if f.Approach == nil {
 			continue
 		}
 		switch f.Service {
@@ -101,7 +106,14 @@ func (g *riverGame) drawTownMap(dst *e.Image) {
 		case "blacksmith":
 			pin(townPt(*f.Approach), "R", f.Name, "Nâng cấp rìu và cuốc", maize)
 		case "talk":
-			pin(townPt(*f.Approach), "N", f.Name, "Gặp người dân", maize)
+			switch f.ID {
+			case r.PlayerStallVenue:
+				pin(townPt(*f.Approach), "Q", f.Name, "Trưng bày · 09:00–17:00", townSale)
+			case r.ProduceFairVenue:
+				pin(townPt(*f.Approach), "H", f.Name, fmt.Sprintf("Hội ngày %d · 09:00–17:00", r.FairNextDay(g.s.Minutes)), maize)
+			default:
+				pin(townPt(*f.Approach), "N", f.Name, "Gặp người dân", maize)
+			}
 		}
 	}
 	pin(r.TownExit(), "V", "Lối về nông trại", "Đến cạnh biển rồi tương tác", cream)

@@ -121,9 +121,10 @@ func TestProduceFairEscrowOrderRewardAndReturn(t *testing.T) {
 	if event, err := f.Commit(s, q); err != nil || event.Transaction.EventKind != EventFairClaimed || s.Coins != 130 {
 		t.Fatal(event, err)
 	}
-	if _, err = f.QuoteReward(s, 7, 4); !errors.Is(err, ErrFairRewardPending) || f.Instance(7).Claimed4 {
-		t.Fatal("unverified decor reward minted")
+	if q, err = f.QuoteReward(s, 7, 4); err != nil || f.Instance(7).Claimed4 || q.Quote().Transaction.BuildStockGrant == nil {
+		t.Fatal("bench preview invalid", err)
 	}
+	q.Cancel()
 	for i := 0; i < 10; i++ {
 		f = marketClone(t, f)
 		if len(fairAdvance(t, s, f, s.Minutes)) != 0 {
@@ -410,8 +411,12 @@ func TestMarketSharedReloadAcrossCloseDawnAndNextFair(t *testing.T) {
 	if f.Instance(14).Score() != 1 || f.Instance(7).Score() != 5 || !f.Instance(7).Claimed2 || f.Instance(7).Claimed4 {
 		t.Fatal("later instance overwrote old reward state")
 	}
-	if _, err = f.QuoteReward(s, 7, 4); !errors.Is(err, ErrFairRewardPending) {
+	q, err = f.QuoteReward(s, 7, 4)
+	if err != nil {
 		t.Fatal("pending decor must survive", err)
+	}
+	if event, e := f.Commit(s, q); e != nil || event.Transaction.BuildStockGrant == nil || !f.Instance(7).Claimed4 || s.Stock[Bench] != 1 {
+		t.Fatal("late claim", event, e)
 	}
 	if _, err = f.QuoteReward(s, 7, 2); !errors.Is(err, ErrMarketUnavailable) {
 		t.Fatal("duplicate late reward", err)

@@ -5,9 +5,8 @@ import (
 	"fmt"
 )
 
-// P2 domain only. Persist these dedicated state values beside the canonical
-// economy later. UI must enforce reach, call Advance at the game clock edge,
-// and commit tickets synchronously before dispatch/save. No art/scene hooks.
+// P2 deterministic domain. State integration calls Advance at game clock edges;
+// TownMarketTicket enforces reach and commits before dispatch/save. No art hooks.
 const (
 	MarketStart         = 9 * 60
 	MarketEnd           = 17 * 60
@@ -25,6 +24,13 @@ var (
 
 const marketMaxInt = int(^uint(0) >> 1)
 const marketDomainVersion = 1
+
+func bumpMarketRevision(rev *uint64) {
+	if *rev < ^uint64(0)-1 {
+		*rev++
+	}
+}
+
 const maxStallBasePrice = 1000000
 
 // MarketTicket is one-shot and cannot be forged or transferred across feature
@@ -78,7 +84,7 @@ func (t *MarketTicket) Cancel() {
 	}
 }
 func marketTicket(s *State, owner any, rev uint64, tx EconomyTransaction, action marketAction, slot, qty, price, day int, item FarmItem) (*MarketTicket, error) {
-	if s == nil || rev == ^uint64(0) {
+	if s == nil || rev >= ^uint64(0)-1 {
 		return nil, ErrMarketUnavailable
 	}
 	et, err := s.PreviewEconomyTransaction(tx)
@@ -88,7 +94,7 @@ func marketTicket(s *State, owner any, rev uint64, tx EconomyTransaction, action
 	return &MarketTicket{owner: owner, revision: rev, minute: s.Minutes, economy: et, action: action, slot: slot, quantity: qty, price: price, day: day, item: item}, nil
 }
 func marketCommit(s *State, owner any, revision uint64, t *MarketTicket) (EconomyEvent, error) {
-	if s == nil || t == nil || t.owner != owner || t.revision != revision || t.minute != s.Minutes || revision == ^uint64(0) {
+	if s == nil || t == nil || t.owner != owner || t.revision != revision || t.minute != s.Minutes || revision >= ^uint64(0)-1 {
 		return EconomyEvent{}, ErrMarketStale
 	}
 	return s.CommitEconomyTransaction(t.economy)
@@ -265,11 +271,11 @@ func (m *PlayerStall) Advance(minute int) ([]StallSale, error) {
 		m.TodayCollected = 0
 	}
 	m.LastSimulatedMinute = minute
-	m.Revision++
+	bumpMarketRevision(&m.Revision)
 	return receipts, nil
 }
 func (m *PlayerStall) Open(s *State) ([]StallSale, error) {
-	if s == nil || !m.Valid() || s.Minutes%Day < MarketStart || s.Minutes%Day >= MarketEnd {
+	if s == nil || !m.Valid() || m.Revision >= ^uint64(0)-1 || s.Minutes%Day < MarketStart || s.Minutes%Day >= MarketEnd {
 		return nil, ErrMarketUnavailable
 	}
 	receipts, err := m.Advance(s.Minutes)
@@ -294,11 +300,11 @@ func (m *PlayerStall) Open(s *State) ([]StallSale, error) {
 		}
 	}
 	receipts = append(receipts, m.Sales[firstNew:]...)
-	m.Revision++
+	bumpMarketRevision(&m.Revision)
 	return receipts, nil
 }
 func (m *PlayerStall) Close(s *State) ([]StallSale, error) {
-	if s == nil || !m.Valid() {
+	if s == nil || !m.Valid() || m.Revision >= ^uint64(0)-1 {
 		return nil, ErrMarketUnavailable
 	}
 	receipts, err := m.Advance(s.Minutes)
@@ -309,7 +315,7 @@ func (m *PlayerStall) Close(s *State) ([]StallSale, error) {
 		return receipts, ErrMarketUnavailable
 	}
 	m.IsOpen = false
-	m.Revision++
+	bumpMarketRevision(&m.Revision)
 	return receipts, nil
 }
 func (m *PlayerStall) synchronized(s *State) bool {
@@ -319,7 +325,7 @@ func (m *PlayerStall) synchronized(s *State) bool {
 // QuoteDeposit changes a closed slot by adding stock to its current item, or
 // replacing a fully emptied lot. No phantom stock from shipping/processing.
 func (m *PlayerStall) QuoteDeposit(s *State, slot int, item FarmItem, qty, percent int) (*MarketTicket, error) {
-	if !m.synchronized(s) || m.IsOpen {
+	if !m.synchronized(s) || m.IsOpen || m.Revision >= ^uint64(0)-1 {
 		return nil, ErrMarketUnavailable
 	}
 	price, ok := StallUnitPrice(item, percent)
@@ -341,7 +347,7 @@ func (m *PlayerStall) QuoteDeposit(s *State, slot int, item FarmItem, qty, perce
 // Repricing never mutates recorded sales. This is a non-economic closed-slot
 // action; consumers must present a selection before opening.
 func (m *PlayerStall) SetPrice(s *State, slot, percent int) error {
-	if !m.synchronized(s) || m.IsOpen {
+	if !m.synchronized(s) || m.IsOpen || m.Revision >= ^uint64(0)-1 {
 		return ErrMarketUnavailable
 	}
 	if slot < 0 || slot >= StallSlotCount || m.Slots[slot].Quantity <= 0 {
@@ -355,11 +361,11 @@ func (m *PlayerStall) SetPrice(s *State, slot, percent int) error {
 	x.UnitPrice = p
 	x.BasePrice = x.Item.Price()
 	x.Percent = percent
-	m.Revision++
+	bumpMarketRevision(&m.Revision)
 	return nil
 }
 func (m *PlayerStall) QuoteWithdraw(s *State, slot, wanted int) (*MarketTicket, error) {
-	if !m.synchronized(s) || m.IsOpen {
+	if !m.synchronized(s) || m.IsOpen || m.Revision >= ^uint64(0)-1 {
 		return nil, ErrMarketUnavailable
 	}
 	if slot < 0 || slot >= StallSlotCount || wanted <= 0 || m.Slots[slot].Quantity <= 0 {
@@ -407,6 +413,6 @@ func (m *PlayerStall) Commit(s *State, t *MarketTicket) (EconomyEvent, error) {
 		m.UnclaimedCoins -= t.quantity
 		m.TodayCollected += t.quantity
 	}
-	m.Revision++
+	bumpMarketRevision(&m.Revision)
 	return event, nil
 }

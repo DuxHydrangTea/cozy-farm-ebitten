@@ -167,6 +167,7 @@ type State struct {
 	Economy                                      *FarmEconomy `json:"farmEconomy,omitempty"`
 	Fishing                                      *FishingSave `json:"fishing,omitempty"`
 	fishingRuntime                               fishingLiveBinding
+	marketClockEvents                            MarketClockEvents
 	DebugGrowth                                  int `json:"-"`
 	Version                                      int
 	Player                                       world.Vec

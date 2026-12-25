@@ -6,14 +6,11 @@ import (
 )
 
 // Fair days use the existing visible calendar (dawn index + 1). The template
-// deliberately uses only verified catalog IDs; decor reward is deferred until
-// its actual catalog/asset exists. Never mint an invented ID or silently claim.
+// uses the existing Bench build stock for the decoration milestone.
 const FairPeriodDays = 7
 const FairEntryLimit = 3
 const fairSmallReward = 10
 const fairOrderReward = 20
-
-var ErrFairRewardPending = errors.New("fair decoration reward awaits verified catalog")
 
 type FairPhase uint8
 
@@ -170,7 +167,7 @@ func (f *ProduceFair) Advance(s *State) ([]EconomyEvent, error) {
 	day := FairCalendarDay(f.LastMinute)
 	closing := FairPhaseAt(day, f.LastMinute) == FairOpen && FairPhaseAt(day, s.Minutes) == FairClosed
 	f.LastMinute = s.Minutes
-	f.Revision++
+	bumpMarketRevision(&f.Revision)
 	if !closing {
 		return nil, nil
 	}
@@ -197,7 +194,7 @@ func (f *ProduceFair) Advance(s *State) ([]EconomyEvent, error) {
 func (f *ProduceFair) synchronized(s *State) bool {
 	return s != nil && f.Valid() && s.Minutes == f.LastMinute
 }
-func (f *ProduceFair) Instance(day int) FairInstance {
+func (f ProduceFair) Instance(day int) FairInstance {
 	// Defensive copy for UI so it cannot mutate escrow by editing a slice.
 	x, ok := f.Instances[day]
 	if !ok {
@@ -250,9 +247,7 @@ func (f *ProduceFair) QuoteSpecialOrder(s *State) (*MarketTicket, error) {
 	return marketTicket(s, f, f.Revision, EconomyTransaction{Inputs: FairSpecialOrder(), CoinDelta: fairOrderReward, EventKind: EventOrderFulfilled, SourceID: x.ID() + "/special"}, fairDeliver, 0, 0, 0, day, 0)
 }
 
-// Reward 2 is a repeatable small coin reward per event. Reward 4 remains
-// pending, NOT claimed, until a verified decor catalog supports ownership.
-// Keeping the stable threshold state now avoids rewriting score/claim rules.
+// Each milestone claims exactly once per fair; Bench uses build stock, not bag.
 func (f *ProduceFair) QuoteReward(s *State, day, threshold int) (*MarketTicket, error) {
 	if !f.synchronized(s) {
 		return nil, ErrMarketUnavailable
@@ -263,12 +258,12 @@ func (f *ProduceFair) QuoteReward(s *State, day, threshold int) (*MarketTicket, 
 		return nil, ErrMarketUnavailable
 	}
 	if threshold == 4 && !x.Claimed4 {
-		return nil, ErrFairRewardPending
+		return marketTicket(s, f, f.Revision, EconomyTransaction{BuildStockGrant: &BuildStockAmount{Kind: Bench, Quantity: 1}, EventKind: EventFairClaimed, SourceID: x.ID() + "/reward/4"}, fairClaim, 0, 4, 0, day, 0)
 	}
 	if threshold != 2 || x.Claimed2 {
 		return nil, ErrMarketUnavailable
 	}
-	return marketTicket(s, f, f.Revision, EconomyTransaction{CoinDelta: fairSmallReward, EventKind: EventFairClaimed, SourceID: x.ID() + "/reward/2"}, fairClaim, 0, 0, 0, day, 0)
+	return marketTicket(s, f, f.Revision, EconomyTransaction{CoinDelta: fairSmallReward, EventKind: EventFairClaimed, SourceID: x.ID() + "/reward/2"}, fairClaim, 0, 2, 0, day, 0)
 }
 func (f *ProduceFair) Commit(s *State, t *MarketTicket) (EconomyEvent, error) {
 	if !f.synchronized(s) || t == nil || t.action < fairEnter || t.action > fairClaim {
@@ -287,9 +282,13 @@ func (f *ProduceFair) Commit(s *State, t *MarketTicket) (EconomyEvent, error) {
 	case fairDeliver:
 		x.SubmittedOrder = true
 	case fairClaim:
-		x.Claimed2 = true
+		if t.quantity == 4 {
+			x.Claimed4 = true
+		} else {
+			x.Claimed2 = true
+		}
 	}
 	f.Instances[t.day] = x
-	f.Revision++
+	bumpMarketRevision(&f.Revision)
 	return event, nil
 }
