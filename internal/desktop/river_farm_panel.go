@@ -87,6 +87,7 @@ func (g *riverGame) openFarmPanel(v farmView, object int) {
 		g.closeRiverInventory("")
 	}
 	g.cropPicker = false
+	g.miningFeel.settle()
 	g.farmPanel = riverFarmPanel{open: true, mode: v, object: object, focus: fCell, item: r.FarmItem(-1), pick: g.s.SelectedCrop}
 	if v == farmShop {
 		g.farmPanel.page = int(g.s.SelectedCrop) / 8

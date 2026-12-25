@@ -35,6 +35,21 @@ type riverMiningFeel struct {
 
 var riverMiningReceiptItems = [...]r.FarmItem{r.StoneItem, r.OreItem}
 
+// Modal navigation settles only the visuals; keep the event sequence watermark.
+func (f *riverMiningFeel) settle() {
+	f.impact = riverMiningImpact{}
+	f.receipt = [2]riverMiningReceipt{}
+}
+
+func (g *riverGame) settleMiningModal() {
+	if g.saveExit.open || g.mapOpen || g.help || g.build || g.inv.open || g.cropPicker || g.farmPanel.open || (g.s != nil && g.s.InTown()) {
+		g.miningFeel.settle()
+	}
+}
+func (g *riverGame) miningMotion() bool {
+	return g.ui == nil || !g.ui.reduced
+}
+
 func (f *riverMiningFeel) advance(s *r.State) {
 	if f.owner != s || s.InTown() {
 		*f = riverMiningFeel{}
@@ -86,7 +101,7 @@ func (f *riverMiningFeel) collected(s *r.State, n r.SurfaceResource, event r.Eco
 func (g *riverGame) miningRecoil(n r.SurfaceResource) int {
 	f := &g.miningFeel
 	x := f.impact
-	if f.owner != g.s || x.id != n.ID || x.remaining != n.Remaining || x.age >= 7 {
+	if !g.miningMotion() || f.owner != g.s || x.id != n.ID || x.remaining != n.Remaining || x.age >= 7 {
 		return 0
 	}
 	return [...]int{1, 1, 0, -1, -1, 0, 0}[x.age]
@@ -112,7 +127,7 @@ func (g *riverGame) drawMiningFeel(dst *e.Image, cam riverCamera) {
 				}
 				fill(dst, float64(px-w/2+4+i*7), float64(py-17)-h, 4, h, ink)
 			}
-		} else if im := g.art[surfaceResourceIcon(x.item)]; im != nil {
+		} else if im := g.art[surfaceResourceIcon(x.item)]; im != nil && g.miningMotion() {
 			// One brief pickup arc, shorter than a swing; the HUD receipt
 			// persists long enough to read without delaying the next action.
 			t := float64(x.age) / float64(miningImpactLife-1)

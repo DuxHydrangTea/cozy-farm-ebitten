@@ -15,12 +15,19 @@ import (
 // capacity-pressure setup are synthetic. No scene loads or writes a save.
 func (g *riverGame) prepareSurfaceMiningQA(scene string) (bool, error) {
 	switch scene {
-	case "surface-mining-polish-rapid", "surface-mining-ready", "surface-mining-hit", "surface-mining-depleted", "surface-mining-full", "surface-mining-respawn":
+	case "surface-mining-polish-reduced", "surface-mining-polish-rapid", "surface-mining-ready", "surface-mining-hit", "surface-mining-depleted", "surface-mining-full", "surface-mining-respawn":
 	default:
 		return false, nil
 	}
 	if g.path != "" {
 		return true, fmt.Errorf("%s: requires an unsaved debug farm", scene)
+	}
+	if scene == "surface-mining-polish-reduced" {
+		if g.ui == nil {
+			g.ui = &Game{}
+		}
+		g.ui.reduced = true
+		return true, g.runSurfaceMiningQA("surface-mining-polish-rapid")
 	}
 	return true, g.runSurfaceMiningQA(scene)
 }

@@ -327,6 +327,8 @@ func riverControls() riverInput {
 }
 func (g *riverGame) charge() int { return min(g.s.Level, g.held/24) }
 func (g *riverGame) Update() error {
+	g.settleMiningModal()
+	defer g.settleMiningModal()
 	g.footBrush.advance(g.s)
 	if !g.build || g.saveExit.open || g.mapOpen || g.help || g.inv.open || g.cropPicker || g.farmPanel.open {
 		g.pathReclaim = riverPathReclaim{}
@@ -348,7 +350,7 @@ func (g *riverGame) Update() error {
 		return saveErr
 	}
 	if g.s.InTown() {
-		g.miningFeel = riverMiningFeel{}
+		g.miningFeel.settle()
 		return g.updateTown(&saveFrame)
 	}
 	if g.mapOpen || g.help || g.build || g.inv.open || g.cropPicker || g.farmPanel.open {
@@ -492,6 +494,9 @@ func (g *riverGame) riverHelpFrame(toggle, cancel bool) bool {
 	}
 	if toggle || (g.help && cancel) {
 		g.help = !g.help && !cancel
+		if g.help {
+			g.miningFeel.settle()
+		}
 		g.buildingReturn = riverBuildingReturn{}
 		g.mouseWorld = false
 		g.pressedHUD, g.armedHUD, g.held = 0, 0, 0
@@ -503,6 +508,7 @@ func (g *riverGame) riverHelpFrame(toggle, cancel bool) bool {
 }
 
 func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
+	defer g.settleMiningModal()
 	if g.s.InTown() {
 		g.stepTown(in, run)
 		return nil

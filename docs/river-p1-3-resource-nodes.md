@@ -131,3 +131,10 @@ save/reopen after a reward. The visuals never change input, collision or rewards
 Reviewed the repo-pinned Game Feel and Ebitengine skills: use committed events
 rather than polling, keep recoil on the rendered sprite, step it outside Draw,
 use nearest pixel-art sampling, and keep the clock and input untouched.
+
+Opening Bag, Map, Help, crop picker, Jobs or a save-exit overlay settles
+the transient mining visuals without changing the transaction watermark or
+game clock. Reduced motion uses the existing desktop preference; it suppresses
+sprite recoil and the pickup arc but retains the remaining-hit notches and real
+credited quantities. In the no-save capture fixture `surface-mining-polish-reduced`,
+the preference is enabled only for that QA scene.

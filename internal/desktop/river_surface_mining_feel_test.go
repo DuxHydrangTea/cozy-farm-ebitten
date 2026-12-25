@@ -108,3 +108,70 @@ func TestMiningReceiptDeduplicatesAndAggregatesOneMaterial(t *testing.T) {
 		t.Fatal("replacement state retained old receipt")
 	}
 }
+
+func TestMiningPolishModalSettlesAndKeepsSequence(t *testing.T) {
+	type modal struct {
+		name        string
+		open, close func(*riverGame)
+	}
+	for _, m := range []modal{
+		{"bag", func(g *riverGame) { g.openRiverBag() }, func(g *riverGame) { g.closeRiverInventory("") }},
+		{"map", func(g *riverGame) { g.showRiverMap() }, func(g *riverGame) { g.closeRiverMap() }},
+		{"help", func(g *riverGame) { g.riverHelpFrame(true, false) }, func(g *riverGame) { g.riverHelpFrame(true, false) }},
+		{"crop", func(g *riverGame) {
+			if !g.tryOpenCropPicker(true) {
+				t.Fatal("crop not opened")
+			}
+		}, func(g *riverGame) { g.closeCropPicker() }},
+		{"farm", func(g *riverGame) { g.openFarmPanel(farmShipping, -1) }, func(g *riverGame) { g.farmPanel.open = false }},
+		{"save exit", func(g *riverGame) { g.saveExit.open = true; g.settleMiningModal() }, func(g *riverGame) { g.saveExit.open = false }},
+	} {
+		t.Run(m.name, func(t *testing.T) {
+			g := &riverGame{s: r.New(), moving: -1}
+			if err := g.prepareRiverFarmQAScene("surface-mining-polish-rapid"); err != nil {
+				t.Fatal(err)
+			}
+			// Settle the swing via real gameplay; the receipt is still live.
+			for g.swing != nil {
+				if err := g.stepRiver(riverInput{}, 0, 0, false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if g.miningFeel.receipt[1].count != 2 {
+				t.Fatal("setup lost receipt")
+			}
+			minute, frame, coins, wood, seq := g.s.Minutes, g.frame, g.s.Coins, g.s.Wood, g.s.Economy.TransactionSeq
+			m.open(g)
+			m.close(g)
+			if g.miningFeel.impact != (riverMiningImpact{}) || g.miningFeel.receipt != ([2]riverMiningReceipt{}) ||
+				g.miningFeel.sequence != seq || g.s.Minutes != minute || g.frame != frame || g.s.Coins != coins || g.s.Wood != wood ||
+				g.s.Economy.TransactionSeq != seq || g.s.BagQty(r.OreItem) != 2 || g.s.BagQty(r.StoneItem) != 2 {
+				t.Fatal("modal changed gameplay or replayed feedback")
+			}
+		})
+	}
+}
+
+func TestMiningPolishReducedMotionPreservesStaticFacts(t *testing.T) {
+	g := &riverGame{s: r.New(), moving: -1, ui: &Game{}}
+	if err := g.prepareRiverFarmQAScene("surface-mining-hit"); err != nil {
+		t.Fatal(err)
+	}
+	n, _ := g.s.SurfaceResourceAt(r.At(64, 98))
+	normal := g.miningRecoil(n)
+	if normal == 0 || !g.miningMotion() {
+		t.Fatal("missing default impact")
+	}
+	impact := g.miningFeel.impact
+	g.ui.reduced = true
+	if g.miningRecoil(n) != 0 || g.miningMotion() || g.miningFeel.impact != impact || impact.remaining != n.Remaining {
+		t.Fatal("reduced movement modified static remaining strike facts")
+	}
+	g = &riverGame{s: r.New(), moving: -1, ui: &Game{reduced: true}}
+	if err := g.prepareRiverFarmQAScene("surface-mining-polish-rapid"); err != nil {
+		t.Fatal(err)
+	}
+	if g.miningMotion() || g.miningFeel.receipt[0].count != 2 || g.miningFeel.receipt[1].count != 2 {
+		t.Fatal("reduced motion lost actual pickup quantities")
+	}
+}
