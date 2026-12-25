@@ -59,6 +59,7 @@ type riverGame struct {
 	fishingSprites                              *actors.FishingSprites
 	saveNotice                                  riverSaveNotice
 	saveRevision                                save.RiverRevision
+	browserWrite                                func(*r.State) error
 	saveConflict                                bool
 	saveExit                                    riverSaveExit
 	plantClear                                  riverPlantClear
@@ -126,20 +127,26 @@ func runRiverGame(root, path string, check bool, review *riverCropReview) error 
 			return err
 		}
 	}
+	return runRiverSession(root, path, check, review, s, revision, nil, nil)
+}
+
+func runRiverSession(root, path string, check bool, review *riverCropReview, s *r.State, revision save.RiverRevision, browserWrite func(*r.State) error, font []byte) error {
 	if review != nil {
 		if err := review.plant(s); err != nil {
 			return err
 		}
 	}
-	font := goregular.TTF
-	if f, err := os.ReadFile(filepath.Join(os.Getenv("WINDIR"), "Fonts", "segoeui.ttf")); err == nil {
-		font = f
+	if font == nil {
+		font = goregular.TTF
+		if f, err := os.ReadFile(filepath.Join(os.Getenv("WINDIR"), "Fonts", "segoeui.ttf")); err == nil {
+			font = f
+		}
 	}
 	face, err := text.NewGoTextFaceSource(bytes.NewReader(font))
 	if err != nil {
 		return err
 	}
-	g := &riverGame{cropReview: review, saveRevision: revision, s: s, ui: &Game{font: face, riverMetrics: &riverTextMetrics{}}, path: path, check: check, dir: r.At(1, 0), moving: -1, kind: r.Fence, tool: r.Sow, view: e.NewImage(641, 361), foreground: e.NewImage(641, 361), playerLayer: e.NewImage(64, 64)}
+	g := &riverGame{cropReview: review, saveRevision: revision, browserWrite: browserWrite, s: s, ui: &Game{font: face, riverMetrics: &riverTextMetrics{}}, path: path, check: check, dir: r.At(1, 0), moving: -1, kind: r.Fence, tool: r.Sow, view: e.NewImage(641, 361), foreground: e.NewImage(641, 361), playerLayer: e.NewImage(64, 64)}
 	if review == nil {
 		s.SelectedCrop = s.PrimarySeed()
 	}

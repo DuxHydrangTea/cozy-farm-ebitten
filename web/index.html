@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Cozy Farm · Nông trại bên suối</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./main.js" type="module"></script>
+</head>
+<body>
+  <main aria-labelledby="title">
+    <header><p class="eyebrow">COZY FARM</p><h1 id="title">Nông trại bên suối</h1></header>
+    <p>Chơi bản đầy đủ trong trình duyệt bằng bộ ảnh Cozy Farm của bạn.</p>
+    <p>Chọn đúng thư mục <code>assets</code> của bản máy tính. Ảnh và tiến độ chỉ lưu trong trình duyệt này, không được tải lên mạng. Mỗi trình duyệt chỉ cần nhập ảnh một lần.</p>
+    <label for="art">Thư mục ảnh</label>
+    <input id="art" type="file" webkitdirectory multiple disabled>
+    <p id="status" role="status" aria-live="polite">Đang kiểm tra bộ ảnh đã lưu…</p>
+    <p id="error" role="alert" hidden></p>
+    <div class="actions"><button id="play" type="button" disabled>Vào nông trại</button><button id="forget" type="button" disabled>Bỏ ảnh đã lưu</button></div>
+    <small>Dùng bàn phím, chuột hoặc tay cầm. F5 lưu game; để làm mới trang dùng nút tải lại của trình duyệt.</small>
+    <noscript>Cần bật JavaScript để chạy game.</noscript>
+  </main>
+</body>
+</html>

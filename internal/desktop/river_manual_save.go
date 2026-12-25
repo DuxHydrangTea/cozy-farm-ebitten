@@ -9,6 +9,9 @@ import (
 type riverSaveWriter func(string, *r.State) error
 
 func (g *riverGame) writeRiverObserved(path string, state *r.State) error {
+	if g.browserWrite != nil {
+		return g.browserWrite(state)
+	}
 	return save.SaveRiverObserved(path, state, &g.saveRevision)
 }
 
