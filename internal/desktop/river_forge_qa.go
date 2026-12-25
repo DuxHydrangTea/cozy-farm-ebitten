@@ -9,12 +9,19 @@ import (
 
 func (g *riverGame) prepareForgeQA(scene string) (bool, error) {
 	switch scene {
-	case "forge-shop", "forge-review", "forge-bought", "forge-hoe-preview", "forge-hoe-impact", "forge-axe-hit":
+	case "forge-polish-reduced", "forge-polish-rapid", "forge-shop", "forge-review", "forge-bought", "forge-hoe-preview", "forge-hoe-impact", "forge-axe-hit":
 	default:
 		return false, nil
 	}
 	if g.path != "" {
 		return true, fmt.Errorf("%s requires an unsaved River", scene)
+	}
+	if scene == "forge-polish-reduced" {
+		if g.ui == nil {
+			g.ui = &Game{}
+		}
+		g.ui.reduced = true
+		scene = "forge-polish-rapid"
 	}
 	return true, g.runForgeQA(scene)
 }
@@ -58,6 +65,19 @@ func (g *riverGame) runForgeQA(scene string) error {
 	g.forgeMove(1)
 	if !g.forgeActivate() || s.Economy.TransactionSeq != 1 || s.Coins != 130 || s.Wood != 15 || s.BagQty(r.OreItem) != 4 {
 		return fmt.Errorf("upgrade wasn't purchased atomically")
+	}
+	if scene == "forge-polish-rapid" {
+		for range 10 {
+			g.forge.advanceReceipts()
+		}
+		g.forgeMove(1)
+		g.forgeReview()
+		g.forgeMove(1)
+		if !g.forgeActivate() || !g.forge.receipts[0].visible() || !g.forge.receipts[1].visible() ||
+			s.Coins != 10 || s.Wood != 5 || s.BagQty(r.OreItem) != 0 || s.Economy.TransactionSeq != 2 {
+			return fmt.Errorf("rapid forge purchases did not each update their card and actual debits")
+		}
+		return nil
 	}
 	if scene == "forge-bought" {
 		return nil

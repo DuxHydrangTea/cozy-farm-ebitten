@@ -17,6 +17,7 @@ type riverForgePanel struct {
 	confirm  bool
 	message  string
 	pressed  int
+	receipts [2]riverForgeReceipt
 }
 
 type forgeTool struct {
@@ -75,6 +76,7 @@ func (g *riverGame) interruptForgeInput() {
 		return
 	}
 	p.pressed = 0
+	p.settleReceipts()
 	if p.ticket != nil {
 		g.forgeBack()
 	}
@@ -109,10 +111,12 @@ func (g *riverGame) forgePurchase() bool {
 		*p = riverForgePanel{}
 		return false
 	}
-	if _, err := g.s.CommitForgeUpgrade(t); err != nil {
+	event, err := g.s.CommitForgeUpgrade(t)
+	if err != nil {
 		p.message = forgeError(err)
 		return false
 	}
+	p.showReceipt(t.Offer(), event)
 	p.message = "Đã nâng cấp " + forgeTools[p.selected].name + " lên cấp 1."
 	return true
 }
@@ -191,33 +195,50 @@ func (g *riverGame) forgePointer(x, y int, down, up bool) bool {
 }
 
 // Returns true only on a B0 commit; the caller requests one observed save
-// after the tier and debits are both in the same State.
+// after the tier and debits are both in the same State. Normalize actual
+// keyboard and standard pad commands into the same testable input path.
+type riverForgeInput struct {
+	focused, cancel, prev, next, activate, down, up bool
+	x, y                                            int
+}
+
 func (g *riverGame) tickForge() bool {
+	key := inpututil.IsKeyJustPressed
+	x, y := e.CursorPosition()
+	return g.stepForgeInput(riverForgeInput{
+		focused:  e.IsFocused(),
+		cancel:   key(e.KeyEscape) || farmPadTap(e.StandardGamepadButtonRightRight) || inpututil.IsMouseButtonJustPressed(e.MouseButtonRight),
+		prev:     key(e.KeyArrowLeft) || key(e.KeyArrowUp) || farmPadTap(e.StandardGamepadButtonLeftLeft) || farmPadTap(e.StandardGamepadButtonLeftTop),
+		next:     key(e.KeyArrowRight) || key(e.KeyArrowDown) || farmPadTap(e.StandardGamepadButtonLeftRight) || farmPadTap(e.StandardGamepadButtonLeftBottom),
+		activate: key(e.KeyEnter) || key(e.KeySpace) || farmPadTap(e.StandardGamepadButtonRightBottom),
+		down:     inpututil.IsMouseButtonJustPressed(e.MouseButtonLeft), up: inpututil.IsMouseButtonJustReleased(e.MouseButtonLeft), x: x, y: y,
+	})
+}
+func (g *riverGame) stepForgeInput(in riverForgeInput) bool {
 	p := &g.forge
 	if !g.forgeHere() {
 		p.ticket.Cancel()
 		*p = riverForgePanel{}
 		return false
 	}
-	if !e.IsFocused() {
+	if !in.focused {
 		g.interruptForgeInput()
 		return false
 	}
-	key := inpututil.IsKeyJustPressed
+	p.advanceReceipts()
 	switch {
-	case key(e.KeyEscape) || farmPadTap(e.StandardGamepadButtonRightRight) || inpututil.IsMouseButtonJustPressed(e.MouseButtonRight):
+	case in.cancel:
 		g.forgeBack()
-	case key(e.KeyArrowLeft) || key(e.KeyArrowUp) || farmPadTap(e.StandardGamepadButtonLeftLeft) || farmPadTap(e.StandardGamepadButtonLeftTop):
+	case in.prev:
 		g.forgeMove(-1)
-	case key(e.KeyArrowRight) || key(e.KeyArrowDown) || farmPadTap(e.StandardGamepadButtonLeftRight) || farmPadTap(e.StandardGamepadButtonLeftBottom):
+	case in.next:
 		g.forgeMove(1)
-	case key(e.KeyEnter) || key(e.KeySpace) || farmPadTap(e.StandardGamepadButtonRightBottom):
+	case in.activate:
 		p.pressed = 0
 		return g.forgeActivate()
 	default:
-		x, y := e.CursorPosition()
-		g.mouseX, g.mouseY = x, y
-		return g.forgePointer(x, y, inpututil.IsMouseButtonJustPressed(e.MouseButtonLeft), inpututil.IsMouseButtonJustReleased(e.MouseButtonLeft))
+		g.mouseX, g.mouseY = in.x, in.y
+		return g.forgePointer(in.x, in.y, in.down, in.up)
 	}
 	return false
 }
@@ -243,17 +264,28 @@ func (g *riverGame) drawForge(dst *e.Image) {
 		if !enabled {
 			bg, ink = invField, farmMuted
 		}
+		active := enabled && b.contains(g.mouseX, g.mouseY)
+		if active && !focus {
+			bg = paper
+		}
+		dip := g.forgePressDip(active, id)
 		fill(dst, x, y, w, h, bg)
 		border(dst, x, y, w, h, 2, farmLine)
 		if focus && enabled {
 			border(dst, x+3, y+3, w-6, h-6, 2, farmAmber)
+		} else if active {
+			border(dst, x+3, y+3, w-6, h-6, 1, farmLine)
 		}
-		u.center(dst, x+w/2, y+(h-21)/2, label, 18, ink)
+		u.center(dst, x+w/2, y+(h-21)/2+dip, label, 18, ink)
 	}
 	for i, t := range forgeTools {
 		b := forgeBoxes[forgeAxe+i]
 		x, y, w, h := float64(b.x), float64(b.y), float64(b.w), float64(b.h)
-		fill(dst, x, y, w, h, invLight)
+		bg := invLight
+		if p.ticket == nil && b.contains(g.mouseX, g.mouseY) {
+			bg = paper
+		}
+		fill(dst, x, y, w, h, bg)
 		edge := farmLine
 		if i == p.selected {
 			edge = accent
@@ -267,6 +299,7 @@ func (g *riverGame) drawForge(dst *e.Image) {
 		}
 		u.label(dst, x+66, y+12, t.name, 22, bark)
 		u.label(dst, x+67, y+43, fmt.Sprintf("Cấp %d", g.s.ToolUpgrades.Tier(t.id)), 16, edge)
+		g.drawForgeReceiptMarker(dst, i, x, y, w, h)
 	}
 	t := forgeTools[p.selected]
 	u.fitLabel(dst, 326, 298, 626, t.benefit, 20, bark)
@@ -303,8 +336,11 @@ func (g *riverGame) drawForge(dst *e.Image) {
 		if note == "" && err == nil && !enough {
 			note = "Chưa đủ vật liệu. Đào mỏ quặng ở nông trại."
 		}
+		if q := p.receipts[p.selected]; q.visible() {
+			u.fitLabel(dst, float64(forgeReceiptLine.x), float64(forgeReceiptLine.y), float64(forgeReceiptLine.w), q.label(), 16, farmGreen)
+		}
 		if note != "" {
-			u.fitLabel(dst, 326, 423, 626, note, 19, accent)
+			u.fitLabel(dst, float64(forgeStatusLine.x), float64(forgeStatusLine.y), float64(forgeStatusLine.w), note, 19, accent)
 		}
 		button(forgeReview, "Xem phiếu nâng cấp", true, err == nil && enough)
 	}

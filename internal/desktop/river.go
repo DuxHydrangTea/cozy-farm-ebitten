@@ -362,6 +362,8 @@ func (g *riverGame) Update() error {
 		defer g.clearRiverBuildingReturnOutsideMode()
 	}
 	g.trackRiverInputHints()
+	g.settleForgeOverlay()
+	defer g.settleForgeOverlay()
 	if g.saveExit.open {
 		g.interruptMarketInput()
 		g.fishingInterruptOldModal()

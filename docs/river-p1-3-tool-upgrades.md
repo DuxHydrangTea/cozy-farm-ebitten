@@ -107,3 +107,33 @@ save/reload after purchase, check that the tiers remain and cannot be bought
 twice, and verify a real ore node and fence stop the hoe. Final native
 Windows captures/playability are for the reviewer; cross-building does not
 verify actual art or physical controller input.
+
+### Forge feedback polish (separate local candidate)
+
+Pointer hover/press feedback keeps all hitboxes fixed. A successful upgrade,
+not preview or a stale confirmation, adds a brief inset highlight and a
+stationary +1 level marker to the purchased tool. The active tool's receipt
+shows the actual coins, wood and ore debited by that B0 transaction. Buying the
+other tool immediately can show both markers without overlapping or holding
+input. No marker is serialized or replayed on reopen.
+
+Capture `forge-bought`, `forge-polish-rapid`, and `forge-polish-reduced` at both
+native sizes using the same command above. Both rapid fixtures purchase axe
+and hoe using the normal confirm path within one receipt window; the reduced
+fixture suppresses the press dip and brief highlight but retains static facts. Then try Back/cancel, stale
+resources, duplicate release and reopening in a disposable save. The purchase
+tier and debits must persist, but the flash/marker must not.
+
+Reviewed the repo-pinned Game Feel and Ebitengine skills: use committed events
+rather than polling, keep recoil on the rendered sprite, step it outside Draw,
+use nearest pixel-art sampling, and keep the clock and input untouched.
+
+Reduced motion suppresses the two-pixel button-label dip while leaving static
+purchase markers and payment facts intact. An intervening save-exit overlay
+settles those markers without changing the paid upgrade or receipt sequence.
+Focus loss and a handled manual save also settle the visual receipts and clear
+the pending review, without replay after return. A full bag permits an exact
+upgrade debit (it has no output item); an invalidated input cannot emit a marker.
+Mouse and normalized keyboard/standard-pad events use the same live input
+handler in tests at both motion settings. Physical controller and native visual
+acceptance remain separate reviewer gates.
