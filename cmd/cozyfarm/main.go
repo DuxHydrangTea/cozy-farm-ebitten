@@ -16,7 +16,7 @@ const title = "Cozy Farm Golang"
 var buildRevision = "development"
 
 func main() {
-	if err := run(os.Args[1:], os.Stdout, os.Stderr); err != nil {
+	if err := launch(); err != nil {
 		log.New(os.Stderr, "Cozy Farm Golang: ", 0).Println(err)
 		os.Exit(1)
 	}
