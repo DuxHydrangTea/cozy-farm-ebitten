@@ -1,0 +1,50 @@
+name: Cozy Farm CI
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cozy-farm-ci-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows Go validation
+    runs-on: windows-2022
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out PR merge commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Go tests
+        run: go test ./... -count=1
+
+      - name: Go vet
+        run: go vet ./...
+
+      - name: Build Windows executable (temporary)
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'cozy-farm-ci.exe'
+          go build -trimpath -ldflags "-X main.buildRevision=$env:GITHUB_SHA" -o $out ./cmd/cozyfarm
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Validate River content (without local assets)
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'cozy-farm-ci.exe'
+          & $out --river-content-check --content (Join-Path $env:GITHUB_WORKSPACE 'content/river')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
