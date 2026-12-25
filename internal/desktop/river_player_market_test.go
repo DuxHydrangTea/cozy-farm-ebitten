@@ -208,7 +208,7 @@ func TestPlayerMarketTownPinSeparation(t *testing.T) {
 		}
 		key := map[string]string{"seed_shop": "G", "produce_market": "C", "blacksmith": "R"}[f.Service]
 		if f.Service == "talk" {
-			key = map[string]string{r.PlayerStallVenue: "Q", r.ProduceFairVenue: "H"}[f.ID]
+			key = map[string]string{r.PlayerStallVenue: "Q", r.ProduceFairVenue: "H", r.KitchenVenue: "B"}[f.ID]
 		}
 		if key == "" {
 			key = "N"

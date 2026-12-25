@@ -125,7 +125,7 @@ func (t *ProcessingStartTicket) Cancel() {
 	}
 }
 func (q *ProcessingQueue) PreviewStart(s *State, r RecipeDefinition, batch int) (*ProcessingStartTicket, error) {
-	if q == nil || !q.Valid() || s == nil || s.InTown() || s.Minutes < 0 || q.NextID == ^uint64(0) {
+	if q == nil || !q.Valid() || s == nil || !q.processingContextOK(s) || s.Minutes < 0 || q.NextID == ^uint64(0) {
 		return nil, ErrProcessingStale
 	}
 	if len(q.Jobs) >= ProcessingQueueCapacity {
@@ -169,7 +169,7 @@ func (q *ProcessingQueue) PreviewStart(s *State, r RecipeDefinition, batch int) 
 	return &ProcessingStartTicket{q, cloneProcessingQueue(q), j, ticket}, nil
 }
 func (q *ProcessingQueue) CommitStart(s *State, t *ProcessingStartTicket) (EconomyEvent, error) {
-	if t == nil || t.queue != q || !q.Valid() || !reflect.DeepEqual(cloneProcessingQueue(q), t.before) || s == nil || s.InTown() || s.Minutes > t.job.StartMinute {
+	if t == nil || t.queue != q || !q.Valid() || !reflect.DeepEqual(cloneProcessingQueue(q), t.before) || s == nil || !q.processingContextOK(s) || s.Minutes > t.job.StartMinute {
 		return EconomyEvent{}, ErrProcessingStale
 	}
 	e, err := s.CommitEconomyTransaction(t.economy)
@@ -194,7 +194,7 @@ func (t *ProcessingCollectTicket) Cancel() {
 	}
 }
 func (q *ProcessingQueue) PreviewCollect(s *State, jobID uint64) (*ProcessingCollectTicket, error) {
-	if q == nil || !q.Valid() || s == nil || s.InTown() {
+	if q == nil || !q.Valid() || s == nil || !q.processingContextOK(s) {
 		return nil, ErrProcessingStale
 	}
 	for _, j := range q.Jobs {
@@ -213,7 +213,7 @@ func (q *ProcessingQueue) PreviewCollect(s *State, jobID uint64) (*ProcessingCol
 	return nil, ErrProcessingStale
 }
 func (q *ProcessingQueue) CommitCollect(s *State, t *ProcessingCollectTicket) (EconomyEvent, error) {
-	if t == nil || t.queue != q || !q.Valid() || s == nil || s.InTown() || !reflect.DeepEqual(cloneProcessingQueue(q), t.before) {
+	if t == nil || t.queue != q || !q.Valid() || s == nil || !q.processingContextOK(s) || !reflect.DeepEqual(cloneProcessingQueue(q), t.before) {
 		return EconomyEvent{}, ErrProcessingStale
 	}
 	for i, j := range q.Jobs {
@@ -230,4 +230,16 @@ func (q *ProcessingQueue) CommitCollect(s *State, t *ProcessingCollectTicket) (E
 		}
 	}
 	return EconomyEvent{}, ErrProcessingStale
+}
+
+// Only the fixed, reachable town kitchen may use this same queue in town.
+// Existing farm station wrappers keep their original reach/identity checks.
+func (q *ProcessingQueue) processingContextOK(s *State) bool {
+	if s == nil || q == nil {
+		return false
+	}
+	if q.StationID == KitchenStationID {
+		return s.AtKitchen()
+	}
+	return !s.InTown()
 }

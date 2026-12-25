@@ -52,6 +52,7 @@ type riverGame struct {
 	timedFeel                                   timedWorkshopFeel
 	residentOrders                              riverResidentOrdersUI
 	marketPanel                                 riverMarketPanel
+	kitchenPanel                                riverKitchenPanel
 	fishing                                     riverFishingUI
 	journalUI                                   riverCollectionPanel
 	collectionNatureReady                       bool
@@ -369,6 +370,7 @@ func (g *riverGame) Update() error {
 	if g.saveExit.open {
 		g.collectionInterrupt()
 		g.interruptMarketInput()
+		g.interruptKitchenInput()
 		g.fishingInterruptOldModal()
 		g.interruptFarmPanelInput()
 		g.inv.cancelPointer()
@@ -385,12 +387,16 @@ func (g *riverGame) Update() error {
 	if (manual || closingWindow) && g.marketPanel.mode != 0 {
 		g.interruptMarketInput()
 	}
+	kitchenSave := (manual || closingWindow) && g.kitchenPanel.owner != nil
+	if kitchenSave {
+		g.interruptKitchenInput()
+	}
 	fishSave := (manual || closingWindow) && (g.fishing.selected || g.fishingModal())
 	if fishSave {
 		g.fishingBeforeSave()
 	}
 	saveFrame, closing, saveErr := g.beginRiverSaveFrame(manual, closingWindow, g.writeRiverObserved)
-	if closing || saveErr != nil || fishSave || collectionSave {
+	if closing || saveErr != nil || fishSave || collectionSave || kitchenSave {
 		return saveErr
 	}
 	if g.collectionModal() {
@@ -402,6 +408,10 @@ func (g *riverGame) Update() error {
 	}
 	if g.fishingModal() {
 		g.fishingPanelInput()
+		return nil
+	}
+	if g.kitchenPanel.owner != nil {
+		g.kitchenInput()
 		return nil
 	}
 	if g.marketPanel.mode != 0 {

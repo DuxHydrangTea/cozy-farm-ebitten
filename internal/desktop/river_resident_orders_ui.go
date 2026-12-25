@@ -394,7 +394,7 @@ func (g *riverGame) drawResidentOrders(dst *e.Image) {
 	}
 	u.label(dst, 165, 99, title, 30, farmCream)
 	u.fitLabel(dst, 720, 110, 275, fmt.Sprintf("Ngày %d · %d xu", s.Minutes/r.Day+1, s.Coins), 19, farmCream)
-	u.fitLabel(dst, 164, 164, 942, "Ghim để giữ qua ngày · Giao một lần trước Chợ Nông Sản · Không mất đồ khi hủy", 19, farmMuted)
+	u.fitLabel(dst, 164, 164, 942, "Ghim giữ qua ngày · Giao ở Chợ (món của Hoa cũng tại bếp) · Hủy không mất đồ", 19, farmMuted)
 	fill(dst, 156, 211, 378, 306, invField)
 	border(dst, 156, 211, 378, 306, 1, farmLine)
 	details := residentDetailsArea

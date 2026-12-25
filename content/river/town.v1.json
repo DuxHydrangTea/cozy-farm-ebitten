@@ -91,7 +91,7 @@
     {"id":"seed-house","name":"Nhà Hạt Giống","sprite":"town.glasshouse","cell":[11,8],"solid":[0,0,0,0],"service":"seed_shop","approach":[12,8]},
     {"id":"produce-hall","name":"Chợ Nông Sản","sprite":"town.stall-red","cell":[24,44],"solid":[0,0,0,0],"service":"produce_market","approach":[25,44]},
     {"id":"meeting-house","name":"Nhà Cộng Đồng","sprite":"town.stone-hall","cell":[12,40],"solid":[0,0,0,0],"service":"none"},
-    {"id":"inn-at-the-crossing","name":"Quán trọ Ba Mái","sprite":"town.inn","cell":[12,24],"solid":[0,0,0,0],"service":"none"},
+    {"id":"inn-at-the-crossing","name":"Quán trọ Ba Mái","sprite":"town.inn","cell":[12,24],"solid":[0,0,0,0],"service":"talk","approach":[13,24]},
     {"id":"market-house","name":"Nhà kho phố Chợ","sprite":"town.timber","cell":[23,39],"solid":[0,0,0,0],"service":"none"},
     {"id":"quay-house","name":"Nhà bác thuyền chài","sprite":"town.fisher","cell":[32,7],"solid":[0,0,0,0],"service":"none"},
     {"id":"kiln-yard","name":"Lò rèn phố Đông","sprite":"town.forge","cell":[33,39],"solid":[0,0,0,0],"service":"blacksmith","approach":[34,40]},
