@@ -81,6 +81,7 @@ func (g *riverGame) quickLinks() *r.QuickSlots {
 }
 
 func (g *riverGame) openRiverBag() {
+	g.miningFeel.settle()
 	previous := g.inv.unfocusedBefore
 	if !g.inv.open {
 		previous = e.IsRunnableOnUnfocused()

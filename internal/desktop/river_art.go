@@ -548,7 +548,7 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 		}
 		if im := g.art[surfaceRockArt(n.Item)]; im != nil {
 			add(int(v.Y)+r.Tile/2, func() {
-				blitRiver(g.view, im, x-im.Bounds().Dx()/2, y+r.Tile/2-im.Bounds().Dy(), 1)
+				blitRiver(g.view, im, x-im.Bounds().Dx()/2+g.miningRecoil(n), y+r.Tile/2-im.Bounds().Dy(), 1)
 			})
 		}
 	}
@@ -630,6 +630,7 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 	topNotices := g.layoutRiverTopNotice(g.riverHUDText(visitor))
 	reservedGrid := g.drawRiverTileGrid(screen, cam, &tileTrace, topNotices.gridY)
 	g.riverHUD(screen, cam.x, cam.y, visitor, topNotices, reservedGrid)
+	g.drawMiningFeel(screen, cam)
 	g.drawCropPicker(screen)
 	g.drawRiverInventory(screen)
 	g.drawFarmPanel(screen)

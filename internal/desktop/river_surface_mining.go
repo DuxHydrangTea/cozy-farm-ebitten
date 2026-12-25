@@ -45,6 +45,11 @@ func (g *riverGame) queueRiverMining() bool {
 	if !ok {
 		return false
 	}
+	// Consume only a stale surface-mining release. Returning false would
+	// accidentally let the same invalid gesture reach the legacy tool path.
+	if g.miningReleaseDenied {
+		return true
+	}
 	switch g.s.SurfaceTarget(node) {
 	case r.Ready:
 		g.velocity = world.Vec{}
@@ -65,13 +70,15 @@ func (g *riverGame) strikeRiverMining(a riverMiningSwing) {
 		g.say("Điểm khai thác đã đổi. Hãy nhắm lại.")
 		return
 	}
-	hit, _ := g.s.StrikeSurface(a.node)
+	hit, receipt := g.s.StrikeSurface(a.node)
 	switch hit {
 	case r.ResourceHitDamaged, r.ResourceHitDepleted:
+		g.miningFeel.struck(g.s, a.node)
 		g.effects = append(g.effects, fieldEffect{cell: a.node.Anchor, tool: r.Clear, kind: r.Rock, life: 16})
 		if hit == r.ResourceHitDamaged {
 			g.say(fmt.Sprintf("%s • Còn %d nhát", a.node.Item.Name(), a.node.Remaining-1))
 		} else {
+			g.miningFeel.collected(g.s, a.node, receipt)
 			g.say(fmt.Sprintf("Đã nhặt %d %s", a.node.Quantity, a.node.Item.Name()))
 		}
 	case r.ResourceHitRewardBlocked:

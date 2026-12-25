@@ -75,6 +75,8 @@ type riverGame struct {
 	mouseAcquire                                riverMouseAcquirePress
 	mouseSleep                                  riverMouseSleepPress
 	mouseWorld, inspectMouse                    bool
+	miningFeel                                  riverMiningFeel
+	miningReleaseDenied                         bool // interrupted held gesture cannot release on a surface node
 	effects                                     []fieldEffect
 	swing                                       *toolSwing
 	stride, idle                                float64
@@ -331,6 +333,9 @@ func riverControls() riverInput {
 }
 func (g *riverGame) charge() int { return min(g.s.Level, g.held/24) }
 func (g *riverGame) Update() error {
+	focused := e.IsFocused()
+	g.settleMiningUpdate(focused)
+	defer g.settleMiningUpdate(focused)
 	g.fishingSyncOwner()
 	if !e.IsFocused() && (g.fishing.selected || g.fishingModal()) {
 		g.fishingInterruptOldModal()
@@ -539,6 +544,9 @@ func (g *riverGame) riverHelpFrame(toggle, cancel bool) bool {
 	}
 	if toggle || (g.help && cancel) {
 		g.help = !g.help && !cancel
+		if g.help {
+			g.miningFeel.settle()
+		}
 		g.buildingReturn = riverBuildingReturn{}
 		g.mouseWorld = false
 		g.pressedHUD, g.armedHUD, g.held = 0, 0, 0
@@ -550,6 +558,12 @@ func (g *riverGame) riverHelpFrame(toggle, cancel bool) bool {
 }
 
 func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
+	defer func() {
+		if g.held == 0 {
+			g.miningReleaseDenied = false
+		}
+		g.settleMiningModal()
+	}()
 	if g.s.InTown() {
 		g.stepTown(in, run)
 		return nil
@@ -586,6 +600,7 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 		g.velocity = world.Vec{}
 	}
 	g.advanceEffects()
+	g.miningFeel.advance(g.s)
 	g.s.StepWoodDrops()
 	if a := g.swing; a != nil && a.mining.farm != nil && a.tick < poseTicks &&
 		(in.build || in.cycle != 0 || in.number != 0 || padQuick) {
@@ -793,6 +808,7 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 		return nil
 	}
 	if in.use && g.held == 0 {
+		g.miningReleaseDenied = false
 		g.held = 1
 	}
 	if g.held > 0 {
