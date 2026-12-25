@@ -1,0 +1,100 @@
+# Cozy Farm — CI và quy trình phát hành Windows
+
+Tài liệu này mô tả các bước kiểm tra và chuẩn bị release; không tự động tạo tag,
+GitHub Release hoặc phát hành binary. Chỉ Dot-On/người có quyền release mới thực
+hiện sau khi được duyệt. Mã nguồn Go/Ebitengine và asset cục bộ là hai phần riêng.
+
+## 1. CI cho pull request
+
+Workflow [Cozy Farm CI](../.github/workflows/ci.yml) chạy trên Windows Server 2022
+cho pull request vào `main`, kể cả draft PR. Các bước:
+
+1. Checkout merge commit của PR (không giữ credential trong Git).
+2. Dùng phiên bản Go từ `go.mod`.
+3. `go test ./... -count=1` và `go vet ./...`.
+4. Build Windows EXE vào thư mục tạm của runner với revision của commit được kiểm tra.
+5. Chạy EXE với `--river-content-check --content content/river`, **không** truyền
+   `--assets`. Kiểm tra JSON, liên kết/định nghĩa và digest, không xác thực PNG thực tế.
+
+Không dùng `pull_request_target`, token ghi, secret, PAT, cache ghi của chung
+hay artifact upload. Không gọi `build.ps1` trong CI: script đó gọi cả
+`--river-content-check --assets` và `--river-check --assets`, cần atlas cục bộ
+và kiểm tra native. Không được thay các bước đó bằng một CI xanh rồi coi như
+đã nghiệm thu hình ảnh hoặc gameplay.
+
+Tên job/check ổn định là **Windows Go validation** (workflow **Cozy Farm CI**).
+Sau khi workflow thực sự chạy và có kết quả trên PR, người quản trị chọn đúng
+check được GitHub hiển thị trong ruleset `main`. Không thay đổi ruleset chỉ để
+bỏ qua lỗi CI; nếu check không chạy hoặc thất bại, sửa hoặc điều tra trước merge.
+
+## 2. Gate nghiệm thu trước khi chọn bản phát hành
+
+1. Merge PR đã được review qua quy trình của nhóm. Không push trực tiếp,
+   force-push hoặc bypass protection của `main`.
+2. Chọn **một SHA đầy đủ của main đã nghiệm thu**. Dùng checkout/working
+   tree mới, sạch tại SHA đó; kiểm `git status --porcelain` và
+   `git rev-parse HEAD`. Chỉ copy asset cục bộ đã có giấy phép vào
+   thư mục `assets/` của checkout thử.
+3. Trên máy Windows có asset hợp lệ, chạy từ thư mục dự án biệt lập:
+
+   ```powershell
+   .\build.ps1
+   .\cozy_farm.exe --version
+   .\cozy_farm.exe --river-content-check --content .\content\river --assets .\assets
+   .\cozy_farm.exe --river-check --content .\content\river --assets .\assets
+   Get-FileHash -LiteralPath .\cozy_farm.exe -Algorithm SHA256
+   ```
+
+   Không dùng thư mục chứa EXE Odin hoặc bản chơi chính. Kiểm revision in ra
+   khớp SHA đã chọn (script build gắn 12 ký tự đầu khi checkout sạch). Dùng
+   fixture/save synthetic trong thư mục biệt lập theo QA; không đọc hoặc ghi
+   tiến độ của người chơi. `--river-preview` mở farm tạm không save; chỉ native
+   smoke, capture hoặc input có script không chứng minh đã chơi tương tác hay
+   kiểm tay cầm vật lý.
+
+4. Dot-On chơi thử thực tế Windows trên chính EXE ứng viên, kiểm các vòng gameplay
+   mới và hành vi save/load của fixture, asset/collision, UI, input và các lỗi hồi
+   quy liên quan. Ghi SHA main, Go version, content digest, SHA256 của EXE,
+   kết quả test và link ảnh/clip native. Xem [QA](../qa/README.md).
+5. Giữ nguyên binary đã nghiệm thu. Nếu build lại, thay asset/cấu hình hoặc
+   sửa mã, tính lại hash và nghiệm thu ứng viên mới. Không dùng hash của EXE
+   khác để phát hành.
+
+## 3. Chuẩn bị draft release (chỉ sau khi được duyệt)
+
+- Chọn phiên bản/tag chưa tồn tại, ví dụ `vX.Y.Z`, thống nhất changelog và
+  phạm vi thay đổi. Xác nhận tag trỏ đúng **SHA main đã nghiệm thu**, không
+  mặc định dùng HEAD đang thay đổi. Người được phép tạo/tag/push tag qua GitHub
+  theo quy trình của nhóm; xác minh tag trên remote trước khi tạo draft.
+- Tạo GitHub Release ở trạng thái **draft** cho tag đã xác minh; không đánh dấu
+  latest, không publish đến khi nội dung và quyền phân phối được review.
+- Changelog: tính năng/sửa lỗi, điều kiện nâng cấp save, thay đổi input,
+  hạn chế đã biết, bước cài đặt. Ghi đầy đủ SHA commit, content digest,
+  tên file & SHA256 (có thể gửi dạng `SHA256SUMS.txt`), kết quả CI và nghiệm thu
+  Windows; mô tả chính xác bằng chứng và những gì chưa được kiểm.
+- Chỉ khi được owner duyệt phân phối binary, đính kèm **đúng EXE ứng viên đã
+  nghiệm thu** với SHA256 khớp; không rebuild hoặc đóng gói ngầm. Kiểm tra
+  giấy phép của binary và mọi file đi kèm trước khi upload. Cần ghi rõ game
+  cần thư mục `assets/` cục bộ hợp lệ cạnh EXE; nếu có bộ JSON ngoài, dùng
+  đúng `content/river/` của SHA đã nghiệm thu. EXE nhận bộ JSON nhúng nếu
+  thư mục ngoài hoàn toàn không có; thư mục ngoài lỗi/thiếu file có thể khiến
+  game dừng. Không hứa một gói standalone nếu không kèm asset được cấp phép.
+- Không commit hoặc upload atlas, sprite thương mại, save/backup, EXE chơi
+  chính/EXE Odin, credential hoặc file cá nhân. Không đưa asset cục bộ vào
+  workflow/artifact. Từ máy khác không có asset, CI vẫn chỉ là một gate mã nguồn.
+- Dot-On/owner kiểm tên file, checksum, mục tiêu tag, nội dung draft, quyền
+  phân phối và hướng dẫn trước khi quyết định publish. Không có release
+  tự động hoặc trigger release từ PR trong workflow này.
+
+## 4. Sau phát hành (khi có)
+
+Tải lại file công bố từ draft/release được phép truy cập, so SHA256 với
+ứng viên đã nghiệm thu, kiểm tag/SHA và link release. Báo rõ trạng thái
+draft hoặc published; chỉ gọi là phát hành khi đã kiểm trạng thái thực tế.
+
+Tham chiếu của dự án đã đối chiếu: Ebitengine
+[CI/release](https://github.com/gamedev-skills/awesome-gamedev-agent-skills/blob/47ad654288b1dfa9056d8109af64e0e337e9e4d9/skills/ebitengine/ebitengine-game/references/ci-and-release.md),
+[project/builds](https://github.com/gamedev-skills/awesome-gamedev-agent-skills/blob/47ad654288b1dfa9056d8109af64e0e337e9e4d9/skills/ebitengine/ebitengine-game/references/project-and-builds.md)
+và [architecture/testing](https://github.com/gamedev-skills/awesome-gamedev-agent-skills/blob/47ad654288b1dfa9056d8109af64e0e337e9e4d9/skills/ebitengine/ebitengine-game/references/architecture-and-testing.md):
+giữ phiên bản Go/engine, phân biệt cross-build với native/playtest, kiểm
+phiên bản binary, quyền workflow và giấy phép. Không nhập code/asset upstream.
