@@ -206,6 +206,62 @@ func walkFishingFarmTo(t *testing.T, s *State, goal Cell) int {
 	return len(path)
 }
 
+// Walk one reviewed cardinal road/deck segment through native movement,
+// checking the center and sole at every cell. This deliberately cannot
+// route around a damaged bridge or teleport past a blocked crossing.
+func walkFishingFarmLine(t *testing.T, s *State, goal Cell) int {
+	t.Helper()
+	start := Locate(s.Player)
+	if s.InTown() || s.Player != start.Center() || !s.Fits(s.Player) || !goal.Valid() ||
+		start.Row != goal.Row && start.Col != goal.Col {
+		t.Fatalf("invalid reviewed cardinal route %v -> %v", start, goal)
+	}
+	dr, dc := goal.Row-start.Row, goal.Col-start.Col
+	steps := abs(dr) + abs(dc)
+	for i := 1; i <= steps; i++ {
+		want := start.Add(dr*i/steps, dc*i/steps)
+		if !fishingDryCell(FishingFarm, want) {
+			t.Fatal("reviewed cardinal route entered wet cell", want)
+		}
+		d := want.Center().Sub(s.Player).Scale(1.0 / 8)
+		for range 8 {
+			s.Move(d.X, d.Y)
+			if !s.Fits(s.Player) {
+				t.Fatal("reviewed cardinal route crossed a physical obstacle", s.Player)
+			}
+		}
+		if s.Player != want.Center() {
+			t.Fatalf("native cardinal traversal stopped at %v before %v", s.Player, want)
+		}
+	}
+	return steps
+}
+
+func fishingReviewedBridge() FishingSpot {
+	return FishingSpot{ID: "river-bridge-fixture", Tag: "river", Site: FishingFarm, Stance: At(55, 170),
+		Facing: FishNorth, Targets: []Cell{At(54, 170)}, CooldownMinutes: 5}
+}
+
+func walkFishingReviewedBridge(t *testing.T, s *State, p FishingSpot) {
+	t.Helper()
+	start := Locate(s.Player)
+	if start != StarterPosition() {
+		t.Fatal("bridge route must start at normal farm spawn", start)
+	}
+	for _, cell := range []Cell{At(56, 168), At(56, 169), At(56, 170), p.Stance} {
+		if Land(cell) != Bridge {
+			t.Fatal("reviewed native bridge deck changed at", cell)
+		}
+	}
+	steps := walkFishingFarmLine(t, s, At(56, 93))
+	steps += walkFishingFarmLine(t, s, At(56, 170))
+	steps += walkFishingFarmLine(t, s, p.Stance)
+	if steps != 81 || Land(p.Targets[0]) != Water {
+		t.Fatal("reviewed bridge route length or wet endpoint changed", steps, p.Targets[0])
+	}
+	t.Logf("farm starter %v -> lane [56,93] -> bridge [56,170] -> stance %v in %d cardinal cells via Move", start, p.Stance, steps)
+}
+
 func TestFishingReviewedNorthSpotsReachCastAndLand(t *testing.T) {
 	// Mai/Dot-On-reviewed design coordinates in native row/column order.
 	// These are physical test fixtures, never a live spot registration.
@@ -214,12 +270,14 @@ func TestFishingReviewedNorthSpotsReachCastAndLand(t *testing.T) {
 			Facing: FishNorth, Targets: []Cell{At(93, 145)}, CooldownMinutes: 7},
 		{ID: "pond-fixture", Tag: "pond", Site: FishingTown, Stance: At(32, 119),
 			Facing: FishNorth, Targets: []Cell{At(31, 119)}, CooldownMinutes: 5},
+		fishingReviewedBridge(),
 	} {
 		t.Run(p.ID, func(t *testing.T) {
 			s := New()
 			start := Locate(s.Player)
 			target := p.Targets[0]
-			if p.Site == FishingFarm {
+			switch p.Tag {
+			case "lake":
 				// Existing starter path joins the west edge of the six-by-two
 				// plank deck. Walk through that approach before the four
 				// eastward deck cells, not into the moored boat on its east.
@@ -241,7 +299,9 @@ func TestFishingReviewedNorthSpotsReachCastAndLand(t *testing.T) {
 					t.Fatal("reviewed pier stance/target changed terrain")
 				}
 				t.Logf("farm starter %v -> west approach %v in %d cardinal cells -> deck %v via Move", start, approach, steps, p.Stance)
-			} else {
+			case "river":
+				walkFishingReviewedBridge(t, s, p)
+			case "pond":
 				enterVillage(t, s)
 				arrival := Locate(s.Player)
 				walkTownTo(t, s, p.Stance)
@@ -283,17 +343,81 @@ func TestFishingReviewedNorthSpotsReachCastAndLand(t *testing.T) {
 				!maps.Equal(s.Economy.Bag, bag) || s.Economy.TransactionSeq != seq || !fishingCastClear(s, p, target) {
 				t.Fatalf("landing mutated B0 or did not preserve the exact staged result: %+v", progress)
 			}
-			// Leave the stance by the same physical route after landing.
-			// Both locations remain accessible and pending is not lost.
-			if p.Site == FishingFarm {
+			// Leave the stance by physical movement after landing. All
+			// three locations remain accessible and pending is not lost.
+			switch p.Tag {
+			case "lake":
 				walkFishingFarmTo(t, s, At(94, 141))
-			} else {
+			case "river":
+				walkFishingFarmLine(t, s, At(56, 170))
+				walkFishingFarmLine(t, s, At(56, 93))
+			case "pond":
 				walkTownTo(t, s, TownExit())
 			}
 			if f.Cancel() || !reflect.DeepEqual(progress, f.Progress()) || s.Economy.TransactionSeq != seq {
 				t.Fatal("moving away after landing consumed a pending catch or emitted an event")
 			}
 		})
+	}
+}
+
+func TestFishingReviewedBridgeRejectsShiftedFootprintAtCastAndLanding(t *testing.T) {
+	p := fishingReviewedBridge()
+	target := p.Targets[0]
+	s := New()
+	walkFishingReviewedBridge(t, s, p)
+	cfg := FishingConfig{Spots: []FishingSpot{p}, Species: []FishingSpecies{{ID: "fixture", SpotTags: []string{p.Tag}, Weight: 1}}}
+	f := fishingFixtureSession(t, s, cfg, FishingProgress{Rod: true})
+	// Fault injection only, never a buildable prop or a live map edit:
+	// bridge/water placement is normally forbidden. A shifted native lamp
+	// footprint on the adjacent wet cell reaches the north-pointing line
+	// before the target, without intersecting the player's standing sole.
+	blocker := Object{Kind: Lamp, Foot: target.Add(0, -1), SubCol: 3}
+	if s.Index(blocker.Foot) >= 0 || !fishingCastClear(s, p, target) {
+		t.Fatal("bridge blocker fixture conflicts with actual shipped world")
+	}
+	inject := func() {
+		t.Helper()
+		i := len(s.Objects)
+		s.Objects = append(s.Objects, blocker)
+		s.mark(i)
+		hits := false
+		s.CollisionRects(i, func(r image.Rectangle) bool {
+			hits = hits || fishingSegmentHits(s.Player, target.Center(), r)
+			return true
+		})
+		if !hits || !fishingWater(p.Site, target) || !s.Fits(s.Player) || fishingCastClear(s, p, target) {
+			t.Fatal("shifted native footprint failed to isolate bridge cast ray obstruction")
+		}
+	}
+	remove := func() {
+		t.Helper()
+		s.grid[blocker.Foot.ID()] = 0
+		s.Objects = s.Objects[:len(s.Objects)-1]
+		if !fishingCastClear(s, p, target) || !s.Fits(s.Player) {
+			t.Fatal("removing synthetic footprint did not restore physical ray")
+		}
+	}
+	in := FishingInput{Facing: p.Facing, ActionDown: true}
+	bag, seq := maps.Clone(s.Economy.Bag), s.Economy.TransactionSeq
+	inject()
+	if err := f.Cast(s, p.ID, target, in, FishingEasy, 0); !errors.Is(err, ErrFishingSpot) || f.Progress().CastSerial != 0 {
+		t.Fatal("bridge cast through synthetic physical footprint changed sequence", err)
+	}
+	remove()
+	fishingCast(t, f, s, p, target, FishingEasy, 0, true)
+	wait := f.View().Deadline
+	fishingAt(t, f, s, 1, p.Facing, false)
+	inject()
+	if err := f.Advance(s, wait, in); !errors.Is(err, ErrFishingSpot) || f.View().Phase != FishingIdle ||
+		f.Progress().CastSerial != 1 || f.Progress().Pending != nil || len(f.Progress().CooldownUntil) != 0 ||
+		!maps.Equal(bag, s.Economy.Bag) || s.Economy.TransactionSeq != seq {
+		t.Fatal("bridge landing through a newly obstructed native ray changed rewards", err)
+	}
+	remove()
+	if pending := fishingEasyCatch(t, f, s, p, target, wait+1); pending.CastID != 2 || pending.Quantity != 1 ||
+		!maps.Equal(bag, s.Economy.Bag) || s.Economy.TransactionSeq != seq {
+		t.Fatal("restored bridge ray did not permit an exact next pending result", pending)
 	}
 }
 

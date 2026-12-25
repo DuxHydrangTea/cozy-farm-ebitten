@@ -38,8 +38,9 @@ are unchanged.
   and optional local time window. Bounds are validated; gameplay never
   infers a spot from blue pixels. Stance uses the active scene's real
   movement sole, and the cast uses the current water collider and solid
-  footprints. The reviewed test pairs below use the existing lake pier
-  and town pond, not a fountain. They do not register live locations.
+  footprints. The reviewed test pairs below use the existing lake pier,
+  town pond and separate river bridge, not a fountain. They do not
+  register live locations.
   Production spot IDs, rod interaction, species-to-item IDs/prices and
   complete species/icon mappings remain with Dot-On and the mapper/audit
   owners. No commercial asset or reserved inventory/stock ID is supplied
@@ -114,25 +115,34 @@ are unchanged.
 ## Reviewed integration metadata (not registered in gameplay)
 
 Mai/Dot-On approved these design coordinates against the current map,
-using native **row, column** order (16-pixel cells). Both face north.
+using native **row, column** order (16-pixel cells). All face north.
 
 | Scene | Dry stance | Allowed wet target | Approach |
 | --- | --- | --- | --- |
 | Farm lake pier | `[94,145]` | `[93,145]` | Western approach `[94,141]`, walk east on deck; cast north, away from moored boat. |
 | Town residential pond | `[32,119]` | `[31,119]` | Real town gate and public walkable path; cast north from the dry south bank. |
+| Farm flowing river bridge | `[55,170]` | `[54,170]` | From `[59,93]` via `[56,93]` and `[56,170]`, then north one dry deck cell; world `(2728,888)` to `(2728,872)`. Separate habitat from the lake, avoids the reported existing detail. |
 
 `TestFishingReviewedNorthSpotsReachCastAndLand` verifies native walking,
 not teleporting to these fishing stances. It traverses from the starter
 farm `[59,93]` to the west approach in 83 cardinal cells, then four deck
-cells; and walks through the actual town gate, from arrival `[32,24]` to
-the pond. At both spots it checks the dry sole fits, the wet target is
-physically inaccessible to the player, and the cast's segment has no
-solid foot-collider intersection. It rejects an unaudited neighbouring
-target, stages one exact synthetic pending catch, walks away, and verifies
-no item or B0 event was granted. The older east-facing `[95,147]` to
-`[95,148]` physics fixture is intentionally **not** an approved live spot.
-Revalidate the two approved pairs against the final integrated base;
-no new terrain, NPC placement, colliders or spot registry is added here.
+cells; walks through the actual town gate, from arrival `[32,24]` to the
+pond; and follows the audited 81-cell cardinal route from `[59,93]` via
+`[56,93]`, `[56,170]` to `[55,170]` across the native bridge. For all three,
+it checks the dry sole fits, the wet target is physically inaccessible
+through native `Move`, and the cast's segment has no solid foot-collider
+intersection. It rejects an unaudited neighbouring target, stages one
+exact synthetic pending catch, walks away, and verifies no item or B0
+event was granted. `TestFishingReviewedBridgeRejectsShiftedFootprintAtCastAndLanding`
+also uses a temporary adjacent wet-cell lamp footprint (fault injection,
+**not** legal player construction or a registered world change). Its native
+collision rectangle crosses the north ray without touching the sole;
+it rejects pre-cast and newly obstructed landing without rewarding or
+reserving cooldown, then restores the clear ray and catches next time.
+The older east-facing `[95,147]` to `[95,148]` physics fixture is intentionally
+**not** an approved live spot. Revalidate all three approved pairs against
+the final integrated base; no new terrain, NPC placement, colliders or spot
+registry is added here.
 
 Asset audit metadata reported by Mai/Dot-On, for the later renderer only:
 
@@ -150,6 +160,24 @@ Asset audit metadata reported by Mai/Dot-On, for the later renderer only:
   feature on this cloud checkout. Final native Windows visual/interaction
   checks are still required.
 
+## Balance remains provisional
+
+The current domain accepts per-spot cooldown parameters of 5–10 game
+minutes and reserves cooldown after a successfully landed catch. These
+bounds and the geometry test fixtures are **not** locked shipping values;
+no fish prices are set by this slice. With separate cooldowns, the Easy
+mode's quicker catch and rotating between the lake, river and pond can
+change actual reward rates even without a daily cap. Do not infer a final
+income rate from the synthetic timing tests. Before choosing item prices
+and cooldowns, run real five-minute wall-clock play sessions in the final
+integrated game: Standard and Easy, staying at one spot versus cycling
+multiple reachable spots. Use comparable initial seed/time/weather, record
+attempts, successful claims, released/pending results and elapsed world
+minutes including travel, and compare income at the proposed prices with
+other farm activities. Review measured results with Dot-On/Pauli before
+locking balance. No provisional tuning, global cross-spot cap/cooldown,
+or changes to the current mechanics are introduced by this draft.
+
 ## QA boundaries
 
 - Native Go cases cover actual dry pier/town pond and collision-ray
@@ -161,8 +189,9 @@ Asset audit metadata reported by Mai/Dot-On, for the later renderer only:
   reload, immutable one-to-one catalog with invalid/missing mappings,
   detached views in all five phases, and exactly-once B0 delivery across
   handles from the same authority. Also checks a cast becoming obstructed
-  before landing and native route/cast/landing at both reviewed north-facing
-  sites. The real owning State/save adapter and Windows input
+  before landing (including a synthetic bridge ray blocker), and native
+  route/cast/landing at all three reviewed north-facing sites. The real
+  owning State/save adapter and Windows input
   path are still required acceptance work, not claims made by this draft.
 - Verify the eventual wired interaction with keyboard, mouse, controller,
   high contrast, real Windows input and disposable saves. Audit exact art
