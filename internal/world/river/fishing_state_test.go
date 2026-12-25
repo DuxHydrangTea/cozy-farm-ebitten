@@ -8,6 +8,8 @@ import (
 	"maps"
 	"reflect"
 	"testing"
+
+	"cozyfarm.local/golang/internal/world"
 )
 
 func fishingStateSpot(t *testing.T, id string) FishingSpot {
@@ -128,6 +130,50 @@ func TestFishingStateCatalogStableAndExplicitEligibility(t *testing.T) {
 	list[0].ID = "injected"
 	if fresh := FishingSpots(); fresh[0].ID != FishingLakePier || fresh[0].Targets[0] != At(93, 145) {
 		t.Fatal("caller mutated authored spots")
+	}
+}
+
+func TestFishingStateMarkedTileNoHiddenCenterRadius(t *testing.T) {
+	for _, want := range FishingSpots() {
+		t.Run(want.ID, func(t *testing.T) {
+			s := New()
+			if want.Site == FishingTown {
+				enterVillage(t, s)
+			}
+			legal, legacy, accepted := 0, 0, 0
+			for y := range 10 {
+				for x := range 20 {
+					s.Player = world.Vec{
+						X: float64(want.Stance.Col*Tile) + (float64(x)+.5)*Tile/20,
+						Y: float64(want.Stance.Row*Tile) + (float64(y)+.5)*Tile/10,
+					}
+					valid := s.Fits(s.Player) && fishingDryCell(want.Site, want.Stance) && fishingCastClear(s, want, want.Targets[0])
+					if valid {
+						legal++
+						if world.Dist2(s.Player, want.Stance.Center()) <= 7*7 {
+							legacy++
+						}
+					}
+					got, ok := s.FishingSpotAt(want.Facing)
+					if ok != valid || ok && got.ID != want.ID {
+						t.Fatalf("marker and actual clearance disagree at %+v (got %v, expected eligible %t)", s.Player, got, valid)
+					}
+					if ok {
+						accepted++
+					}
+				}
+			}
+			if legal == 0 || accepted != legal || legacy >= accepted {
+				t.Fatalf("did not recover legitimate off-center stances: legacy=%d new=%d ideal=%d", legacy, accepted, legal)
+			}
+			t.Logf("200 samples: old accepted=%d, patched=%d, collision/ray-valid=%d", legacy, accepted, legal)
+			for _, d := range []Cell{{-1, 0}, {1, 0}, {0, -1}, {0, 1}} {
+				s.Player = want.Stance.Add(d.Row, d.Col).Center()
+				if _, ok := s.FishingSpotAt(want.Facing); ok {
+					t.Fatalf("neighbor, shore or water unexpectedly became a fourth stand: %+v", s.Player)
+				}
+			}
+		})
 	}
 }
 

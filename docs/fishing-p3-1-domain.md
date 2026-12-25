@@ -10,8 +10,8 @@ This is not the final complete species roster or a new fishing economy.
 ## Player interaction contract
 
 - **First rod**: go to the residential district pond beside Chú Đức. On the
-  exact dry south bank at `[32,119]` face north toward `[31,119]`. Invoke the
-  explicit fishing selector and confirm **receiving the free rod saves
+  marked dry south-bank tile at `[32,119]` face north toward `[31,119]`. Any physically valid standing position within that tile works without
+  aiming for its center. Invoke the explicit fishing selector and confirm **receiving the free rod saves
   progress**. The rod becomes available only when the existing observed
   whole-State writer succeeds. No wallet charge, hotbar item, bag space,
   separate stock, automatic grant when approaching, or ambient NPC E/X
@@ -54,7 +54,10 @@ surface deposits do not block rays.
 | `river-bridge` | Farm flowing river | `[55,170]` | `[54,170]` | Starter `[59,93]`, via `[56,93]` and `[56,170]`, then north one deck cell |
 
 `FishingSpotAt` returns the approved cell only if its physical stance and ray
-are currently valid. `FishingSpots` exposes detached metadata for wayfinding;
+are currently valid. The in-world marker shows the entire authored tile:
+there is no hidden 7-pixel circle. The actual feet must still be inside that
+dry tile, not on a neighboring tile or a walkable fringe of the water tile.
+The sole and ray checks use the actual off-center player location. `FishingSpots` exposes detached metadata for wayfinding;
 it does not itself authorize a cast. A custom layout incompatible with an
 existing fishing payload must fail validation rather than silently deleting
 pending data; choose the compatible content. Legacy saves with no fishing
