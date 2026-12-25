@@ -457,6 +457,40 @@ func (g *riverGame) gardenMaterialIcon(dst *e.Image, k r.GardenMaterial, x, y fl
 	default: // Clear textual labels for canonical wood/wallet; no fabricated frame.
 	}
 }
+
+// Preview copy is generated only from detached quote values. It describes
+// the projected result, never a completed transaction or receipt.
+type gardenPreviewCopy struct {
+	heading, action, result, completion, warning, guidance string
+}
+
+func gardenDonatePreviewCopy(q r.GardenDonateQuote) gardenPreviewCopy {
+	p := gardenPreviewCopy{
+		heading:  "Xem trước góp vật liệu · chưa trừ đồ",
+		action:   fmt.Sprintf("Góp %d %s", q.Quantity, gardenMaterialLabel(q.Material)),
+		warning:  "Đóng góp đã xác nhận không hoàn lại.",
+		guidance: "Xác nhận mới trừ vật liệu; hủy không mất gì.",
+	}
+	for _, line := range q.After.Lines {
+		if line.Kind == q.Material {
+			p.result = fmt.Sprintf("Sau xác nhận: góp %d/%d · còn %d", line.Donated, line.Required, line.Owned)
+			break
+		}
+	}
+	if q.After.Phase == r.GardenConstruction {
+		p.completion = "Nếu xác nhận: đủ vật liệu · hoàn thành vào " + gardenDayTime(q.After.ReadyMinute)
+	}
+	return p
+}
+func gardenClaimPreviewCopy(q r.GardenClaimQuote) gardenPreviewCopy {
+	return gardenPreviewCopy{
+		heading:  "Xem trước nhận hạt · chưa thay đổi túi",
+		action:   fmt.Sprintf("Sau xác nhận: nhận %d %s", q.Before.SeedReward.Quantity, q.Before.SeedReward.Item.Name()),
+		result:   fmt.Sprintf("Lần kế tiếp sau khi nhận: ngày %d · 06:00", q.After.NextClaimDawnDay+1),
+		guidance: "Xác nhận mới nhận hạt; hủy vẫn giữ phần hạt ở vườn.",
+	}
+}
+
 func (g *riverGame) drawGardenBoard(dst *e.Image) {
 	p := &g.gardenBoard
 	if p.owner == nil || p.owner != g.s {
@@ -468,30 +502,25 @@ func (g *riverGame) drawGardenBoard(dst *e.Image) {
 	bevel(dst, 116, 72, 1046, marketPanelBottom-72, farmCream)
 	fill(dst, 126, 82, 1026, 61, farmGreen)
 	u.center(dst, 640, 96, "Vườn cộng đồng", 28, farmCream)
+	var preview gardenPreviewCopy
 	if p.donate != nil {
 		q := p.donate.Quote()
-		u.center(dst, 640, 166, "Xem trước góp vật liệu · chưa trừ đồ", 27, bark)
+		preview = gardenDonatePreviewCopy(q)
+		u.center(dst, 640, 166, preview.heading, 27, bark)
 		g.gardenMaterialIcon(dst, q.Material, 355, 236)
-		u.label(dst, 388, 221, fmt.Sprintf("Góp %d %s", q.Quantity, gardenMaterialLabel(q.Material)), 24, bark)
-		for _, line := range q.After.Lines {
-			if line.Kind == q.Material {
-				u.label(dst, 388, 260, fmt.Sprintf("Đã góp %d/%d · sở hữu còn %d", line.Donated, line.Required, line.Owned), 21, farmGreen)
-			}
+		u.label(dst, 388, 221, preview.action, 24, bark)
+		u.label(dst, 388, 260, preview.result, 21, bark)
+		if preview.completion != "" {
+			u.center(dst, 640, 348, preview.completion, 22, bark)
 		}
-		if q.After.Phase == r.GardenConstruction {
-			u.center(dst, 640, 348, "Đủ vật liệu! Hoàn thành vào "+gardenDayTime(q.After.ReadyMinute), 22, farmGreen)
-		} else {
-			u.center(dst, 640, 348, "Vật liệu đã góp được giữ cho dự án, không hoàn lại.", 21, bark)
-		}
-		u.center(dst, 640, 392, "Đóng góp đã xác nhận không hoàn lại.", 20, bark)
-		u.center(dst, 640, 426, "Chỉ xác nhận mới đóng góp.", 20, farmMuted)
+		u.center(dst, 640, 392, preview.warning, 20, bark)
 	} else if p.claim != nil {
 		q := p.claim.Quote()
-		u.center(dst, 640, 166, "Xem trước nhận hạt · chưa thay đổi túi", 26, bark)
+		preview = gardenClaimPreviewCopy(q)
+		u.center(dst, 640, 166, preview.heading, 26, bark)
 		g.farmIcon(dst, q.Before.SeedReward.Item, 342, 250)
-		u.label(dst, 380, 239, fmt.Sprintf("+%d %s", q.Before.SeedReward.Quantity, q.Before.SeedReward.Item.Name()), 24, farmGreen)
-		u.label(dst, 380, 284, fmt.Sprintf("Nhận tiếp: ngày %d · 06:00", q.After.NextClaimDawnDay+1), 21, bark)
-		u.center(dst, 640, 412, "Nếu hủy, hạt vẫn chờ ở vườn.", 20, farmMuted)
+		u.label(dst, 380, 239, preview.action, 24, bark)
+		u.label(dst, 380, 284, preview.result, 21, bark)
 	} else {
 		switch v.Phase {
 		case r.GardenFunding:
@@ -563,7 +592,7 @@ func (g *riverGame) drawGardenBoard(dst *e.Image) {
 			u.fitLabel(dst, x+9, y+(h-22)/2, w-18, b.label, 19, fg)
 		}
 	}
-	if v.Phase == r.GardenFunding && p.flash > 0 && !u.reduced && p.receiptMaterial != "" {
+	if !g.gardenPreviewing() && v.Phase == r.GardenFunding && p.flash > 0 && !u.reduced && p.receiptMaterial != "" {
 		for i, l := range v.Lines {
 			if l.Kind == p.receiptMaterial {
 				// Animate only in the dedicated gap between columns, never over text or controls.
@@ -586,11 +615,17 @@ func (g *riverGame) drawGardenBoard(dst *e.Image) {
 			msg = "Túi đầy không mất phần hạt, hãy dọn chỗ rồi nhận."
 		}
 	}
-	fill(dst, 144, marketReceiptY, 992, marketReceiptH, invGreen)
-	if p.flash > 0 && !u.reduced {
-		border(dst, 144, marketReceiptY, 992, marketReceiptH, 2, maize)
+	if g.gardenPreviewing() {
+		// An informational strip, not a green success receipt or replay of old FX.
+		fill(dst, 144, marketReceiptY, 992, marketReceiptH, invField)
+		u.fitLabel(dst, 156, 594, 968, preview.guidance, 18, bark)
+	} else {
+		fill(dst, 144, marketReceiptY, 992, marketReceiptH, invGreen)
+		if p.flash > 0 && !u.reduced {
+			border(dst, 144, marketReceiptY, 992, marketReceiptH, 2, maize)
+		}
+		u.fitLabel(dst, 156, 594, 968, msg, 18, white)
 	}
-	u.fitLabel(dst, 156, 594, 968, msg, 18, white)
 	u.fitLabel(dst, 144, marketHelpY, 992, marketHelpText, marketHelpSize, farmMuted)
 }
 
