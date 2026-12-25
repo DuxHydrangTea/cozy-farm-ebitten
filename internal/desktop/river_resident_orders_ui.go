@@ -20,6 +20,7 @@ type riverResidentOrdersUI struct {
 	pressReview          bool
 	review               *r.ResidentOrderDelivery
 	message              string
+	feel                 residentOrderFeel
 }
 
 const (
@@ -63,7 +64,13 @@ func (g *riverGame) openResidentOrders() {
 		return
 	}
 	g.residentOrders.review.Cancel()
-	p := riverResidentOrdersUI{open: true, focus: roClose}
+	p := riverResidentOrdersUI{open: true, focus: roClose, feel: newResidentOrderFeel()}
+	// Respect the existing UI preference when supplied by the host. No new
+	// settings or save changes belong in this feature-specific polish branch.
+	if g.ui != nil && g.ui.reduced {
+		p.feel.reduced = true
+		p.feel.settle()
+	}
 	if err := g.s.RefreshResidentOrders(); err != nil {
 		p.message = "Bảng đơn chưa sẵn sàng; tiến độ không thay đổi."
 	}
@@ -87,6 +94,7 @@ func (g *riverGame) residentOrderBack() {
 		p.review.Cancel()
 		p.review = nil
 		p.focus = roDeliver
+		p.feel.focus(p.focus)
 		p.message = "Đã hủy phiếu. Xu và túi giữ nguyên."
 		return
 	}
@@ -107,6 +115,10 @@ func (g *riverGame) interruptResidentOrderInput() {
 	if p.review != nil {
 		g.residentOrderBack()
 	}
+	// The overlay pauses board updates. End visible motion now rather
+	// than letting an old reward pulse resume after Stay. Keep the
+	// sequence watermark and actual completion/readout untouched.
+	p.feel.settle()
 }
 
 func (g *riverGame) residentSelected() (r.ResidentOrderOffer, bool) {
@@ -184,6 +196,7 @@ func (g *riverGame) residentBoardNavigate(delta int) {
 		i = (i + delta + len(enabled)) % len(enabled)
 	}
 	p.focus = enabled[i]
+	p.feel.focus(p.focus)
 	if p.review == nil && p.focus >= roCard && p.focus < roCard+r.ResidentOrderSlots {
 		i := p.focus - roCard
 		if offers := g.s.ResidentOffers(); i < len(offers) {
@@ -216,6 +229,7 @@ func (g *riverGame) residentBoardActivate(id int) {
 	if !enabled {
 		return
 	}
+	p.feel.tap(id)
 	if p.review != nil {
 		if id == roPrev {
 			p.page = max(0, p.page-1)
@@ -240,17 +254,20 @@ func (g *riverGame) residentBoardActivate(id int) {
 			p.focus = roDeliver
 			return
 		}
+		p.feel.deliver(p.selected, event)
 		p.message = fmt.Sprintf("Đã giao đơn · +%d xu. Cư dân cảm ơn bạn!", event.Transaction.CoinDelta)
 		g.say(p.message)
 		for i, o := range g.s.ResidentOffers() {
 			if o.ID == p.selected {
 				p.focus = roCard + i
+				p.feel.focus(p.focus)
 				break
 			}
 		}
 		return
 	}
 	p.focus = id
+	p.feel.focus(p.focus)
 	switch {
 	case id >= roCard && id < roCard+r.ResidentOrderSlots:
 		i := id - roCard
@@ -283,6 +300,7 @@ func (g *riverGame) residentBoardActivate(id int) {
 		}
 		p.review = d
 		p.focus = roCancel // repeated blind A/Enter cancels instead of pays
+		p.feel.focus(p.focus)
 		p.message = ""
 	case id == roPrev:
 		p.page = max(0, p.page-1)
@@ -299,6 +317,7 @@ func (g *riverGame) residentBoardPointer(x, y int, pressed, released bool) {
 			break
 		}
 	}
+	p.feel.hover = hit
 	if pressed {
 		p.disarm()
 		p.pressed, p.pressOffer, p.pressReview = hit, p.selected, p.review != nil
@@ -318,6 +337,7 @@ func (g *riverGame) residentOrderInput() {
 		g.interruptResidentOrderInput()
 		return
 	}
+	p.feel.advance() // UI tick only; the farm clock remains paused.
 	key := inpututil.IsKeyJustPressed
 	if key(e.KeyEscape) || farmToggleTap() || farmPadTap(e.StandardGamepadButtonRightRight) || inpututil.IsMouseButtonJustPressed(e.MouseButtonRight) {
 		g.residentOrderBack()
@@ -365,7 +385,7 @@ func (g *riverGame) drawResidentOrders(dst *e.Image) {
 		return
 	}
 	u, s := g.ui, g.s
-	fill(dst, 0, 0, 1280, 720, rgb{15, 32, 25, 178})
+	fill(dst, 0, 0, 1280, 720, p.feel.scrim())
 	bevel(dst, 137, 77, 1006, 560, farmCream)
 	fill(dst, 148, 88, 984, 60, farmGreen)
 	title := "Bảng đơn cư dân"
@@ -390,14 +410,32 @@ func (g *riverGame) drawResidentOrders(dst *e.Image) {
 	for i, o := range offers {
 		b := box{161, 226 + 112*i, 365, 99}
 		x, y, w, h := float64(b.x), float64(b.y), float64(b.w), float64(b.h)
-		fill(dst, x, y, w, h, farmCream)
+		cardBG := farmCream
+		if p.review == nil && p.feel.hover == roCard+i {
+			cardBG = residentMix(farmCream, mint, .28)
+		}
+		if p.review == nil && (p.feel.pressedOffset(roCard+i, p.pressed, true) > 0 || p.pressed == roCard+i && p.feel.hover == roCard+i) {
+			cardBG = residentMix(cardBG, mint, .48)
+		}
+		fill(dst, x, y, w, h, cardBG)
 		stroke := farmLine
 		if p.selected == o.ID || p.focus == roCard+i {
 			stroke = farmGreen
 		}
 		border(dst, x, y, w, h, 2, stroke)
+		if p.selected == o.ID {
+			fill(dst, x+3, y+4, 4, h-8, farmGreen)
+			if p.feel.focusID == roCard+i && p.feel.focusLeft > 0 {
+				fill(dst, x+3, y+4, 4, h-8, farmAmber)
+			}
+		}
 		label := r.ResidentOrderName(o.ResidentID)
-		u.fitLabel(dst, x+13, y+9, w-26, label, 22, bark)
+		nameWidth := w - 26
+		if o.Fulfilled {
+			nameWidth = w - 54
+			g.drawResidentCheck(dst, x+w-20, y+20, o.ID)
+		}
+		u.fitLabel(dst, x+13, y+9, nameWidth, label, 22, bark)
 		status := "Đang chờ"
 		ink := farmMuted
 		if o.Pinned {
@@ -457,7 +495,11 @@ func (g *riverGame) drawResidentOrders(dst *e.Image) {
 		}
 		rail := residentStatusArea
 		rx, ry, rw, rh := float64(rail.x), float64(rail.y), float64(rail.w), float64(rail.h)
-		fill(dst, rx, ry, rw, rh, farmCream)
+		railBG := farmCream
+		if o.Fulfilled && p.feel.deliveryOffer == o.ID && p.feel.deliveryAge < 18 {
+			railBG = residentMix(farmCream, mint, .30*float64(18-p.feel.deliveryAge)/18)
+		}
+		fill(dst, rx, ry, rw, rh, railBG)
 		border(dst, rx, ry, rw, rh, 1, farmLine)
 		ink := farmMuted
 		if o.Fulfilled {
@@ -474,20 +516,12 @@ func (g *riverGame) drawResidentOrders(dst *e.Image) {
 		if b.id >= roCard && b.id < roCard+r.ResidentOrderSlots {
 			continue
 		}
-		x, y, w, h := float64(b.b.x), float64(b.b.y), float64(b.b.w), float64(b.b.h)
-		bg, ink := invGreen, white
-		if !b.enabled {
-			bg, ink = farmLine, farmMuted
-		}
-		fill(dst, x, y, w, h, bg)
-		if p.focus == b.id && b.enabled {
-			border(dst, x, y, w, h, 3, farmAmber)
-		}
-		u.center(dst, x+w/2, y+(h-20)/2, b.label, 17, ink)
+		g.drawResidentBoardButton(dst, b)
 	}
 	notice := p.message
 	if notice == "" {
 		notice = g.riverHint("↑ ↓ / Tab chọn · Enter xác nhận · Esc quay lại", "D-pad chọn · A xác nhận · B quay lại")
 	}
 	u.fitLabel(dst, 164, 600, 940, notice, 17, bark)
+	g.drawResidentDeliveryFeel(dst)
 }
