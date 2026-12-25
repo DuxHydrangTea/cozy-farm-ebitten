@@ -16,13 +16,14 @@ func (g *riverGame) drawTownNotice(dst *e.Image) {
 	}
 	x, y := 373., 639.
 	const w = 588.
-	fill(dst, x, y, w, 66, rgb{40, 51, 43, 246})
-	fill(dst, x, y, 3, 66, townSeed)
-	offset := 14.0
-	if g.affinityNoticeID != "" && g.residentPortrait(dst, g.affinityNoticeID, "neutral", x+7, y+1, 2) {
-		// Reserve 34 logical pixels at the right edge for actual glyph
-		// bearings at both viewports, with a separate readable receipt row.
-		for _, l := range townPortraitNoticeLayout(g.ui, g.msg) {
+	if _, ok := r.AffinityProfile(g.affinityNoticeID); ok {
+		lines := townPortraitNoticeLayout(g.ui, g.msg)
+		h := townPortraitNoticeHeight(len(lines))
+		y = 705 - h
+		fill(dst, x, y, w, h, rgb{40, 51, 43, 246})
+		fill(dst, x, y, 3, h, townSeed)
+		g.residentPortrait(dst, g.affinityNoticeID, "neutral", x+7, y+(h-64)/2, 2)
+		for _, l := range lines {
 			color := cream
 			if l.receipt {
 				color = townSeed
@@ -31,6 +32,9 @@ func (g *riverGame) drawTownNotice(dst *e.Image) {
 		}
 		return
 	}
+	fill(dst, x, y, w, 66, rgb{40, 51, 43, 246})
+	fill(dst, x, y, 3, 66, townSeed)
+	offset := 14.0
 	available := w - offset - 14
 	txt := g.msg
 	lines := []string{txt}
@@ -58,6 +62,8 @@ func (g *riverGame) drawTownNotice(dst *e.Image) {
 }
 
 const townPortraitNoticeWidth = 472.0
+
+func townPortraitNoticeHeight(lines int) float64 { return max(66., float64(lines*20+8)) }
 
 type townPortraitNoticeLine struct {
 	text    string
@@ -89,9 +95,6 @@ func townPortraitNoticeLayout(u *Game, msg string) []townPortraitNoticeLine {
 	}
 	size := 17.0
 	maxLines := 3
-	if receipt != "" {
-		maxLines = 2
-	}
 	lines := wrap(body, size)
 	if len(lines) > maxLines {
 		size = 16
@@ -104,7 +107,7 @@ func townPortraitNoticeLayout(u *Game, msg string) []townPortraitNoticeLine {
 	if receipt != "" {
 		total++
 	}
-	y := float64(66-20*total) / 2
+	y := (townPortraitNoticeHeight(total) - float64(20*total)) / 2
 	out := make([]townPortraitNoticeLine, 0, total)
 	for _, line := range lines {
 		out = append(out, townPortraitNoticeLine{line, y, size, false})
