@@ -30,12 +30,6 @@ jobs:
           cache: false
 
       - name: Go tests
-        # Use the canonical runner temp path rather than the Windows user
-        # profile's possible short-name alias (e.g. RUNNER~1). The synthetic
-        # asset tests still enforce that fixtures are strictly inside TEMP.
-        env:
-          TEMP: ${{ runner.temp }}
-          TMP: ${{ runner.temp }}
         run: go test ./... -count=1
 
       - name: Go vet
