@@ -180,6 +180,9 @@ func TestIndexedContactMatchesAllShapes(t *testing.T) {
 	for i := range s.Objects {
 		s.CollisionRects(i, func(q image.Rectangle) bool { shapes = append(shapes, q); return true })
 	}
+	for n := range s.SurfaceResources {
+		shapes = append(shapes, n.Ground)
+	}
 	for row := 45; row < 68; row++ {
 		for col := 76; col < 150; col++ {
 			for _, delta := range []world.Vec{{}, {X: -7, Y: 7}, {X: 3.5, Y: -3.5}} {

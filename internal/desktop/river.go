@@ -28,6 +28,7 @@ type toolSwing struct {
 	tick, level int
 	crop        r.Crop
 	uproot      riverAnnualUproot
+	mining      riverMiningSwing
 }
 
 type riverGame struct {
@@ -538,6 +539,13 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 	}
 	g.advanceEffects()
 	g.s.StepWoodDrops()
+	if a := g.swing; a != nil && a.mining.farm != nil && a.tick < poseTicks &&
+		(in.build || in.cycle != 0 || in.number != 0 || padQuick) {
+		// Carry the selection through to the normal hotbar handler, including
+		// bare-hand toggles. Never convert a simultaneous use into a new hit.
+		g.swing = nil
+		in.use, in.down, in.act = false, false, false
+	}
 	if a := g.swing; a != nil {
 		a.tick++
 		impact := poseTicks
@@ -553,7 +561,9 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 			return nil
 		}
 		if a.tick == impact {
-			if a.uproot.farm == nil {
+			if a.mining.farm != nil {
+				g.strikeRiverMining(a.mining)
+			} else if a.uproot.farm == nil {
 				g.applyTool(a.level)
 			} else if a.uproot.ready(g) {
 				g.applyTool(a.level)
@@ -742,6 +752,9 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 			g.held = 0
 			var uproot riverAnnualUproot
 			if g.tool == r.Clear {
+				if g.queueRiverMining() {
+					return nil
+				}
 				var warned bool
 				warned, uproot = g.askRiverPlantClear()
 				if warned {
