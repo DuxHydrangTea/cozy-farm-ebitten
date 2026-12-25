@@ -128,6 +128,18 @@ func townMapPinBox(px, py float64, key string) (float64, float64) {
 	return px + 12, py + 9
 }
 
+// For twelve rows retain the usual 18/14 logical font pair. Use the
+// previously unused strip below the legend title and move its own footer.
+func townLegendLayout(n int) (start, spacing, footer float64) {
+	if n >= 12 {
+		return 195, min(31., 341./float64(max(1, n-1))), 585
+	}
+	return 207, min(58., 310./float64(max(1, n-1))), 563
+}
+
+func townMapFixtureHasPin(f rc.TownFixture, hasGarden bool) bool {
+	return f.Approach != nil && !(hasGarden && f.ID == rc.CommunityGardenBoardFixtureID)
+}
 func townMapGeometry(cols, rows int) (x, y, w, h, scale float64) {
 	scale = math.Min(625/float64(cols), 472/float64(rows))
 	w, h = scale*float64(cols), scale*float64(rows)
@@ -139,7 +151,11 @@ func townMapGeometry(cols, rows int) (x, y, w, h, scale float64) {
 // A local plan, not a farm minimap or a fast-travel menu. World, markers,
 // roads and actual positions all come from the same validated town.
 func (g *riverGame) drawTownMap(dst *e.Image) {
+	g.drawTownMapWithGarden(dst, g.gardenPhaseForDraw())
+}
+func (g *riverGame) drawTownMapWithGarden(dst *e.Image, phase r.GardenPhase) {
 	t := &rc.Active().Town
+	garden, gardenApproach, hasGarden := rc.CommunityGardenLandmark(t)
 	g.townGround.resolve(t)
 	u := g.ui
 	fill(dst, 0, 0, 1280, 720, rgb{16, 31, 26, 172})
@@ -152,25 +168,29 @@ func (g *riverGame) drawTownMap(dst *e.Image) {
 	op.Filter = e.FilterNearest
 	op.GeoM.Scale(scale/r.Tile, scale/r.Tile)
 	op.GeoM.Translate(x, y)
-	dst.DrawImage(g.townSurvey(t), &op)
+	dst.DrawImage(g.townSurveyWithGarden(t, phase), &op)
 	toMap := func(vx, vy float64) (float64, float64) { return x + vx/r.Tile*scale, y + vy/r.Tile*scale }
 	fill(dst, 780, 149, 371, 472, deep)
 	u.label(dst, 800, 166, "ĐỊA ĐIỂM", 18, townSeed)
 	places := 0
 	for _, f := range t.Fixtures {
-		if f.Approach != nil {
+		if townMapFixtureHasPin(f, hasGarden) {
 			places++
 		}
 	}
 	n := places + 2 + len(t.Landmarks)
-	spacing := min(58., 310./float64(max(1, n-1)))
+	start, spacing, footer := townLegendLayout(n)
 	row := 0
 	pin := func(p r.Cell, key, name, detail string, ink rgb) {
 		v := p.Center()
 		px, py := toMap(v.X, v.Y)
 		ax, ay := px, py
 		px, py = townMapPinBox(ax, ay, key)
-		if key == "F" {
+		if key == "F" || hasGarden && p == townPt(garden.Cell) {
+			if key != "F" {
+				v := townPt(gardenApproach).Center()
+				ax, ay = toMap(v.X, v.Y)
+			}
 			// Dark outline then contrast ink, ending at the true cell.
 			stroke(dst, px, py, ax, ay, 3, deep)
 			stroke(dst, px, py, ax, ay, 1.5, ink)
@@ -178,10 +198,10 @@ func (g *riverGame) drawTownMap(dst *e.Image) {
 		}
 		fill(dst, px-10, py-11, 21, 22, deep)
 		u.center(dst, px, py-11, key, 16, ink)
-		yy := 207 + float64(row)*spacing
+		yy := start + float64(row)*spacing
 		fill(dst, 800, yy, 28, 28, ink)
 		u.center(dst, 814, yy+1, key, 19, deep)
-		if n >= 11 {
+		if n == 11 {
 			u.fitLabel(dst, 841, yy-2, 296, name, 17, cream)
 			u.fitLabel(dst, 841, yy+15, 291, detail, 13, paper)
 		} else if n >= 9 {
@@ -194,7 +214,7 @@ func (g *riverGame) drawTownMap(dst *e.Image) {
 		row++
 	}
 	for _, f := range t.Fixtures {
-		if f.Approach == nil {
+		if !townMapFixtureHasPin(f, hasGarden) {
 			continue
 		}
 		switch f.Service {
@@ -219,7 +239,11 @@ func (g *riverGame) drawTownMap(dst *e.Image) {
 	}
 	pin(r.TownExit(), "V", "Lối về nông trại", "Đến cạnh biển rồi tương tác", cream)
 	for i, p := range t.Landmarks {
-		pin(townPt(p.Cell), fmt.Sprint(i+1), p.Name, "Đường đi bộ", townSeed)
+		detail := "Đường đi bộ"
+		if hasGarden && p.ID == garden.ID {
+			detail = "Đến bảng dự án · E / X"
+		}
+		pin(townPt(p.Cell), fmt.Sprint(i+1), p.Name, detail, townSeed)
 	}
 	for _, spot := range r.FishingSpots() {
 		if spot.ID == r.FishingTownPond {
@@ -229,6 +253,6 @@ func (g *riverGame) drawTownMap(dst *e.Image) {
 	px, py := toMap(g.s.Player.X, g.s.Player.Y)
 	border(dst, px-7, py-7, 15, 15, 3, white)
 	// Hollow marker leaves the actual player visible.
-	u.label(dst, 801, 563, "□  Bạn đang ở đây", 19, white)
+	u.label(dst, 801, footer, "□  Bạn đang ở đây", 19, white)
 	u.fitLabel(dst, 130, 627, 965, fmt.Sprintf("%d × %d ô   ·   Không dịch chuyển khi xem bản đồ", t.Cols, t.Rows), 16, bark)
 }

@@ -317,7 +317,11 @@ func townLayers(t *c.TownSpec, py int) []townLayer {
 	return a
 }
 func (g *riverGame) drawTownFrame(screen *e.Image) {
+	g.drawTownFrameWithGarden(screen, g.gardenPhaseForDraw())
+}
+func (g *riverGame) drawTownFrameWithGarden(screen *e.Image, phase r.GardenPhase) {
 	t := &c.Active().Town
+	soil, visual := gardenVisualLayers(t, phase)
 	cam := g.cameraPixels()
 	ox, oy := cam.x/2, cam.y/2
 	base := g.view
@@ -325,6 +329,8 @@ func (g *riverGame) drawTownFrame(screen *e.Image) {
 	// after crossing from the larger farm. Outside the map isn't walkable.
 	base.Fill(rgb{50, 75, 56, 255})
 	g.drawTownGround(t, ox, oy)
+	g.drawGardenGround(base, soil, ox, oy)
+	t = visual
 	g.drawFishingStand(base, ox, oy)
 	night := float32(math.Min(1, math.Max(0, math.Cos(g.s.Hour()*math.Pi/12)*2+.25)))
 	red, green, blue := riverSceneTint(night, float32(g.s.Clouds())*.18)
@@ -399,7 +405,7 @@ func (g *riverGame) drawTownFrame(screen *e.Image) {
 			g.townActor(g.view, t, life, l.index, ox, oy)
 			continue
 		}
-		g.drawTownFixture(g.view, t.Fixtures[l.index], ox, oy, night)
+		g.drawGardenTownFixture(g.view, t.Fixtures[l.index], ox, oy, night, phase)
 	}
 	screen.DrawImage(g.view, &op)
 	g.view = base
@@ -553,6 +559,7 @@ func (g *riverGame) drawTownWorldHUD(dst *e.Image, t *c.TownSpec) {
 	fill(dst, 985, 21, 267, 55, rgb{36, 55, 49, 244})
 	g.ui.fitLabel(dst, 998, 35, 242, fmt.Sprintf("%02d:%02d     •     %d xu", g.s.Minutes/60%24, g.s.Minutes%60, g.s.Coins), 21, cream)
 	g.drawTownNotice(dst)
+	g.drawGardenCeremonyNotice(dst)
 	a := g.townActionCaption()
 	active := g.s.NearTravel() || g.s.NearbyVenue() != "" || g.s.NearbyResident() != "" || g.s.NearbyResidentGreeting(g.frame%r.TownLifeTicksPerMinute) != ""
 	btn := townWorldButtons()

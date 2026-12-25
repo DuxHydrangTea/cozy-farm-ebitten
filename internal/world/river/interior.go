@@ -70,9 +70,14 @@ func interiorDoor(r *rc.InteriorRoom) world.Vec {
 	return world.Vec{X: float64(r.Door[0]), Y: float64(r.Door[1])}
 }
 
-// Use the highest durable feature version, not merely the active zone.
+// requiredZoneVersion is the single durable-feature downgrade gate. Add
+// future feature cases in descending version order, based on actual durable
+// state, never on the incoming version number alone. Travel/exit must use
+// the same selector as validation so older writers cannot erase progress.
 func (s *State) requiredZoneVersion() int {
 	switch {
+	case s.CommunityGarden != nil:
+		return GardenSaveVersion
 	case s.Economy != nil && s.Economy.Affinity != nil:
 		return AffinitySaveVersion
 	case s.Interior != nil:

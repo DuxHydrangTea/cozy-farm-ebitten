@@ -27,11 +27,14 @@ func (g *riverGame) openTownCollectionPanel() bool {
 	return g.openCollectionPanel()
 }
 func (g *riverGame) townModalOpen() bool {
-	return g.affinityModal() || g.collectionModal() || g.kitchenPanel.owner != nil || g.marketPanel.mode != 0 || g.forge.owner != nil || g.fishingModal() || g.residentOrders.open || g.townTrade.open || g.townUI.bag || g.mapOpen || g.help || g.saveExit.open
+	return g.gardenModal() || g.affinityModal() || g.collectionModal() || g.kitchenPanel.owner != nil || g.marketPanel.mode != 0 || g.forge.owner != nil || g.fishingModal() || g.residentOrders.open || g.townTrade.open || g.townUI.bag || g.mapOpen || g.help || g.saveExit.open
 }
 func (g *riverGame) townActionCaption() string {
 	if g.s.NearTravel() {
 		return "Về nông trại"
+	}
+	if g.s.NearbyVenue() == r.GardenBoardID {
+		return "Bảng vườn cộng đồng"
 	}
 	if g.s.AtKitchen() {
 		return "Bếp quán trọ · nấu ăn"
@@ -68,6 +71,8 @@ func (g *riverGame) townActionCaption() string {
 	return "Tương tác"
 }
 func (g *riverGame) travelTown() bool {
+	g.closeGardenBoard()
+	g.gardenCeremonyFlash = 0
 	g.closeAffinity(false)
 	g.closeCollectionPanel(false)
 	g.fishingDisarm(true)
@@ -117,6 +122,10 @@ func (g *riverGame) townAct() {
 		}
 		return
 	}
+	if g.s.NearbyVenue() == r.GardenBoardID {
+		g.openGardenBoard()
+		return
+	}
 	if g.s.AtKitchen() {
 		g.openKitchen()
 		return
@@ -153,6 +162,7 @@ func (g *riverGame) townAct() {
 				if line == "" {
 					line = n.Line
 				}
+				line = g.gardenResidentLine(id, line)
 				msg := n.Name + ": " + line
 				if first {
 					msg = "Đã làm quen " + n.Name + " · " + n.Line
@@ -408,6 +418,7 @@ func (g *riverGame) updateTown(f *riverSaveFrame) error {
 			return err
 		}
 		g.stepTown(in, e.IsKeyPressed(e.KeyShift))
+		g.observeGardenInauguration()
 		return nil
 	}
 	g.velocity = world.Vec{}
@@ -436,6 +447,7 @@ func (g *riverGame) drawTownOverlay(dst *e.Image) {
 	}
 	g.drawFishingPanel(dst)
 	g.drawCollectionPanel(dst)
+	g.drawGardenBoard(dst)
 	g.drawAffinity(dst)
 	g.drawRiverSaveNotice(dst)
 }

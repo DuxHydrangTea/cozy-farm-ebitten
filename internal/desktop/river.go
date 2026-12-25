@@ -59,6 +59,8 @@ type riverGame struct {
 	kitchenPanel                                riverKitchenPanel
 	fishing                                     riverFishingUI
 	journalUI                                   riverCollectionPanel
+	gardenBoard                                 riverGardenBoard
+	gardenCeremonyFlash                         int
 	affinityPanel                               riverAffinityPanel
 	affinityPortraits                           map[string]*e.Image
 	affinityNoticeID                            string
@@ -207,7 +209,12 @@ func (g *riverGame) initializeRiverGuide(check, review bool) {
 }
 
 func (g *riverGame) Layout(int, int) (int, int) { return 1280, 720 }
-func (g *riverGame) say(msg string)             { g.msg = msg; g.notice = 195; g.affinityNoticeID = "" }
+func (g *riverGame) say(msg string) {
+	g.msg = msg
+	g.notice = 195
+	g.gardenCeremonyFlash = 0
+	g.affinityNoticeID = ""
+}
 
 // Round once in world space. The camera and the player's feet must agree
 // even when the simulation moves by a fractional pixel each tick.
@@ -367,6 +374,9 @@ func riverControls() riverInput {
 func (g *riverGame) charge() int { return min(g.s.Level, g.held/24) }
 func (g *riverGame) Update() error {
 	focused := e.IsFocused()
+	if g.gardenCeremonyFlash > 0 && (!focused || !g.s.InTown() || g.townModalOpen()) {
+		g.gardenCeremonyFlash = 0
+	}
 	g.settleMiningUpdate(focused)
 	defer g.settleMiningUpdate(focused)
 	g.fishingSyncOwner()
@@ -396,6 +406,7 @@ func (g *riverGame) Update() error {
 	defer g.settleForgeOverlay()
 	if g.saveExit.open {
 		g.interruptInteriorInput()
+		g.interruptGardenInput()
 		g.interruptAffinityInput()
 		g.collectionInterrupt()
 		g.interruptMarketInput()
@@ -411,6 +422,10 @@ func (g *riverGame) Update() error {
 	manual, closingWindow := inpututil.IsKeyJustPressed(e.KeyF5), e.IsWindowBeingClosed()
 	if (manual || closingWindow) && g.s.InInterior() {
 		g.interruptInteriorInput()
+	}
+	gardenSave := (manual || closingWindow) && g.gardenModal()
+	if gardenSave {
+		g.interruptGardenInput()
 	}
 	affinitySave := (manual || closingWindow) && g.affinityModal()
 	if affinitySave {
@@ -432,8 +447,12 @@ func (g *riverGame) Update() error {
 		g.fishingBeforeSave()
 	}
 	saveFrame, closing, saveErr := g.beginRiverSaveFrame(manual, closingWindow, g.writeRiverObserved)
-	if closing || saveErr != nil || fishSave || collectionSave || kitchenSave || affinitySave {
+	if closing || saveErr != nil || fishSave || collectionSave || kitchenSave || gardenSave || affinitySave {
 		return saveErr
+	}
+	if g.gardenModal() {
+		g.gardenInput()
+		return nil
 	}
 	if g.affinityModal() {
 		g.affinityInput()
@@ -603,6 +622,9 @@ func (g *riverGame) advanceRiverInputFrame(in *riverInput) {
 func (g *riverGame) advanceRiverFrame() {
 	g.frame++
 	g.notice--
+	if g.gardenCeremonyFlash > 0 {
+		g.gardenCeremonyFlash--
+	}
 	if g.frame%120 == 0 {
 		previous := g.s.Economy.LastPaidDay
 		g.s.Advance(1)
