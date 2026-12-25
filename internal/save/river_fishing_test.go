@@ -268,12 +268,12 @@ func TestFishingObservedFullBagReloadAtomicClaimAndStaleWriter(t *testing.T) {
 				t.Fatal("post-save stale claim", event, err)
 			}
 			// Same canonical inventory item can ship through the existing
-			// ledger (price 8), no separate fish wallet/category side-effect.
+			// ledger (price 6), no separate fish wallet/category side-effect.
 			loaded.Player = r.TownExit().Center()
 			if !loaded.TryTravel() {
 				t.Fatal("farm return")
 			}
-			if !loaded.Ship(r.CommonFishItem, 1) || loaded.ShipQty(r.CommonFishItem) != 1 || loaded.ShipmentValue() != 8 {
+			if !loaded.Ship(r.CommonFishItem, 1) || loaded.ShipQty(r.CommonFishItem) != 1 || loaded.ShipmentValue() != 6 {
 				t.Fatal("fish catalog shipping integration")
 			}
 			if err := SaveRiverObserved(path, loaded, &loadedRev); err != nil {
@@ -337,5 +337,96 @@ func TestFishingObservedMalformedProgressRejectedWithoutRewriting(t *testing.T) 
 	}
 	if seed, err := NewFishingSeed(); err != nil || seed == 0 {
 		t.Fatal("new seed factory", err)
+	}
+}
+
+// Retain a sealed historical receipt with the previous test release's
+// actual units, while loading the same pending identity, bag and unpaid
+// quantities using the changed current catalog. The cross-build test also
+// probes a separate actual old release save; this permanent fixture keeps
+// the historical receipt regression independent of an old binary.
+func TestFishingObservedPriceRebalanceHistoricalReceiptPendingAndCurrentSettlement(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "river.json")
+	s, rev, err := OpenRiverObserved(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fish := []r.FarmItem{r.CommonFishItem, r.RiverFishItem, r.RareFishItem}
+	oldReceipt := &r.ShipmentReceipt{PaidDay: 0, Total: 47, Lines: []r.ShipmentLine{{Item: fish[0], Quantity: 1, UnitPrice: 8}, {Item: fish[1], Quantity: 1, UnitPrice: 14}, {Item: fish[2], Quantity: 1, UnitPrice: 25}}}
+	s.Economy.LatestReceipt = oldReceipt
+	s.Economy.LastPayment = 47
+	s.Coins += 47
+	for _, id := range fish {
+		s.Economy.Bag[id] = 3
+		if !s.Ship(id, 1) {
+			t.Fatal("queue fixture", id)
+		}
+	}
+	spot := fishingPondForSaveTest(t, s)
+	if changed, err := s.FishingIntroduce(true, r.FishingInput{Facing: r.FishNorth}, func() (uint64, error) { return 1234, nil }, func(owner *r.State) error { return SaveRiverObserved(path, owner, &rev) }); !changed || err != nil {
+		t.Fatal(changed, err)
+	}
+	pending := fishingSaveTestCatch(t, s, spot, 0)
+	if pending.CastID != 1 || pending.Species != "common" {
+		t.Fatal(pending)
+	}
+	if err := SaveRiverObserved(path, s, &rev); err != nil {
+		t.Fatal(err)
+	}
+	disk := fishingReadFile(t, path)
+	before, err := s.FishingSnapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	minute, phase, remaining, weather, seq, wallet := s.Minutes, s.Phase, s.Remaining, s.Seed, s.Economy.TransactionSeq, s.Coins
+	loaded, rev2, err := OpenRiverObserved(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := loaded.FishingSnapshot()
+	if err != nil || !reflect.DeepEqual(got, before) || loaded.Minutes != minute || loaded.Phase != phase || loaded.Remaining != remaining || loaded.Seed != weather || loaded.Economy.TransactionSeq != seq || loaded.Coins != wallet || loaded.Economy.LastPayment != 47 || !reflect.DeepEqual(loaded.Economy.LatestReceipt, oldReceipt) || loaded.ShipmentValue() != 36 || !bytes.Equal(disk, fishingReadFile(t, path)) {
+		t.Fatal("historical receipt, pending, price estimate, or save mutated", err)
+	}
+	for _, id := range fish {
+		if loaded.BagQty(id) != 2 || loaded.ShipQty(id) != 1 {
+			t.Fatal("fish quantities changed", id)
+		}
+	}
+	if event, err := loaded.FishingClaim(pending.CastID); err != nil || event.Sequence != seq+1 || event.Transaction.EventKind != r.EventFishCaught || event.Transaction.SourceID != "fishing:town-pond:1" || loaded.BagQty(r.CommonFishItem) != 3 || loaded.Fishing.Progress.Pending != nil {
+		t.Fatal("old pending did not claim exactly", event, err)
+	}
+	if event, err := loaded.FishingClaim(pending.CastID); !errors.Is(err, r.ErrFishingStale) || !reflect.DeepEqual(event, r.EconomyEvent{}) {
+		t.Fatal("duplicate catch", event, err)
+	}
+	residentSaveCounter(t, loaded, "produce_market")
+	for i, id := range fish {
+		ticket := loaded.BeginTownTrade(r.TownSell, id, 1)
+		want := []int{6, 10, 20}[i]
+		if ticket == nil || ticket.Quote().Unit != want || ticket.Quote().Total != want {
+			t.Fatal("market did not use new price", id)
+		}
+		coins := loaded.Coins
+		if !loaded.CommitTownTrade(ticket) || loaded.CommitTownTrade(ticket) || loaded.Coins != coins+want || loaded.ShipQty(id) != 1 {
+			t.Fatal("future sale not exactly once", id)
+		}
+	}
+	if loaded.Coins != wallet+36 || !reflect.DeepEqual(loaded.Economy.LatestReceipt, oldReceipt) {
+		t.Fatal("current sale rewrote history")
+	}
+	loaded.Player = r.TownExit().Center()
+	if !loaded.TryTravel() {
+		t.Fatal("portal")
+	}
+	loaded.Advance(r.Day)
+	newReceipt := &r.ShipmentReceipt{PaidDay: 1, Total: 36, Lines: []r.ShipmentLine{{Item: fish[0], Quantity: 1, UnitPrice: 6}, {Item: fish[1], Quantity: 1, UnitPrice: 10}, {Item: fish[2], Quantity: 1, UnitPrice: 20}}}
+	if !reflect.DeepEqual(loaded.Economy.LatestReceipt, newReceipt) || loaded.Economy.LastPayment != 36 || loaded.Coins != wallet+72 || loaded.ShipmentValue() != 0 || oldReceipt.Total != 47 {
+		t.Fatal("dawn did not use current prices or historical receipt was edited")
+	}
+	if err := SaveRiverObserved(path, loaded, &rev2); err != nil {
+		t.Fatal(err)
+	}
+	last, _, err := OpenRiverObserved(path)
+	if err != nil || last.Coins != wallet+72 || !reflect.DeepEqual(last.Economy.LatestReceipt, newReceipt) || last.Fishing.Seed != 1234 || last.Fishing.Progress.CastSerial != 1 || last.Fishing.Progress.Pending != nil || last.Economy.TransactionSeq != seq+1 {
+		t.Fatal("price rebalance reload", err)
 	}
 }

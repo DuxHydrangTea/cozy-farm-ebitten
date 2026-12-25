@@ -73,7 +73,7 @@ func TestFishingStateCatalogStableAndExplicitEligibility(t *testing.T) {
 		id        FarmItem
 		price     int
 	}{
-		{"common", "Cá thường", 74, 8}, {"river", "Cá sông", 75, 14}, {"rare", "Cá hiếm", 76, 25},
+		{"common", "Cá thường", 74, 6}, {"river", "Cá sông", 75, 10}, {"rare", "Cá hiếm", 76, 20},
 	} {
 		item, ok := FishingItemForSpecies(want.key)
 		info, valid := FarmItemInfo(item)
@@ -332,5 +332,53 @@ func TestFishingStateSurfaceResourceRayBlocksCastAndLanding(t *testing.T) {
 	p := fishingStateCatch(t, s, bridge, wait+1)
 	if p.CastID != 2 || p.Quantity != 1 || s.Economy.TransactionSeq != 0 {
 		t.Fatal("depleted node still blocks ray or emits grant", p)
+	}
+}
+
+// Quotes are transient and sealed to a live owner. A displayed old-price
+// quote must not sell at either amount until a fresh explicit confirmation.
+// Simulate the previously displayed units in this package-only fixture;
+// a real old executable cannot serialize a TownTradeTicket into a new save.
+func TestFishingPriceRebalanceRejectsOldMarketQuote(t *testing.T) {
+	for _, tc := range []struct {
+		item         FarmItem
+		old, current int
+	}{
+		{CommonFishItem, 8, 6}, {RiverFishItem, 14, 10}, {RareFishItem, 25, 20},
+	} {
+		t.Run(tc.item.Name(), func(t *testing.T) {
+			s := New()
+			s.Economy.Bag[tc.item] = 3
+			s.Economy.Shipping[tc.item] = 1
+			standAtShop(t, s, TownSell)
+			stale := s.BeginTownTrade(TownSell, tc.item, 2)
+			if stale == nil {
+				t.Fatal("missing market quote")
+			}
+			q := stale.Quote()
+			if q.Unit != tc.current || q.Total != 2*tc.current || TownUnitPrice(TownSell, tc.item) != tc.current {
+				t.Fatal("new price not in quote", q)
+			}
+			// Seal the exact previous unit/total/wallet figure as if this
+			// was an old review. Only the price-related fields differ.
+			q.Unit, q.Total, q.WalletAfter = tc.old, 2*tc.old, q.WalletBefore+2*tc.old
+			stale.intent.quote = q
+			before, _ := json.Marshal(s)
+			if s.CommitTownTrade(stale) || s.CommitTownTrade(stale) {
+				t.Fatal("stale price was accepted")
+			}
+			after, _ := json.Marshal(s)
+			if !bytes.Equal(before, after) {
+				t.Fatal("stale market quote changed State")
+			}
+			fresh := s.BeginTownTrade(TownSell, tc.item, 2)
+			if fresh == nil || fresh.Quote().Total != 2*tc.current {
+				t.Fatal("missing fresh price quote")
+			}
+			wallet := s.Coins
+			if !s.CommitTownTrade(fresh) || s.CommitTownTrade(fresh) || s.Coins != wallet+2*tc.current || s.BagQty(tc.item) != 1 || s.ShipQty(tc.item) != 1 || s.Economy.TransactionSeq != 0 {
+				t.Fatal("fresh market sale not exactly once")
+			}
+		})
 	}
 }

@@ -68,9 +68,9 @@ start-inclusive/end-exclusive, and repeats by 1440 game minutes.
 
 | Stable species | FarmItem ID | Display | Base weight | Habitat/time | Rain bonus | Sale coins |
 | --- | ---: | --- | ---: | --- | ---: | ---: |
-| `common` | 74 | Cá thường | 70 | All three, any time | 0 | 8 |
-| `river` | 75 | Cá sông | 25 | River only, 06:00–22:00 | +5 | 14 |
-| `rare` | 76 | Cá hiếm | 5 | All three, 12:00–22:00 | +5 | 25 |
+| `common` | 74 | Cá thường | 70 | All three, any time | 0 | 6 |
+| `river` | 75 | Cá sông | 25 | River only, 06:00–22:00 | +5 | 10 |
+| `rare` | 76 | Cá hiếm | 5 | All three, 12:00–22:00 | +5 | 20 |
 
 Weights are normalized only over the eligible species for that actual spot,
 hour and weather. Catalog category `fish`, logical icon keys `fish.common`,
@@ -86,6 +86,15 @@ with comparable seed/hour/weather. Record attempts, earned claims, pending /
 released fish, travel and game minutes, and compare resulting coins with
 other farm activities. Separate balance from renderer/FPS and don't impose
 an unapproved global cap or per-day penalty.
+
+**Internal-test rebalance:** prices 6/10/20 replace the earlier 8/14/25
+starting point, equally in Standard, Assist and Easy. Cooldown stays 7 game
+minutes and all species keys, RNG, weights, habitat/hour/weather eligibility
+and save data are unchanged. Already paid historical receipts and wallet
+balances retain their actual old unit prices and totals; an unpaid shipment
+contains quantities, so its displayed estimate and next dawn settlement use
+the current catalog prices. New counter quotes use the current price and a
+stale preview must be reconfirmed. This is not a shipping-price lock.
 
 ## Canonical authority and saves
 

@@ -76,11 +76,11 @@ func (i FarmItem) Price() int {
 	case FruitJuiceItem:
 		return 30
 	case CommonFishItem:
-		return 8
+		return 6
 	case RiverFishItem:
-		return 14
+		return 10
 	case RareFishItem:
-		return 25
+		return 20
 	}
 	return 0
 }
