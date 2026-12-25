@@ -238,7 +238,9 @@ func (g *riverGame) riverHUDText(visitor bool) string {
 			o := s.Objects[i]
 			action := [9]string{"Ngủ đến 06:00", "Mở kho", "Châm nước", "Mở bảng chuồng bò", "Mở bảng chuồng gà", "Mở Nhà kính", "Chế biến", "Chế biến", "Mở thùng giao hàng"}
 			msg = g.riverHint("E", "X") + "    " + r.Catalog[o.Kind].Name + "    •    " + action[o.Kind]
-			if o.Kind == r.House && !riverSleepAim(o, g.aim) {
+			if o.Kind == r.House && s.NearInteriorEntrance() && g.interiorArtReady {
+				msg = g.riverHint("E vào nhà · Nhấp Tương tác để ngủ", "X vào nhà · Đứng cạnh cửa và hướng vào để ngủ")
+			} else if o.Kind == r.House && !riverSleepAim(o, g.aim) {
 				msg = g.riverSleepPrompt()
 			}
 			if o.Kind == r.Shed {

@@ -52,3 +52,41 @@ test("filesystem serves only imported PNG bytes and keeps the mount read-only", 
     });
   }
 });
+
+test("interior atlas paths remain in the user-owned read-only Buildings mount", async () => {
+  // Metadata only, not licensed PNG bytes. Browser file input remains local.
+  const atlases = [
+    ["Buildings/House_Decor/Beds.png",112,192],
+    ["Buildings/House_Decor/Chairs.png",224,448],
+    ["Buildings/House_Decor/Tables.png",336,896],
+    ["Buildings/House_Decor/Furniture_Other.png",192,352],
+    ["Buildings/House_Decor/House_Plants.png",208,640],
+    ["Buildings/House_Decor/Kitchen_Furniture.png",112,96],
+    ["Buildings/Houses_Interiors/Interior_Walls.png",224,96],
+    ["Buildings/Houses_Interiors/Wood_Floor_Tiles.png",128,128],
+  ];
+  const sources = atlases.map(([path,w,h]) => {
+    const bytes=header();const view=new DataView(bytes.buffer);
+    view.setUint32(16,w);view.setUint32(20,h);
+    assert.ok(safeArtPath(path));
+    return {webkitRelativePath:"assets/"+path,size:bytes.length,arrayBuffer:async()=>bytes.buffer};
+  });
+  const entries=await readArtFolder(sources);
+  assert.equal(entries.length,8);
+  const names=["fs","path","process"], prior=names.map(name=>globalThis[name]);
+  try {
+    mountReadOnlyArt(entries);
+    const fs=globalThis.fs;
+    for(const [path,w,h] of atlases){
+      const full="/cozyfarm-assets/"+path;
+      const fd=await call(fs,"open",full,0,0);
+      const out=new Uint8Array(33);
+      assert.equal(await call(fs,"read",fd,out,0,out.length,null),33);
+      assert.deepEqual(pngDimensions(out),[w,h]);
+      await call(fs,"close",fd);
+      await assert.rejects(call(fs,"open",full,fs.constants.O_WRONLY,0),{code:"EROFS"});
+    }
+  } finally {
+    names.forEach((name,i)=>{if(prior[i]===undefined)delete globalThis[name];else globalThis[name]=prior[i]});
+  }
+});

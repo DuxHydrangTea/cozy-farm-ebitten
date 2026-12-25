@@ -327,7 +327,7 @@ func (s *State) ShipmentValue() int {
 	return sum
 }
 func (s *State) pen(i int) *Object {
-	if s.InTown() || i < 0 || i >= len(s.Objects) || !s.Objects[i].Kind.Pen() {
+	if s.InTown() || s.InInterior() || i < 0 || i >= len(s.Objects) || !s.Objects[i].Kind.Pen() {
 		return nil
 	}
 	return &s.Objects[i]

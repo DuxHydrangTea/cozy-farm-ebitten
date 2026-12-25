@@ -237,6 +237,12 @@ func (g *riverGame) loadRiver(path string) error {
 	var animals int
 	g.crop, _ = cropart.LoadRiver(path)
 	g.animals, animals = animalart.Load(path)
+	if err := g.loadInteriorArt(root); err != nil {
+		g.interiorArtError = err
+		if g.s.InInterior() {
+			return err
+		}
+	}
 	if report.PlayerLayers == 0 || report.NPCs < 2 || animals < 5 {
 		return fmt.Errorf("thiếu sprite nhân vật hoặc vật nuôi: %+v %d", report, animals)
 	}
@@ -380,6 +386,10 @@ func riverSceneTint(night, dim float32) (red, green, blue float32) {
 func (g *riverGame) drawRiverFrame(screen *e.Image) {
 	g.wind.begin(g.frame, g.s.Rain())
 	g.drawn = true
+	if g.s.InInterior() {
+		g.drawInteriorFrame(screen)
+		return
+	}
 	if g.s.InTown() {
 		g.drawTownFrame(screen)
 		return

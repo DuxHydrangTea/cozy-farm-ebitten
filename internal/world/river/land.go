@@ -157,6 +157,7 @@ func (o Object) Solid() bool {
 }
 
 type State struct {
+	Interior                                     *HouseInterior      `json:"interior,omitempty"`
 	ToolUpgrades                                 ToolProgress        `json:"toolUpgrades,omitzero"`
 	ResourceNodeDeltas                           []ResourceNodeState `json:"resourceNodes,omitempty"`
 	surfaceNodesEnabled                          bool
@@ -304,7 +305,7 @@ func (p Cell) cultivationNeighborhood(yield func(Cell) bool) {
 // CanCultivate checks terrain and occupancy independently of the plot stage.
 // The spatial index covers the whole footprint, including corners.
 func (s *State) CanCultivate(p Cell) bool {
-	if s.InTown() || !p.Valid() || Land(p) != Grass || s.Index(p) >= 0 || s.surfaceCovers(surfaceCellRect(p)) {
+	if s.InTown() || s.InInterior() || !p.Valid() || Land(p) != Grass || s.Index(p) >= 0 || s.surfaceCovers(surfaceCellRect(p)) {
 		return false
 	}
 	for q := range p.cultivationNeighborhood {
@@ -371,6 +372,9 @@ func (s *State) Fits(v world.Vec) bool {
 	return s.activeSweep(v, v)
 }
 func (s *State) Move(dx, dy float64) {
+	if s.InInterior() {
+		return
+	}
 	before := s.Player
 	v := before
 	v.X += dx
@@ -486,7 +490,7 @@ func (s *State) farmRoutes(player world.Vec, verifyPortal bool) string {
 
 // Place temporarily changes only the spatial index and restores it for previews or failures.
 func (s *State) Place(o Object, moving int, commit bool) string {
-	if s.InTown() {
+	if s.InTown() || s.InInterior() {
 		return "Chỉ xây được ở trang trại"
 	}
 	// Existing Path objects still load and render, but cannot be placed or moved.
@@ -607,7 +611,7 @@ func (o Object) OffsetOK() bool {
 	return o.SubCol >= 0 && o.SubRow >= 0 && o.SubCol < 4 && o.SubRow < 4 && (o.Kind.Decor() || o.SubRow+o.SubCol == 0)
 }
 func (s *State) Remove(i int) bool {
-	if s.InTown() || i < 0 || i >= len(s.Objects) {
+	if s.InTown() || s.InInterior() || i < 0 || i >= len(s.Objects) {
 		return false
 	}
 	o := s.Objects[i]
@@ -731,6 +735,9 @@ func (s *State) validate(loading bool) error {
 		}
 	}
 	if err := s.hydrateSurfaceResources(loading); err != nil {
+		return err
+	}
+	if err := s.validateInterior(loading); err != nil {
 		return err
 	}
 	if loading {

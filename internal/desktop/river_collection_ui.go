@@ -145,7 +145,7 @@ func (g *riverGame) collectionKey() riverCollectionKey {
 	return riverCollectionKey{owner: g.s, journal: g.s.Collection, cursor: cursor, coins: g.s.Coins, minute: g.s.Minutes, player: g.s.Player, town: g.s.InTown(), nature: g.collectionNatureReady}
 }
 func (g *riverGame) collectionOtherModal() bool {
-	return g.help || g.mapOpen || g.build || g.inv.open || g.cropPicker || g.farmPanel.open || g.forge.owner != nil || g.marketPanel.mode != 0 || g.townTrade.open || g.townUI.bag || g.residentOrders.open || g.saveExit.open || g.cropReview != nil || g.fishingModal()
+	return g.s.InInterior() || g.help || g.mapOpen || g.build || g.inv.open || g.cropPicker || g.farmPanel.open || g.forge.owner != nil || g.marketPanel.mode != 0 || g.townTrade.open || g.townUI.bag || g.residentOrders.open || g.saveExit.open || g.cropReview != nil || g.fishingModal()
 }
 func (g *riverGame) openCollectionPanel() bool {
 	if g.s == nil || g.collectionModal() || g.collectionOtherModal() {
