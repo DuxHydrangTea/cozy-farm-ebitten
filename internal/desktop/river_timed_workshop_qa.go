@@ -7,7 +7,7 @@ import (
 
 func (g *riverGame) prepareTimedWorkshopQA(scene string) (bool, error) {
 	switch scene {
-	case "timed-workshop-idle", "timed-workshop-preview", "timed-workshop-running", "timed-workshop-ready", "timed-workshop-full", "timed-workshop-collected", "timed-workshop-juice-ready", "timed-workshop-queue-preview", "timed-workshop-queue-running", "timed-workshop-queue-second":
+	case "timed-workshop-idle", "timed-workshop-preview", "timed-workshop-running", "timed-workshop-ready", "timed-workshop-full", "timed-workshop-collected", "timed-workshop-juice-ready", "timed-workshop-queue-preview", "timed-workshop-queue-running", "timed-workshop-queue-second", "timed-workshop-polish-progress", "timed-workshop-polish-pulse", "timed-workshop-polish-flight":
 	default:
 		return false, nil
 	}
@@ -82,10 +82,23 @@ func (g *riverGame) prepareTimedWorkshopQA(scene string) (bool, error) {
 		}
 		return true, nil
 	}
+	if scene == "timed-workshop-polish-progress" {
+		s.Advance(150)
+		for range timedLoadTicks {
+			g.advanceTimedWorkshopFeel()
+		}
+		return true, nil
+	}
 	if scene == "timed-workshop-running" {
 		return true, nil
 	}
 	s.Advance(300)
+	if scene == "timed-workshop-polish-pulse" {
+		for range 18 {
+			g.advanceTimedWorkshopFeel()
+		}
+		return true, nil
+	}
 	if scene == "timed-workshop-ready" {
 		return true, nil
 	}
@@ -101,6 +114,11 @@ func (g *riverGame) prepareTimedWorkshopQA(scene string) (bool, error) {
 	g.farmActivate(fTimedCollect)
 	if len(s.ProcessingJobs(i)) != 0 || s.BagQty(r.BerryJamItem) != 5 {
 		return true, fmt.Errorf("timed workshop collect failed")
+	}
+	if scene == "timed-workshop-polish-flight" {
+		for range 12 {
+			g.advanceTimedWorkshopFeel()
+		}
 	}
 	return true, nil
 }
