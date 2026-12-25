@@ -44,6 +44,8 @@ type riverFarmPanel struct {
 	timedStart                   *r.StationStartTicket
 	timedCollect                 *r.StationCollectTicket
 	timedCollectID               uint64
+	timedEffects                 [4]timedWorkshopActionFX
+	timedEffectCount             int
 	open                         bool
 	mode                         farmView
 	shipFilter                   shippingFilter
@@ -85,6 +87,7 @@ var farmBlue = rgb{63, 138, 169, 255}
 var farmAmber = rgb{243, 196, 112, 255}
 
 func (g *riverGame) openFarmPanel(v farmView, object int) {
+	g.bindTimedWorkshopFeel()
 	if v == farmPen && (object < 0 || object >= len(g.s.Objects) || !g.s.Objects[object].Kind.Pen()) {
 		return
 	}
@@ -1174,6 +1177,7 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 	fill(dst, 146, 545, 985, 40, invGreen)
 	u.fitLabel(dst, 160, 552, 956, msg, 18, white)
 	u.fitLabel(dst, 151, 593, 969, "Phím mũi tên / D-pad: chọn   ·   Enter / A: dùng   ·   Tab / Y: đổi mục   ·   PgUp/PgDn / LB/RB: lật trang   ·   Esc / B: đóng", 15, farmMuted)
+	g.drawTimedWorkshopFlights(dst)
 }
 func (g *riverGame) drawLatestFarmReceipt(dst *e.Image) {
 	u, economy := g.ui, g.s.Economy

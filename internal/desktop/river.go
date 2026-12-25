@@ -47,6 +47,7 @@ type riverGame struct {
 	debugTileGrid, debugCollision               bool
 	inputHints                                  riverInputHints
 	farmPanel                                   riverFarmPanel
+	timedFeel                                   timedWorkshopFeel
 	residentOrders                              riverResidentOrdersUI
 	saveNotice                                  riverSaveNotice
 	saveRevision                                save.RiverRevision
@@ -327,6 +328,7 @@ func riverControls() riverInput {
 }
 func (g *riverGame) charge() int { return min(g.s.Level, g.held/24) }
 func (g *riverGame) Update() error {
+	g.advanceTimedWorkshopFeel()
 	g.footBrush.advance(g.s)
 	if !g.build || g.saveExit.open || g.mapOpen || g.help || g.inv.open || g.cropPicker || g.farmPanel.open {
 		g.pathReclaim = riverPathReclaim{}
