@@ -294,12 +294,6 @@ func (s *State) rebindTownContent() {
 	v.Content = active.Digest()
 }
 func (s *State) validZoneVersion() bool {
-	if s.Interior != nil {
-		return s.Version == InteriorSaveVersion && !(s.InTown() && s.InInterior())
-	}
-	if s.InTown() {
-		return s.Version == 2
-	}
-	return s.Version == 1
+	return s.Version == s.requiredZoneVersion() && !(s.InTown() && s.InInterior())
 }
 func currentTownContent() string { return rivercontent.Active().Digest() }

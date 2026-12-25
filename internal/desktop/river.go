@@ -59,6 +59,9 @@ type riverGame struct {
 	kitchenPanel                                riverKitchenPanel
 	fishing                                     riverFishingUI
 	journalUI                                   riverCollectionPanel
+	affinityPanel                               riverAffinityPanel
+	affinityPortraits                           map[string]*e.Image
+	affinityNoticeID                            string
 	collectionNatureReady                       bool
 	fishingSprites                              *actors.FishingSprites
 	saveNotice                                  riverSaveNotice
@@ -204,7 +207,7 @@ func (g *riverGame) initializeRiverGuide(check, review bool) {
 }
 
 func (g *riverGame) Layout(int, int) (int, int) { return 1280, 720 }
-func (g *riverGame) say(msg string)             { g.msg = msg; g.notice = 195 }
+func (g *riverGame) say(msg string)             { g.msg = msg; g.notice = 195; g.affinityNoticeID = "" }
 
 // Round once in world space. The camera and the player's feet must agree
 // even when the simulation moves by a fractional pixel each tick.
@@ -393,6 +396,7 @@ func (g *riverGame) Update() error {
 	defer g.settleForgeOverlay()
 	if g.saveExit.open {
 		g.interruptInteriorInput()
+		g.interruptAffinityInput()
 		g.collectionInterrupt()
 		g.interruptMarketInput()
 		g.interruptKitchenInput()
@@ -407,6 +411,10 @@ func (g *riverGame) Update() error {
 	manual, closingWindow := inpututil.IsKeyJustPressed(e.KeyF5), e.IsWindowBeingClosed()
 	if (manual || closingWindow) && g.s.InInterior() {
 		g.interruptInteriorInput()
+	}
+	affinitySave := (manual || closingWindow) && g.affinityModal()
+	if affinitySave {
+		g.interruptAffinityInput()
 	}
 	collectionSave := (manual || closingWindow) && g.collectionModal()
 	if collectionSave {
@@ -424,8 +432,12 @@ func (g *riverGame) Update() error {
 		g.fishingBeforeSave()
 	}
 	saveFrame, closing, saveErr := g.beginRiverSaveFrame(manual, closingWindow, g.writeRiverObserved)
-	if closing || saveErr != nil || fishSave || collectionSave || kitchenSave {
+	if closing || saveErr != nil || fishSave || collectionSave || kitchenSave || affinitySave {
 		return saveErr
+	}
+	if g.affinityModal() {
+		g.affinityInput()
+		return nil
 	}
 	if g.collectionModal() {
 		g.collectionInput()

@@ -8,7 +8,7 @@ import (
 	r "cozyfarm.local/golang/internal/world/river"
 )
 
-func TestRiverKitchenVariantsObservedAcrossV2V1AndChefUnlock(t *testing.T) {
+func TestRiverKitchenVariantsObservedAcrossV4AndChefUnlock(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "variants.json")
 	s, rev, err := OpenRiverObserved(path)
 	if err != nil {
@@ -66,8 +66,8 @@ func TestRiverKitchenVariantsObservedAcrossV2V1AndChefUnlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, rev, err = OpenRiverObserved(path)
-	if err != nil || s.Version != 2 || len(s.KitchenJobs()) != 2 || s.Collection != nil {
-		t.Fatal("v2", err)
+	if err != nil || s.Version != r.AffinitySaveVersion || len(s.KitchenJobs()) != 2 || s.Collection != nil {
+		t.Fatal("v4 in town", err)
 	}
 	s.Player = r.TownExit().Center()
 	if !s.TryTravel() {
@@ -81,8 +81,8 @@ func TestRiverKitchenVariantsObservedAcrossV2V1AndChefUnlock(t *testing.T) {
 		t.Fatal("stale observed save", err)
 	}
 	s, rev, err = OpenRiverObserved(path)
-	if err != nil || s.Version != 1 || len(s.KitchenJobs()) != 2 || s.Collection != nil {
-		t.Fatal("v1", err)
+	if err != nil || s.Version != r.AffinitySaveVersion || len(s.KitchenJobs()) != 2 || s.Collection != nil {
+		t.Fatal("v4 on farm", err)
 	}
 	s.Player = r.FarmTownGate().Center()
 	if !s.TryTravel() {
@@ -115,20 +115,21 @@ func TestRiverKitchenVariantsObservedAcrossV2V1AndChefUnlock(t *testing.T) {
 				continue
 			}
 			old := s.KitchenChefOrderCount()
+			beforeAffinity := s.ResidentAffinityScore(r.KitchenChef)
 			if _, err = s.CommitResidentDelivery(ticket); err != nil {
 				t.Fatal(err)
 			}
-			if s.KitchenChefOrderCount() != old+1 || s.Collection.Cursor != 2 {
+			if s.KitchenChefOrderCount() != old+1 || s.Collection.Cursor != 2 || s.ResidentAffinityScore(r.KitchenChef) != beforeAffinity+3 || s.Economy.Affinity.LastOrderSequence != s.Economy.TransactionSeq {
 				t.Fatal("count/discovery")
 			}
-			if _, err = s.CommitResidentDelivery(ticket); err == nil || s.KitchenChefOrderCount() != old+1 {
+			if _, err = s.CommitResidentDelivery(ticket); err == nil || s.KitchenChefOrderCount() != old+1 || s.ResidentAffinityScore(r.KitchenChef) != beforeAffinity+3 {
 				t.Fatal("replay", err)
 			}
 			if err = SaveRiverObserved(path, s, &rev); err != nil {
 				t.Fatal(err)
 			}
 			s, rev, err = OpenRiverObserved(path)
-			if err != nil || s.KitchenChefOrderCount() != old+1 {
+			if err != nil || s.KitchenChefOrderCount() != old+1 || s.ResidentAffinityScore(r.KitchenChef) != beforeAffinity+3 || s.Version != r.AffinitySaveVersion {
 				t.Fatal("count reload", err)
 			}
 			break

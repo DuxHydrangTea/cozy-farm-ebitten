@@ -1,0 +1,1 @@
+Original 32×32 NPC portraits by Liui approved by Dũng/team, v2 Slack F0D00S5R6N7. Source provenance and exact hashes in manifest.json; no licensed pack images. Stable resident IDs and neutral/smile/thoughtful expression.
