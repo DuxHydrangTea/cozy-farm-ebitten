@@ -39,3 +39,27 @@ Thêm `--size 960x600` và đường dẫn PNG khác để kiểm viewport nhỏ
 ### Review chéo — ngắt input khi save/exit
 
 Nếu xác nhận đóng game hoặc lưu thất bại mở hộp thoại save-exit khi đang giữ chuột trên Xác nhận giao đơn, input board bị ngắt: hủy phiếu/ticket, bỏ armed press, giữ bảng, đơn đã chọn/ghim và số dư nguyên. Chọn Ở lại không khiến nhả chuột cũ giao đơn. Cần mở phiếu mới (focus mặc định Hủy) và thao tác xác nhận mới. Cùng handler được dùng khi mất focus; không đóng bảng hoặc thay đổi progress. Regression gọi root Update thực tế, cả hai loại overlay, nhả chuột cũ rồi preview + nhấn/thả mới, kiểm túi/xu/sequence/fulfilled/giờ game. Bổ sung hai regression độc lập do Pauli nêu: projection/copy chỉ đọc và hai ticket cùng một offer không trả thưởng hai lần, coin overflow làm quote mất hiệu lực nhưng không mutate, quote mới hoạt động khi khôi phục đủ chỗ ví. Không ghi save thật.
+
+## Nhánh polish game feel riêng (sau PR P1.2)
+
+- Chỉ trình bày trong `river_resident_orders_ui.go` và helper riêng `river_resident_orders_feel.go`. Không thay B0, giá/điều kiện giao đơn, save, layout/hitbox hoặc framework UI chung. Mở bảng dim nền nhẹ 8 UI ticks; chọn card có thanh highlight, focus amber rõ, hover khác focus, nút nhấn lún tối đa 2 px trong hitbox gốc. Focus modal mặc định Hủy khi mở phiếu; animation không tạo input delay, không dịch vị trí tương tác. Đóng ngay để không chặn người chơi. Không camera shake, hit-stop, flash hoặc âm thanh mới.
+- Chỉ `CommitResidentDelivery` **thành công** mới khởi tạo feedback bằng `EconomyEvent.Sequence` + ID offer: dấu tích xuất hiện/pop rồi trở về kích thước tĩnh, màu trạng thái ấm lên dịu nhẹ, tối đa 3 token vàng đồ họa UI chạy theo đường riêng ở mép panel lên ví, viền ví sáng nhẹ rồi trở lại màu cũ. Số xu thực hiển thị ngay từ State, không trì hoãn/suy ra số xu từ token. Đơn đã hoàn thành sau reload chỉ có nhãn và dấu tích tĩnh. Không phát hiệu ứng thưởng khi xem phiếu, ghim, hủy, thiếu hàng, túi đầy, stale ticket hoặc input lặp. Đủ chỗ sau khi trừ hàng thì thưởng thật vẫn có phản hồi. UI tick tiếp tục trong board nhưng game clock giữ nguyên; khi mất focus/đóng board hoặc hộp thoại save-exit chiếm input, dừng motion ngay; giữ sequence guard, nhãn thành công và số dư thật, không phát lại pulse khi chọn Ở lại. Nếu host truyền preference ReducedMotion hiện có, giữ focus/màu hover/nhãn/dấu tích tĩnh và bỏ chuyển động; chưa thay settings toàn River.
+- Đã đối chiếu skill pin `47ad654288b1dfa9056d8109af64e0e337e9e4d9` game-feel, game-ui-ux và Ebitengine architecture/testing: motion nhỏ và có easing, bám event thật, hình ảnh không thay hitbox, focus rõ, tránh shake/flash/blocking, test khi input lặp và rời modal. Tiến trình chỉ ở Update/feel tick, Draw đọc trạng thái. Không crop atlas hoặc thêm asset; chip/dấu tích/token là hình học UI với palette sẵn.
+- Regression headless `go test ./internal/desktop -run 'TestResident(Feel|Board)' -count=1`: giữ nút và drag-out, cancel, stale, giới hạn túi/slot freed, input lặp, event sai/replay/sequence tiếp theo, save/reopen River thật trong temp, đóng/mở, reduced motion, đường token không che panel/status/nút hoặc chữ, scene chuẩn bị qua commit thật. Regression review bổ sung: hai offer thực khác cư dân giao trong cùng board tại tick 1, 25 và 53 (hiệu ứng đầu còn chạy); kiểm cả hai cờ fulfilled, đúng hai khoản xu/trừ đồ, sequence tăng hai, check đầu tĩnh và feedback mới bắt đầu ngay, không replay khi nhấn lại. Chưa thay thế native/physical playtest; giữ core fix #3 đã qua review chéo. Thêm 6 ca interruption tại tick 1 và 41 (failed-save, quit-confirm, focus loss), đều giữ tiền/túi/seq/fulfilled/giờ game, không phát lại success sau 55 UI ticks.
+
+### Kiểm ảnh và tương tác polish trên Windows
+
+Chạy bản build nhánh polish (không ghi save thật). Các scene cũ cố ý giữ trạng thái tĩnh sau khi animation kết thúc; 4 scene mới giữ mốc press, 8, 25, 42 UI ticks sau thao tác/commit thật để kiểm trạng thái và hình học ở cùng tick:
+
+```powershell
+$qaDir = Join-Path $env:TEMP ("resident-polish-" + [Guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $qaDir | Out-Null
+$scenes = @("resident-orders-polish-press", "resident-orders-polish-early", "resident-orders-polish-mid", "resident-orders-polish-wallet")
+foreach ($size in @("1280x720", "960x600")) {
+  foreach ($scene in $scenes) {
+    .\cozy_farm.exe --river-debug --scene $scene --size $size --capture (Join-Path $qaDir ("$scene-$size.png"))
+  }
+}
+```
+
+Dot-On kiểm riêng nhánh: bắt đầu kiểm base #3 trước; chơi thật mở board, chọn thẻ, hủy phiếu, drag khỏi Xác nhận, giao đúng, thử nhấn liên tục, mở/đóng nhanh, save/reopen, resize và kiểm bằng chuột/keyboard/controller. Dấu tích và ví phải nhận biết thành công ngay cả không thấy token; kiểm chuyển động 0.9 giây có gọn, không che text/header/notice, không gây lag hay cản input. Capture/review nhánh này chỉ là QA, phải rebase theo thứ tự merge do Dot-On chốt; capture gameplay thật từ main sau merge theo yêu cầu của người dùng.
