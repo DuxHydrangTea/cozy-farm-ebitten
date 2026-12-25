@@ -8,14 +8,30 @@ are unchanged.
 
 ## Integrating after the shared base and assets have been approved
 
-- Construct one `NewFishingSession(state, seed, config, progress)` per
-  canonical loaded `*river.State`; do not copy it, share it across saves, or
-  run it concurrently. The constructor requires a non-nil owner pointer;
-  commands with another State are refused before input, clock, or economy
-  changes. Reload binds a new session to the **new** validated State and
-  its matching progress, using the same stable fishing seed. No command or
-  renderer should mutate a copy of the live owner's state. Returning
-  `View()` or `Progress()` yields detached data.
+- The **canonical save adapter** is the only proposed construction site:
+  `NewFishingAuthority(state, seed, config, progress, approvedItems)` once
+  per canonical loaded `*river.State`. Keep that authority for the entire
+  State lifetime and retrieve the session using `authority.Session(state)`;
+  repeated retrieval and handle copies alias the same private session, so
+  competing UI routes cannot fork its grant. Never rebuild or replace the
+  authority on the same State from an earlier snapshot, or run it
+  concurrently. Both the authority lookup and State-taking commands
+  reject a foreign owner before input, clock or economy changes. Reload
+  creates one new authority bound to the **new** validated State and its
+  matching progress, with the same separate stable per-save fishing seed;
+  do not derive that seed from River's weather-mutating seed.
+- **Integration gate, not yet enforced by this draft:** State/save ownership
+  is deliberately untouched. An arbitrary caller could construct two
+  independent authorities for the same State from a stale snapshot; the
+  domain has no global registry or cross-authority duplicate protection.
+  The real adapter must own a single authoritative runtime session, never
+  offer independent constructors to panels/renderer, and attach its
+  progress to the canonical atomic payload. Before enabling the feature,
+  test reopening two real UI paths to the same pending catch, stale
+  snapshots and reload after a committed claim: exactly one transferred
+  item/event, and no replacement of the authority on the old State. No
+  command or renderer should mutate a copy of the live owner's State.
+  `View()` and `Progress()` yield detached, read-only observations.
 - `FishingConfig` contains approved spot IDs, tags, dry stance cells, facing,
   explicitly allowed water targets and cooldown (5–10 absolute game
   minutes); and species logical keys with bounded weights, tags, rain bonus,
@@ -26,7 +42,16 @@ are unchanged.
   a fountain. Those fixtures do not register live locations. Exact live
   spots, rod interaction, species-to-item IDs/prices, and atlas/rect
   mappings remain with Dot-On and the mapper/audit owners. No commercial
-  asset or reserved inventory/stock ID is supplied here.
+  asset or reserved inventory/stock ID is supplied here. The optional
+  `approvedItems map[string]FarmItem` is cloned on authority creation; its
+  keys must be configured species and its values valid existing item IDs,
+  distinct across species. Unknown keys, invalid IDs and aliases reject
+  construction. Absence or an incomplete map permits pending data to load
+  unchanged, but an unmapped catch cannot be claimed. Once the catalog is
+  approved, verify each mapping's fish category/tag, price, persistence
+  semantics and icon separately before passing it to the authority. The
+  draft's valid-ID check does **not** establish a fish category: Egg/Milk
+  are synthetic B0 test tokens only, not production mappings.
 - `UnlockRod()` is idempotent, called only by the approved introductory
   interaction (proposed one free wooden rod). The domain has no new hotkey
   or bag slot. The adapter dispatches `Cast(state, spotID, target, input,
@@ -41,26 +66,33 @@ are unchanged.
   The caller should explicitly cancel on travel/build or route conflicting
   UI input away from fishing. The fishing down sample is for one merged
   action, not a per-device call. Same-tick updates cannot add an edge;
-  release is needed before a later press. Waiting is 2–5 seconds, bite is
-  1.5 seconds (assist 2.5), then two successful timing presses in three
+  release is needed before a later press. A context-canceling Update also
+  consumes that active tick, preventing a second route from casting on it.
+  Waiting is 2–5 seconds, bite is 1.5 seconds (assist 2.5), then two
+  successful timing presses in three
   rounds (assist wider, easy lands on a timely bite). Windows are
   start-inclusive and end-exclusive. No stamina, bait, coins, per-day
   cap, or heavy penalty.
 - An accepted cast consumes a monotonic `CastSerial`; use the stable seed
   and serial, not a tick, frame, tab, or wall clock, to derive its wait and
   eligibility roll. The selected species is frozen at accepted cast from
-  the spot/current in-game minute/weather. On a successful reel, the
-  pending catch is a fixed `{CastID, Spot, Species, Quantity: 1}` and
+  the spot/current in-game minute/weather. With no eligible species in
+  the current time/spot, `Cast` returns `ErrFishingNoFish` without changing
+  the cast serial, clock, pending data or economy. On a successful reel,
+  the pending catch is a fixed `{CastID, Spot, Species, Quantity: 1}` and
   reserves this spot's cooldown. No event is emitted at landing, cancel,
   release, view, or load. `Cancel()` only clears a not-yet-landed cast;
   leaving the valid stance cancels it without a loss. A successful pending
   result cannot disappear on hide, movement, or bag-capacity failure.
-- Use `Claim(state, pending.CastID, approvedFishItem)` only for the live
-  pending catch when the player confirms. The resolver is a read-only
-  **approved species-to-FarmItem catalog mapping**, not a UI-selected or
-  arbitrary item. Claim previews canonical B0 bag capacity, including
-  room inside an existing stack; it commits one item with
-  `EventFishCaught` and `fishing:<spot>:<castID>` before consuming the
+- Use `Claim(state, pending.CastID)` only for the current live pending
+  catch when the player confirms. The command has no item parameter,
+  callback or override. It resolves solely through the authority's
+  immutable approved map; missing entries return `ErrFishingSpecies`
+  without reward/event or pending loss. Never replace a pending catch's
+  mapping from a UI selection, and do not enable a live cast catalog until
+  every available species has its approved item. Claim previews canonical
+  B0 bag capacity, including room inside an existing stack. It commits one
+  item with `EventFishCaught` and `fishing:<spot>:<castID>` before consuming the
   pending value and marking discovery. A stale/failed claim emits nothing
   and does not change the result. `Release(castID, confirmed)` is an
   explicitly confirmed opt-out for that exact pending result, no event.
@@ -83,9 +115,14 @@ are unchanged.
 - Native Go cases cover actual dry pier/town pond and collision-ray
   refusal, modal/facing/scene cancellation, held/double/same-tick input,
   timing boundaries, alternative sampling cadence, seeded catalog
-  time/weather eligibility, persisted sequence through canceled/failed
-  casts, owner isolation, cooldown, corrupted pending, full bag versus
-  matching partial stack, synthetic reload and exactly-once B0 delivery.
+  time/weather eligibility including no eligible species, persisted
+  sequence through canceled/failed casts, owner isolation, cooldown,
+  corrupted pending, full bag versus matching partial stack, synthetic
+  reload, immutable one-to-one catalog with invalid/missing mappings,
+  detached views in all five phases, and exactly-once B0 delivery across
+  handles from the same authority. Also checks a cast becoming obstructed
+  before landing. The real owning State/save adapter and Windows input
+  path are still required acceptance work, not claims made by this draft.
 - Verify the eventual wired interaction with keyboard, mouse, controller,
   high contrast, real Windows input and disposable saves. Audit exact art
   and world placements before that. A Windows cross-build or pre-existing

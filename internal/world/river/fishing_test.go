@@ -27,30 +27,49 @@ func fishingFixture() (FishingConfig, FishingSpot, Cell) {
 	}, spot, spot.Targets[0]
 }
 
-func fishingSession(t *testing.T, s *State, cfg FishingConfig, save FishingProgress) *FishingSession {
+// Only synthetic test tokens exercise existing B0 inventory. No production
+// fish species is assigned to an existing non-fish item.
+func fishingFixtureItems(cfg FishingConfig) map[string]FarmItem {
+	m := make(map[string]FarmItem)
+	for _, species := range cfg.Species {
+		switch species.ID {
+		case "fixture-common", "fixture":
+			m[species.ID] = EggItem
+		case "fixture-rain":
+			m[species.ID] = MilkItem
+		}
+	}
+	return m
+}
+
+func fishingFixtureSession(t *testing.T, s *State, cfg FishingConfig, save FishingProgress) FishingSession {
 	t.Helper()
-	f, err := NewFishingSession(s, 1234, cfg, save)
+	a, err := NewFishingAuthority(s, 1234, cfg, save, fishingFixtureItems(cfg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := a.Session(s)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return f
 }
 
-func fishingAt(t *testing.T, f *FishingSession, s *State, tick int64, face FishingFacing, down bool) {
+func fishingAt(t *testing.T, f FishingSession, s *State, tick int64, face FishingFacing, down bool) {
 	t.Helper()
 	if err := f.Advance(s, tick, FishingInput{Facing: face, ActionDown: down}); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func fishingCast(t *testing.T, f *FishingSession, s *State, p FishingSpot, target Cell, mode FishingMode, tick int64, down bool) {
+func fishingCast(t *testing.T, f FishingSession, s *State, p FishingSpot, target Cell, mode FishingMode, tick int64, down bool) {
 	t.Helper()
 	if err := f.Cast(s, p.ID, target, FishingInput{Facing: p.Facing, ActionDown: down}, mode, tick); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func fishingEasyCatch(t *testing.T, f *FishingSession, s *State, p FishingSpot, target Cell, tick int64) FishingCatch {
+func fishingEasyCatch(t *testing.T, f FishingSession, s *State, p FishingSpot, target Cell, tick int64) FishingCatch {
 	t.Helper()
 	fishingCast(t, f, s, p, target, FishingEasy, tick, true)
 	wait := f.View().Deadline
@@ -65,7 +84,7 @@ func fishingEasyCatch(t *testing.T, f *FishingSession, s *State, p FishingSpot, 
 func TestFishingStanceAndRayUseRealSurface(t *testing.T) {
 	cfg, spot, target := fishingFixture()
 	s := New()
-	f := fishingSession(t, s, cfg, FishingProgress{})
+	f := fishingFixtureSession(t, s, cfg, FishingProgress{})
 	s.Player = spot.Stance.Center()
 	if Land(spot.Stance) != Dock || !s.Fits(s.Player) || Land(target) != Water || s.Fits(target.Center()) {
 		t.Fatal("fixture must use real deck and real blocked water")
@@ -118,7 +137,7 @@ func TestFishingUsesTownPondAndCurrentScene(t *testing.T) {
 	p := FishingSpot{ID: "pond-fixture", Tag: "pond", Site: FishingTown, Stance: At(32, 119),
 		Facing: FishNorth, Targets: []Cell{At(31, 119)}, CooldownMinutes: 5}
 	cfg := FishingConfig{Spots: []FishingSpot{p}, Species: []FishingSpecies{{ID: "fixture", SpotTags: []string{"pond"}, Weight: 1}}}
-	f := fishingSession(t, s, cfg, FishingProgress{Rod: true})
+	f := fishingFixtureSession(t, s, cfg, FishingProgress{Rod: true})
 	s.Player = p.Stance.Center()
 	fishingCast(t, f, s, p, p.Targets[0], FishingEasy, 0, false)
 	if !f.Cancel() {
@@ -140,7 +159,7 @@ func TestFishingBiteEdgesAndWindowBoundaries(t *testing.T) {
 	for _, mode := range []FishingMode{FishingStandard, FishingAssist, FishingEasy} {
 		s := New()
 		s.Player = spot.Stance.Center()
-		f := fishingSession(t, s, cfg, FishingProgress{Rod: true})
+		f := fishingFixtureSession(t, s, cfg, FishingProgress{Rod: true})
 		fishingCast(t, f, s, spot, target, mode, 0, true)
 		wait := f.View().Deadline
 		if wait < 120 || wait > 300 {
@@ -178,7 +197,7 @@ func TestFishingBiteEdgesAndWindowBoundaries(t *testing.T) {
 		if f.View().Phase != wantPhase {
 			t.Fatal("last tick inside bite was refused")
 		}
-		g := fishingSession(t, s, cfg, FishingProgress{Rod: true})
+		g := fishingFixtureSession(t, s, cfg, FishingProgress{Rod: true})
 		fishingCast(t, g, s, spot, target, mode, 0, false)
 		fishingAt(t, g, s, close, spot.Facing, true)
 		if g.View().Phase != FishingIdle || len(g.Progress().CooldownUntil) != 0 {
@@ -192,7 +211,7 @@ func TestFishingReelTwoOfThreeHoldsAndTimeout(t *testing.T) {
 	s := New()
 	s.Player = spot.Stance.Center()
 	for _, mode := range []FishingMode{FishingStandard, FishingAssist} {
-		f := fishingSession(t, s, cfg, FishingProgress{Rod: true})
+		f := fishingFixtureSession(t, s, cfg, FishingProgress{Rod: true})
 		fishingCast(t, f, s, spot, target, mode, 0, false)
 		now := f.View().Deadline
 		fishingAt(t, f, s, now, spot.Facing, true)
@@ -222,7 +241,7 @@ func TestFishingReelTwoOfThreeHoldsAndTimeout(t *testing.T) {
 			t.Fatal("second of three did not land")
 		}
 	}
-	f := fishingSession(t, s, cfg, FishingProgress{Rod: true})
+	f := fishingFixtureSession(t, s, cfg, FishingProgress{Rod: true})
 	fishingCast(t, f, s, spot, target, FishingStandard, 0, false)
 	first := f.View().Deadline
 	fishingAt(t, f, s, first, spot.Facing, true)
@@ -237,7 +256,7 @@ func TestFishingDeterministicAcrossSamplingRhythms(t *testing.T) {
 	run := func(spaced bool) FishingProgress {
 		s := New()
 		s.Player = p.Stance.Center()
-		f := fishingSession(t, s, cfg, FishingProgress{Rod: true})
+		f := fishingFixtureSession(t, s, cfg, FishingProgress{Rod: true})
 		fishingCast(t, f, s, p, target, FishingStandard, 0, true)
 		bite := f.View().Deadline
 		witness := map[int64]bool{1: false, bite: true, bite + 1: false,
@@ -268,24 +287,21 @@ func TestFishingPendingCapacityAtomicClaimAndSyntheticReload(t *testing.T) {
 	cfg, p, target := fishingFixture()
 	s := New()
 	s.Player = p.Stance.Center()
-	f := fishingSession(t, s, cfg, FishingProgress{Rod: true})
+	f := fishingFixtureSession(t, s, cfg, FishingProgress{Rod: true})
 	pending := fishingEasyCatch(t, f, s, p, target, 0)
 	// Existing Item ID used solely to exercise B0 in this synthetic test;
 	// no fishing inventory species is registered or aliased in production.
-	fixtureItem := func(string) (FarmItem, bool) { return EggItem, true }
-	s.Economy.Bag = map[FarmItem]int{StoneItem: 35 * StackLimit, EggItem: StackLimit}
+	fixtureItem := fishingFixtureItems(cfg)[pending.Species]
+	s.Economy.Bag = map[FarmItem]int{StoneItem: 35 * StackLimit, fixtureItem: StackLimit}
 	before := maps.Clone(s.Economy.Bag)
 	snap := f.Progress()
 	if f.Cancel() || f.Release(pending.CastID, false) || f.Release(pending.CastID+1, true) {
 		t.Fatal("pending fish was discarded without exact confirmed command")
 	}
-	if _, err := f.Claim(s, pending.CastID+1, fixtureItem); !errors.Is(err, ErrFishingStale) {
+	if _, err := f.Claim(s, pending.CastID+1); !errors.Is(err, ErrFishingStale) {
 		t.Fatal(err)
 	}
-	if _, err := f.Claim(s, pending.CastID, nil); !errors.Is(err, ErrFishingSpecies) {
-		t.Fatal(err)
-	}
-	if _, err := f.Claim(s, pending.CastID, fixtureItem); !errors.Is(err, ErrEconomyCapacity) ||
+	if _, err := f.Claim(s, pending.CastID); !errors.Is(err, ErrEconomyCapacity) ||
 		!maps.Equal(before, s.Economy.Bag) || s.Economy.TransactionSeq != 0 ||
 		!reflect.DeepEqual(snap, f.Progress()) {
 		t.Fatalf("capacity failure modified pending or economy: %v", err)
@@ -305,7 +321,7 @@ func TestFishingPendingCapacityAtomicClaimAndSyntheticReload(t *testing.T) {
 	if err := saved.World.ValidateLoaded(); err != nil {
 		t.Fatal(err)
 	}
-	g := fishingSession(t, saved.World, cfg, saved.Fishing)
+	g := fishingFixtureSession(t, saved.World, cfg, saved.Fishing)
 	if c := g.View().Pending; c == nil || *c != pending {
 		t.Fatal("exact pending catch changed on reload")
 	}
@@ -315,22 +331,22 @@ func TestFishingPendingCapacityAtomicClaimAndSyntheticReload(t *testing.T) {
 		t.Fatal("returned snapshots alias internal state")
 	}
 	// Still 36 occupied slots, but its matching last stack has one space.
-	saved.World.Economy.Bag[EggItem]--
+	saved.World.Economy.Bag[fixtureItem]--
 	if usedSlots(saved.World.Economy.Bag) != BagSlots {
 		t.Fatal("fixture unexpectedly freed a whole slot")
 	}
-	event, err := g.Claim(saved.World, pending.CastID, fixtureItem)
+	event, err := g.Claim(saved.World, pending.CastID)
 	if err != nil || event.Sequence != 1 || event.Transaction.EventKind != EventFishCaught ||
-		event.Transaction.SourceID != "fishing:test-pier:1" || saved.World.BagQty(EggItem) != StackLimit ||
+		event.Transaction.SourceID != "fishing:test-pier:1" || saved.World.BagQty(fixtureItem) != StackLimit ||
 		!g.Progress().Discovered[pending.Species] || g.View().Phase != FishingIdle {
 		t.Fatalf("claim failed: %+v, %v", event, err)
 	}
-	if _, err := g.Claim(saved.World, pending.CastID, fixtureItem); !errors.Is(err, ErrFishingStale) ||
-		saved.World.Economy.TransactionSeq != 1 || saved.World.BagQty(EggItem) != StackLimit {
+	if _, err := g.Claim(saved.World, pending.CastID); !errors.Is(err, ErrFishingStale) ||
+		saved.World.Economy.TransactionSeq != 1 || saved.World.BagQty(fixtureItem) != StackLimit {
 		t.Fatalf("duplicate claim mutated state: %v", err)
 	}
-	last := fishingSession(t, saved.World, cfg, g.Progress())
-	if _, err := last.Claim(saved.World, pending.CastID, fixtureItem); !errors.Is(err, ErrFishingStale) {
+	last := fishingFixtureSession(t, saved.World, cfg, g.Progress())
+	if _, err := last.Claim(saved.World, pending.CastID); !errors.Is(err, ErrFishingStale) {
 		t.Fatal("reload replayed consumed offer", err)
 	}
 }
@@ -338,7 +354,7 @@ func TestFishingPendingCapacityAtomicClaimAndSyntheticReload(t *testing.T) {
 func TestFishingCancelCooldownAndWeightedCatalog(t *testing.T) {
 	cfg, spot, target := fishingFixture()
 	s := New()
-	f := fishingSession(t, s, cfg, FishingProgress{Rod: true})
+	f := fishingFixtureSession(t, s, cfg, FishingProgress{Rod: true})
 	s.Player = spot.Stance.Center()
 	fishingCast(t, f, s, spot, target, FishingEasy, 0, true)
 	origin := s.Player
@@ -362,7 +378,7 @@ func TestFishingCancelCooldownAndWeightedCatalog(t *testing.T) {
 		t.Fatal("monotonic casts across cooldown")
 	}
 	slices.Reverse(cfg.Species)
-	g := fishingSession(t, s, cfg, FishingProgress{})
+	g := fishingFixtureSession(t, s, cfg, FishingProgress{})
 	w := FishingSpecies{ID: "window", SpotTags: []string{"lake"}, Weight: 3, RainBonus: 4, FromMinute: 1380, UntilMinute: 60}
 	for _, v := range []struct {
 		minute int
@@ -411,7 +427,7 @@ func TestFishingRejectsInvalidConfigAndSnapshot(t *testing.T) {
 		cfg, _, _ := fishingFixture()
 		var p FishingProgress
 		mutate(&cfg, &p)
-		if _, err := NewFishingSession(New(), 9, cfg, p); !errors.Is(err, ErrFishingConfig) {
+		if _, err := NewFishingAuthority(New(), 9, cfg, p, nil); !errors.Is(err, ErrFishingConfig) {
 			t.Fatal("invalid configuration/snapshot accepted", err)
 		}
 	}
@@ -432,7 +448,7 @@ func TestFishingCancellationContextsAndDurableCastSequence(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s := New()
 			s.Player = spot.Stance.Center()
-			f := fishingSession(t, s, cfg, FishingProgress{Rod: true})
+			f := fishingFixtureSession(t, s, cfg, FishingProgress{Rod: true})
 			fishingCast(t, f, s, spot, target, FishingStandard, 10, true)
 			in := FishingInput{Facing: spot.Facing}
 			tc.mutate(s, &in)
@@ -444,11 +460,19 @@ func TestFishingCancellationContextsAndDurableCastSequence(t *testing.T) {
 				len(p.CooldownUntil) != 0 || s.Economy.TransactionSeq != 0 {
 				t.Fatalf("context cancel mutated rewards: %+v", p)
 			}
+			// Correcting context must not allow a second action route to
+			// start another cast on this same simulation tick.
+			s.TownVisit = nil
+			in = FishingInput{Facing: spot.Facing, ActionDown: true}
+			if err := f.Cast(s, spot.ID, target, in, FishingEasy, 11); !errors.Is(err, ErrFishingClock) {
+				t.Fatal("context cancellation allowed same-tick recast", err)
+			}
+			fishingCast(t, f, s, spot, target, FishingEasy, 12, false)
 		})
 	}
 	s := New()
 	s.Player = spot.Stance.Center()
-	f := fishingSession(t, s, cfg, FishingProgress{Rod: true})
+	f := fishingFixtureSession(t, s, cfg, FishingProgress{Rod: true})
 	before := maps.Clone(s.Economy.Bag)
 	fishingCast(t, f, s, spot, target, FishingStandard, 10, true)
 	if !f.Cancel() {
@@ -475,7 +499,7 @@ func TestFishingCancellationContextsAndDurableCastSequence(t *testing.T) {
 	}
 	s2 := New()
 	s2.Player = spot.Stance.Center()
-	g := fishingSession(t, s2, cfg, saved)
+	g := fishingFixtureSession(t, s2, cfg, saved)
 	t1 := f.View().Tick + 1
 	fishingCast(t, f, s, spot, target, FishingEasy, t1, false)
 	fishingCast(t, g, s2, spot, target, FishingEasy, 0, false)
@@ -492,12 +516,12 @@ func TestFishingCancellationContextsAndDurableCastSequence(t *testing.T) {
 
 func TestFishingRejectsForeignStateWithoutMutation(t *testing.T) {
 	cfg, p, target := fishingFixture()
-	if _, err := NewFishingSession(nil, 9, cfg, FishingProgress{}); !errors.Is(err, ErrFishingOwner) {
+	if _, err := NewFishingAuthority(nil, 9, cfg, FishingProgress{}, nil); !errors.Is(err, ErrFishingOwner) {
 		t.Fatal("unbound owner accepted")
 	}
 	a, b := New(), New()
 	a.Player, b.Player = p.Stance.Center(), p.Stance.Center()
-	f := fishingSession(t, a, cfg, FishingProgress{Rod: true})
+	f := fishingFixtureSession(t, a, cfg, FishingProgress{Rod: true})
 	in := FishingInput{Facing: p.Facing}
 	if err := f.Cast(b, p.ID, target, in, FishingEasy, 0); !errors.Is(err, ErrFishingOwner) || f.Progress().CastSerial != 0 {
 		t.Fatal("foreign cast changed session", err)
@@ -511,12 +535,10 @@ func TestFishingRejectsForeignStateWithoutMutation(t *testing.T) {
 	}
 	fishingAt(t, f, a, wait, p.Facing, true)
 	want, oldBag := f.Progress(), maps.Clone(b.Economy.Bag)
-	resolverCalled := false
-	mapper := func(string) (FarmItem, bool) { resolverCalled = true; return EggItem, true }
-	if _, err := f.Claim(b, f.View().Pending.CastID, mapper); !errors.Is(err, ErrFishingOwner) ||
-		resolverCalled || !maps.Equal(oldBag, b.Economy.Bag) || b.Economy.TransactionSeq != 0 ||
+	if event, err := f.Claim(b, f.View().Pending.CastID); !errors.Is(err, ErrFishingOwner) ||
+		!reflect.DeepEqual(event, EconomyEvent{}) || !maps.Equal(oldBag, b.Economy.Bag) || b.Economy.TransactionSeq != 0 ||
 		!reflect.DeepEqual(want, f.Progress()) {
-		t.Fatal("foreign claim invoked resolver or wrote", err)
+		t.Fatal("foreign claim emitted event or wrote", err)
 	}
 }
 
@@ -524,7 +546,7 @@ func TestFishingRejectsMalformedPendingPayload(t *testing.T) {
 	cfg, p, target := fishingFixture()
 	s := New()
 	s.Player = p.Stance.Center()
-	f := fishingSession(t, s, cfg, FishingProgress{Rod: true})
+	f := fishingFixtureSession(t, s, cfg, FishingProgress{Rod: true})
 	fishingEasyCatch(t, f, s, p, target, 0)
 	for _, mutate := range []func(*FishingProgress){
 		func(s *FishingProgress) { s.Pending.Quantity = 0 },
@@ -535,8 +557,240 @@ func TestFishingRejectsMalformedPendingPayload(t *testing.T) {
 	} {
 		corrupt := f.Progress()
 		mutate(&corrupt)
-		if _, err := NewFishingSession(s, 9, cfg, corrupt); !errors.Is(err, ErrFishingConfig) {
+		if _, err := NewFishingAuthority(s, 9, cfg, corrupt, nil); !errors.Is(err, ErrFishingConfig) {
 			t.Fatal("malformed pending was accepted", err)
 		}
+	}
+}
+
+func TestFishingAuthorityAliasesOnePendingAcrossCallers(t *testing.T) {
+	cfg, p, target := fishingFixture()
+	s := New()
+	s.Player = p.Stance.Center()
+	a, err := NewFishingAuthority(s, 1234, cfg, FishingProgress{Rod: true}, fishingFixtureItems(cfg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := a.Session(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending := fishingEasyCatch(t, first, s, p, target, 0)
+	second, err := a.Session(s)
+	if err != nil || second != first || second.View().Pending == nil || *second.View().Pending != pending {
+		t.Fatal("a UI reopen requested a new session or changed the catch", err)
+	}
+	if _, err := a.Session(New()); !errors.Is(err, ErrFishingOwner) {
+		t.Fatal("authority accepted foreign State", err)
+	}
+	// Value copies of both the handle and its authority must also preserve
+	// session identity rather than copy the outstanding grant.
+	alias := second
+	authorityAlias := *a
+	third, err := authorityAlias.Session(s)
+	if err != nil || third != first {
+		t.Fatal("authority copy forked the session", err)
+	}
+	item := fishingFixtureItems(cfg)[pending.Species]
+	before := s.BagQty(item)
+	event, err := second.Claim(s, pending.CastID)
+	if err != nil || event.Sequence != 1 || event.Transaction.EventKind != EventFishCaught ||
+		!reflect.DeepEqual(event.Transaction.Outputs, []ItemAmount{{Item: item, Quantity: 1}}) ||
+		s.BagQty(item) != before+1 {
+		t.Fatalf("first claim did not transfer exactly one item/event: %+v %v", event, err)
+	}
+	for _, handle := range []FishingSession{first, alias, third} {
+		event, err = handle.Claim(s, pending.CastID)
+		if !errors.Is(err, ErrFishingStale) || !reflect.DeepEqual(event, EconomyEvent{}) ||
+			handle.Progress().Pending != nil || s.BagQty(item) != before+1 || s.Economy.TransactionSeq != 1 {
+			t.Fatalf("duplicate claim through same authority granted or emitted: %+v %v", event, err)
+		}
+	}
+}
+
+func TestFishingImmutableApprovedCatalogAndUnavailableClaim(t *testing.T) {
+	cfg, p, target := fishingFixture()
+	source := New()
+	source.Player = p.Stance.Center()
+	f := fishingFixtureSession(t, source, cfg, FishingProgress{Rod: true})
+	pending := fishingEasyCatch(t, f, source, p, target, 0)
+	saved := f.Progress()
+	for name, invalid := range map[string]map[string]FarmItem{
+		"unknown species": {"unregistered": EggItem},
+		"negative item":   {pending.Species: FarmItem(-1)},
+		"item beyond ID":  {pending.Species: FarmItemCount},
+		"unassigned ID":   {pending.Species: FarmItem(cropCount)},
+		"two species same item": {
+			"fixture-common": EggItem, "fixture-rain": EggItem,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := New()
+			bag := maps.Clone(s.Economy.Bag)
+			a, err := NewFishingAuthority(s, 1234, cfg, saved, invalid)
+			if a != nil || !errors.Is(err, ErrFishingConfig) || s.Economy.TransactionSeq != 0 || !maps.Equal(bag, s.Economy.Bag) {
+				t.Fatal("invalid mapping provided a claim authority or changed economy", err)
+			}
+		})
+	}
+	partial := fishingFixtureItems(cfg)
+	delete(partial, pending.Species)
+	for name, catalog := range map[string]map[string]FarmItem{
+		"absent catalog":  nil,
+		"empty catalog":   {},
+		"missing species": partial,
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := New()
+			bag := maps.Clone(s.Economy.Bag)
+			a, err := NewFishingAuthority(s, 1234, cfg, saved, catalog)
+			if err != nil {
+				t.Fatal("pending must load unchanged when a mapping is unavailable", err)
+			}
+			f, err := a.Session(s)
+			if err != nil {
+				t.Fatal(err)
+			}
+			event, err := f.Claim(s, pending.CastID)
+			if !errors.Is(err, ErrFishingSpecies) || !reflect.DeepEqual(event, EconomyEvent{}) ||
+				!reflect.DeepEqual(f.Progress(), saved) || s.Economy.TransactionSeq != 0 || !maps.Equal(bag, s.Economy.Bag) {
+				t.Fatalf("unavailable mapping lost or granted catch: %+v %v", event, err)
+			}
+		})
+	}
+	s := New()
+	catalog := fishingFixtureItems(cfg)
+	want := catalog[pending.Species]
+	a, err := NewFishingAuthority(s, 1234, cfg, saved, catalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Subsequent UI/adapter mutation of the original map cannot retarget a
+	// catch, remove its availability, or add a new grant to this session.
+	catalog[pending.Species] = FlourItem
+	clear(catalog)
+	f, err = a.Session(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, flour := s.BagQty(want), s.BagQty(FlourItem)
+	event, err := f.Claim(s, pending.CastID)
+	if err != nil || event.Sequence != 1 || event.Transaction.EventKind != EventFishCaught ||
+		!reflect.DeepEqual(event.Transaction.Outputs, []ItemAmount{{Item: want, Quantity: 1}}) ||
+		s.BagQty(want) != before+1 || s.BagQty(FlourItem) != flour {
+		t.Fatalf("caller map mutation changed authoritative catalog: %+v %v", event, err)
+	}
+}
+
+func TestFishingNoEligibleSpeciesDoesNotConsumeCastOrClock(t *testing.T) {
+	cfg, p, target := fishingFixture()
+	for i := range cfg.Species {
+		cfg.Species[i].FromMinute, cfg.Species[i].UntilMinute = 400, 410
+	}
+	for _, minute := range []int{399, 410, Day + 410} {
+		s := New()
+		s.Player, s.Minutes = p.Stance.Center(), minute
+		f := fishingFixtureSession(t, s, cfg, FishingProgress{Rod: true, CastSerial: 3})
+		progress, view, bag := f.Progress(), f.View(), maps.Clone(s.Economy.Bag)
+		if err := f.Cast(s, p.ID, target, FishingInput{Facing: p.Facing, ActionDown: true}, FishingEasy, 7); !errors.Is(err, ErrFishingNoFish) ||
+			!reflect.DeepEqual(progress, f.Progress()) || !reflect.DeepEqual(view, f.View()) ||
+			!maps.Equal(bag, s.Economy.Bag) || s.Economy.TransactionSeq != 0 {
+			t.Fatalf("ineligible minute %d altered sequence, clock or rewards: %v", minute, err)
+		}
+		// Start is inclusive. A rejected cast at the same tick did not
+		// consume the clock, RNG serial or change the eventual roll.
+		s.Minutes = 400
+		fishingCast(t, f, s, p, target, FishingEasy, 7, true)
+		pristine := New()
+		pristine.Player, pristine.Minutes = s.Player, s.Minutes
+		g := fishingFixtureSession(t, pristine, cfg, progress)
+		fishingCast(t, g, pristine, p, target, FishingEasy, 7, true)
+		if f.Progress().CastSerial != 4 || f.View().Deadline != g.View().Deadline || f.attempt.species != g.attempt.species {
+			t.Fatal("rejected eligibility attempt changed next valid cast")
+		}
+	}
+}
+
+func TestFishingViewAndProgressDoNotChangeAnyPhase(t *testing.T) {
+	cfg, p, target := fishingFixture()
+	s := New()
+	s.Player = p.Stance.Center()
+	f := fishingFixtureSession(t, s, cfg, FishingProgress{Rod: true})
+	observe := func(want FishingPhase) {
+		t.Helper()
+		beforeView, beforeProgress := f.View(), f.Progress()
+		if beforeView.Phase != want {
+			t.Fatalf("phase %v, wanted %v", beforeView.Phase, want)
+		}
+		beforeAttempt := f.attempt
+		beforeWorld, err := json.Marshal(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < 20; i++ {
+			view, progress := f.View(), f.Progress()
+			if !reflect.DeepEqual(view, beforeView) || !reflect.DeepEqual(progress, beforeProgress) {
+				t.Fatal("reading changed view, RNG serial or persistent data")
+			}
+			if view.Pending != nil {
+				view.Pending.Quantity = 777
+			}
+			if progress.Pending != nil {
+				progress.Pending.Species = "injected"
+			}
+			progress.CastSerial++
+			progress.CooldownUntil[p.ID] = -10
+			for id := range progress.Discovered {
+				delete(progress.Discovered, id)
+			}
+			progress.Discovered["injected"] = true
+		}
+		afterWorld, err := json.Marshal(s)
+		if err != nil || !slices.Equal(beforeWorld, afterWorld) || !reflect.DeepEqual(f.attempt, beforeAttempt) ||
+			!reflect.DeepEqual(f.View(), beforeView) || !reflect.DeepEqual(f.Progress(), beforeProgress) {
+			t.Fatalf("observation or snapshot mutation altered phase %v", want)
+		}
+	}
+	observe(FishingIdle)
+	fishingCast(t, f, s, p, target, FishingStandard, 10, true)
+	observe(FishingWaiting)
+	start := f.View().Deadline
+	fishingAt(t, f, s, 11, p.Facing, false)
+	fishingAt(t, f, s, start, p.Facing, false)
+	observe(FishingBite)
+	fishingAt(t, f, s, start+1, p.Facing, true)
+	observe(FishingReeling)
+	v := f.View()
+	fishingAt(t, f, s, start+2, p.Facing, false)
+	fishingAt(t, f, s, v.ReelTargetStart, p.Facing, true)
+	fishingAt(t, f, s, v.Deadline, p.Facing, false)
+	fishingAt(t, f, s, f.View().ReelTargetStart, p.Facing, true)
+	observe(FishingPending)
+	if _, err := f.Claim(s, f.View().Pending.CastID); err != nil {
+		t.Fatal(err)
+	}
+	observe(FishingIdle)
+}
+
+func TestFishingLandRejectsRayNewlyObstructedAfterCast(t *testing.T) {
+	cfg, p, target := fishingFixture()
+	s := New()
+	s.Player = p.Stance.Center()
+	f := fishingFixtureSession(t, s, cfg, FishingProgress{Rod: true})
+	fishingCast(t, f, s, p, target, FishingEasy, 0, true)
+	wait := f.View().Deadline
+	fishingAt(t, f, s, 1, p.Facing, false)
+	// Simulate a real physical footprint appearing after cast; the stance
+	// must still fit, so only the landing's fresh ray check rejects it.
+	s.Objects = append(s.Objects, Object{Kind: Lamp, Foot: p.Stance.Add(-1, 0), SubRow: 3, SubCol: 2})
+	s.mark(len(s.Objects) - 1)
+	if !s.Fits(s.Player) || fishingCastClear(s, p, target) {
+		t.Fatal("fixture did not isolate the native cast ray obstruction")
+	}
+	bag, seq := maps.Clone(s.Economy.Bag), s.Economy.TransactionSeq
+	if err := f.Advance(s, wait, FishingInput{Facing: p.Facing, ActionDown: true}); !errors.Is(err, ErrFishingSpot) ||
+		f.View().Phase != FishingIdle || f.Progress().CastSerial != 1 || f.Progress().Pending != nil ||
+		len(f.Progress().CooldownUntil) != 0 || !maps.Equal(s.Economy.Bag, bag) || s.Economy.TransactionSeq != seq {
+		t.Fatalf("landing through blocked ray gave a reward or consumed cooldown: %v", err)
 	}
 }

@@ -102,13 +102,37 @@ type fishingAttempt struct {
 	round, hits uint8
 }
 
-// FishingSession belongs to one save and one serialized domain update loop;
-// it must not be copied or used concurrently. Rendering only calls View().
+// FishingAuthority is the domain seam for the future canonical State/save
+// adapter. Each loaded State must have exactly one authority, created by the
+// adapter, not by UI panels or individual commands. No global registry is
+// used. This draft cannot prevent a second independently created authority
+// for the same State until that integration owns the lifetime.
+type FishingAuthority struct {
+	session FishingSession
+}
+
+// FishingSession is a handle to one authority-owned session. Copying a
+// handle preserves its identity; it does not fork a pending catch. Use only
+// a handle returned by FishingAuthority.Session, on one serialized update
+// loop. Rendering only calls View().
 type FishingSession struct {
+	*fishingSession
+}
+
+// Session returns the same underlying session each time for its owner.
+func (a *FishingAuthority) Session(owner *State) (FishingSession, error) {
+	if a == nil || a.session.fishingSession == nil || owner != a.session.owner {
+		return FishingSession{}, ErrFishingOwner
+	}
+	return a.session, nil
+}
+
+type fishingSession struct {
 	owner    *State
 	seed     uint64
 	spots    map[string]FishingSpot
 	species  []FishingSpecies
+	items    map[string]FarmItem // private, immutable, approved catalog snapshot
 	progress FishingProgress
 	phase    FishingPhase
 	tick     int64
@@ -129,14 +153,20 @@ func validFishingID(id string) bool {
 	return true
 }
 
-func NewFishingSession(owner *State, seed uint64, cfg FishingConfig, saved FishingProgress) (*FishingSession, error) {
+// NewFishingAuthority is for the canonical save adapter, not individual
+// actions. approvedItems may be absent or partial while catalog work is
+// pending; an unmapped catch cannot be claimed. A supplied map must use
+// configured species and distinct, valid existing FarmItems. The integration
+// adapter must additionally approve the fish category/tag when that catalog
+// exists; no production fish IDs are assigned by this draft.
+func NewFishingAuthority(owner *State, seed uint64, cfg FishingConfig, saved FishingProgress, approvedItems map[string]FarmItem) (*FishingAuthority, error) {
 	if owner == nil {
 		return nil, ErrFishingOwner
 	}
 	if len(cfg.Spots) == 0 || len(cfg.Spots) > 32 || len(cfg.Species) == 0 || len(cfg.Species) > 64 {
 		return nil, ErrFishingConfig
 	}
-	f := &FishingSession{owner: owner, seed: seed, spots: make(map[string]FishingSpot, len(cfg.Spots)), species: slices.Clone(cfg.Species)}
+	f := &fishingSession{owner: owner, seed: seed, spots: make(map[string]FishingSpot, len(cfg.Spots)), species: slices.Clone(cfg.Species)}
 	tags := make(map[string]bool)
 	for _, spot := range cfg.Spots {
 		if _, exists := f.spots[spot.ID]; exists || !validFishingSpot(spot) {
@@ -173,6 +203,17 @@ func NewFishingSession(owner *State, seed uint64, cfg FishingConfig, saved Fishi
 		f.species[i].SpotTags = slices.Clone(fish.SpotTags)
 		ids[fish.ID] = true
 	}
+	if len(approvedItems) > len(ids) {
+		return nil, ErrFishingConfig
+	}
+	f.items = make(map[string]FarmItem, len(approvedItems))
+	used := make(map[FarmItem]bool, len(approvedItems))
+	for species, item := range approvedItems {
+		if !ids[species] || !item.Valid() || used[item] {
+			return nil, ErrFishingConfig
+		}
+		f.items[species], used[item] = item, true
+	}
 	if len(tags) != len(covered) || len(saved.CooldownUntil) > len(f.spots) || len(saved.Discovered) > len(ids) ||
 		!saved.Rod && saved.CastSerial != 0 ||
 		saved.CastSerial == 0 && (len(saved.CooldownUntil) != 0 || len(saved.Discovered) != 0 || saved.Pending != nil) {
@@ -197,7 +238,7 @@ func NewFishingSession(owner *State, seed uint64, cfg FishingConfig, saved Fishi
 		f.phase = FishingPending
 	}
 	f.progress = copyFishingProgress(saved)
-	return f, nil
+	return &FishingAuthority{session: FishingSession{fishingSession: f}}, nil
 }
 
 func copyFishingCatch(c *FishingCatch) *FishingCatch {
@@ -223,11 +264,11 @@ func copyFishingProgress(p FishingProgress) FishingProgress {
 	return out
 }
 
-func (f *FishingSession) Progress() FishingProgress { return copyFishingProgress(f.progress) }
+func (f *fishingSession) Progress() FishingProgress { return copyFishingProgress(f.progress) }
 
 // Call only from the reviewed introductory interaction, never from loading
 // or drawing. The rod is not a bag/stock item and does not occupy a hotbar ID.
-func (f *FishingSession) UnlockRod() bool {
+func (f *fishingSession) UnlockRod() bool {
 	if f.progress.Rod {
 		return false
 	}
@@ -235,7 +276,7 @@ func (f *FishingSession) UnlockRod() bool {
 	return true
 }
 
-func (f *FishingSession) speciesAt(id, tag string) bool {
+func (f *fishingSession) speciesAt(id, tag string) bool {
 	for _, fish := range f.species {
 		if fish.ID == id {
 			return slices.Contains(fish.SpotTags, tag)
@@ -268,7 +309,7 @@ func fishingWord(seed, serial, lane uint64) uint64 {
 	return z ^ z>>31
 }
 
-func (f *FishingSession) choose(tag string, minute int, rainy bool, serial uint64) string {
+func (f *fishingSession) choose(tag string, minute int, rainy bool, serial uint64) string {
 	var total uint64
 	for _, fish := range f.species {
 		total += fish.weight(tag, minute, rainy)
@@ -289,7 +330,7 @@ func (f *FishingSession) choose(tag string, minute int, rainy bool, serial uint6
 
 // Cast checks actual River movement and time sources. The environmental
 // species roll is frozen with the accepted cast, not rerun on hook or claim.
-func (f *FishingSession) Cast(s *State, spotID string, target Cell, input FishingInput, mode FishingMode, tick int64) error {
+func (f *fishingSession) Cast(s *State, spotID string, target Cell, input FishingInput, mode FishingMode, tick int64) error {
 	if s != f.owner {
 		return ErrFishingOwner
 	}
@@ -325,7 +366,7 @@ func (f *FishingSession) Cast(s *State, spotID string, target Cell, input Fishin
 	return nil
 }
 
-func (f *FishingSession) View() FishingView {
+func (f *fishingSession) View() FishingView {
 	a := &f.attempt
 	v := FishingView{Phase: f.phase, Spot: a.spot.ID, Tick: f.tick, Deadline: a.deadline, ReelRound: a.round, ReelHits: a.hits,
 		Pending: copyFishingCatch(f.progress.Pending)}
@@ -338,7 +379,7 @@ func (f *FishingSession) View() FishingView {
 	return v
 }
 
-func (f *FishingSession) reelTarget() (int64, int64) {
+func (f *fishingSession) reelTarget() (int64, int64) {
 	a := &f.attempt
 	start := a.deadline - fishingReelTicks
 	if a.mode == FishingAssist {
@@ -349,7 +390,7 @@ func (f *FishingSession) reelTarget() (int64, int64) {
 
 // Cancel drops only an unlanded attempt. Pending remains until a successful
 // B0 claim or an explicitly confirmed release with the matching CastID.
-func (f *FishingSession) Cancel() bool {
+func (f *fishingSession) Cancel() bool {
 	if f.phase == FishingIdle || f.phase == FishingPending {
 		return false
 	}
@@ -360,7 +401,7 @@ func (f *FishingSession) Cancel() bool {
 // Advance observes current key-down state on one fixed Update. Drawing,
 // paused modals, and the OS clock do not call it. Duplicate update ticks
 // cannot consume, add, or carry another action edge.
-func (f *FishingSession) Advance(s *State, tick int64, input FishingInput) error {
+func (f *fishingSession) Advance(s *State, tick int64, input FishingInput) error {
 	if s != f.owner {
 		return ErrFishingOwner
 	}
@@ -374,11 +415,14 @@ func (f *FishingSession) Advance(s *State, tick int64, input FishingInput) error
 	if tick == f.tick {
 		return nil
 	}
+	// A distinct active tick is consumed even if the context now cancels
+	// this attempt. A second route cannot start another cast on that tick.
+	f.tick = tick
 	if !fishingStance(s, a.spot, input.Facing, input.Blocked) {
 		f.Cancel()
 		return nil
 	}
-	f.tick, a.minute = tick, s.Minutes
+	a.minute = s.Minutes
 	pressed := input.ActionDown && !a.held
 	a.held = input.ActionDown
 	for tick >= a.deadline {
@@ -428,7 +472,7 @@ func (f *FishingSession) Advance(s *State, tick int64, input FishingInput) error
 	return nil
 }
 
-func (f *FishingSession) land(s *State) error {
+func (f *fishingSession) land(s *State) error {
 	a := &f.attempt
 	if s.Minutes > math.MaxInt-a.spot.CooldownMinutes || !fishingCastClear(s, a.spot, a.target) {
 		f.Cancel()
@@ -440,11 +484,11 @@ func (f *FishingSession) land(s *State) error {
 	return nil
 }
 
-// Claim uses an adapter-supplied, reviewed species-to-existing-FarmItem
-// mapping. No mapping means no transfer. A full/stale/invalid bag leaves the
-// exact pending catch intact. Event consumption and durable save are the
-// caller's responsibility in this same serialized domain update.
-func (f *FishingSession) Claim(s *State, castID uint64, approvedFishItem func(string) (FarmItem, bool)) (EconomyEvent, error) {
+// Claim uses only the cloned catalog bound at authority construction.
+// No mapping means no transfer. A full/stale/invalid bag leaves the exact
+// pending catch intact. Event consumption and durable save are the caller's
+// responsibility in this same serialized domain update.
+func (f *fishingSession) Claim(s *State, castID uint64) (EconomyEvent, error) {
 	if s != f.owner {
 		return EconomyEvent{}, ErrFishingOwner
 	}
@@ -452,16 +496,8 @@ func (f *FishingSession) Claim(s *State, castID uint64, approvedFishItem func(st
 	if p == nil || p.CastID != castID || f.phase != FishingPending {
 		return EconomyEvent{}, ErrFishingStale
 	}
-	if approvedFishItem == nil {
-		return EconomyEvent{}, ErrFishingSpecies
-	}
-	// Snapshot the immutable offer value. The resolver is a read-only catalog
-	// callback, not an observer or a new source of loot.
-	item, ok := approvedFishItem(p.Species)
-	if f.progress.Pending != p || f.phase != FishingPending {
-		return EconomyEvent{}, ErrFishingStale
-	}
-	if !ok || !item.Valid() {
+	item, ok := f.items[p.Species]
+	if !ok {
 		return EconomyEvent{}, ErrFishingSpecies
 	}
 	ticket, err := s.PreviewEconomyTransaction(EconomyTransaction{
@@ -480,7 +516,7 @@ func (f *FishingSession) Claim(s *State, castID uint64, approvedFishItem func(st
 	return event, nil
 }
 
-func (f *FishingSession) Release(castID uint64, confirmed bool) bool {
+func (f *fishingSession) Release(castID uint64, confirmed bool) bool {
 	if !confirmed || f.phase != FishingPending || f.progress.Pending == nil || f.progress.Pending.CastID != castID {
 		return false
 	}
