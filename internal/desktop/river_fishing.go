@@ -535,16 +535,49 @@ func (g *riverGame) fishingModeTap() bool {
 	return inpututil.IsKeyJustPressed(e.KeyJ) && g.fishing.selected
 }
 
-func (g *riverGame) drawFishingHUD(dst *e.Image) {
-	if g.fishingOtherModal() || g.fishingModal() {
-		return
+// Shared logical rectangles for Draw, world-pointer ownership and crop-card
+// avoidance. Keep the taller reeling strip above both the farm tray and the
+// town action bar; normal wait/pending hints need less world space.
+var fishStatusHUD = box{326, 544, 628, 55}
+var fishReelHUD = box{326, 510, 628, 89}
+var fishReelBar = box{342, 559, 596, 28}
+
+const fishReelTextSize = 24.
+
+func fishingHUDForView(view r.FishingView, selected, rod, blocked bool) (box, bool) {
+	if blocked || !rod || (!selected && view.Pending == nil) {
+		return box{}, false
 	}
+	if view.Phase == r.FishingReeling {
+		return fishReelHUD, true
+	}
+	return fishStatusHUD, true
+}
+
+func (g *riverGame) fishingHUDBounds() (box, bool) {
+	view, rod := g.fishingStatus()
+	return fishingHUDForView(view, g.fishing.selected, rod, g.fishingOtherModal() || g.fishingModal())
+}
+
+func (g *riverGame) fishingHUDHit(x, y int) bool {
+	b, visible := g.fishingHUDBounds()
+	return visible && b.contains(x, y)
+}
+
+func fishingReelCaption(view r.FishingView) string {
+	return fmt.Sprintf("Bấm trong vùng sáng · Lượt %d/3 · Đúng %d/2", view.ReelRound, view.ReelHits)
+}
+
+func (g *riverGame) drawFishingHUD(dst *e.Image) {
 	f := &g.fishing
 	view, rod := g.fishingStatus()
-	if !rod || (!f.selected && view.Pending == nil) {
+	b, visible := fishingHUDForView(view, f.selected, rod, g.fishingOtherModal() || g.fishingModal())
+	if !visible {
 		return
 	}
-	bevel(dst, 414, 557, 452, 43, deep)
+	bx, by, bw, bh := float64(b.x), float64(b.y), float64(b.w), float64(b.h)
+	fill(dst, bx, by, bw, bh, rgb{25, 37, 29, 255})
+	border(dst, bx, by, bw, bh, 2, cream)
 	msg := "Đứng đúng điểm câu · Space / A / chuột"
 	if view.Pending != nil {
 		msg = "Cá đang chờ · F / nút Cần câu để xem"
@@ -555,23 +588,27 @@ func (g *riverGame) drawFishingHUD(dst *e.Image) {
 	case r.FishingBite:
 		msg = fmt.Sprintf("CẮN CÂU! Nhả rồi nhấn Space / A / chuột · %.1fs", max(0., float64(view.Deadline-view.Tick)/60))
 	case r.FishingReeling:
-		msg = fmt.Sprintf("Bấm trong vùng sáng · Lượt %d/3 · Đúng %d/2", view.ReelRound, view.ReelHits)
+		msg = fishingReelCaption(view)
 	}
 	if view.Phase != r.FishingReeling {
-		g.ui.fitLabel(dst, 426, 566, 428, msg, 19, white)
+		g.ui.fitLabel(dst, bx+16, by+13, bw-32, msg, 22, white)
 		return
 	}
-	g.ui.fitLabel(dst, 426, 558, 428, msg, 16, white)
+	g.ui.fitLabel(dst, bx+16, by+8, bw-32, msg, fishReelTextSize, white)
 	start := view.Deadline - 90
 	unit := func(n int64) float64 { return min(1., max(0., float64(n-start)/90)) }
-	x, y, w := 426., 579., 428.
-	fill(dst, x, y, w, 13, bark)
-	a, b := unit(view.ReelTargetStart), unit(view.ReelTargetEnd)
-	fill(dst, x+a*w, y, (b-a)*w, 13, mint)
-	// White border and vertical cursor do not rely on color alone. Static
-	// timing information works with reduced motion; no screen shake.
-	border(dst, x+a*w, y, (b-a)*w, 13, 1, white)
-	fill(dst, x+unit(view.Tick)*w-2, y-2, 4, 17, white)
+	x, y, w, h := float64(fishReelBar.x), float64(fishReelBar.y), float64(fishReelBar.w), float64(fishReelBar.h)
+	fill(dst, x, y, w, h, rgb{50, 56, 48, 255})
+	border(dst, x, y, w, h, 2, white)
+	a, z := unit(view.ReelTargetStart), unit(view.ReelTargetEnd)
+	// Warm bright region, dark outline and a double-tone cursor remain clear
+	// in grayscale and at 960×600. The cursor extends above/below the track
+	// so a hit remains visible even over the bright target.
+	fill(dst, x+a*w, y, (z-a)*w, h, maize)
+	border(dst, x+a*w, y, (z-a)*w, h, 2, bark)
+	cursor := x + unit(view.Tick)*w
+	fill(dst, cursor-4, y-4, 8, h+8, bark)
+	fill(dst, cursor-2, y-3, 4, h+6, white)
 }
 
 func (g *riverGame) drawFishingPanel(dst *e.Image) {
@@ -606,7 +643,7 @@ func (g *riverGame) drawFishingPanel(dst *e.Image) {
 		name := item.Name()
 		u.fitLabel(dst, 434, 267, 470, name+" ×1", 26, bark)
 		u.fitLabel(dst, 434, 307, 470, fishSpotName(v.Pending.Spot), 19, bark)
-		text := "Cá được giữ lại qua khi túi đầy, đi xa hoặc lưu lại."
+		text := "Cá vẫn chờ khi túi đầy, đi xa hoặc lưu lại."
 		if f.panel == fishPanelConfirm {
 			if f.choice == fishChoiceRelease {
 				text = "Xác nhận thả cá về nước? Bạn sẽ không nhận vật phẩm."
@@ -641,13 +678,22 @@ func (g *riverGame) drawFishingPanel(dst *e.Image) {
 	}
 }
 
-var fishRodHUD = box{1050, 251, 155, 40}
-var fishModeHUD = box{1050, 298, 155, 40}
+// Keep the farm's right rail reserved for existing waypoint/F8 and the
+// approved mineral receipts. The guide above the left rail can remain open.
+var fishFarmRodHUD = box{22, 282, 222, 44}
+var fishFarmModeHUD = box{22, 334, 222, 44}
+var fishTownRodHUD = box{1050, 251, 155, 40}
+var fishTownModeHUD = box{1050, 298, 155, 40}
+
+// riverButton draws a selected glow six pixels above its hitbox and may
+// displace a pressed button two pixels downward.
+func fishControlInkBounds(b box) box { return box{b.x, b.y - 6, b.w, b.h + 8} }
+
 var fishTownBagRod = box{646, 200, 155, 39}
 var fishTownBagMode = box{815, 200, 183, 39}
 
 func (g *riverGame) townFishingHUDHit(x, y int) bool {
-	if (g.fishing.selected && (box{414, 557, 452, 43}).contains(x, y)) || fishRodHUD.contains(x, y) || g.fishing.selected && fishModeHUD.contains(x, y) || residentTownButton.contains(x, y) {
+	if g.fishingHUDHit(x, y) || fishTownRodHUD.contains(x, y) || g.fishing.selected && fishTownModeHUD.contains(x, y) || residentTownButton.contains(x, y) {
 		return true
 	}
 	for _, b := range townWorldButtons() {
@@ -658,9 +704,9 @@ func (g *riverGame) townFishingHUDHit(x, y int) bool {
 	return (box{28, 21, 260, 62}).contains(x, y) || (box{985, 21, 267, 55}).contains(x, y)
 }
 func (g *riverGame) drawFishingTownHUD(dst *e.Image) {
-	g.riverButton(dst, riverControl{rhRod, fishRodHUD, g.fishingLabel(), "F"})
+	g.riverButton(dst, riverControl{rhRod, fishTownRodHUD, g.fishingLabel(), "F"})
 	if g.fishing.selected {
-		g.riverButton(dst, riverControl{rhFishMode, fishModeHUD, fishingModeName(g.fishing.mode), "J"})
+		g.riverButton(dst, riverControl{rhFishMode, fishTownModeHUD, fishingModeName(g.fishing.mode), "J"})
 	}
 }
 func (g *riverGame) drawFishingTownBagButtons(dst *e.Image) {
@@ -674,26 +720,86 @@ func (g *riverGame) drawFishingTownBagButtons(dst *e.Image) {
 	}
 }
 
+// The pose selector is shared by real Draw and the capture regressions. Its
+// age comes from the authority's accepted ticks, never from the render clock.
+func fishingPoseFrame(v r.FishingView, castTick, phaseTick int64, reduced bool) (reel bool, frame int, active bool) {
+	switch v.Phase {
+	case r.FishingWaiting:
+		frame = min(8, int(max(0, v.Tick-castTick))/6)
+		if reduced {
+			frame = 8
+		}
+		return false, frame, true
+	case r.FishingBite, r.FishingReeling:
+		frame = min(7, int(max(0, v.Tick-phaseTick))/9)
+		if reduced {
+			frame = 7
+		}
+		return true, frame, true
+	default:
+		return false, 0, false
+	}
+}
+
 // Use the same anchored player depth layer as legacy walking/tool actions.
 // No fishing sheet means the original dressed player and visible line remain.
 func (g *riverGame) drawFishingPose(dst *e.Image, facing int) bool {
 	v, _ := g.fishingStatus()
-	switch v.Phase {
-	case r.FishingWaiting:
-		frame := min(8, int(max(0, v.Tick-g.fishing.castTick))/6)
-		if g.ui != nil && g.ui.reduced {
-			frame = 8
-		}
-		return g.fishingSprites.Draw(dst, 32, 41, facing, false, frame)
-	case r.FishingBite, r.FishingReeling:
-		frame := min(7, int(max(0, v.Tick-g.fishing.phaseTick))/9)
-		if g.ui != nil && g.ui.reduced {
-			frame = 7
-		}
-		return g.fishingSprites.Draw(dst, 32, 41, facing, true, frame)
-	default:
-		return false
+	reel, frame, active := fishingPoseFrame(v, g.fishing.castTick, g.fishing.phaseTick, g.ui != nil && g.ui.reduced)
+	return active && g.fishingSprites.Draw(dst, 32, 41, facing, reel, frame)
+}
+
+func fishingActiveTarget(v r.FishingView) (r.Cell, bool) {
+	if v.Phase != r.FishingWaiting && v.Phase != r.FishingBite && v.Phase != r.FishingReeling {
+		return r.Cell{}, false
 	}
+	for _, s := range r.FishingSpots() {
+		if s.ID == v.Spot && len(s.Targets) == 1 {
+			return s.Targets[0], true
+		}
+	}
+	return r.Cell{}, false
+}
+
+// Town chatter is painted after the actor layers. Reserve their actual
+// projected 64×64 native rectangle (at 2×), plus a margin for the target
+// cue. This uses the same sole anchor/camera as both world renderers.
+func (g *riverGame) fishingVisualBounds(cam riverCamera) (box, bool) {
+	v, _ := g.fishingStatus()
+	target, ok := fishingActiveTarget(v)
+	if !ok {
+		return box{}, false
+	}
+	p := target.Center()
+	tx, ty := int(2*p.X)-cam.x, int(2*p.Y)-cam.y
+	left, top := min(cam.px-cam.x-64, tx-20)-4, min(cam.py-cam.y-82, ty-32)-4
+	right, bottom := max(cam.px-cam.x+64, tx+20)+4, max(cam.py-cam.y+46, ty+20)+4
+	return box{left, top, right - left, bottom - top}, true
+}
+
+// A persistent, high-contrast angular ripple and exclamation badge are
+// visible even without animation or color. Reduced motion fixes the radius.
+func fishingBiteRadius(tick, phaseTick int64, reduced bool) float64 {
+	if reduced {
+		return 8
+	}
+	return float64(6 + max(0, tick-phaseTick)/5%4)
+}
+
+func drawFishingBiteCue(dst *e.Image, x, y, radius float64) {
+	points := [8][2]float64{{-radius, 0}, {-radius * .7, -radius * .4}, {0, -radius * .55}, {radius * .7, -radius * .4}, {radius, 0}, {radius * .7, radius * .4}, {0, radius * .55}, {-radius * .7, radius * .4}}
+	for i, a := range points {
+		b := points[(i+1)%len(points)]
+		stroke(dst, x+a[0], y+a[1], x+b[0], y+b[1], 3, deep)
+	}
+	for i, a := range points {
+		b := points[(i+1)%len(points)]
+		stroke(dst, x+a[0], y+a[1], x+b[0], y+b[1], 1, white)
+	}
+	fill(dst, x-4, y-17, 8, 11, deep)
+	border(dst, x-4, y-17, 8, 11, 1, gold)
+	fill(dst, x-1, y-15, 2, 4, white)
+	fill(dst, x-1, y-10, 2, 2, white)
 }
 
 // All authored spots face north at a one-tile wet target. Keep the line
@@ -702,30 +808,17 @@ func (g *riverGame) drawFishingPose(dst *e.Image, facing int) bool {
 // fabricated sprite. Draw never advances any fishing clock.
 func (g *riverGame) drawFishingLine(dst *e.Image) {
 	v, _ := g.fishingStatus()
-	if v.Phase != r.FishingWaiting && v.Phase != r.FishingBite && v.Phase != r.FishingReeling {
-		return
-	}
-	var target r.Cell
-	found := false
-	for _, s := range r.FishingSpots() {
-		if s.ID == v.Spot && len(s.Targets) == 1 {
-			target = s.Targets[0]
-			found = true
-			break
-		}
-	}
-	if !found {
+	target, ok := fishingActiveTarget(v)
+	if !ok {
 		return
 	}
 	p := target.Center()
 	x, y := 32+p.X-g.s.Player.X, 41+p.Y-g.s.Player.Y
 	stroke(dst, 32, 26, x, y, 1, deep)
 	stroke(dst, 32, 25, x, y-1, 1, white)
+	if v.Phase == r.FishingBite {
+		drawFishingBiteCue(dst, x, y, fishingBiteRadius(v.Tick, g.fishing.phaseTick, g.ui != nil && g.ui.reduced))
+	}
 	dot(dst, x, y, 2.5, deep)
 	dot(dst, x, y-1, 1.5, gold)
-	if v.Phase == r.FishingBite {
-		fill(dst, x-2, y-12, 5, 9, deep)
-		fill(dst, x, y-11, 1, 4, white)
-		fill(dst, x, y-5, 1, 1, white)
-	}
 }

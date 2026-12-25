@@ -291,7 +291,7 @@ func (g *riverGame) updateTown(f *riverSaveFrame) error {
 		return nil
 	}
 	btn := townWorldButtons()
-	click := g.townClick(append(btn[:], residentTownButton, fishRodHUD, fishModeHUD))
+	click := g.townClick(append(btn[:], residentTownButton, fishTownRodHUD, fishTownModeHUD))
 	if click == 1 {
 		in.act = true
 	}

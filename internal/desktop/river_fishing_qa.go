@@ -18,7 +18,10 @@ func (g *riverGame) prepareRiverFishingQA(scene string) (bool, error) {
 	}
 	switch scene {
 	case "fishing-intro", "fishing-pond", "fishing-lake-pier", "fishing-river-bridge",
-		"fishing-wait", "fishing-bite", "fishing-reel", "fishing-pending", "fishing-full", "fishing-claimed", "fishing-release", "fishing-assist":
+		"fishing-wait", "fishing-bite", "fishing-reel", "fishing-pending", "fishing-full", "fishing-claimed", "fishing-release", "fishing-assist",
+		"fishing-town-cast-early", "fishing-town-cast-mid", "fishing-town-cast-late", "fishing-town-reel-mid",
+		"fishing-farm-cast-early", "fishing-farm-cast-mid", "fishing-farm-cast-late", "fishing-farm-reel-mid",
+		"fishing-town-cast-reduced", "fishing-farm-reel-reduced", "fishing-town-bite-reduced", "fishing-farm-bite-reduced", "fishing-farm-layout-f8":
 	default:
 		return true, fmt.Errorf("unknown fishing QA scene: %s", scene)
 	}
@@ -89,7 +92,7 @@ func (g *riverGame) runRiverFishingQA(scene string) error {
 	}
 	spotID := r.FishingTownPond
 	switch scene {
-	case "fishing-lake-pier":
+	case "fishing-lake-pier", "fishing-farm-cast-early", "fishing-farm-cast-mid", "fishing-farm-cast-late", "fishing-farm-reel-mid", "fishing-farm-reel-reduced", "fishing-farm-bite-reduced", "fishing-farm-layout-f8":
 		spotID = r.FishingLakePier
 	case "fishing-river-bridge":
 		spotID = r.FishingRiverBridge
@@ -103,6 +106,12 @@ func (g *riverGame) runRiverFishingQA(scene string) error {
 	if scene == "fishing-assist" {
 		g.fishingCycleMode()
 	}
+	if strings.HasSuffix(scene, "-reduced") {
+		if g.ui == nil {
+			g.ui = &Game{}
+		}
+		g.ui.reduced = true
+	}
 	if err := g.fishQAStep(false); err != nil {
 		return err
 	}
@@ -113,7 +122,25 @@ func (g *riverGame) runRiverFishingQA(scene string) error {
 	if v.Phase != r.FishingWaiting {
 		return fmt.Errorf("fishing QA: cast failed at %s", spotID)
 	}
-	if scene == "fishing-pond" || scene == "fishing-lake-pier" || scene == "fishing-river-bridge" || scene == "fishing-wait" || scene == "fishing-assist" {
+	// Stop only after real accepted authority ticks. Each age lands on the
+	// actual nine-column cast or eight-column reel strip used in Draw.
+	castAge := int64(-1)
+	switch scene {
+	case "fishing-town-cast-early", "fishing-farm-cast-early", "fishing-town-cast-reduced":
+		castAge = 0
+	case "fishing-town-cast-mid", "fishing-farm-cast-mid":
+		castAge = 24
+	case "fishing-town-cast-late", "fishing-farm-cast-late", "fishing-pond", "fishing-lake-pier", "fishing-river-bridge", "fishing-wait", "fishing-assist":
+		castAge = 48
+	}
+	if castAge >= 0 {
+		if err := g.fishQAUntil(v.Tick + castAge); err != nil {
+			return err
+		}
+		v = g.fishQAView()
+		if v.Phase != r.FishingWaiting || v.Tick-g.fishing.castTick != castAge {
+			return fmt.Errorf("fishing QA: cast age %d not reached", castAge)
+		}
 		return nil
 	}
 	if err := g.fishQAUntil(v.Deadline); err != nil {
@@ -123,7 +150,7 @@ func (g *riverGame) runRiverFishingQA(scene string) error {
 	if v.Phase != r.FishingBite {
 		return fmt.Errorf("fishing QA: wait did not reach bite")
 	}
-	if scene == "fishing-bite" {
+	if scene == "fishing-bite" || scene == "fishing-town-bite-reduced" || scene == "fishing-farm-bite-reduced" {
 		return nil
 	}
 	if err := g.fishQAStep(true); err != nil {
@@ -133,7 +160,18 @@ func (g *riverGame) runRiverFishingQA(scene string) error {
 	if v.Phase != r.FishingReeling {
 		return fmt.Errorf("fishing QA: hook failed")
 	}
-	if scene == "fishing-reel" {
+	if scene == "fishing-reel" || scene == "fishing-town-reel-mid" || scene == "fishing-farm-reel-mid" || scene == "fishing-farm-reel-reduced" || scene == "fishing-farm-layout-f8" {
+		if err := g.fishQAUntil(v.Tick + 36); err != nil {
+			return err
+		}
+		v = g.fishQAView()
+		if v.Phase != r.FishingReeling || v.Tick-g.fishing.phaseTick != 36 || v.ReelRound != 1 {
+			return fmt.Errorf("fishing QA: mid-reel age not reached")
+		}
+		if scene == "fishing-farm-layout-f8" {
+			g.toggleRiverCollision()
+			g.mapPin.hasPin, g.mapPin.pin = true, r.Locate(g.s.Player)
+		}
 		return nil
 	}
 	for i := 0; i < 2; i++ {

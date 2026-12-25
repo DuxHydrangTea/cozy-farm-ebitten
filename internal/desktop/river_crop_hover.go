@@ -62,7 +62,12 @@ func (g *riverGame) placeCropHover(q r.Cell, f r.Plot, width, ox, oy int, reserv
 	if g.riverSaveToastVisible() {
 		notice = riverWorldNoticeBounds(riverStackedNoticeY)
 	}
-	block := [...]box{plant, reserved, guide, waypoint, notice, {22, 100, 260, 38}, {1050, 110, 155, 134}}
+	mode := box{}
+	if g.fishing.selected {
+		mode = fishControlInkBounds(fishFarmModeHUD)
+	}
+	timing, _ := g.fishingHUDBounds()
+	block := [...]box{plant, reserved, guide, waypoint, notice, {22, 100, 260, 38}, {1050, 110, 155, 134}, fishControlInkBounds(fishFarmRodHUD), mode, timing}
 	left := max(5, min(tx+16-width/2, 1275-width))
 	above, below := plant.y-pad-cropHoverH, plant.y+plant.h+pad
 	best, score := box{}, int(^uint(0)>>1)

@@ -62,6 +62,16 @@ func (g *riverGame) layoutRiverTopNotice(msg string) riverTopNoticeLayout {
 	return out
 }
 
+// The equipped rod owns Space/A/world-click, so the old hoe/watering/clear
+// target must not be painted over the rod or bobber. Contextual E/X prompts
+// and the higher-priority construction/visitor overlays remain separate.
+func (g *riverGame) riverToolReticleTargets() []r.Target {
+	if g.fishing.selected {
+		return nil
+	}
+	return g.s.Targets(g.tool, g.aim, g.dir, g.charge())
+}
+
 func (g *riverGame) riverHUD(dst *e.Image, ox, oy int, visitor bool, top riverTopNoticeLayout, reservedGrid box) {
 	ui, s := g.ui, g.s
 	bg := rgb{24, 43, 45, 245}
@@ -113,7 +123,7 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int, visitor bool, top riverTo
 	} else if visitor {
 		tile(g.aim, mint)
 	} else {
-		for _, q := range s.Targets(g.tool, g.aim, g.dir, g.charge()) {
+		for _, q := range g.riverToolReticleTargets() {
 			// The updated plot is already "invalid" to hoe or "full" of water.
 			// Do not paint that next-action glyph over a successful strike.
 			if !g.mouseWorld && q.Status == r.Invalid && g.s.NearTravel() {

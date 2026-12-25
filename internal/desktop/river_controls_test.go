@@ -59,14 +59,14 @@ func TestRiverDockCommands(t *testing.T) {
 	}
 	// The mode button is offered only while the rod is selected. Exercise both
 	// real HUD hit regions in that state, not a direct call to a command handler.
-	if g.hitHUD(fishModeHUD.x+9, fishModeHUD.y+9) == rhFishMode {
+	if g.hitHUD(fishFarmModeHUD.x+9, fishFarmModeHUD.y+9) == rhFishMode {
 		t.Fatal("fishing mode exposed before rod selection")
 	}
 	g.fishing.selected = true
 	for _, c := range []struct {
 		id int
 		b  box
-	}{{rhRod, fishRodHUD}, {rhFishMode, fishModeHUD}} {
+	}{{rhRod, fishFarmRodHUD}, {rhFishMode, fishFarmModeHUD}} {
 		tool, held := g.tool, g.held
 		in, id := click(c.b.x+9, c.b.y+9)
 		if id != c.id {
