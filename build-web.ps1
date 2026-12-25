@@ -73,7 +73,8 @@ try {
     $allow = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($line in Get-Content -LiteralPath $allowFile) {
         if (-not $line -or $line.StartsWith('#')) { continue }
-        if ($line -notmatch '^(content/river/|internal/)[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*\.(json|png)$' -or
+        if (($line -cne 'internal/desktop/webfont/NotoSans.ttf' -and
+             $line -notmatch '^(content/river/|internal/)[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*\.(json|png)$') -or
             $line -match '(^|/)\.\.?(/|$)') { throw "Invalid embed allowlist entry: $line" }
         if (-not $allow.Add($line)) { throw "Duplicate embed allowlist entry: $line" }
     }

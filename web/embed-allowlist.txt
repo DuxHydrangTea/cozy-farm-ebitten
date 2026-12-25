@@ -9,3 +9,4 @@ content/river/town-life.v1.json
 content/river/town.v1.json
 content/river/trees.v1.json
 internal/world/river/resource-nodes.v1.json
+internal/desktop/webfont/NotoSans.ttf
