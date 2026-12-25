@@ -275,12 +275,12 @@ func TestMiningPolishSaveExitDoesNotReplay(t *testing.T) {
 			if !tc.failedClose {
 				g.closeRiverInventory("")
 			}
-			if g.s.Minutes != minute || g.frame != tick || g.held != 0 || g.mouseWorld {
-				t.Fatal("overlay stepped play or retained the armed edge")
+			if g.s.Minutes != minute || g.frame != tick {
+				t.Fatal("overlay stepped play")
 			}
 			mouse(false, false, true)
 			after, _ := g.s.SurfaceResourceAt(anchor)
-			if g.swing != nil || after.Remaining != node.Remaining || g.s.Economy.TransactionSeq != seq ||
+			if g.held != 0 || g.mouseWorld || g.swing != nil || after.Remaining != node.Remaining || g.s.Economy.TransactionSeq != seq ||
 				g.miningFeel.sequence != seq || g.miningFeel.impact != (riverMiningImpact{}) ||
 				g.miningFeel.receipt != ([2]riverMiningReceipt{}) || g.s.BagQty(r.StoneItem) != 2 || g.s.BagQty(r.OreItem) != 2 {
 				t.Fatal("old release replayed mining feedback or changed gameplay")
@@ -345,17 +345,21 @@ func TestMiningPolishFocusSettlesOnlyMining(t *testing.T) {
 	}
 }
 
-// A held gesture remains mining-related when the pointer leaves the rock.
-// The stale release after interruption must not become a fresh hit.
+// Every interrupted Clear gesture loses mining authorization, including
+// a gesture that never aimed at a node until its stale release.
 func TestMiningPolishDraggedGestureInterruption(t *testing.T) {
 	for _, tc := range []struct {
-		name            string
-		focus, keyboard bool
+		name                     string
+		focus, keyboard, neutral bool
 	}{
-		{"mouse-focus", true, false},
-		{"mouse-failed-close", false, false},
-		{"keyboard-or-pad-focus", true, true},
-		{"keyboard-or-pad-failed-close", false, true},
+		{"mouse-focus", true, false, false},
+		{"mouse-neutral-focus", true, false, true},
+		{"mouse-failed-close", false, false, false},
+		{"mouse-neutral-failed-close", false, false, true},
+		{"keyboard-or-pad-focus", true, true, false},
+		{"keyboard-or-pad-neutral-focus", true, true, true},
+		{"keyboard-or-pad-failed-close", false, true, false},
+		{"keyboard-or-pad-neutral-failed-close", false, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := &riverGame{s: r.New(), moving: -1}
@@ -396,11 +400,15 @@ func TestMiningPolishDraggedGestureInterruption(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			step(anchor, true, true, false)
-			if g.held == 0 || g.aim != anchor || g.swing != nil {
-				t.Fatal("fixture did not arm mining")
+			if tc.neutral {
+				step(other, true, true, false)
+			} else {
+				step(anchor, true, true, false)
+				if g.held == 0 || g.aim != anchor || g.swing != nil {
+					t.Fatal("fixture did not arm mining")
+				}
+				step(other, false, true, false)
 			}
-			step(other, false, true, false)
 			if g.held == 0 || g.aim == anchor || g.swing != nil {
 				t.Fatal("fixture did not drag off target while held")
 			}
@@ -409,6 +417,7 @@ func TestMiningPolishDraggedGestureInterruption(t *testing.T) {
 			}
 			if tc.focus {
 				g.settleMiningUpdate(false)
+				g.settleMiningUpdate(false) // repeated loss must not grant permission
 				g.settleMiningUpdate(true)
 			} else {
 				g.path = filepath.Join(t.TempDir(), "save.json")
@@ -453,21 +462,98 @@ func TestMiningPolishDraggedGestureInterruption(t *testing.T) {
 }
 
 func TestMiningPolishLegacyClearHeldUnchanged(t *testing.T) {
-	g := &riverGame{s: r.New(), moving: -1, tool: r.Clear}
-	if err := g.prepareRiverFarmQAScene("surface-mining-ready"); err != nil {
-		t.Fatal(err)
-	}
-	g.dir = r.At(0, 1)
-	g.pointer = false
-	if err := g.stepRiver(riverInput{use: true, down: true}, 0, 0, false); err != nil {
-		t.Fatal(err)
-	}
-	if _, mining := g.s.SurfaceResourceAt(g.aim); mining || g.held == 0 {
-		t.Fatal("fixture is not a non-mining Clear gesture")
-	}
-	held := g.held
-	g.settleMiningUpdate(false)
-	if g.held != held {
-		t.Fatal("unrelated Clear gesture invalidated")
+	for _, kind := range []string{"rock", "tree"} {
+		for _, saveExit := range []bool{false, true} {
+			name := kind + "/focus"
+			if saveExit {
+				name = kind + "/failed-close"
+			}
+			t.Run(name, func(t *testing.T) {
+				g := &riverGame{s: r.New(), moving: -1, tool: r.Clear}
+				var target r.Cell
+				found := false
+				for _, object := range g.s.Objects {
+					if kind == "rock" && object.Kind != r.Rock || kind == "tree" && !object.IsTree() {
+						continue
+					}
+					for _, dir := range []r.Cell{r.At(-1, 0), r.At(1, 0), r.At(0, -1), r.At(0, 1)} {
+						p := object.Foot.Add(-dir.Row, -dir.Col)
+						if !g.s.Fits(p.Center()) {
+							continue
+						}
+						g.s.Player = p.Center()
+						for _, q := range g.s.Targets(r.Clear, object.Foot, dir, 0) {
+							if q.Cell == object.Foot && q.Status == r.Ready {
+								target, g.dir, found = object.Foot, dir, true
+								break
+							}
+						}
+						if found {
+							break
+						}
+					}
+					if found {
+						break
+					}
+				}
+				if !found {
+					t.Fatal("fixture lacks accessible legacy object")
+				}
+				if _, mining := g.s.SurfaceResourceAt(target); mining {
+					t.Fatal("fixture legacy object overlaps surface node")
+				}
+				g.follow.reset(g.s.Player)
+				before := g.s.Objects[g.s.Index(target)]
+				wood := g.s.Wood
+				step := func(in riverInput) {
+					t.Helper()
+					if err := g.stepRiver(in, 0, 0, false); err != nil {
+						t.Fatal(err)
+					}
+				}
+				step(riverInput{use: true, down: true})
+				if g.held == 0 || g.aim != target {
+					t.Fatal("legacy gesture didn't arm")
+				}
+				held := g.held
+				if saveExit {
+					g.path = filepath.Join(t.TempDir(), "save.json")
+					_, closing, err := g.beginRiverSaveFrame(false, true, func(string, *r.State) error { return fs.ErrPermission })
+					if err != nil || !closing || !g.saveExit.open {
+						t.Fatal("failed-close fixture", err)
+					}
+					if err := g.Update(); err != nil {
+						t.Fatal(err)
+					}
+					if g.stepRiverSaveExit(riverSaveExitInput{confirm: true}) || g.saveExit.open {
+						t.Fatal("stay failed")
+					}
+				} else {
+					g.settleMiningUpdate(false)
+					g.settleMiningUpdate(true)
+				}
+				if g.held != held {
+					t.Fatal("unrelated Clear charge was invalidated")
+				}
+				step(riverInput{})
+				if g.swing == nil || g.swing.mining.farm != nil {
+					t.Fatal("legacy release did not schedule ordinary tool")
+				}
+				for range poseTicks {
+					step(riverInput{})
+				}
+				i := g.s.Index(target)
+				if kind == "rock" {
+					if i >= 0 || g.s.Wood != wood+2 {
+						t.Fatal("legacy rock didn't pay exactly +2 wood")
+					}
+				} else if i >= 0 && g.s.Objects[i].ChopDamage != before.ChopDamage+1 {
+					t.Fatal("legacy tree did not receive exactly one cut")
+				}
+				if g.miningFeel.impact != (riverMiningImpact{}) || g.s.Economy.TransactionSeq != 0 {
+					t.Fatal("legacy Clear created surface-mining feedback or B0 grant")
+				}
+			})
+		}
 	}
 }

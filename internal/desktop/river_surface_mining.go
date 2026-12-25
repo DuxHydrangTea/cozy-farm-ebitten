@@ -45,6 +45,11 @@ func (g *riverGame) queueRiverMining() bool {
 	if !ok {
 		return false
 	}
+	// Consume only a stale surface-mining release. Returning false would
+	// accidentally let the same invalid gesture reach the legacy tool path.
+	if g.miningReleaseDenied {
+		return true
+	}
 	switch g.s.SurfaceTarget(node) {
 	case r.Ready:
 		g.velocity = world.Vec{}

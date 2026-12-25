@@ -143,11 +143,13 @@ use nearest pixel-art sampling, and keep the clock untouched.
 
 Opening Bag, Map, Help, crop picker, Jobs or a save-exit overlay settles
 the transient mining visuals without changing the transaction watermark or
-game clock. When save/exit interrupts a Clear gesture that has aimed at an active node (even after dragging away),
-or when the active update observes focus loss, an armed strike that has not
-hit yet is canceled. After Stay/Escape or refocus, use a fresh press; a stale
-release does not strike. Completed hits and their Bag counts remain committed,
-with no delayed replay. Reduced motion uses the existing desktop preference; it suppresses
+game clock. When save/exit or an observed focus loss interrupts any held Clear gesture,
+its authorization to release on a surface node is revoked regardless of
+its original or current aim. A stale release on a node cannot strike;
+releasing on a legacy tree or ordinary rock retains the existing behavior.
+A fresh press after release can mine again. Scheduled Mine impacts that
+have not hit are canceled, while committed hits and Bag counts remain
+committed with no delayed feedback replay. Reduced motion uses the existing desktop preference; it suppresses
 sprite recoil and the pickup arc but retains the remaining-hit notches and real
 credited quantities. In the no-save capture fixture `surface-mining-polish-reduced`,
 the preference is enabled only for that QA scene.
