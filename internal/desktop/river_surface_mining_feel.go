@@ -42,7 +42,7 @@ func (f *riverMiningFeel) settle() {
 }
 
 func (g *riverGame) settleMiningModal() {
-	if g.saveExit.open || g.mapOpen || g.help || g.build || g.inv.open || g.cropPicker || g.farmPanel.open || g.residentOrders.open || (g.s != nil && g.s.InTown()) {
+	if g.saveExit.open || g.mapOpen || g.help || g.build || g.inv.open || g.cropPicker || g.farmPanel.open || g.residentOrders.open || g.fishingModal() || (g.s != nil && g.s.InTown()) {
 		g.miningFeel.settle()
 	}
 }
@@ -128,9 +128,15 @@ func (g *riverGame) miningRecoil(n r.SurfaceResource) int {
 	return [...]int{1, 1, 0, -1, -1, 0, 0}[x.age]
 }
 
+// Keep the receipt lane fixed below the waypoint card and F8 legend,
+// above the toolbar. Coordinates are the authored 1280×720 logical screen.
+func miningReceiptBounds(i int) box {
+	return box{1050, 430 + 38*i, 155, 32}
+}
+
 func (g *riverGame) drawMiningFeel(dst *e.Image, cam riverCamera) {
 	f := &g.miningFeel
-	if f.owner != g.s || g.build || g.help || g.mapOpen || g.inv.open || g.cropPicker || g.farmPanel.open || g.saveExit.open {
+	if f.owner != g.s || g.build || g.help || g.mapOpen || g.inv.open || g.cropPicker || g.farmPanel.open || g.saveExit.open || g.fishingModal() {
 		return
 	}
 	x := f.impact
@@ -165,18 +171,18 @@ func (g *riverGame) drawMiningFeel(dst *e.Image, cam riverCamera) {
 			continue
 		}
 		item := riverMiningReceiptItems[i]
-		// Below the fixed Bag/Jobs/Map HUD buttons, outside the play
-		// center and with no new clickable region.
-		y := 252 + 38*i
-		fill(dst, 1050, float64(y), 155, 32, bark)
+		// Passive HUD: no clickable region, no layout shift when F8 or
+		// the waypoint is toggled.
+		b := miningReceiptBounds(i)
+		fill(dst, float64(b.x), float64(b.y), float64(b.w), float64(b.h), bark)
 		c := farmLine
 		if q.age < 12 {
 			c = maize
 		}
-		fill(dst, 1050, float64(y), 3, 32, c)
+		fill(dst, float64(b.x), float64(b.y), 3, float64(b.h), c)
 		if im := g.art[surfaceResourceIcon(item)]; im != nil {
-			blitRiver(dst, im, 1061, y+8, 1)
+			blitRiver(dst, im, b.x+11, b.y+8, 1)
 		}
-		g.ui.fitLabel(dst, 1084, float64(y+5), 113, fmt.Sprintf("+%d %s", q.count, item.Name()), 18, cream)
+		g.ui.fitLabel(dst, float64(b.x+34), float64(b.y+5), float64(b.w-42), fmt.Sprintf("+%d %s", q.count, item.Name()), 18, cream)
 	}
 }

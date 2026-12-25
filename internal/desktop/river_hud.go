@@ -62,6 +62,16 @@ func (g *riverGame) layoutRiverTopNotice(msg string) riverTopNoticeLayout {
 	return out
 }
 
+// The equipped rod owns Space/A/world-click, so the old hoe/watering/clear
+// target must not be painted over the rod or bobber. Contextual E/X prompts
+// and the higher-priority construction/visitor overlays remain separate.
+func (g *riverGame) riverToolReticleTargets() []r.Target {
+	if g.fishing.selected {
+		return nil
+	}
+	return g.s.Targets(g.tool, g.aim, g.dir, g.charge())
+}
+
 func (g *riverGame) riverHUD(dst *e.Image, ox, oy int, visitor bool, top riverTopNoticeLayout, reservedGrid box) {
 	ui, s := g.ui, g.s
 	bg := rgb{24, 43, 45, 245}
@@ -113,7 +123,7 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int, visitor bool, top riverTo
 	} else if visitor {
 		tile(g.aim, mint)
 	} else {
-		for _, q := range s.Targets(g.tool, g.aim, g.dir, g.charge()) {
+		for _, q := range g.riverToolReticleTargets() {
 			// The updated plot is already "invalid" to hoe or "full" of water.
 			// Do not paint that next-action glyph over a successful strike.
 			if !g.mouseWorld && q.Status == r.Invalid && g.s.NearTravel() {
@@ -181,7 +191,7 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int, visitor bool, top riverTo
 			"B   Kho xây dựng. P mua, C chế tạo. Dùng chuột để căn trang trí theo bước 4 px.",
 			"M tại vật thể rồi đi đến nơi mới. Đặt bằng Space / chuột trái. R cất trang trí.",
 			"E ở cửa chuồng: nạp máng, thu hàng, mua thêm. Đồng hồ 06:00 chốt chi trả và sản xuất.",
-			"Phố: mua tại tiệm giống, bán tại chợ. F2 → Hạt giống để chỉ đường đến cổng.",
+			"Phố: F4 tìm ao gần chú Đức để nhận cần (F / Túi). Mua giống và bán nông sản tại chợ.",
 			"Tay cầm: cần trái đi, A dùng, B hủy, X tương tác, Y xây, LB/RB chọn, View nâng bình.",
 			"D-pad ngoài xây: ← ↑ → dùng ô 6–8. Khi xây: ↑ di dời · ↓ thu hồi · ← chế · → mua.",
 		}

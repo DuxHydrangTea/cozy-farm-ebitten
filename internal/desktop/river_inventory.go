@@ -44,6 +44,8 @@ const (
 	invSave
 	invExit
 	invSeeds
+	invRod
+	invRodMode
 	invGrid  = 30
 	invCols  = 5
 	invGridN = 20
@@ -51,7 +53,8 @@ const (
 )
 
 var invBoxes = map[int]box{
-	invSeeds:   {403, 96, 151, 35},
+	invSeeds: {403, 96, 151, 35},
+	invRod:   {725, 370, 142, 34}, invRodMode: {879, 370, 143, 34},
 	invHelp:    {566, 96, 128, 35},
 	invFarmBag: {704, 96, 155, 35},
 	invSave:    {869, 96, 67, 35},
@@ -281,6 +284,15 @@ func (g *riverGame) invAction(action int) {
 	if v.pressed != 0 {
 		defer g.cancelChangedInventoryPointer()
 	}
+	if (action == invRod || action == invRodMode) && !v.review && !v.dragging && !v.warehouse && !v.shedTab {
+		if action == invRodMode {
+			g.fishingCycleMode()
+			return
+		}
+		g.closeRiverInventory("")
+		g.fishingToggle()
+		return
+	}
 	if action == invSeeds && !v.review && !v.dragging {
 		g.closeRiverInventory("")
 		g.openCropPicker()
@@ -464,6 +476,9 @@ func (g *riverGame) invActions() []int {
 	}
 	if g.riverBagSaveEnabled() {
 		ids = append(ids, invSave)
+	}
+	if !v.warehouse && !v.shedTab && !v.dragging {
+		ids = append(ids, invRod, invRodMode)
 	}
 	for i, id := range g.invItems() {
 		if i == 0 || id != r.QuickEmpty {
@@ -920,6 +935,10 @@ func (g *riverGame) drawRiverInventory(dst *e.Image) {
 	if v.dragging && hover >= invGrid && hover < invGrid+invGridN && v.pressed >= invQuick {
 		b := invBox(hover)
 		border(dst, float64(b.x), float64(b.y), float64(b.w), float64(b.h), 3, invGreen)
+	}
+	if !v.review && !v.warehouse && !v.shedTab && !v.dragging {
+		g.invButton(dst, invRod, g.fishingLabel(), true, hover)
+		g.invButton(dst, invRodMode, fishingModeName(g.fishing.mode), true, hover)
 	}
 	if !v.review && v.message != "" {
 		u.fitLabel(dst, 725, 420, 297, v.message, 16, bark)

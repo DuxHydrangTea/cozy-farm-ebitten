@@ -15,12 +15,15 @@ import (
 // capacity-pressure setup are synthetic. No scene loads or writes a save.
 func (g *riverGame) prepareSurfaceMiningQA(scene string) (bool, error) {
 	switch scene {
-	case "surface-mining-polish-reduced", "surface-mining-polish-rapid", "surface-mining-ready", "surface-mining-hit", "surface-mining-depleted", "surface-mining-full", "surface-mining-respawn":
+	case "surface-mining-polish-pin-f8", "surface-mining-polish-pin-f8-reduced", "surface-mining-polish-reduced", "surface-mining-polish-rapid", "surface-mining-ready", "surface-mining-hit", "surface-mining-depleted", "surface-mining-full", "surface-mining-respawn":
 	default:
 		return false, nil
 	}
 	if g.path != "" {
 		return true, fmt.Errorf("%s: requires an unsaved debug farm", scene)
+	}
+	if scene == "surface-mining-polish-pin-f8" || scene == "surface-mining-polish-pin-f8-reduced" {
+		return true, g.prepareMiningPinF8QA(scene == "surface-mining-polish-pin-f8-reduced")
 	}
 	if scene == "surface-mining-polish-reduced" {
 		if g.ui == nil {
@@ -30,6 +33,87 @@ func (g *riverGame) prepareSurfaceMiningQA(scene string) (bool, error) {
 		return true, g.runSurfaceMiningQA("surface-mining-polish-rapid")
 	}
 	return true, g.runSurfaceMiningQA(scene)
+}
+
+// Native composition fixture: meet a real resident, run the normal rod
+// cast/hook/reel flow, stow through the hotbar, pin an offer and produce both
+// receipts through the existing strike path with F8 and fishing HUD visible.
+func (g *riverGame) prepareMiningPinF8QA(reduced bool) error {
+	if err := g.prepareTownQA("town-seed-list"); err != nil {
+		return err
+	}
+	g.townTradeBack()
+	if err := g.runRiverFishingQA("fishing-farm-reel-mid"); err != nil {
+		return err
+	}
+	before, _ := g.s.FishingSnapshot()
+	if g.s.InTown() || !g.fishing.selected || g.fishQAView().Phase != r.FishingReeling {
+		return fmt.Errorf("mining pin QA: real farm reel missing")
+	}
+	// The existing hotbar route stows the rod. A simultaneous held A/use
+	// must not become a legacy or surface-mining charge after the switch.
+	switchInput := riverInput{number: int(r.Clear) + 1, use: true, down: true, fishRaw: riverFishingRawInput{Pad: true}}
+	if err := g.stepRiver(switchInput, 0, 0, false); err != nil {
+		return err
+	}
+	after, _ := g.s.FishingSnapshot()
+	if g.fishing.selected || g.fishQAView().Phase != r.FishingIdle || before.Progress.CastSerial != after.Progress.CastSerial ||
+		g.held != 0 || g.swing != nil || g.tool != r.Clear {
+		return fmt.Errorf("mining pin QA: rod stow leaked into Clear")
+	}
+	// A held rod button followed by release on a mine still needs a fresh
+	// Clear press. Use the standard QA stance, not a fabricated transaction.
+	anchor := r.At(60, 88)
+	node, ok := g.s.SurfaceResourceAt(anchor)
+	if !ok {
+		return fmt.Errorf("mining pin QA: west stone missing")
+	}
+	g.s.Player = anchor.Add(1, 0).Center()
+	g.follow.reset(g.s.Player)
+	g.dir = r.At(-1, 0)
+	g.pointer = false
+	if err := g.stepRiver(riverInput{down: true, fishRaw: riverFishingRawInput{Pad: true}}, 0, 0, false); err != nil {
+		return err
+	}
+	if err := g.stepRiver(riverInput{}, 0, 0, false); err != nil {
+		return err
+	}
+	n, _ := g.s.SurfaceResourceAt(anchor)
+	if g.held != 0 || g.swing != nil || n.Remaining != node.Remaining || g.s.Economy.TransactionSeq != 0 {
+		return fmt.Errorf("mining pin QA: stale rod release hit a node")
+	}
+	g.openResidentOrders()
+	g.residentBoardActivate(roPin)
+	pinned, ok := g.residentSelected()
+	if !ok || !pinned.Pinned {
+		return fmt.Errorf("mining pin QA: resident offer was not pinned")
+	}
+	g.residentBoardActivate(roRoute)
+	if !g.mapOpen || !g.mapPin.hasPin || g.mapPin.pin != r.FarmTownGate() {
+		return fmt.Errorf("mining pin QA: resident route was not set")
+	}
+	g.closeRiverMap()
+	if reduced {
+		if g.ui == nil {
+			g.ui = &Game{}
+		}
+		g.ui.reduced = true
+	}
+	if err := g.runSurfaceMiningQA("surface-mining-polish-rapid"); err != nil {
+		return err
+	}
+	for g.swing != nil {
+		if err := g.stepRiver(riverInput{}, 0, 0, false); err != nil {
+			return err
+		}
+	}
+	g.fishingToggle()
+	g.debugCollision = true
+	if g.riverMapPinBearing() == "" || !g.riverCollisionVisible() || !g.fishing.selected ||
+		g.miningFeel.receipt[0].count != 2 || g.miningFeel.receipt[1].count != 2 {
+		return fmt.Errorf("mining pin QA: composed HUD is not visible")
+	}
+	return nil
 }
 
 func (g *riverGame) runSurfaceMiningQA(scene string) error {

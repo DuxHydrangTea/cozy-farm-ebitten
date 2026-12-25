@@ -44,6 +44,8 @@ type riverFarmPanel struct {
 	timedStart                   *r.StationStartTicket
 	timedCollect                 *r.StationCollectTicket
 	timedCollectID               uint64
+	timedEffects                 [4]timedWorkshopActionFX
+	timedEffectCount             int
 	open                         bool
 	mode                         farmView
 	shipFilter                   shippingFilter
@@ -85,6 +87,7 @@ var farmBlue = rgb{63, 138, 169, 255}
 var farmAmber = rgb{243, 196, 112, 255}
 
 func (g *riverGame) openFarmPanel(v farmView, object int) {
+	g.bindTimedWorkshopFeel()
 	if v == farmPen && (object < 0 || object >= len(g.s.Objects) || !g.s.Objects[object].Kind.Pen()) {
 		return
 	}
@@ -912,6 +915,11 @@ func (g *riverGame) farmIcon(dst *e.Image, id r.FarmItem, x, y float64) {
 			im = cutRiver(sheet, 112, 128, 16, 16)
 		case r.FruitJuiceItem:
 			im = cutRiver(sheet, 112, 112, 16, 16)
+		case r.CommonFishItem, r.RiverFishItem, r.RareFishItem:
+			if sheet.Bounds().Dx() >= 128 && sheet.Bounds().Dy() >= 192 {
+				x := map[r.FarmItem]int{r.CommonFishItem: 0, r.RiverFishItem: 48, r.RareFishItem: 112}[id]
+				im = cutRiver(sheet, x, 32, 16, 16)
+			}
 		}
 	}
 	if id == r.RationItem {
@@ -926,7 +934,7 @@ func (g *riverGame) farmIcon(dst *e.Image, id r.FarmItem, x, y float64) {
 	}
 	// Verified product art may be absent in minimal installations; keep the
 	// item label, not an invented product icon.
-	if id == r.BerryJamItem || id == r.FruitJuiceItem {
+	if id == r.BerryJamItem || id == r.FruitJuiceItem || id == r.CommonFishItem || id == r.RiverFishItem || id == r.RareFishItem {
 		return
 	}
 	// Small geometric stamps are legible even without a corresponding atlas icon.
@@ -1175,6 +1183,7 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 	fill(dst, 146, 545, 985, 40, invGreen)
 	u.fitLabel(dst, 160, 552, 956, msg, 18, white)
 	u.fitLabel(dst, 151, 593, 969, "Phím mũi tên / D-pad: chọn   ·   Enter / A: dùng   ·   Tab / Y: đổi mục   ·   PgUp/PgDn / LB/RB: lật trang   ·   Esc / B: đóng", 15, farmMuted)
+	g.drawTimedWorkshopFlights(dst)
 }
 func (g *riverGame) drawLatestFarmReceipt(dst *e.Image) {
 	u, economy := g.ui, g.s.Economy

@@ -164,7 +164,9 @@ type State struct {
 	TownVisit                                    *TownVisit   `json:"townVisit,omitempty"`
 	LegacyEconomyLoaded                          bool         `json:"-"`
 	Economy                                      *FarmEconomy `json:"farmEconomy,omitempty"`
-	DebugGrowth                                  int          `json:"-"`
+	Fishing                                      *FishingSave `json:"fishing,omitempty"`
+	fishingRuntime                               fishingLiveBinding
+	DebugGrowth                                  int `json:"-"`
 	Version                                      int
 	Player                                       world.Vec
 	Objects                                      []Object
@@ -663,6 +665,9 @@ func (s *State) validate(loading bool) error {
 	if err := s.ValidateEconomy(); err != nil {
 		return err
 	}
+	if err := s.validateFishingState(loading); err != nil {
+		return err
+	}
 	bad := fmt.Errorf("dữ liệu nông trại không hợp lệ")
 	if err := s.validateProcessingStations(); err != nil {
 		return err
@@ -737,6 +742,9 @@ func (s *State) validate(loading bool) error {
 		if id == QuickSeed(s.PrimarySeed()) {
 			s.Hotbar[i] = QuickEmpty
 		}
+	}
+	if loading {
+		return s.bindLoadedFishing()
 	}
 	return nil
 }

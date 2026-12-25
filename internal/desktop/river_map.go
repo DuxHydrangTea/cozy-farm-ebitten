@@ -193,6 +193,13 @@ func (g *riverGame) drawRiverMap(dst *e.Image) {
 	gx, gy := riverMapPoint(r.FarmTownGate().Center())
 	mark(gx, gy, 7, townSeed)
 	g.ui.label(dst, gx+7, gy-12, "Lối vào phố", 14, deep)
+	for _, spot := range r.FishingSpots() {
+		if spot.Site == r.FishingFarm {
+			sx, sy := riverMapPoint(spot.Stance.Center())
+			mark(sx, sy, 8, maize)
+			g.ui.label(dst, sx+7, sy-12, fishSpotName(spot.ID), 14, deep)
+		}
+	}
 	px, py := riverMapPoint(g.s.Player)
 	mark(px, py, 11, mint)
 	border(dst, x, y, float64(b.w), float64(b.h), 2, bark)

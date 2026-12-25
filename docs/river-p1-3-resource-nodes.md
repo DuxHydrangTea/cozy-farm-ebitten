@@ -153,3 +153,12 @@ committed with no delayed feedback replay. Reduced motion uses the existing desk
 sprite recoil and the pickup arc but retains the remaining-hit notches and real
 credited quantities. In the no-save capture fixture `surface-mining-polish-reduced`,
 the preference is enabled only for that QA scene.
+
+Use `surface-mining-polish-pin-f8` and
+`surface-mining-polish-pin-f8-reduced` for composition captures at both
+960×600 and 1280×720. They open a real resident offer, pin it, set its farm
+route, perform the normal rod cast/hook/reel and hotbar stow without a stale
+mining release, then generate both receipts through the normal mining path.
+After the swing settles, select the rod again while both receipts are visible. The fixed
+receipt lane is below the waypoint card and F8 legend, above the tool
+tray. Its position does not jump when the legend is toggled.
