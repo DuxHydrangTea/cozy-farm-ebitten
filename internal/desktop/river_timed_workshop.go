@@ -67,7 +67,7 @@ func (g *riverGame) timedWorkshopButtons() []farmButton {
 		label = "Xác nhận nạp"
 	}
 	_, err := g.s.PreviewStationStart(p.object, p.timedKind, crop, g.workshopBatchCount())
-	out = append(out, farmButton{fTimedStart, box{763, 461, 351, 42}, label, ok && err == nil})
+	out = append(out, farmButton{fTimedStart, box{763, 468, 351, 42}, label, ok && err == nil})
 	jobs := g.s.ProcessingJobs(p.object)
 	for i, j := range jobs {
 		label := "Đang chờ"
@@ -100,6 +100,7 @@ func (g *riverGame) timedWorkshopActivate(id int) {
 			return
 		}
 		p.timedOpen = !p.timedOpen
+		p.clearTimedEffects()
 		if p.timedOpen {
 			p.timedKind = 0
 			p.timedCrop = 0
@@ -133,12 +134,13 @@ func (g *riverGame) timedWorkshopActivate(id int) {
 			t := p.timedStart
 			p.timedStart = nil
 			job := t.Job()
-			_, err := g.s.CommitStationStart(p.object, t)
+			ev, err := g.s.CommitStationStart(p.object, t)
 			if err != nil {
 				p.message = timedProcessingFeedback(err)
 				return
 			}
 			p.focus = fTimedRecipe + p.timedKind
+			g.timedCommitFeel(ev, job, len(g.s.ProcessingJobs(p.object))-1, false)
 			p.message = fmt.Sprintf("Đã nạp mẻ %d · Xong %s. Đóng bảng để giờ tiếp tục.", job.ID, processingClock(job.ReadyMinute))
 			return
 		}
@@ -166,12 +168,13 @@ func (g *riverGame) timedWorkshopActivate(id int) {
 			t := p.timedCollect
 			p.timedCollect = nil
 			p.timedCollectID = 0
-			_, err := g.s.CommitStationCollect(p.object, t)
+			ev, err := g.s.CommitStationCollect(p.object, t)
 			if err != nil {
 				p.message = timedProcessingFeedback(err)
 				return
 			}
 			p.focus = fTimedRecipe + p.timedKind
+			g.timedCommitFeel(ev, j, i, true)
 			p.message = fmt.Sprintf("Đã nhận %d %s vào túi.", j.Outputs[0].Quantity, j.Outputs[0].Item.Name())
 			return
 		}
@@ -228,10 +231,16 @@ func (g *riverGame) drawTimedWorkshop(dst *e.Image) {
 			u.fitLabel(dst, 800, y+7, 188, fmt.Sprintf("%d× %s", j.Outputs[0].Quantity, j.Outputs[0].Item.Name()), 16, bark)
 		}
 		hint := processingClock(j.ReadyMinute)
-		if j.Phase(s.Minutes) == r.ProcessingReady {
+		switch j.Phase(s.Minutes) {
+		case r.ProcessingReady:
 			hint = "Xong · sẵn sàng nhận"
+		case r.ProcessingWorking:
+			hint = fmt.Sprintf("%d%% · %s", int(timedJobProgress(j, s.Minutes)*100), hint)
+		case r.ProcessingWaiting:
+			hint = "Chờ · " + processingClock(j.StartMinute)
 		}
-		u.fitLabel(dst, 774, y+38, 213, hint, 15, farmMuted)
+		u.fitLabel(dst, 774, y+33, 213, hint, 15, farmMuted)
+		g.drawTimedJobFeel(dst, j, y)
 	}
 	if len(jobs) == 0 {
 		u.fitLabel(dst, 763, 302, 351, "Máy đang rảnh. Chọn công thức.", 18, farmMuted)

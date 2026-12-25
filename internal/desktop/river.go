@@ -47,6 +47,7 @@ type riverGame struct {
 	debugTileGrid, debugCollision               bool
 	inputHints                                  riverInputHints
 	farmPanel                                   riverFarmPanel
+	timedFeel                                   timedWorkshopFeel
 	residentOrders                              riverResidentOrdersUI
 	fishing                                     riverFishingUI
 	fishingSprites                              *actors.FishingSprites
@@ -342,6 +343,7 @@ func (g *riverGame) Update() error {
 			g.fishingInterruptOldModal()
 		}
 	}()
+	g.advanceTimedWorkshopFeel()
 	g.footBrush.advance(g.s)
 	if !g.build || g.saveExit.open || g.mapOpen || g.help || g.inv.open || g.cropPicker || g.farmPanel.open {
 		g.pathReclaim = riverPathReclaim{}
