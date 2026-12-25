@@ -114,19 +114,38 @@ func (g *riverGame) advanceTimedWorkshopFeel() {
 		}
 		f.ready, f.minute = next, s.Minutes
 	}
-	if !g.timedPanelVisible() || g.timedMotionReduced() {
+	// Reduced motion uses only the static Ready state. Consume queued motion
+	// here even if the game clock has not changed, so re-enabling animation
+	// cannot replay an earlier finish.
+	if g.timedMotionReduced() {
+		f.ready = nil
 		p.clearTimedEffects()
 		return
 	}
-	station := timedStationKey(s, p.object)
+	station := ""
+	if g.timedPanelVisible() {
+		station = timedStationKey(s, p.object)
+	}
 	for key, n := range f.ready {
-		if key.station == station {
-			if n <= 1 {
+		if key.station != station {
+			// Exactly timedReadyTicks means the live finish has not yet been
+			// presented. Keep that notification for its first station view.
+			// Once its countdown starts, hiding the panel or switching stations
+			// consumes the remaining animation rather than freezing/replaying it.
+			if n < timedReadyTicks {
 				delete(f.ready, key)
-			} else {
-				f.ready[key] = n - 1
 			}
+			continue
 		}
+		if n <= 1 {
+			delete(f.ready, key)
+		} else {
+			f.ready[key] = n - 1
+		}
+	}
+	if station == "" {
+		p.clearTimedEffects()
+		return
 	}
 	var next [4]timedWorkshopActionFX
 	n := 0

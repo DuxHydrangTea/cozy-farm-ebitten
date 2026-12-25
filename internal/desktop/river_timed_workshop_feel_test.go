@@ -295,3 +295,92 @@ func TestTimedWorkshopFlightChipPacking(t *testing.T) {
 		}
 	}
 }
+
+// A pulse already shown to the player is transient presentation, not a
+// pending notification to replay when a panel or motion setting changes.
+func TestTimedWorkshopFeelSettlesVisiblePulse(t *testing.T) {
+	for _, name := range []string{"close", "instant-tab", "reduced-motion", "save-modal"} {
+		t.Run(name, func(t *testing.T) {
+			g := farmCheckGame()
+			if ok, err := g.prepareTimedWorkshopQA("timed-workshop-polish-pulse"); !ok || err != nil {
+				t.Fatal(ok, err)
+			}
+			i := g.farmPanel.object
+			j := g.s.ProcessingJobs(i)[0]
+			key := timedReadyKey{timedStationKey(g.s, i), j.ID}
+			if g.timedFeel.ready[key] != 18 {
+				t.Fatal("fixture must have an already-visible pulse", g.timedFeel.ready[key])
+			}
+			minute, seq, qty := g.s.Minutes, g.s.Economy.TransactionSeq, g.s.BagQty(r.BerryJamItem)
+			switch name {
+			case "close":
+				g.farmActivate(fClose)
+			case "instant-tab":
+				g.farmActivate(fTimedToggle)
+			case "reduced-motion":
+				g.ui = &Game{reduced: true}
+			case "save-modal":
+				g.saveExit.open = true
+			}
+			for range timedReadyTicks + 1 {
+				g.advanceTimedWorkshopFeel()
+			}
+			switch name {
+			case "close":
+				g.openFarmPanel(farmWorkshop, i)
+				g.farmActivate(fTimedToggle)
+			case "instant-tab":
+				g.farmActivate(fTimedToggle)
+			case "reduced-motion":
+				g.ui.reduced = false
+			case "save-modal":
+				g.saveExit.open = false
+			}
+			g.advanceTimedWorkshopFeel()
+			if n := g.timedFeel.ready[key]; n != 0 {
+				t.Fatalf("old pulse replayed after %s: %d ticks", name, n)
+			}
+			if g.s.Minutes != minute || g.s.Economy.TransactionSeq != seq || g.s.BagQty(r.BerryJamItem) != qty || len(g.s.ProcessingJobs(i)) != 1 {
+				t.Fatal("settling presentation changed gameplay")
+			}
+		})
+	}
+}
+
+func TestTimedWorkshopFeelUnseenPulseAndReducedMotion(t *testing.T) {
+	for _, reduced := range []bool{false, true} {
+		g := farmCheckGame()
+		if ok, err := g.prepareTimedWorkshopQA("timed-workshop-queue-running"); !ok || err != nil {
+			t.Fatal(ok, err)
+		}
+		i := g.farmPanel.object
+		j := g.s.ProcessingJobs(i)[0]
+		key := timedReadyKey{timedStationKey(g.s, i), j.ID}
+		g.farmActivate(fClose)
+		g.advanceTimedWorkshopFeel()
+		g.s.Advance(345)
+		g.advanceTimedWorkshopFeel()
+		for range timedReadyTicks + 1 {
+			g.advanceTimedWorkshopFeel()
+		}
+		if g.timedFeel.ready[key] != timedReadyTicks {
+			t.Fatal("unseen live finish should wait for first view")
+		}
+		if reduced {
+			g.ui = &Game{reduced: true}
+			g.advanceTimedWorkshopFeel()
+		}
+		g.openFarmPanel(farmWorkshop, i)
+		g.farmActivate(fTimedToggle)
+		g.advanceTimedWorkshopFeel()
+		if reduced {
+			g.ui.reduced = false
+			g.advanceTimedWorkshopFeel()
+			if len(g.timedFeel.ready) != 0 {
+				t.Fatal("reduced motion replayed an earlier notification")
+			}
+		} else if g.timedFeel.ready[key] != timedReadyTicks-1 {
+			t.Fatal("first view lost pending pulse")
+		}
+	}
+}
