@@ -9,16 +9,20 @@ import (
 )
 
 const (
+	surfaceStoneArt  = "surfaceStone"
 	surfaceOreArt    = "surfaceOre"
 	surfaceStoneIcon = "surfaceStoneIcon"
 	surfaceOreIcon   = "surfaceOreIcon"
 )
 
 func surfaceRockArt(item r.FarmItem) string {
-	if item == r.OreItem {
+	switch item {
+	case r.StoneItem:
+		return surfaceStoneArt
+	case r.OreItem:
 		return surfaceOreArt
 	}
-	return r.ObjectSpecFor(r.Rock).Sprite
+	return ""
 }
 
 func surfaceResourceIcon(item r.FarmItem) string {

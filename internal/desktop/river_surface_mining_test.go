@@ -121,6 +121,7 @@ func TestSurfaceArtUsesVerifiedNativeFrames(t *testing.T) {
 	}
 	const icons = "Icons/No Outline/Resources_Icons_NO_Outline.png"
 	expected := map[string]artSource{
+		surfaceStoneArt:  {surfaceStoneArt, "Outdoor decoration/Ores.png", 0, 0, 16, 16},
 		surfaceOreArt:    {surfaceOreArt, "Outdoor decoration/Ores.png", 0, 16, 16, 16},
 		surfaceStoneIcon: {surfaceStoneIcon, icons, 0, 80, 16, 16},
 		surfaceOreIcon:   {surfaceOreIcon, icons, 0, 16, 16, 16},
@@ -133,7 +134,19 @@ func TestSurfaceArtUsesVerifiedNativeFrames(t *testing.T) {
 			delete(expected, src.key)
 		}
 	}
-	if len(expected) != 0 || surfaceRockArt(r.StoneItem) != r.ObjectSpecFor(r.Rock).Sprite {
-		t.Fatal("frame missing or legacy rock replaced", expected)
+	if len(expected) != 0 || surfaceRockArt(r.StoneItem) != surfaceStoneArt ||
+		surfaceRockArt(r.OreItem) != surfaceOreArt || surfaceRockArt(r.EggItem) != "" {
+		t.Fatal("missing frame or unexpected art dispatch", expected)
 	}
+	legacy := r.ObjectSpecFor(r.Rock).Sprite
+	for _, src := range sources {
+		if src.key == legacy {
+			want := artSource{legacy, "Outdoor decoration/Outdoor_Decor.png", 48, 96, 16, 16}
+			if src != want {
+				t.Fatalf("legacy Rock art changed: %+v want %+v", src, want)
+			}
+			return
+		}
+	}
+	t.Fatal("legacy Rock frame missing")
 }

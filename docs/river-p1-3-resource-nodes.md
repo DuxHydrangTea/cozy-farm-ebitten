@@ -45,15 +45,44 @@ ledger reward. No tool tier, stamina, warehouse or watering change is included.
 
 ## Existing assets (Dot-On atlas verification)
 
-- Stone world art: existing `rock` registry entry, `Outdoor decoration/Outdoor_Decor.png`
-  (48,96,16,16) unchanged. Ore world art: `Outdoor decoration/Ores.png`, 128×128,
-  source (0,16,16,16) native pixels. Both render in the farm's shared y-sorted
-  scene, origin at the same tile base, nearest filter.
+- Authored Stone and Ore: `Outdoor decoration/Ores.png` (128×128), native
+  16×16 gray Stone at (0,0,16,16) and brown/orange Ore at (0,16,16,16).
+  These use the farm's shared y-sort, tile-base origin and nearest filter.
+  Legacy `rock` retains `Outdoor decoration/Outdoor_Decor.png` (48,96,16,16)
+  and its original reward path.
 - `Icons/No Outline/Resources_Icons_NO_Outline.png` 96×96: Stone icon (0,80,16,16);
   Ore icon (0,16,16,16). No PNG or new audio bundled.
 - Live authored node footprint: `(-6,-2,12,8)` (x,y,width,height relative to
   center), in the existing stone-footprint style. Confirm physical edges and
   source art overlap in F8, not against the full 16px sprite.
+
+## Native no-save QA captures (Windows reviewer)
+
+Use the exact PR build and the verified local art. These scenes start fresh,
+exercise the real swing, B0 bag, movement and dawn update, and never open a
+save. Without `--capture`, the window remains interactive on the same
+prepared state; the scripted frames do not replace the manual playtest.
+
+| Scene (`surface-mining-` prefix) | What to inspect |
+| --- | --- |
+| `ready` | Gray Stone near the western yard, full hits, F8 ground footprint. |
+| `hit` | First real ore impact near the south yard, chips and two remaining hits, no reward yet. |
+| `depleted` | Stone and Ore mined via normal releases; All bag shows both real icons and +2 each. |
+| `full` | Capacity is filled between queue and impact; notice says full, ore stays at one hit and sequence is unchanged. |
+| `respawn` | Played at the scheduled 06:00; standing on the depleted spot holds it, stepping off restores the deposit and its F8 collider without another reward. |
+
+Create a **new** temp folder and capture both actual framebuffer sizes;
+replace the asset path with the local installed art directory:
+
+```powershell
+$qa = New-Item -ItemType Directory (Join-Path $env:TEMP ("river-mining-" + [guid]::NewGuid()))
+foreach ($size in @("960x600", "1280x720")) {
+  foreach ($state in @("ready", "hit", "depleted", "full", "respawn")) {
+    .\cozy_farm.exe --river-debug --assets "C:\path\to\assets" --growth 1 --scene "surface-mining-$state" --size $size --capture (Join-Path $qa.FullName "$state-$size.png")
+    if ($LASTEXITCODE -ne 0) { throw "Mining QA failed: $state ($size)" }
+  }
+}
+```
 
 ## Windows reviewer replay (isolated, actual art only)
 

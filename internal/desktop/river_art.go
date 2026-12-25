@@ -62,6 +62,7 @@ func riverRenderSources(reg *rivercontent.Registry) ([]artSource, error) {
 		{"glint", "Player/Tools/Iron/Iron_Tools", 90, 16, 1, 1},
 		{"wheat", "Crops/Crops", 80, 16, 32, 16},
 		{"materials", "Icons/No Outline/Resources_Icons_NO_Outline", 0, 64, 16, 16},
+		{surfaceStoneArt, dec + "Ores", 0, 0, 16, 16},
 		{surfaceOreArt, dec + "Ores", 0, 16, 16, 16},
 		{surfaceStoneIcon, "Icons/No Outline/Resources_Icons_NO_Outline", 0, 80, 16, 16},
 		{surfaceOreIcon, "Icons/No Outline/Resources_Icons_NO_Outline", 0, 16, 16, 16},
