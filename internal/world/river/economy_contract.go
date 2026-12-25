@@ -62,6 +62,10 @@ func FarmItemInfo(i FarmItem) (ItemInfo, bool) {
 			v.Category, v.IconKey = CategoryMaterial, "material.stone"
 		case OreItem:
 			v.Category, v.IconKey = CategoryMaterial, "material.ore"
+		case BerryJamItem:
+			v.Category, v.IconKey = CategoryProcessed, "processed.berry_jam"
+		case FruitJuiceItem:
+			v.Category, v.IconKey = CategoryProcessed, "processed.fruit_juice"
 		default:
 			return ItemInfo{}, false
 		}

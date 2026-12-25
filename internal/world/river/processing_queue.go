@@ -1,0 +1,233 @@
+package river
+
+import (
+	"errors"
+	"fmt"
+	"reflect"
+)
+
+const ProcessingQueueCapacity = 2
+const TimedProcessingStationKind = "timed_processing"
+
+var (
+	ErrProcessingRecipe   = errors.New("invalid timed recipe or batch")
+	ErrProcessingFull     = errors.New("processing queue full")
+	ErrProcessingStale    = errors.New("processing preview expired")
+	ErrProcessingNotReady = errors.New("processing output not ready")
+)
+
+// ProcessingQueue belongs to exactly one stable station. StationID is the
+// integration owner's durable identity; the queue never uses a slice index.
+// Inputs are consumed at start; outputs are held in immutable job snapshots.
+type ProcessingQueue struct {
+	StationID string
+	NextID    uint64
+	Jobs      []ProcessingJob
+}
+type ProcessingJob struct {
+	ID                       uint64
+	RecipeID                 string
+	Batch                    int
+	Inputs, Outputs          []ItemAmount
+	StartMinute, ReadyMinute int
+}
+type ProcessingPhase uint8
+
+const (
+	ProcessingWaiting ProcessingPhase = iota
+	ProcessingWorking
+	ProcessingReady
+)
+
+func (j ProcessingJob) Phase(now int) ProcessingPhase {
+	if now >= j.ReadyMinute {
+		return ProcessingReady
+	}
+	if now < j.StartMinute {
+		return ProcessingWaiting
+	}
+	return ProcessingWorking
+}
+func cloneProcessingJob(j ProcessingJob) ProcessingJob {
+	j.Inputs = append([]ItemAmount(nil), j.Inputs...)
+	j.Outputs = append([]ItemAmount(nil), j.Outputs...)
+	return j
+}
+func cloneProcessingQueue(q *ProcessingQueue) ProcessingQueue {
+	v := *q
+	v.Jobs = make([]ProcessingJob, len(q.Jobs))
+	for i, j := range q.Jobs {
+		v.Jobs[i] = cloneProcessingJob(j)
+	}
+	return v
+}
+func (q *ProcessingQueue) Snapshot() []ProcessingJob {
+	if q == nil {
+		return nil
+	}
+	return cloneProcessingQueue(q).Jobs
+}
+func (q *ProcessingQueue) Valid() bool {
+	if q == nil {
+		return false
+	}
+	if len(q.StationID) == 0 || len(q.StationID) > 64 || len(q.Jobs) > ProcessingQueueCapacity {
+		return false
+	}
+	var prior uint64
+	prevReady := -1
+	for _, j := range q.Jobs {
+		if j.ID == 0 || j.ID <= prior || j.ID > q.NextID || len(j.RecipeID) == 0 || len(j.RecipeID) > 64 || j.Batch < 1 || j.Batch > MaxFarmBatchSize || j.StartMinute < 0 || j.ReadyMinute <= j.StartMinute || j.StartMinute < prevReady || !validJobAmounts(j.Inputs) || !validJobAmounts(j.Outputs) {
+			return false
+		}
+		prior = j.ID
+		prevReady = j.ReadyMinute
+	}
+	return true
+}
+func validJobAmounts(lines []ItemAmount) bool {
+	v, err := aggregateAmounts(lines)
+	return err == nil && len(v) > 0 && reflect.DeepEqual(v, lines)
+}
+func batchProcessingAmounts(lines []ItemAmount, batch int) ([]ItemAmount, error) {
+	if len(lines) == 0 {
+		return nil, ErrProcessingRecipe
+	}
+	scaled := make([]ItemAmount, len(lines))
+	for i, a := range lines {
+		if a.Quantity <= 0 || a.Quantity > BagSlots*StackLimit/batch {
+			return nil, ErrProcessingRecipe
+		}
+		scaled[i] = ItemAmount{a.Item, a.Quantity * batch}
+	}
+	return aggregateAmounts(scaled)
+}
+
+// Start and collect tickets are one-shot through their underlying economy
+// ticket. Integration must recheck range, station existence, and unlocks at
+// confirm; the domain validates all queue and economy state before mutations.
+type ProcessingStartTicket struct {
+	queue   *ProcessingQueue
+	before  ProcessingQueue
+	job     ProcessingJob
+	economy *EconomyTicket
+}
+
+func (t *ProcessingStartTicket) Job() ProcessingJob {
+	if t == nil {
+		return ProcessingJob{}
+	}
+	return cloneProcessingJob(t.job)
+}
+func (t *ProcessingStartTicket) Cancel() {
+	if t != nil {
+		t.economy.Cancel()
+	}
+}
+func (q *ProcessingQueue) PreviewStart(s *State, r RecipeDefinition, batch int) (*ProcessingStartTicket, error) {
+	if q == nil || !q.Valid() || s == nil || s.InTown() || s.Minutes < 0 || q.NextID == ^uint64(0) {
+		return nil, ErrProcessingStale
+	}
+	if len(q.Jobs) >= ProcessingQueueCapacity {
+		return nil, ErrProcessingFull
+	}
+	if r.StationKind != TimedProcessingStationKind || len(r.ID) == 0 || len(r.ID) > 64 || r.IconKey == "" || r.DurationMinutes <= 0 || r.MaxBatch < 1 || r.MaxBatch > MaxFarmBatchSize || batch < 1 || batch > r.MaxBatch {
+		return nil, ErrProcessingRecipe
+	}
+	const maxInt = int(^uint(0) >> 1)
+	start := s.Minutes
+	if len(q.Jobs) > 0 {
+		start = max(start, q.Jobs[len(q.Jobs)-1].ReadyMinute)
+	}
+	if r.DurationMinutes > (maxInt-start)/batch {
+		return nil, ErrProcessingRecipe
+	}
+	in, err := batchProcessingAmounts(r.Inputs, batch)
+	if err != nil {
+		return nil, err
+	}
+	out, err := batchProcessingAmounts(r.Outputs, batch)
+	if err != nil {
+		return nil, err
+	}
+	if len(out) == 0 {
+		return nil, ErrProcessingRecipe
+	}
+	slots := 0
+	for _, a := range out {
+		slots += slotCount(a.Quantity)
+	}
+	if slots > BagSlots {
+		return nil, ErrEconomyCapacity
+	}
+	j := ProcessingJob{ID: q.NextID + 1, RecipeID: r.ID, Batch: batch, Inputs: in, Outputs: out, StartMinute: start, ReadyMinute: start + r.DurationMinutes*batch}
+	tx := EconomyTransaction{Inputs: in, EventKind: EventEscrow, SourceID: fmt.Sprintf("process:%s:%d:start", q.StationID, j.ID)}
+	ticket, err := s.PreviewEconomyTransaction(tx)
+	if err != nil {
+		return nil, err
+	}
+	return &ProcessingStartTicket{q, cloneProcessingQueue(q), j, ticket}, nil
+}
+func (q *ProcessingQueue) CommitStart(s *State, t *ProcessingStartTicket) (EconomyEvent, error) {
+	if t == nil || t.queue != q || !q.Valid() || !reflect.DeepEqual(cloneProcessingQueue(q), t.before) || s == nil || s.InTown() || s.Minutes > t.job.StartMinute {
+		return EconomyEvent{}, ErrProcessingStale
+	}
+	e, err := s.CommitEconomyTransaction(t.economy)
+	if err != nil {
+		return EconomyEvent{}, err
+	}
+	q.NextID = t.job.ID
+	q.Jobs = append(q.Jobs, cloneProcessingJob(t.job))
+	return e, nil
+}
+
+type ProcessingCollectTicket struct {
+	queue   *ProcessingQueue
+	before  ProcessingQueue
+	jobID   uint64
+	economy *EconomyTicket
+}
+
+func (t *ProcessingCollectTicket) Cancel() {
+	if t != nil {
+		t.economy.Cancel()
+	}
+}
+func (q *ProcessingQueue) PreviewCollect(s *State, jobID uint64) (*ProcessingCollectTicket, error) {
+	if q == nil || !q.Valid() || s == nil || s.InTown() {
+		return nil, ErrProcessingStale
+	}
+	for _, j := range q.Jobs {
+		if j.ID == jobID {
+			if j.Phase(s.Minutes) != ProcessingReady {
+				return nil, ErrProcessingNotReady
+			}
+			tx := EconomyTransaction{Outputs: j.Outputs, EventKind: EventItemProcessed, SourceID: fmt.Sprintf("process:%s:%d:collect", q.StationID, j.ID)}
+			ticket, err := s.PreviewEconomyTransaction(tx)
+			if err != nil {
+				return nil, err
+			}
+			return &ProcessingCollectTicket{q, cloneProcessingQueue(q), j.ID, ticket}, nil
+		}
+	}
+	return nil, ErrProcessingStale
+}
+func (q *ProcessingQueue) CommitCollect(s *State, t *ProcessingCollectTicket) (EconomyEvent, error) {
+	if t == nil || t.queue != q || !q.Valid() || s == nil || s.InTown() || !reflect.DeepEqual(cloneProcessingQueue(q), t.before) {
+		return EconomyEvent{}, ErrProcessingStale
+	}
+	for i, j := range q.Jobs {
+		if j.ID == t.jobID {
+			if j.Phase(s.Minutes) != ProcessingReady {
+				return EconomyEvent{}, ErrProcessingNotReady
+			}
+			e, err := s.CommitEconomyTransaction(t.economy)
+			if err != nil {
+				return EconomyEvent{}, err
+			}
+			q.Jobs = append(q.Jobs[:i], q.Jobs[i+1:]...)
+			return e, nil
+		}
+	}
+	return EconomyEvent{}, ErrProcessingStale
+}

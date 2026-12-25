@@ -44,12 +44,18 @@ func optionalReturnBuilding(k Kind) bool {
 // An allocated but empty herd carries no animals.
 func optionalBuildingHasKnownPayload(o Object) bool {
 	return len(o.Herd) != 0 || o.Feed != 0 || o.LegacyGoods != 0 ||
-		o.Stored != 0 || o.Work != 0 || o.Level != 0
+		o.Stored != 0 || o.Work != 0 || o.Level != 0 || o.Processing != nil && len(o.Processing.Jobs) > 0
 }
 
 func emptyOptionalBuilding(o Object) bool {
 	if optionalBuildingHasKnownPayload(o) {
 		return false
+	}
+	if o.Processing != nil {
+		if !o.timedProcessingStation() || !o.Processing.Valid() {
+			return false
+		}
+		o.Processing = nil // idle identity may be retired; global counter never rewinds
 	}
 	o.Kind, o.Foot, o.SubRow, o.SubCol = 0, Cell{}, 0, 0
 	if len(o.Herd) == 0 {

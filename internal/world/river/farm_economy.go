@@ -14,8 +14,10 @@ const (
 	FlourItem
 	CheeseItem
 	LegacyItem
-	StoneItem // 70: reserved for verified surface resource nodes
-	OreItem   // 71: reserved for verified surface resource nodes
+	StoneItem      // 70: reserved for verified surface resource nodes
+	OreItem        // 71: reserved for verified surface resource nodes
+	BerryJamItem   // 72
+	FruitJuiceItem // 73
 	FarmItemCount
 )
 const BagSlots = 36
@@ -46,7 +48,7 @@ func (i FarmItem) Name() string {
 	case i < RationItem:
 		return Crop(i - produceBase).Name()
 	}
-	return [...]string{"Khẩu phần", "Trứng", "Sữa", "Bột mì", "Phô mai", "Sản phẩm cũ", "Đá", "Quặng"}[i-RationItem]
+	return [...]string{"Khẩu phần", "Trứng", "Sữa", "Bột mì", "Phô mai", "Sản phẩm cũ", "Đá", "Quặng", "Mứt quả mọng", "Nước ép trái cây"}[i-RationItem]
 }
 func (i FarmItem) Price() int {
 	if !i.valid() {
@@ -66,6 +68,10 @@ func (i FarmItem) Price() int {
 		return 11
 	case LegacyItem:
 		return 5
+	case BerryJamItem:
+		return 20
+	case FruitJuiceItem:
+		return 30
 	}
 	return 0
 }
