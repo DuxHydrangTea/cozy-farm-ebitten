@@ -27,10 +27,10 @@ const maxDocBytes = 2 << 20
 const maxDepth = 48
 const maxTokens = 256 << 10
 
-//go:embed objects.v1.json trees.v1.json terrain.v1.json town.v1.json town-life.v1.json town-animals.v1.json
+//go:embed objects.v1.json trees.v1.json terrain.v1.json town.v1.json town-life.v1.json town-animals.v1.json interior.v1.json
 var bundledDocs embed.FS
 
-var filenames = [...]string{"objects.v1.json", "trees.v1.json", "terrain.v1.json", "town.v1.json", "town-life.v1.json", "town-animals.v1.json"}
+var filenames = [...]string{"objects.v1.json", "trees.v1.json", "terrain.v1.json", "town.v1.json", "town-life.v1.json", "town-animals.v1.json", "interior.v1.json"}
 
 // Registry is one coherent, validated snapshot. Its documents and their slices
 // and maps are borrowed read-only. LoadDir/Bundled return independent versions;
@@ -42,6 +42,7 @@ type Registry struct {
 	Town        TownSpec
 	TownLife    TownLifeDocument
 	TownAnimals *TownAnimals
+	Interior    *InteriorDocument
 	digest      string
 	source      [len(filenames)][]byte
 }
@@ -58,15 +59,16 @@ func (r *Registry) Digest() string {
 
 func (r *Registry) contentDigest() (string, error) {
 	wire := struct {
-		Domain      string           `json:"domain"`
-		Schema      int              `json:"schema"`
-		Objects     ObjectDocument   `json:"objects"`
-		Trees       TreeDocument     `json:"trees"`
-		Terrain     TerrainSpec      `json:"terrain"`
-		Town        TownSpec         `json:"town"`
-		TownLife    TownLifeDocument `json:"town_life"`
-		TownAnimals *TownAnimals     `json:"town_animals,omitempty"`
-	}{"cozyfarm.river.content", SchemaVersion, r.Objects, r.Trees, r.Terrain, r.Town, r.TownLife, r.TownAnimals}
+		Domain      string            `json:"domain"`
+		Schema      int               `json:"schema"`
+		Objects     ObjectDocument    `json:"objects"`
+		Trees       TreeDocument      `json:"trees"`
+		Terrain     TerrainSpec       `json:"terrain"`
+		Town        TownSpec          `json:"town"`
+		TownLife    TownLifeDocument  `json:"town_life"`
+		TownAnimals *TownAnimals      `json:"town_animals,omitempty"`
+		Interior    *InteriorDocument `json:"interior,omitempty"`
+	}{"cozyfarm.river.content", SchemaVersion, r.Objects, r.Trees, r.Terrain, r.Town, r.TownLife, r.TownAnimals, r.Interior}
 	b, err := json.Marshal(wire)
 	if err != nil {
 		return "", err
@@ -155,6 +157,18 @@ func decodeDocs(docs [len(filenames)][]byte) (*Registry, error) {
 			return nil, fmt.Errorf("%s: %w", filenames[5], err)
 		}
 	}
+	if docs[6] != nil {
+		doc := new(InteriorDocument)
+		if err := decodeDocument(docs[6], doc); err != nil {
+			return nil, fmt.Errorf("%s: %w", filenames[6], err)
+		}
+		if err := validateInterior(doc, r.Terrain.PlayerSole); err != nil {
+			return nil, fmt.Errorf("%s: %w", filenames[6], err)
+		}
+		if doc.Room != nil {
+			r.Interior = doc
+		}
+	}
 	var e error
 	r.digest, e = r.contentDigest()
 	return r, e
@@ -207,6 +221,13 @@ func LoadDir(dir string) (*Registry, error) {
 					return nil, te
 				}
 				return nil, errNoTownAnimals
+			} else if e != nil {
+				return nil, e
+			}
+		}
+		if name == filenames[6] {
+			if _, e := root.Lstat(name); errors.Is(e, fs.ErrNotExist) {
+				return bundledDocs.Open(name)
 			} else if e != nil {
 				return nil, e
 			}

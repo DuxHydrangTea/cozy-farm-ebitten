@@ -150,6 +150,9 @@ func (s *State) FishingSnapshot() (*FishingSave, error) {
 // FishingSpotAt requires the actual current scene, facing, physical dry sole
 // and center-to-water ray. It is not a generic blue-tile interaction.
 func (s *State) FishingSpotAt(facing FishingFacing) (FishingSpot, bool) {
+	if s.InInterior() {
+		return FishingSpot{}, false
+	}
 	for _, spot := range FishingSpots() {
 		if !validFishingSpot(spot) || !fishingStance(s, spot, facing, false) {
 			continue

@@ -1,4 +1,5 @@
 # Exact tracked app-owned embeds in the browser target. Review all changes.
+content/river/interior.v1.json
 content/river/legacy/objects-9d70c09.v1.json
 content/river/legacy/terrain-7846710.v1.json
 content/river/legacy/trees-9d70c09.v1.json

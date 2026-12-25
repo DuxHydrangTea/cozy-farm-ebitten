@@ -171,7 +171,7 @@ type Target struct {
 }
 
 func (s *State) Targets(t Tool, p, dir Cell, level int) []Target {
-	if s.InTown() {
+	if s.InTown() || s.InInterior() {
 		return nil
 	}
 	w, h := 1, 1
@@ -260,6 +260,9 @@ func (s *State) Targets(t Tool, p, dir Cell, level int) []Target {
 	return list
 }
 func (s *State) Use(t Tool, p, dir Cell, level int) int {
+	if s.InInterior() {
+		return 0
+	}
 	if t == Clear {
 		if node, ok := s.SurfaceResourceAt(p); ok {
 			if hit, _ := s.StrikeSurface(node); hit == ResourceHitDamaged || hit == ResourceHitDepleted {
@@ -335,6 +338,9 @@ func (s *State) Use(t Tool, p, dir Cell, level int) int {
 	return n
 }
 func (s *State) Acquire(k Kind, craft bool) string {
+	if s.InInterior() {
+		return "Dùng kho nội thất trong nhà"
+	}
 	if k < Barn || k >= Count || k == Path || k.Natural() {
 		return "Không có mẫu"
 	}
@@ -358,6 +364,9 @@ func (s *State) Acquire(k Kind, craft bool) string {
 	return "Đã thêm vào kho xây dựng"
 }
 func (s *State) Upgrade() string {
+	if s.InInterior() {
+		return "Ra ngoài để nâng bình tưới"
+	}
 	if s.Level == 4 {
 		return "Bình đã đạt cấp tối đa"
 	}
@@ -372,7 +381,7 @@ func (s *State) Upgrade() string {
 
 // Nearby uses the closest usable entrance, preferring an explicitly aimed building.
 func (s *State) Nearby(target Cell) int {
-	if s.InTown() {
+	if s.InTown() || s.InInterior() {
 		return -1
 	}
 	best, distance := -1, 25.0*25
@@ -393,11 +402,11 @@ func (s *State) Nearby(target Cell) int {
 
 // CanRefillAt reports whether an explicit water target is within refill reach.
 func (s *State) CanRefillAt(p Cell) bool {
-	return !s.InTown() && p.Valid() && Land(p) == Water && world.Dist2(p.Center(), s.Player) <= 76*76
+	return !s.InTown() && !s.InInterior() && p.Valid() && Land(p) == Water && world.Dist2(p.Center(), s.Player) <= 76*76
 }
 
 func (s *State) Interact(p Cell) string {
-	if s.InTown() {
+	if s.InTown() || s.InInterior() {
 		return ""
 	}
 	if s.CanRefillAt(p) {

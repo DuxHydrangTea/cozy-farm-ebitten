@@ -33,6 +33,10 @@ type toolSwing struct {
 }
 
 type riverGame struct {
+	interiorUI                                  riverInteriorPanel
+	interiorArt                                 interiorArtSet
+	interiorArtReady                            bool
+	interiorArtError                            error
 	wind                                        riverWind
 	footBrush                                   riverFootTrail
 	brushShapes                                 map[brushShapeID]brushShape
@@ -174,18 +178,31 @@ func runRiverSession(root, path string, check bool, review *riverCropReview, s *
 	e.SetWindowResizingMode(e.WindowResizingModeEnabled)
 	e.SetWindowClosingHandled(true)
 
-	if !check && review == nil && s.Minutes == 360 && s.Harvest == 0 && s.Player == r.StarterPosition().Center() && s.SelectedCrop == r.CropWheat {
-		g.dir = r.At(0, 1)
-		g.guideOpen = true
-	} else {
-		g.say("Chọn công cụ rồi nhấp vào ô đất gần bạn để làm vườn")
-	}
+	g.initializeRiverGuide(check, review != nil)
 	err = e.RunGame(g)
 	if err == nil && review != nil {
 		return review.err
 	}
 	return err
 }
+
+const riverOutdoorStarterTip = "Chọn công cụ rồi nhấp vào ô đất gần bạn để làm vườn"
+const riverInteriorStarterTip = "B/Y: Nội thất · E/X tại cửa: Ra sân"
+
+func (g *riverGame) initializeRiverGuide(check, review bool) {
+	if g.s.InInterior() {
+		g.resetInteriorUI()
+		return
+	}
+	s := g.s
+	if !check && !review && s.Minutes == 360 && s.Harvest == 0 && s.Player == r.StarterPosition().Center() && s.SelectedCrop == r.CropWheat {
+		g.dir = r.At(0, 1)
+		g.guideOpen = true
+	} else {
+		g.say(riverOutdoorStarterTip)
+	}
+}
+
 func (g *riverGame) Layout(int, int) (int, int) { return 1280, 720 }
 func (g *riverGame) say(msg string)             { g.msg = msg; g.notice = 195 }
 
@@ -375,6 +392,7 @@ func (g *riverGame) Update() error {
 	g.settleForgeOverlay()
 	defer g.settleForgeOverlay()
 	if g.saveExit.open {
+		g.interruptInteriorInput()
 		g.collectionInterrupt()
 		g.interruptMarketInput()
 		g.interruptKitchenInput()
@@ -387,6 +405,9 @@ func (g *riverGame) Update() error {
 		return g.finishRiverSaveExit(g.updateRiverSaveExit(), saveFirst, g.writeRiverObserved)
 	}
 	manual, closingWindow := inpututil.IsKeyJustPressed(e.KeyF5), e.IsWindowBeingClosed()
+	if (manual || closingWindow) && g.s.InInterior() {
+		g.interruptInteriorInput()
+	}
 	collectionSave := (manual || closingWindow) && g.collectionModal()
 	if collectionSave {
 		g.collectionInterrupt()
@@ -409,6 +430,9 @@ func (g *riverGame) Update() error {
 	if g.collectionModal() {
 		g.collectionInput()
 		return nil
+	}
+	if g.s.InInterior() {
+		return g.updateInterior(&saveFrame)
 	}
 	if !e.IsFocused() && g.fishing.selected {
 		return nil
@@ -600,6 +624,10 @@ func (g *riverGame) riverHelpFrame(toggle, cancel bool) bool {
 }
 
 func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
+	if g.s.InInterior() {
+		g.stepInterior(riverInteriorInput{focused: true, build: in.build, act: in.act, cancel: in.cancel, use: in.use, buy: in.buy, move: in.move, remove: in.remove, dx: in.dx, dy: in.dy, run: run})
+		return nil
+	}
 	defer func() {
 		if g.held == 0 {
 			g.miningReleaseDenied = false
@@ -796,6 +824,16 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 		}
 	}
 	if in.act && g.held == 0 {
+		if !in.mouseAct && g.s.NearInteriorEntrance() && (g.interiorArtReady || g.interiorArtError != nil) {
+			if !g.enterRiverInterior() {
+				if g.interiorArtError != nil {
+					g.say("Không thể vào nhà: thiếu asset nội thất đã kiểm chứng.")
+				} else {
+					g.say("Không thể vào nhà; hãy kiểm tra lối cửa.")
+				}
+			}
+			return nil
+		}
 		if g.s.CanRefillAt(g.aim) {
 			g.say(g.s.Interact(g.aim))
 			return nil
@@ -816,6 +854,7 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 			o := g.s.Objects[i]
 			switch o.Kind {
 			case r.House:
+
 				if !riverSleepAim(o, g.aim) {
 					g.say(riverSleepHint)
 					return nil

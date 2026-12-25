@@ -122,6 +122,9 @@ func townNear(a, b world.Vec) bool {
 	return world.Dist2(a, b) <= townReach*townReach && townEdge(a, b)
 }
 func (s *State) NearTravel() bool {
+	if s.InInterior() {
+		return false
+	}
 	if s == nil {
 		return false
 	}
@@ -162,7 +165,7 @@ func (s *State) TryTravel() bool {
 		}
 		s.Player = back
 		s.TownVisit = nil
-		s.Version = 1
+		s.setZoneVersion()
 		return true
 	}
 	target := townCell(t.Portal.TownArrival).Center()
@@ -181,9 +184,9 @@ func (s *State) TryTravel() bool {
 	}
 	// Older builds reject v2 instead of treating the town's coordinates
 	// as a farm position and overwriting this journey on save.
-	s.Version = 2
 	s.TownVisit = &TownVisit{Zone: t.ID, Content: rivercontent.Active().Digest(), FarmReturn: back}
 	s.Player = target
+	s.setZoneVersion()
 	return true
 }
 
@@ -291,6 +294,9 @@ func (s *State) rebindTownContent() {
 	v.Content = active.Digest()
 }
 func (s *State) validZoneVersion() bool {
+	if s.Interior != nil {
+		return s.Version == InteriorSaveVersion && !(s.InTown() && s.InInterior())
+	}
 	if s.InTown() {
 		return s.Version == 2
 	}
