@@ -4,15 +4,16 @@ This branch preserves the reviewed processing gameplay and save schema. It adds 
 
 - Waiting: empty track, exact scheduled start; working: real percentage and absolute finish time; ready: full track, explicit text and green outline.
 - A 20-update blue outline acknowledges a committed load. A 36-update soft gold pulse marks a finish that the running game actually observed. Ready jobs loaded from disk show the static ready state without replay. A pending pulse is shown on the next visit, then expires.
-- A successful collection sends the real product icon and quantity from its previous queue row to the bag readout in 30 updates (roughly half a second at 60 TPS). Both amounts and identity come from the committed receipt; the bag is already updated. There is no input lock, delayed transfer, new sound, asset, or persistence. When reduced motion is active, the animation is suppressed; text, progress and state remain legible. No verified optional art means quantity only.
+- A successful collection sends the real product icon and quantity from its previous queue row to the bag readout in 30 updates (roughly half a second at 60 TPS). Simultaneous receipts remain individually readable: the latest begins at its queue row, older chips pack left with at least 8px horizontal gap, without changing receipt timing. Both amounts and identity come from the committed receipt; the bag is already updated. There is no input lock, delayed transfer, new sound, asset, or persistence. When reduced motion is active, the animation is suppressed; text, progress and state remain legible. No verified optional art means quantity only.
 - Presentation is tied to the current State and stable station/job IDs; sequence checks prevent duplicate committed effects. Navigation, close, toggle, state replacement and elapsed animation clear transients. A full bag, cancel, preview, stale ticket or unsuccessful commit never shows collection success.
 
 ## Review
 
-On the Windows machine with actual assets, build an isolated candidate from this branch and capture the following new QA scenes at 1280×720 and 960×600 using `--river-debug --scene <name> --capture <new TEMP PNG>`:
+On the Windows machine with actual assets, build an isolated candidate from this branch and capture the following QA scenes at 1280×720 and 960×600 using `--river-debug --scene <name> --capture <new TEMP PNG>`:
 - `timed-workshop-polish-progress` — 50% working, correct time
 - `timed-workshop-polish-pulse` — actual finish pulse at peak
 - `timed-workshop-polish-flight` — mid-flight icon (+5) after real collection
+- `timed-workshop-polish-rapid-early` and `timed-workshop-polish-rapid` — jam +5 and juice +1 collected four ticks apart from row 0; verify both chips are independently visible early and mid-flight.
 
 For video, use ordinary native gameplay: select a recipe, confirm loading, leave the panel, advance time and reopen, collect twice, check bag; close/reopen during an effect, cancel a confirmation, and repeat with a full bag. Confirm no input latency or duplicate gains and compare the unchanged #5 save/queue behavior. The cloud lacks the licensed sprites, so these scenes are prepared and mechanically tested, not claimed as visually reviewed. Dot-On owns native capture, playtest and merge sequencing.
 

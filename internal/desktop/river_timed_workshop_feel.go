@@ -225,19 +225,69 @@ func timedFlightPosition(row, age int) (float64, float64) {
 	return 782 + (650-782)*eased, 310 + 77*float64(row) + (119-310-77*float64(row))*eased - 45*math.Sin(math.Pi*t)
 }
 
-func (g *riverGame) drawTimedWorkshopFlights(dst *e.Image) {
-	if !g.timedPanelVisible() || g.timedMotionReduced() {
-		return
+const timedFlightChipWidth = 65
+const timedFlightChipGap = 8
+
+type timedFlightChip struct {
+	fx   timedWorkshopActionFX
+	x, y float64
+}
+
+// The newest receipt leaves the actual queue row without displacement.
+// Older simultaneous flights make room to its left in receipt order. Even
+// two row-zero collections one tick apart never hide each other's quantity.
+// Packing right-to-left also keeps the older chips beside the bag on arrival.
+func layoutTimedFlightChips(chips []timedFlightChip) {
+	for i := len(chips) - 1; i >= 0; i-- {
+		c := &chips[i]
+		c.x, c.y = timedFlightPosition(c.fx.row, c.fx.age)
+		if i+1 < len(chips) {
+			c.x = math.Min(c.x, chips[i+1].x-timedFlightChipWidth-timedFlightChipGap)
+		}
+	}
+}
+
+func (g *riverGame) timedWorkshopFlightChips() ([4]timedFlightChip, int) {
+	var chips [4]timedFlightChip
+	n := 0
+	station := timedStationKey(g.s, g.farmPanel.object)
+	if !g.timedPanelVisible() || g.timedMotionReduced() || station == "" {
+		return chips, n
 	}
 	for _, fx := range g.farmPanel.timedEffects[:g.farmPanel.timedEffectCount] {
-		if !fx.collect || fx.owner != g.s || fx.station != timedStationKey(g.s, g.farmPanel.object) {
+		if !fx.collect || fx.owner != g.s || fx.station != station {
 			continue
 		}
-		x, y := timedFlightPosition(fx.row, fx.age)
+		chips[n] = timedFlightChip{fx: fx}
+		n++
+	}
+	layoutTimedFlightChips(chips[:n])
+	return chips, n
+}
+
+func (g *riverGame) drawTimedWorkshopFlights(dst *e.Image) {
+	chips, n := g.timedWorkshopFlightChips()
+	for _, chip := range chips[:n] {
+		fx, x, y := chip.fx, chip.x, chip.y
 		// Cream chip keeps the quantity legible even over the dark header.
-		fill(dst, x-17, y-17, 65, 34, farmCream)
-		border(dst, x-17, y-17, 65, 34, 1, farmLine)
-		g.farmIcon(dst, fx.item, x, y)
+		fill(dst, x-17, y-17, timedFlightChipWidth, 34, farmCream)
+		border(dst, x-17, y-17, timedFlightChipWidth, 34, 1, farmLine)
+		// If the licensed atlas is absent, use product text rather than
+		// inventing a sprite or showing two indistinguishable numbers.
+		sheet := g.art["hotbarFood"]
+		needHeight := 144
+		if fx.item == r.FruitJuiceItem {
+			needHeight = 128
+		}
+		if sheet == nil || sheet.Bounds().Dx() < 128 || sheet.Bounds().Dy() < needHeight {
+			name := "Mứt"
+			if fx.item == r.FruitJuiceItem {
+				name = "Ép"
+			}
+			g.ui.fitLabel(dst, x-14, y-10, 30, name, 15, farmGreen)
+		} else {
+			g.farmIcon(dst, fx.item, x, y)
+		}
 		if fx.age >= timedFlightTicks-8 {
 			// Land beside the bag readout; a real gain, not a second receipt.
 			border(dst, 321, 98, 380, 33, 2, farmAmber)

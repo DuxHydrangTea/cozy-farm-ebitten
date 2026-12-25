@@ -7,7 +7,7 @@ import (
 
 func (g *riverGame) prepareTimedWorkshopQA(scene string) (bool, error) {
 	switch scene {
-	case "timed-workshop-idle", "timed-workshop-preview", "timed-workshop-running", "timed-workshop-ready", "timed-workshop-full", "timed-workshop-collected", "timed-workshop-juice-ready", "timed-workshop-queue-preview", "timed-workshop-queue-running", "timed-workshop-queue-second", "timed-workshop-polish-progress", "timed-workshop-polish-pulse", "timed-workshop-polish-flight":
+	case "timed-workshop-idle", "timed-workshop-preview", "timed-workshop-running", "timed-workshop-ready", "timed-workshop-full", "timed-workshop-collected", "timed-workshop-juice-ready", "timed-workshop-queue-preview", "timed-workshop-queue-running", "timed-workshop-queue-second", "timed-workshop-polish-progress", "timed-workshop-polish-pulse", "timed-workshop-polish-flight", "timed-workshop-polish-rapid", "timed-workshop-polish-rapid-early":
 	default:
 		return false, nil
 	}
@@ -57,7 +57,7 @@ func (g *riverGame) prepareTimedWorkshopQA(scene string) (bool, error) {
 	if len(s.ProcessingJobs(i)) != 1 || s.BagQty(r.ProduceItem(r.CropPurpleBerry)) != 0 {
 		return true, fmt.Errorf("timed workshop start failed")
 	}
-	if scene == "timed-workshop-queue-preview" || scene == "timed-workshop-queue-running" || scene == "timed-workshop-queue-second" {
+	if scene == "timed-workshop-queue-preview" || scene == "timed-workshop-queue-running" || scene == "timed-workshop-queue-second" || scene == "timed-workshop-polish-rapid" || scene == "timed-workshop-polish-rapid-early" {
 		g.farmActivate(fTimedRecipe + 1)
 		g.farmActivate(fWorkshopBatch)
 		g.farmActivate(fTimedStart)
@@ -72,6 +72,30 @@ func (g *riverGame) prepareTimedWorkshopQA(scene string) (bool, error) {
 		jobs := s.ProcessingJobs(i)
 		if len(jobs) != 2 || jobs[0].Phase(s.Minutes) != r.ProcessingWorking || jobs[1].Phase(s.Minutes) != r.ProcessingWaiting || jobs[1].Outputs[0].Item != r.FruitJuiceItem {
 			return true, fmt.Errorf("queue running QA failed")
+		}
+		if scene == "timed-workshop-polish-rapid" || scene == "timed-workshop-polish-rapid-early" {
+			s.Advance(345)
+			for range timedLoadTicks {
+				g.advanceTimedWorkshopFeel()
+			}
+			g.farmActivate(fTimedCollect)
+			g.farmActivate(fTimedCollect)
+			for range 4 {
+				g.advanceTimedWorkshopFeel()
+			}
+			// Removing the first job shifts the second to the same row 0.
+			g.farmActivate(fTimedCollect)
+			g.farmActivate(fTimedCollect)
+			if scene == "timed-workshop-polish-rapid" {
+				for range 12 {
+					g.advanceTimedWorkshopFeel()
+				}
+			}
+			chips, n := g.timedWorkshopFlightChips()
+			if n != 2 || chips[0].fx.item != r.BerryJamItem || chips[0].fx.quantity != 5 || chips[1].fx.item != r.FruitJuiceItem || chips[1].fx.quantity != 1 || chips[0].x+timedFlightChipWidth+timedFlightChipGap > chips[1].x+.001 || s.BagQty(r.BerryJamItem) != 5 || s.BagQty(r.FruitJuiceItem) != 1 || len(s.ProcessingJobs(i)) != 0 {
+				return true, fmt.Errorf("rapid collection QA: receipts overlap or goods changed")
+			}
+			return true, nil
 		}
 		if scene == "timed-workshop-queue-second" {
 			s.Advance(300)

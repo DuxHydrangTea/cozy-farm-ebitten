@@ -138,10 +138,28 @@ func TestTimedWorkshopFeelFullAndRapidCollect(t *testing.T) {
 	s.Economy.Bag = bag
 	farmClick(t, g, fTimedCollect)
 	farmClick(t, g, fTimedCollect)
+	for range 4 {
+		g.advanceTimedWorkshopFeel()
+	}
 	farmClick(t, g, fTimedCollect)
 	farmClick(t, g, fTimedCollect)
 	if p.timedEffectCount != 2 || !p.timedEffects[0].collect || !p.timedEffects[1].collect || p.timedEffects[0].sequence == p.timedEffects[1].sequence || len(s.ProcessingJobs(i)) != 0 || s.BagQty(r.BerryJamItem) != 5 || s.BagQty(r.FruitJuiceItem) != 1 {
 		t.Fatal("rapid collect")
+	}
+	chips, n := g.timedWorkshopFlightChips()
+	if n != 2 || chips[0].fx.item != r.BerryJamItem || chips[0].fx.quantity != 5 || chips[1].fx.item != r.FruitJuiceItem || chips[1].fx.quantity != 1 || chips[0].fx.row != 0 || chips[1].fx.row != 0 {
+		t.Fatal("distinct rapid receipts not shown")
+	}
+	for tick := 0; tick < timedFlightTicks-4; tick++ {
+		chips, n = g.timedWorkshopFlightChips()
+		if n != 2 || chips[0].x+timedFlightChipWidth+timedFlightChipGap > chips[1].x+.001 {
+			t.Fatalf("receipt overlap tick %d: %v", tick, chips)
+		}
+		g.advanceTimedWorkshopFeel()
+	}
+	chips, n = g.timedWorkshopFlightChips()
+	if n != 1 || chips[0].fx.item != r.FruitJuiceItem {
+		t.Fatal("old receipt did not expire independently")
 	}
 	farmClick(t, g, fTimedToggle)
 	if p.timedEffectCount != 0 {
@@ -200,7 +218,7 @@ func TestTimedWorkshopFeelReadyOnLoadDoesNotPulse(t *testing.T) {
 }
 
 func TestTimedWorkshopFeelCaptureScenes(t *testing.T) {
-	for _, scene := range []string{"progress", "pulse", "flight"} {
+	for _, scene := range []string{"progress", "pulse", "flight", "rapid", "rapid-early"} {
 		t.Run(scene, func(t *testing.T) {
 			g := farmCheckGame()
 			if ok, err := g.prepareTimedWorkshopQA("timed-workshop-polish-" + scene); !ok || err != nil {
@@ -216,6 +234,14 @@ func TestTimedWorkshopFeelCaptureScenes(t *testing.T) {
 			case "pulse":
 				if len(jobs) != 1 || g.timedFeel.ready[timedReadyKey{timedStationKey(g.s, p.object), jobs[0].ID}] != 18 {
 					t.Fatal("missing live pulse")
+				}
+			case "rapid", "rapid-early":
+				chips, n := g.timedWorkshopFlightChips()
+				if n != 2 || chips[0].fx.row != 0 || chips[1].fx.row != 0 || chips[0].fx.item != r.BerryJamItem || chips[1].fx.item != r.FruitJuiceItem || chips[0].fx.quantity != 5 || chips[1].fx.quantity != 1 || chips[0].fx.age-chips[1].fx.age != 4 || len(jobs) != 0 {
+					t.Fatal("invalid rapid capture")
+				}
+				if chips[0].x+timedFlightChipWidth+timedFlightChipGap > chips[1].x+.001 {
+					t.Fatal("rapid capture chip overlap")
 				}
 			case "flight":
 				if len(jobs) != 0 || p.timedEffectCount != 2 || !p.timedEffects[1].collect || p.timedEffects[1].age != 12 {
@@ -234,5 +260,38 @@ func TestTimedWorkshopFeelReducedMotion(t *testing.T) {
 	}
 	if g.farmPanel.timedEffectCount != 0 || len(g.timedFeel.ready) != 0 || g.s.BagQty(r.BerryJamItem) != 5 {
 		t.Fatal("reduced motion changed transaction or animated")
+	}
+}
+
+// Prove the chip rectangles cannot intersect, even for same-frame input
+// or different queue rows. Check every feasible simultaneous age pair.
+func TestTimedWorkshopFlightChipPacking(t *testing.T) {
+	for oldRow := 0; oldRow < 2; oldRow++ {
+		for newRow := 0; newRow < 2; newRow++ {
+			for oldAge := 0; oldAge < timedFlightTicks; oldAge++ {
+				for newAge := 0; newAge <= oldAge; newAge++ {
+					chips := []timedFlightChip{{fx: timedWorkshopActionFX{row: oldRow, age: oldAge, item: r.BerryJamItem, quantity: 5}}, {fx: timedWorkshopActionFX{row: newRow, age: newAge, item: r.FruitJuiceItem, quantity: 1}}}
+					layoutTimedFlightChips(chips)
+					x, y := timedFlightPosition(newRow, newAge)
+					if chips[1].x != x || chips[1].y != y || chips[0].x+timedFlightChipWidth+timedFlightChipGap > chips[1].x+.001 || chips[0].fx.quantity != 5 || chips[1].fx.quantity != 1 {
+						t.Fatalf("overlap or mutated identity: %+v", chips)
+					}
+				}
+			}
+		}
+	}
+	// Bounded capacity rehearsal: four simultaneous chips remain on panel.
+	chips := make([]timedFlightChip, 4)
+	for i := range chips {
+		chips[i].fx.age = timedFlightTicks - 1
+	}
+	layoutTimedFlightChips(chips)
+	for i, c := range chips {
+		if c.x-17 < 321 || c.x+48 > 1131 || c.y-17 < 82 || c.y+17 > 533 {
+			t.Fatalf("chip outside readable panel: %v", c)
+		}
+		if i > 0 && chips[i-1].x+timedFlightChipWidth+timedFlightChipGap > c.x+.001 {
+			t.Fatal("four-chip collision")
+		}
 	}
 }
