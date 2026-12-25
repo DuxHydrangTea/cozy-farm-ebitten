@@ -102,7 +102,11 @@ func (g *riverGame) kitchenButtons() []farmButton {
 				break
 			}
 			item := p.choices[i]
-			out = append(out, add(kitchenChoice+i, 656, 174+i*47, 480, 42, fmt.Sprintf("%s: %s ×%d · Có %d%s", slot.Label, item.Name(), slot.Units*p.batch, g.s.BagQty(item), func() string {
+			name := item.Name()
+			if slot.Label != name {
+				name = slot.Label + ": " + name
+			}
+			out = append(out, add(kitchenChoice+i, 656, 174+i*47, 480, 42, fmt.Sprintf("%s ×%d · Có %d%s", name, slot.Units*p.batch, g.s.BagQty(item), func() string {
 				if len(slot.Allowed) > 1 {
 					return " ›"
 				}
@@ -366,7 +370,7 @@ func (g *riverGame) drawKitchen(dst *e.Image) {
 		if c, ok := g.kitchenCandidate(); ok {
 			out, _ := r.KitchenProduct(c.ID)
 			g.farmIcon(dst, out, 680, 155)
-			u.fitLabel(dst, 704, 144, 430, fmt.Sprintf("%s · %d phút/mẻ", c.Name, c.DurationMinutes), 21, bark)
+			u.fitLabel(dst, 704, 144, 430, fmt.Sprintf("%s · %d phút/món", c.Name, c.DurationMinutes), 21, bark)
 			pview, err := r.PlanCookingCandidate(g.s, c.ID, p.choices, p.batch, g.s.KitchenUnlocks())
 			if err != nil {
 				u.fitLabel(dst, 656, 385, 480, kitchenFeedback(err), 19, clay)
@@ -420,7 +424,7 @@ func (g *riverGame) drawKitchen(dst *e.Image) {
 	}
 	msg := p.message
 	if msg == "" && p.ticket == nil {
-		msg = "Nạp nguyên liệu → chơi tiếp → quay lại nhận món. Hủy không làm mất đồ."
+		msg = "Nạp nguyên liệu → chơi tiếp → nhận món. Hủy xem trước không mất đồ."
 	}
 	fill(dst, 144, marketReceiptY, 992, marketReceiptH, invGreen)
 	if p.flash > 0 && !u.reduced {

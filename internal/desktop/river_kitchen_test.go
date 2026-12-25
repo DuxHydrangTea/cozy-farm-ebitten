@@ -80,3 +80,20 @@ func TestKitchenFreshConfirmationAfterFailedSave(t *testing.T) {
 		t.Fatal("fresh press failed")
 	}
 }
+
+func TestKitchenIngredientLabelNoDuplication(t *testing.T) {
+	g := farmCheckGame()
+	if err := g.prepareRiverFarmQAScene("kitchen-book"); err != nil {
+		t.Fatal(err)
+	}
+	g.kitchenActivate(kitchenBatch5)
+	for _, button := range g.kitchenButtons() {
+		if button.id == kitchenChoice {
+			if button.label != "Trứng ×10 · Có 30" {
+				t.Fatalf("ingredient label: %q", button.label)
+			}
+			return
+		}
+	}
+	t.Fatal("missing ingredient label")
+}
