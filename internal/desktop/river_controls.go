@@ -23,6 +23,8 @@ const (
 	rhFarm
 	rhGuide
 	rhMap
+	rhRod
+	rhFishMode
 	rhRow = 30
 )
 
@@ -69,6 +71,10 @@ func (g *riverGame) controlsHUD() []riverControl {
 		{rhHelp, box{997, 658, 150, 40}, "Trợ giúp", "F1"},
 	}
 	a = append(a, riverControl{rhFarm, box{1050, 157, 155, 40}, "Nông vụ", "F2"}, riverControl{rhMap, box{1050, 204, 155, 40}, "Bản đồ", "F4"})
+	a = append(a, riverControl{rhRod, fishFarmRodHUD, g.fishingLabel(), "F"})
+	if g.fishing.selected {
+		a = append(a, riverControl{rhFishMode, fishFarmModeHUD, fishingModeName(g.fishing.mode), "J"})
+	}
 	cropLabel := "Hạt giống"
 	if g.tool == r.Sow {
 		cropLabel = fmt.Sprintf("%s · %d hạt", g.s.SelectedCrop.Name(), g.s.BagQty(r.SeedItem(g.s.SelectedCrop)))
@@ -109,7 +115,7 @@ func (g *riverGame) hitHUD(x, y int) int {
 	if g.riverGuideVisible() && riverGuideBox.contains(x, y) {
 		return -1
 	}
-	if riverTray.contains(x, y) || (box{22, 20, 306, 70}).contains(x, y) || (box{972, 20, 285, 70}).contains(x, y) || riverWorldNoticeBounds(riverWorldNoticeY).contains(x, y) || g.hitRiverVisibleTopNotices(x, y) {
+	if g.fishingHUDHit(x, y) || riverTray.contains(x, y) || (box{22, 20, 306, 70}).contains(x, y) || (box{972, 20, 285, 70}).contains(x, y) || riverWorldNoticeBounds(riverWorldNoticeY).contains(x, y) || g.hitRiverVisibleTopNotices(x, y) {
 		return -1
 	}
 	return 0
@@ -237,7 +243,7 @@ func (g *riverGame) routeMouse(in *riverInput, x, y int, press, down, release bo
 		in.cancel = true
 	case rhMove, rhRemove:
 		g.armedHUD = hit
-	case rhHelp, rhSave, rhInventory, rhCrop, rhFarm, rhGuide, rhMap:
+	case rhHelp, rhSave, rhInventory, rhCrop, rhFarm, rhGuide, rhMap, rhRod, rhFishMode:
 		return true, hit
 	default:
 		if hit >= rhRow {
@@ -270,7 +276,7 @@ func (g *riverGame) riverButton(dst *e.Image, c riverControl) {
 	if (c.id == 2 && !g.build) || c.id >= 6 && c.id <= 8 {
 		id := g.seedHUDItem(c.id)
 		if seed, ok := id.Seed(); ok {
-			selected := !g.build && g.tool == r.Sow && g.s.SelectedCrop == seed
+			selected := !g.build && !g.fishing.selected && g.tool == r.Sow && g.s.SelectedCrop == seed
 			g.drawSeedSlot(dst, b, seed, c.key, selected, g.hoverHUD() == c.id)
 			return
 		}
@@ -288,7 +294,7 @@ func (g *riverGame) riverButton(dst *e.Image, c riverControl) {
 		}
 	}
 	tool := c.id >= 1 && c.id <= 5
-	if tool && int(g.tool) == c.id-1 || g.armedHUD == c.id {
+	if tool && int(g.tool) == c.id-1 && !g.fishing.selected || g.armedHUD == c.id || c.id == rhRod && g.fishing.selected {
 		color = honey
 		y -= 4
 		fill(dst, x+3, y-2, w-6, h+4, maize)
@@ -351,6 +357,12 @@ func (g *riverGame) riverDock(dst *e.Image) {
 		fill(dst, 135, 613, 1009, 32, deep)
 		g.ui.fitLabel(dst, 150, 617, 978, name+"   •   "+text, 17, paper)
 	}
+	// Retain the old tool/quick-link explanations on hover, but move their
+	// strip just above a visible fishing HUD rather than painting underneath.
+	tooltipY := 554.
+	if b, visible := g.fishingHUDBounds(); visible {
+		tooltipY = float64(b.y - 46)
+	}
 	if id := g.hoverHUD(); id >= 6 && id <= 8 {
 		item := g.quickLinks()[id-6]
 		hint := g.riverHint("Mở túi (I) để gắn vật phẩm", "Menu mở túi để gắn vật phẩm")
@@ -360,16 +372,16 @@ func (g *riverGame) riverDock(dst *e.Image) {
 				hint += " • Hết vật phẩm"
 			}
 		}
-		fill(dst, 338, 554, 329, 36, deep)
-		g.ui.center(dst, 502, 558, hint, 16, paper)
+		fill(dst, 338, tooltipY, 329, 36, deep)
+		g.ui.center(dst, 502, tooltipY+4, hint, 16, paper)
 	} else if id := g.hoverHUD(); id >= 1 && id <= 5 {
 		hint := [5]string{"Cuốc đất cỏ trống để gieo hạt", "Gieo hạt trên đất đã cuốc", g.riverHint("Giữ chuột để tưới nhiều ô", "Giữ A để tưới nhiều ô"), "Thu hoạch cây chín và cất vào túi", "Rìu: cây lớn 3 nhát, cây non 1. Đến gần để nhặt gỗ."}[id-1]
 		if id == 2 {
 			c := g.s.PrimarySeed()
 			hint = fmt.Sprintf("Hạt %s × %d  ·  Gieo trên đất đã cuốc", c.Name(), g.s.BagQty(r.SeedItem(c)))
 		}
-		fill(dst, 136, 560, 534, 36, deep)
-		g.ui.center(dst, 403, 565, hint, 17, paper)
+		fill(dst, 136, tooltipY+6, 534, 36, deep)
+		g.ui.center(dst, 403, tooltipY+11, hint, 17, paper)
 	}
 }
 

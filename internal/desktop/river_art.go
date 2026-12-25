@@ -219,6 +219,7 @@ func (g *riverGame) loadRiver(path string) error {
 	if sheet := localart.ReadPNG(root, "Icons/No Outline/Food_Icons_NO_Outline.png", 128, 192); sheet != nil {
 		g.art["hotbarFood"] = e.NewImageFromImage(sheet)
 	}
+	g.fishingSprites = actors.LoadFishing(path)
 	var report actors.Report
 	g.actors, report = actors.Load(path)
 	g.cast, err = actors.LoadTownCast(path, &rivercontent.Active().TownLife)
@@ -576,9 +577,10 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 		g.playerLayer.Clear()
 		a := g.swing
 		action := a != nil && g.actors.DrawAction(g.playerLayer, 32, 41, face, a.action, a.tick/poseTicks)
-		if !action {
+		if !action && !g.drawFishingPose(g.playerLayer, face) {
 			g.actors.DrawPlayer(g.playerLayer, 32, 41, 1, face, g.walk, g.playerTime())
 		}
+		g.drawFishingLine(g.playerLayer)
 		playerOp := op
 		if night > 0 {
 			r, g, b := riverSceneTint(riverPlayerDarkness(night), dim)
@@ -634,6 +636,8 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 	g.drawResidentOrders(screen)
 	g.drawRiverMap(screen)
 	g.drawRiverWaypointHUD(screen)
+	g.drawFishingHUD(screen)
+	g.drawFishingPanel(screen)
 	g.drawRiverSaveNotice(screen)
 }
 

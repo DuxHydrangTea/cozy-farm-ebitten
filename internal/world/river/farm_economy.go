@@ -18,6 +18,9 @@ const (
 	OreItem        // 71: reserved for verified surface resource nodes
 	BerryJamItem   // 72
 	FruitJuiceItem // 73
+	CommonFishItem // 74
+	RiverFishItem  // 75
+	RareFishItem   // 76
 	FarmItemCount
 )
 const BagSlots = 36
@@ -48,7 +51,7 @@ func (i FarmItem) Name() string {
 	case i < RationItem:
 		return Crop(i - produceBase).Name()
 	}
-	return [...]string{"Khẩu phần", "Trứng", "Sữa", "Bột mì", "Phô mai", "Sản phẩm cũ", "Đá", "Quặng", "Mứt quả mọng", "Nước ép trái cây"}[i-RationItem]
+	return [...]string{"Khẩu phần", "Trứng", "Sữa", "Bột mì", "Phô mai", "Sản phẩm cũ", "Đá", "Quặng", "Mứt quả mọng", "Nước ép trái cây", "Cá thường", "Cá sông", "Cá hiếm"}[i-RationItem]
 }
 func (i FarmItem) Price() int {
 	if !i.valid() {
@@ -72,6 +75,12 @@ func (i FarmItem) Price() int {
 		return 20
 	case FruitJuiceItem:
 		return 30
+	case CommonFishItem:
+		return 6
+	case RiverFishItem:
+		return 10
+	case RareFishItem:
+		return 20
 	}
 	return 0
 }

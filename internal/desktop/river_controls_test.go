@@ -20,7 +20,14 @@ func TestRiverDockCommands(t *testing.T) {
 		}
 		return in, cmd
 	}
+	assertFishingCommand := func(in riverInput, id int, tool r.Tool, held int) {
+		t.Helper()
+		if in.number != 0 || in.cycle != 0 || in.use || in.down || in.act || in.build || in.buy || in.craft || in.move || in.remove || in.cancel || in.upgrade || g.tool != tool || g.held != held {
+			t.Fatalf("fishing HUD command %d leaked into legacy world/tool input: %+v", id, in)
+		}
+	}
 	for _, c := range g.controlsHUD() {
+		tool, held := g.tool, g.held
 		in, id := click(c.b.x+9, c.b.y+9)
 		if id != c.id {
 			t.Fatal(id, c)
@@ -40,6 +47,8 @@ func TestRiverDockCommands(t *testing.T) {
 			if g.s.Coins != coins-25 {
 				t.Fatal("upgrade")
 			}
+		case rhRod, rhFishMode:
+			assertFishingCommand(in, id, tool, held)
 		case rhHelp, rhSave, rhInventory, rhFarm, rhMap, rhCrop, 6, 7, 8:
 		default:
 			g.stepRiver(in, 0, 0, false)
@@ -48,6 +57,24 @@ func TestRiverDockCommands(t *testing.T) {
 			}
 		}
 	}
+	// The mode button is offered only while the rod is selected. Exercise both
+	// real HUD hit regions in that state, not a direct call to a command handler.
+	if g.hitHUD(fishFarmModeHUD.x+9, fishFarmModeHUD.y+9) == rhFishMode {
+		t.Fatal("fishing mode exposed before rod selection")
+	}
+	g.fishing.selected = true
+	for _, c := range []struct {
+		id int
+		b  box
+	}{{rhRod, fishFarmRodHUD}, {rhFishMode, fishFarmModeHUD}} {
+		tool, held := g.tool, g.held
+		in, id := click(c.b.x+9, c.b.y+9)
+		if id != c.id {
+			t.Fatalf("selected rod HUD command=%d, want %d", id, c.id)
+		}
+		assertFishingCommand(in, id, tool, held)
+	}
+	g.fishing.selected = false
 	g.build = true
 	_, id := click(48, 162)
 	if id != rhRow || g.kind != r.Buildable[0] {
