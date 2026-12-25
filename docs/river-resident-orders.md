@@ -1,0 +1,26 @@
+# Resident orders (P1.2) — isolated domain slice
+
+## Scope and status
+
+This draft is **not playable P1.2 yet**. The existing one-per-care-day LocalOrder, prices, bag/shipping, save versions, town, UI, assets and input stay unchanged. There are no new PNG frames, placeables, or art files. The new River domain is isolated in `resident_orders.go`; the tests use an atomic fake wallet, not the production B0 transaction.
+
+The intended board has the existing LocalOrder plus at most two resident offers. The additional rotation is driven by the existing zero-based care day (06:00), not wall clock or frames; on the first generation of a day, a stable farm seed and sorted weighted templates select distinct known residents. Previously met NPCs and unlocked items are explicit predicates. No meeting flag is granted by opening a UI or generating an offer. The proposed default catalog references the current residents `thao`, `tu`, `hoa`, `lien` and existing sellable produce, eggs, milk, flour and cheese. It excludes unavailable fish and future recipes.
+
+Generated offers freeze item quantities, original unit prices, premium (115–125%), bonus (0–10 coins), optional reward item and identity `resident-order/<template>/<cycleDay>`. Rewards are integer rounded half-up. Invalid/duplicate IDs, duplicate or invalid input lines, impossible aggregate bag capacity, out-of-range values and inconsistent saved price snapshots are rejected. A pinned offer carries its original terms forward, uses one of the two board slots, expires only when unpinned or fulfilled, and cannot be redrawn in the same care day. An inactive or completed offer never pays again.
+
+## B0 integration gate
+
+After Dot-On approves B0, coordinate before modifying any shared state/ID/schema/UI files:
+
+- Map the candidate catalog and item price/unlock checks to B0 rather than inventing a second item registry. Resolve stable resident IDs from the loaded town and persist real meeting progress; decide with Dot-On which genuine talk or shop interaction first marks each NPC as met. Map the committed day from `careDay(State.Minutes)` and existing persistent farm seed. Generate only once per care day after successful decode; legacy missing snapshot stays zero progress until first eligible generation. If a pack removes an NPC/template, preserve a valid pinned snapshot and permit central-board delivery or explicit unpin, without silently granting anything.
+- Implement `ResidentOrderWallet` on the shared multi-input/output B0 transaction. BagQty must read the bag alone; Preview and Commit must account for freed input slots, optional reward capacity, coin cap and stale/replayed transactions. Commit must be atomic on all failure paths. Include the stable OfferID as an idempotency key. Fulfill emits the returned `ResidentOrderFulfilled` only after an accepted wallet commit and completed status, then adapt it to B0 `order_fulfilled`; P4 may subscribe after commit. Save the wallet/book together in the same state snapshot; test actual v1/v2 migration, invalid snapshot handling and round-trip at 05:59 → 06:00. Do not read player saves.
+- Keep legacy LocalOrder unchanged; extend existing Nông vụ/board UI rather than replace it. Resolve central-board delivery independent of NPC schedule, using the existing scene/interaction/pause rules. Display NPC/Vietnamese name, item names, has/needs, reward, pinned/complete and clear reasons for disabled or stale quotes; show a confirmation and cancel, then issue one update-time commit. Pin/map marker does not consume resources or grant reward. Use `TownLifeFrame` positions for optional markers; label hidden/retired NPCs without inventing coordinates. Existing controls, back/focus and no modal input leak must hold.
+- Reuse only validated current item icons and NPC art. No sprite rectangle or PNG is needed for this domain PR. During UI work, verify actual atlas PNG and image bounds on Windows, existing pixel scale and readable text at 960×600 and 1280×720. Give a small confirmation toast/coin cue from the committed event only, no camera shake or blocking effect. Confirm success, missing input, full bag, stale quote, after pin/unpin, morning rotation and completed states in a native build.
+
+## Tests in this slice
+
+Tests exercise default catalog against the actual town registry, deterministic weighted draws independent of catalog ordering, blocked/unmet resident and item requirements, no same-day reroll, day jumps, pin expiry and pinned price snapshots across catalog retirement, invalid catalog atomicity, corrupted snapshots, zero legacy fields, edited/stale quote, off-board delivery, atomic rejection, optional reward bag capacity, escrow exclusion, coin cap, complete/duplicate delivery and synthetic JSON reload. Existing LocalOrder tests remain untouched.
+
+`go test ./internal/world/river -run '^(TestResidentOrders|TestLocalOrder)' -count=1`
+
+Reviewed the repository-pinned gamedev skill references at `47ad654288b1dfa9056d8109af64e0e337e9e4d9`: Ebitengine game separation of rules/Update/Draw and save/verification, and game feel's commit-event-driven feedback. No visual effects or asset assumptions in this slice. Native Windows playtest, actual GPU screenshots, production B0 integration and full save adapter verification are pending; this is not an LGTM claim.
