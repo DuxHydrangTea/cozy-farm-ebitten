@@ -1,0 +1,183 @@
+{
+  "version": 1,
+  "fixtures": [
+    {
+      "id": "community_garden_board",
+      "sprite": "town.civic-notice",
+      "cell": [
+        3,
+        43
+      ],
+      "solid": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "service": "talk",
+      "approach": [
+        4,
+        43
+      ],
+      "name": "Bảng dự án vườn cộng đồng"
+    },
+    {
+      "id": "community-garden-bench",
+      "sprite": "town.wood-bench",
+      "cell": [
+        3,
+        41
+      ],
+      "solid": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "service": "none",
+      "name": "Ghế vườn"
+    },
+    {
+      "id": "community-garden-lamp",
+      "sprite": "lamp",
+      "cell": [
+        2,
+        36
+      ],
+      "solid": [
+        -4,
+        2,
+        5,
+        7
+      ],
+      "service": "none",
+      "name": "Đèn vườn"
+    },
+    {
+      "id": "community-garden-pennant",
+      "sprite": "town.market-pennant",
+      "cell": [
+        1,
+        41
+      ],
+      "solid": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "service": "none",
+      "name": "Cờ vườn"
+    },
+    {
+      "id": "community-garden-pot",
+      "sprite": "pot",
+      "cell": [
+        3,
+        38
+      ],
+      "solid": [
+        -5,
+        1,
+        6,
+        7
+      ],
+      "service": "none",
+      "name": "Chậu vườn"
+    },
+    {
+      "id": "community-garden-lumber",
+      "sprite": "town.lumber",
+      "cell": [
+        1,
+        37
+      ],
+      "solid": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "service": "none",
+      "name": "Gỗ góp"
+    },
+    {
+      "id": "community-garden-crate",
+      "sprite": "town.crate",
+      "cell": [
+        2,
+        37
+      ],
+      "solid": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "service": "none",
+      "name": "Thùng vật liệu"
+    },
+    {
+      "id": "community-garden-basket",
+      "sprite": "town.weave-basket",
+      "cell": [
+        3,
+        37
+      ],
+      "solid": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "service": "none",
+      "name": "Giỏ vật liệu"
+    }
+  ],
+  "landmark": {
+    "id": "community-garden",
+    "name": "Vườn cộng đồng Bến Sậy",
+    "cell": [
+      4,
+      44
+    ]
+  },
+  "ground": [
+    {
+      "kind": "cobble",
+      "rect": [
+        2,
+        51,
+        9,
+        1
+      ]
+    },
+    {
+      "kind": "cobble",
+      "rect": [
+        2,
+        44,
+        1,
+        7
+      ]
+    },
+    {
+      "kind": "cobble",
+      "rect": [
+        3,
+        44,
+        2,
+        1
+      ]
+    },
+    {
+      "kind": "cobble",
+      "rect": [
+        4,
+        43,
+        1,
+        1
+      ]
+    }
+  ]
+}

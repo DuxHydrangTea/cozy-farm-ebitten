@@ -48,7 +48,7 @@ func (g *riverGame) affinityID() string {
 }
 func (g *riverGame) affinityTick() int { return g.frame % r.TownLifeTicksPerMinute }
 func (g *riverGame) affinityConflict() bool {
-	return g.s == nil || !g.s.InTown() || g.help || g.mapOpen || g.townUI.bag || g.townTrade.open || g.residentOrders.open || g.collectionModal() || g.marketPanel.mode != 0 || g.kitchenPanel.owner != nil || g.forge.owner != nil || g.fishingModal() || g.saveExit.open
+	return g.s == nil || !g.s.InTown() || g.help || g.mapOpen || g.townUI.bag || g.townTrade.open || g.residentOrders.open || g.gardenModal() || g.collectionModal() || g.marketPanel.mode != 0 || g.kitchenPanel.owner != nil || g.forge.owner != nil || g.fishingModal() || g.saveExit.open
 }
 func (g *riverGame) openTownAffinity() bool {
 	if g.s == nil || !g.s.InTown() || !g.townUI.bag {
