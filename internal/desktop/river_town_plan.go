@@ -20,7 +20,16 @@ func (g *riverGame) drawTownNotice(dst *e.Image) {
 	fill(dst, x, y, 3, 66, townSeed)
 	offset := 14.0
 	if g.affinityNoticeID != "" && g.residentPortrait(dst, g.affinityNoticeID, "neutral", x+7, y+1, 2) {
-		offset = 82
+		// Reserve 34 logical pixels at the right edge for actual glyph
+		// bearings at both viewports, with a separate readable receipt row.
+		for _, l := range townPortraitNoticeLayout(g.ui, g.msg) {
+			color := cream
+			if l.receipt {
+				color = townSeed
+			}
+			g.ui.fitLabel(dst, x+82, y+l.y, townPortraitNoticeWidth, l.text, l.size, color)
+		}
+		return
 	}
 	available := w - offset - 14
 	txt := g.msg
@@ -46,6 +55,65 @@ func (g *riverGame) drawTownNotice(dst *e.Image) {
 	for i, l := range lines {
 		g.ui.fitLabel(dst, x+offset, y+7+float64(i*24), available, l, 17, cream)
 	}
+}
+
+const townPortraitNoticeWidth = 472.0
+
+type townPortraitNoticeLine struct {
+	text    string
+	y, size float64
+	receipt bool
+}
+
+func townPortraitNoticeLayout(u *Game, msg string) []townPortraitNoticeLine {
+	body, receipt := msg, ""
+	if at := strings.LastIndex(msg, " · +"); at >= 0 {
+		body, receipt = msg[:at], strings.TrimSpace(msg[at+len(" · "):])
+	}
+	wrap := func(text string, size float64) []string {
+		var lines []string
+		line := ""
+		for _, word := range strings.Fields(text) {
+			candidate := strings.TrimSpace(line + " " + word)
+			if line != "" && u.measure(candidate, size) > townPortraitNoticeWidth {
+				lines = append(lines, line)
+				line = word
+			} else {
+				line = candidate
+			}
+		}
+		if line != "" {
+			lines = append(lines, line)
+		}
+		return lines
+	}
+	size := 17.0
+	maxLines := 3
+	if receipt != "" {
+		maxLines = 2
+	}
+	lines := wrap(body, size)
+	if len(lines) > maxLines {
+		size = 16
+		lines = wrap(body, size)
+	}
+	if len(lines) > maxLines {
+		lines = append(lines[:maxLines-1], strings.Join(lines[maxLines-1:], " "))
+	}
+	total := len(lines)
+	if receipt != "" {
+		total++
+	}
+	y := float64(66-20*total) / 2
+	out := make([]townPortraitNoticeLine, 0, total)
+	for _, line := range lines {
+		out = append(out, townPortraitNoticeLine{line, y, size, false})
+		y += 20
+	}
+	if receipt != "" {
+		out = append(out, townPortraitNoticeLine{receipt, y, 17, true})
+	}
+	return out
 }
 
 // Pin positions are presentation only. The fishing stance is close to

@@ -625,6 +625,16 @@ func (g *riverGame) drawAffinity(dst *e.Image) {
 		u.fitLabel(dst, labelX, y+(h-22)/2, x+w-labelX-9, b.label, 19, fg)
 	}
 	msg := p.message
+	if msg == "" {
+		switch p.mode {
+		case 1:
+			msg = "Chọn một món để xem trước; túi chưa thay đổi."
+		case 2:
+			msg = "Mẩu chuyện đã đọc, có thể mở lại bất cứ lúc nào."
+		case 3:
+			msg = "Xác nhận mới lấy 1 món; hủy xem trước không mất đồ."
+		}
+	}
 	if msg == "" && p.mode == 0 {
 		switch {
 		case !v.Met:
