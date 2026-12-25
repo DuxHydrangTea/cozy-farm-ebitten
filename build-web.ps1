@@ -93,6 +93,14 @@ try {
     }
     if (-not $actual.SetEquals($allow)) { throw 'Actual WebAssembly embeds do not match the checked-in allowlist.' }
 
+    # The browser font is an independently approved OFL Noto Sans release. Fail
+    # closed on replacement or missing notice, rather than embedding OS fonts.
+    $font = Get-TrackedFile 'internal/desktop/webfont/NotoSans.ttf'
+    if ((Get-FileHash -LiteralPath $font -Algorithm SHA256).Hash -cne 'BFB7BB691513F12E734DC346C03A03F784912432D7E3FA8E56EFCF906FE86B3D') {
+        throw 'Browser font differs from the reviewed OFL Noto Sans file.'
+    }
+    $null = Get-TrackedFile 'third_party_licenses/noto-sans-OFL.txt'
+
     # No recursive project copy or asset inputs: all published files come from
     # this exact list or the project's tracked notices. Generate in private
     # staging, verify, then rename the complete directory into place.
