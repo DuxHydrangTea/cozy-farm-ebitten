@@ -29,6 +29,7 @@ type toolSwing struct {
 	crop        r.Crop
 	uproot      riverAnnualUproot
 	mining      riverMiningSwing
+	upgrade     riverUpgradeSwing
 }
 
 type riverGame struct {
@@ -41,6 +42,7 @@ type riverGame struct {
 	townGround                                  townGroundCache
 	townBoundaryImages                          map[string][16]*e.Image
 	townUI                                      riverTownUI
+	forge                                       riverForgePanel
 	townTrade                                   riverTownTradePanel // transient, shopkeeper-bound review
 	dockTrim                                    *e.Image            // same deck art, without its authored flat water matte on supports
 	shoreDebug                                  shoreCollisionCache
@@ -602,7 +604,7 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 	g.advanceEffects()
 	g.miningFeel.advance(g.s)
 	g.s.StepWoodDrops()
-	if a := g.swing; a != nil && a.mining.farm != nil && a.tick < poseTicks &&
+	if a := g.swing; a != nil && (a.mining.farm != nil || a.upgrade.farm != nil) && a.tick < poseTicks &&
 		(in.build || in.cycle != 0 || in.number != 0 || padQuick) {
 		// Carry the selection through to the normal hotbar handler, including
 		// bare-hand toggles. Never convert a simultaneous use into a new hit.
@@ -626,6 +628,8 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 		if a.tick == impact {
 			if a.mining.farm != nil {
 				g.strikeRiverMining(a.mining)
+			} else if a.upgrade.farm != nil {
+				g.impactRiverUpgrade(a.upgrade)
 			} else if a.uproot.farm == nil {
 				g.applyTool(a.level)
 			} else if a.uproot.ready(g) {
@@ -830,10 +834,10 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 				}
 			}
 			if a, ok := g.toolAction(); ok {
-				for _, target := range g.s.Targets(g.tool, g.aim, g.dir, level) {
+				for _, target := range g.toolTargets(level) {
 					if target.Status == r.Ready {
 						g.velocity = world.Vec{}
-						g.swing = &toolSwing{action: a, level: level, crop: g.s.Fields[target.ID()].Crop, uproot: uproot}
+						g.swing = &toolSwing{action: a, level: level, crop: g.s.Fields[target.ID()].Crop, uproot: uproot, upgrade: g.lockRiverUpgradeSwing(a)}
 						g.animateStep(g.s.Player)
 						g.notice = 0
 						return nil
@@ -848,7 +852,7 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 func (g *riverGame) applyTool(level int) {
 	start := len(g.effects)
 	g.captureEffects(level)
-	if g.s.Use(g.tool, g.aim, g.dir, level) == 0 {
+	if g.useRiverTool(level) == 0 {
 		g.effects = g.effects[:start]
 		g.say(g.riverToolFailure(level))
 	} else {

@@ -522,7 +522,7 @@ func (g *riverGame) drawTownLabels(dst *e.Image, cam riverCamera, t *c.TownSpec)
 			col = townSeed
 		case "produce_market":
 			col = townSale
-		case "talk":
+		case "talk", "blacksmith":
 			col = maize
 		default:
 			continue

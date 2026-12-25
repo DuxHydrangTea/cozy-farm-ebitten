@@ -19,7 +19,7 @@ type riverTownUI struct {
 }
 
 func (g *riverGame) townModalOpen() bool {
-	return g.fishingModal() || g.residentOrders.open || g.townTrade.open || g.townUI.bag || g.mapOpen || g.help || g.saveExit.open
+	return g.forge.owner != nil || g.fishingModal() || g.residentOrders.open || g.townTrade.open || g.townUI.bag || g.mapOpen || g.help || g.saveExit.open
 }
 func (g *riverGame) townActionCaption() string {
 	if g.s.NearTravel() {
@@ -30,6 +30,8 @@ func (g *riverGame) townActionCaption() string {
 		return "Mua hạt / cám"
 	case "produce_market":
 		return "Bán nông sản"
+	case "blacksmith":
+		return "Nâng cấp công cụ"
 	}
 	if id := g.s.NearbyResidentGreeting(g.frame % r.TownLifeTicksPerMinute); id != "" {
 		if !g.s.ResidentMet(id) {
@@ -104,6 +106,9 @@ func (g *riverGame) townAct() {
 		return
 	case "produce_market":
 		g.openTownTrade(r.TownSell)
+		return
+	case "blacksmith":
+		g.openForge()
 		return
 	}
 	town := rc.Active().Town
@@ -214,6 +219,19 @@ func (g *riverGame) townBagItems() []r.FarmItem {
 func (g *riverGame) updateTown(f *riverSaveFrame) error {
 	if g.cropReview != nil {
 		return g.updateCropReview()
+	}
+	if g.forge.owner != nil {
+		g.velocity = world.Vec{}
+		// F5 already saved this frame's pre-purchase snapshot. Consume its
+		// input frame rather than charging after a coalesced, stale save.
+		if f.handled {
+			g.interruptForgeInput()
+			return nil
+		}
+		if g.tickForge() {
+			return f.save(g, true, false, false, g.writeRiverObserved)
+		}
+		return nil
 	}
 	if g.townTrade.open {
 		g.velocity = world.Vec{}
@@ -347,6 +365,9 @@ func (g *riverGame) drawTownOverlay(dst *e.Image) {
 		g.drawTownTrade(dst)
 	}
 	g.drawResidentOrders(dst)
+	if g.forge.owner != nil {
+		g.drawForge(dst)
+	}
 	g.drawFishingPanel(dst)
 	g.drawRiverSaveNotice(dst)
 }

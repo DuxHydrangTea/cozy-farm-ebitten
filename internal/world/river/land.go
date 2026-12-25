@@ -156,6 +156,7 @@ func (o Object) Solid() bool {
 }
 
 type State struct {
+	ToolUpgrades                                 ToolProgress        `json:"toolUpgrades,omitzero"`
 	ResourceNodeDeltas                           []ResourceNodeState `json:"resourceNodes,omitempty"`
 	surfaceNodesEnabled                          bool
 	NextProcessingStationID                      uint64       `json:"nextProcessingStationId,omitempty"`
@@ -671,6 +672,9 @@ func (s *State) validate(loading bool) error {
 	bad := fmt.Errorf("dữ liệu nông trại không hợp lệ")
 	if err := s.validateProcessingStations(); err != nil {
 		return err
+	}
+	if !s.ToolUpgrades.Valid() {
+		return bad
 	}
 	if err := s.validateWoodDrops(); err != nil {
 		return err

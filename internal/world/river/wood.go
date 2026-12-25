@@ -36,13 +36,21 @@ func (o Object) RemainingStrikes() int {
 	}
 	return max(1, p.Hits-o.ChopDamage)
 }
+func (s *State) TreeStrikesRemaining(o Object) int {
+	p, ok := o.harvestProfile()
+	if !ok {
+		return 0
+	}
+	return s.ToolUpgrades.AxeStrikesRemaining(p.Hits, o.ChopDamage)
+}
+
 func (s *State) canStrikeTree(i int) bool {
 	o := s.Objects[i]
 	p, ok := o.harvestProfile()
 	if !ok || s.InTown() || world.Dist2(s.Player, o.Anchor()) > 28*28 {
 		return false
 	}
-	return o.ChopDamage+1 < p.Hits || len(s.WoodDrops) <= maxWoodDrops-p.Yield && s.NextWoodID <= math.MaxUint64-uint64(p.Yield)
+	return s.ToolUpgrades.AxeStrikesRemaining(p.Hits, o.ChopDamage) > 1 || len(s.WoodDrops) <= maxWoodDrops-p.Yield && s.NextWoodID <= math.MaxUint64-uint64(p.Yield)
 }
 
 func (s *State) strikeTree(i int) bool {
@@ -51,7 +59,7 @@ func (s *State) strikeTree(i int) bool {
 	}
 	o := s.Objects[i]
 	p, _ := o.harvestProfile()
-	if o.ChopDamage+1 < p.Hits {
+	if s.ToolUpgrades.AxeStrikesRemaining(p.Hits, o.ChopDamage) > 1 {
 		s.Objects[i].ChopDamage++
 		return true
 	}
