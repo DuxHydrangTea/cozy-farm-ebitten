@@ -142,8 +142,11 @@ func StallUnitPrice(item FarmItem, percent int) (int, bool) {
 	return stallPrice(info.BasePrice, percent)
 }
 func stallPriceValid(item FarmItem, base, percent, price int) bool {
+	// The historical base/percent determines price; the canonical catalog
+	// determines eligibility. Never treat a valid non-sellable ID as stock.
+	info, known := FarmItemInfo(item)
 	p, ok := stallPrice(base, percent)
-	return item.Valid() && ok && p == price
+	return known && info.Sellable && ok && p == price
 }
 func (m *PlayerStall) Valid() bool {
 	if m == nil || m.Version != marketDomainVersion || m.LastSimulatedMinute < 0 || m.SaleDay != careDay(m.LastSimulatedMinute) || m.NextSaleIndex < 0 || m.NextSaleIndex > stallAttempts || m.TodayRevenue < 0 || m.TodayCollected < 0 || m.UnclaimedCoins < 0 || m.Revision == ^uint64(0) || len(m.Sales) > m.NextSaleIndex {
@@ -156,7 +159,9 @@ func (m *PlayerStall) Valid() bool {
 		if slot.Quantity < 0 || slot.Quantity > StallSlotLimit || slot.Sold < 0 || slot.Sold > StallSlotLimit || slot.Quantity+slot.Sold > StallSlotLimit {
 			return false
 		}
-		if (slot.Quantity > 0 || slot.Sold > 0) && !stallPriceValid(slot.Item, slot.BasePrice, slot.Percent, slot.UnitPrice) {
+		// Only a fully zero slot is absent; a withdrawn lot may retain its
+		// quote metadata, but that metadata still must describe sellable stock.
+		if slot != (StallSlot{}) && !stallPriceValid(slot.Item, slot.BasePrice, slot.Percent, slot.UnitPrice) {
 			return false
 		}
 	}

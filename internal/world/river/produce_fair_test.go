@@ -268,3 +268,166 @@ func TestProduceFairPartialAutoReturnAndStaleBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// This is an isolated aggregate JSON round-trip, not the River save adapter.
+// Exercise the future ordering contract across close/dawn before integration.
+func TestMarketSharedReloadAcrossCloseDawnAndNextFair(t *testing.T) {
+	type snapshot struct {
+		Farm  *State
+		Stall *PlayerStall
+		Fair  *ProduceFair
+	}
+	s := marketFixture(fairTime(7, 539))
+	w := ProduceItem(CropWheat)
+	m := NewPlayerStall(s.Minutes, s.Seed)
+	f := NewProduceFair(s.Minutes)
+	stallDeposit(t, s, m, 0, w, 10, 110)
+	stallDeposit(t, s, m, 1, EggItem, 8, 90)
+	stallDeposit(t, s, m, 2, MilkItem, 10, 100)
+	x := &snapshot{s, m, f}
+	reload := func() {
+		t.Helper()
+		x = marketClone(t, x)
+		if !x.Stall.Valid() || !x.Fair.Valid() {
+			t.Fatal("invalid reload")
+		}
+		s, m, f = x.Farm, x.Stall, x.Fair
+	}
+	// An isolated future P4 consumer must derive sold counts from receipts,
+	// then persist its cursor alongside the domain. Coin collection is payment.
+	seen := map[string]bool{}
+	sold, earned := 0, 0
+	count := func(rs []StallSale) {
+		t.Helper()
+		for _, r := range rs {
+			if seen[r.ID] {
+				t.Fatal("replayed sale receipt", r)
+			}
+			seen[r.ID] = true
+			sold += r.Quantity
+			earned += r.Total()
+		}
+	}
+	advance := func(minute int) ([]StallSale, []EconomyEvent) {
+		t.Helper()
+		s.Minutes = minute
+		rs, err := m.Advance(minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ev, err := f.Advance(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		count(rs)
+		return rs, ev
+	}
+	advance(fairTime(7, 540))
+	rs, err := m.Open(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count(rs)
+	fairEnterItem(t, s, f, w)
+	fairEnterItem(t, s, f, EggItem)
+	fairEnterItem(t, s, f, FlourItem)
+	q, err := f.QuoteSpecialOrder(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.Commit(s, q); err != nil {
+		t.Fatal(err)
+	}
+	if f.Instance(7).Score() != 5 {
+		t.Fatal("wrong points")
+	}
+	advance(fairTime(7, 1019))
+	if sold <= 0 || len(seen) > 8 {
+		t.Fatal("fixture needs real receipts", sold, seen)
+	}
+	s.Economy.Bag = map[FarmItem]int{StoneItem: 36 * StackLimit} // fill bag while goods are reserved
+	reload()
+	before := m.Slots
+	seq := s.Economy.TransactionSeq
+	advance(fairTime(7, 1020))
+	if m.IsOpen || m.Slots != before || m.UnclaimedCoins != earned || f.Instance(7).Phase(s.Minutes) != FairClosed || s.Economy.TransactionSeq != seq {
+		t.Fatal("close with full bag changed escrow/ledger")
+	}
+	for _, entry := range f.Instance(7).Entries {
+		if entry.Returned {
+			t.Fatal("lost reservation at full bag")
+		}
+	}
+	for _, minute := range []int{fairTime(7, 1020), fairTime(8, 359), fairTime(8, 360), fairTime(8, 360), fairTime(14, 540)} {
+		reload()
+		rs, ev := advance(minute)
+		if len(rs) != 0 || len(ev) != 0 || m.IsOpen || m.Slots != before || m.UnclaimedCoins != earned || f.Instance(7).Score() != 5 || s.Economy.TransactionSeq != seq {
+			t.Fatal("replay/escrow across close or dawn", minute, rs, ev)
+		}
+	}
+	if m.SaleDay != 13 || m.TodayRevenue != 0 || len(m.Sales) != 0 || f.Instance(14).Score() != 0 {
+		t.Fatal("old receipt/points leaked into new day")
+	}
+	// Both coin and item escrow survive multiple reloads and a later fair.
+	q, err = m.QuoteCollect(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	coinBefore := s.Coins
+	event, err := m.Commit(s, q)
+	if err != nil || event.Transaction.CoinDelta != earned || len(event.Transaction.Inputs) != 0 || len(event.Transaction.Outputs) != 0 || s.Coins != coinBefore+earned || m.UnclaimedCoins != 0 {
+		t.Fatal("payment must not emit sold item counts", event, err)
+	}
+	if _, err = m.Commit(s, q); !errors.Is(err, ErrMarketStale) {
+		t.Fatal("duplicate payment", err)
+	}
+	reload()
+	if _, err = m.QuoteCollect(s); !errors.Is(err, ErrMarketUnavailable) {
+		t.Fatal("payment replay after reload", err)
+	}
+	s.Economy.Bag = map[FarmItem]int{}
+	for slot := 0; slot < 3; slot++ {
+		q, err = f.QuoteReturn(s, 7, slot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = f.Commit(s, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if s.BagQty(w) != 1 || s.BagQty(EggItem) != 1 || s.BagQty(FlourItem) != 1 {
+		t.Fatal("delayed return lost goods")
+	}
+	q, err = f.QuoteReward(s, 7, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.Commit(s, q); err != nil {
+		t.Fatal(err)
+	}
+	fairEnterItem(t, s, f, EggItem)
+	reload()
+	if f.Instance(14).Score() != 1 || f.Instance(7).Score() != 5 || !f.Instance(7).Claimed2 || f.Instance(7).Claimed4 {
+		t.Fatal("later instance overwrote old reward state")
+	}
+	if _, err = f.QuoteReward(s, 7, 4); !errors.Is(err, ErrFairRewardPending) {
+		t.Fatal("pending decor must survive", err)
+	}
+	if _, err = f.QuoteReward(s, 7, 2); !errors.Is(err, ErrMarketUnavailable) {
+		t.Fatal("duplicate late reward", err)
+	}
+	for i := range m.Slots {
+		if m.Slots[i].Quantity > 0 {
+			q, err = m.QuoteWithdraw(s, i, m.Slots[i].Quantity)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = m.Commit(s, q); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if sold+s.BagQty(w)-1+s.BagQty(EggItem)+s.BagQty(MilkItem) != 28 {
+		t.Fatal("stall sold + withdrawn conservation", sold, s.Economy.Bag)
+	}
+}

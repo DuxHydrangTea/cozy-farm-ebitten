@@ -3,6 +3,7 @@ package river
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"testing"
 )
@@ -368,5 +369,47 @@ func TestPlayerStallPriceSnapshotValidation(t *testing.T) {
 		if !ok || p != c.want {
 			t.Fatal(c, p)
 		}
+	}
+}
+
+func TestPlayerStallSnapshotRejectsUnsellableStockAndReceipts(t *testing.T) {
+	minute := 540
+	item := ProduceItem(CropWheat)
+	m := NewPlayerStall(minute, 1)
+	// An older legitimate quote is intentionally different from today's price.
+	m.Slots[0] = StallSlot{Item: item, Quantity: 9, Sold: 1, BasePrice: 20, Percent: 110, UnitPrice: 22}
+	m.NextSaleIndex = 1
+	m.Sales = []StallSale{{ID: stallSaleID(minute), Minute: minute, Slot: 0, Item: item, Quantity: 1, BasePrice: 20, Percent: 110, UnitPrice: 22}}
+	m.TodayRevenue = 22
+	m.UnclaimedCoins = 22
+	if !marketClone(t, m).Valid() {
+		t.Fatal("sellable historical price must remain valid")
+	}
+	for _, id := range []FarmItem{SeedItem(CropWheat), RationItem, StoneItem, OreItem, 31, -1, FarmItemCount} {
+		t.Run(id.Name()+"/"+fmt.Sprint(id), func(t *testing.T) {
+			x := marketClone(t, m)
+			x.Slots[0].Item = id
+			x = marketClone(t, x)
+			if x.Valid() {
+				t.Fatal("accepted unsellable stock", id)
+			}
+			x.Slots[0].Quantity, x.Slots[0].Sold = 0, 0
+			if x.Valid() {
+				t.Fatal("nonzero quote metadata hid unsellable stock", id)
+			}
+			s := marketFixture(minute)
+			if _, err := x.QuoteCollect(s); !errors.Is(err, ErrMarketUnavailable) {
+				t.Fatal("allowed transaction against invalid stock", err)
+			}
+			x = marketClone(t, m)
+			x.Sales[0].Item = id
+			x = marketClone(t, x)
+			if x.Valid() {
+				t.Fatal("accepted unsellable historical receipt", id)
+			}
+			if _, err := x.QuoteCollect(s); !errors.Is(err, ErrMarketUnavailable) {
+				t.Fatal("allowed transaction against invalid receipt", err)
+			}
+		})
 	}
 }
