@@ -2,7 +2,9 @@ package desktop
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -391,5 +393,69 @@ func TestResidentFeelRapidDistinctDeliveries(t *testing.T) {
 				t.Fatal("settling feedback changed persistent completion")
 			}
 		})
+	}
+}
+
+// A higher-priority save/exit overlay pauses the board's UI clock. Any
+// already-visible success must settle, not resume late after choosing Stay.
+func TestResidentFeelInterruptedDeliverySettles(t *testing.T) {
+	for _, mode := range []string{"failed_close_save", "ordinary_exit_confirmation", "focus_loss"} {
+		for _, age := range []int{1, residentCoinFlightTicks + 4} {
+			t.Run(fmt.Sprintf("%s_%d", mode, age), func(t *testing.T) {
+				g := residentFeelReady(t)
+				s, p := g.s, &g.residentOrders
+				o, _ := g.residentSelected()
+				g.residentBoardActivate(roDeliver)
+				g.residentBoardActivate(roConfirm)
+				for range age {
+					p.feel.advance()
+				}
+				if p.feel.deliveryOffer != o.ID || p.feel.deliveryAge != age || !s.ResidentOffers()[0].Fulfilled {
+					t.Fatal("need real visible success before interruption")
+				}
+				bag, offers := maps.Clone(s.Economy.Bag), s.ResidentOffers()
+				coin, seq, minute, message := s.Coins, s.Economy.TransactionSeq, s.Minutes, p.message
+				writer := func(string, *r.State) error { return errors.New("synthetic failure") }
+				switch mode {
+				case "failed_close_save":
+					g.path = filepath.Join(t.TempDir(), "not-written.json")
+					_, closing, err := g.beginRiverSaveFrame(false, true, writer)
+					if !closing || err != nil || !g.saveExit.open || g.saveExit.saveBeforeExit {
+						t.Fatal("failed save did not open modal", err)
+					}
+				case "ordinary_exit_confirmation":
+					g.saveExit = riverSaveExit{open: true, saveBeforeExit: true}
+				case "focus_loss":
+					// The production focus-loss branch calls the same helper.
+					g.interruptResidentOrderInput()
+				}
+				if mode != "focus_loss" {
+					for range residentDeliveryTicks + 1 {
+						if err := g.Update(); err != nil || !g.saveExit.open {
+							t.Fatal("overlay not active", err)
+						}
+					}
+					if g.stepRiverSaveExit(riverSaveExitInput{confirm: true}) || g.saveExit.open {
+						t.Fatal("Stay must not exit")
+					}
+				}
+				if !p.open || p.selected != o.ID || p.message != message || !s.ResidentOffers()[0].Fulfilled ||
+					p.feel.deliveryOffer != "" || p.feel.deliveryCoins != 0 || p.feel.deliveryAge != 0 ||
+					p.feel.lastSequence != seq || p.feel.walletPulse() || p.feel.checkScale(o.ID) != 1 ||
+					p.feel.scrim().A != 178 || p.feel.focusLeft != 0 || p.feel.tapLeft != 0 {
+					t.Fatal("interrupted feedback not settled", p.feel)
+				}
+				for range residentDeliveryTicks + 1 {
+					p.feel.advance()
+				}
+				g.residentBoardActivate(roDeliver)
+				g.residentBoardActivate(roConfirm)
+				if p.feel.deliveryOffer != "" || p.feel.lastSequence != seq || s.Coins != coin ||
+					s.Economy.TransactionSeq != seq || s.Minutes != minute ||
+					!maps.Equal(bag, s.Economy.Bag) || !reflect.DeepEqual(offers, s.ResidentOffers()) {
+					t.Fatal("interruption/retry replayed or changed transaction")
+				}
+			})
+		}
 	}
 }

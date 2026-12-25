@@ -1,6 +1,8 @@
 package river
 
 import (
+	"bytes"
+	"encoding/json"
 	"maps"
 	"reflect"
 	"testing"
@@ -286,5 +288,78 @@ func TestResidentOrderStateB0SequenceInvalidatesEvenIdenticalBalances(t *testing
 	d = s.BeginResidentDelivery(o.ID)
 	if ev, err := s.CommitResidentDelivery(d); err != nil || ev.Sequence != 2 {
 		t.Fatal(ev, err)
+	}
+}
+
+func TestResidentOrderStateIndependentTicketsAndReadOnlyProjection(t *testing.T) {
+	s, o := residentStateOffer(t)
+	for _, n := range o.Needs {
+		s.Economy.Bag[n.Item] = 2 * n.Quantity
+	}
+	snapshot := func() []byte {
+		t.Helper()
+		b, err := json.Marshal(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	before := snapshot()
+	for range 20 {
+		view := s.ResidentOffers()
+		q, _ := s.QuoteResidentDelivery(o.ID)
+		if !q.Ready || len(view) != 1 {
+			t.Fatal("read projection", q)
+		}
+		view[0].Needs[0].Quantity = 9999
+		q.Offer.Needs[0].Quantity = 9999
+		q.Have[0] = 0
+	}
+	if !bytes.Equal(before, snapshot()) {
+		t.Fatal("projection changed canonical state")
+	}
+	a, b := s.BeginResidentDelivery(o.ID), s.BeginResidentDelivery(o.ID)
+	if a == nil || b == nil || a == b {
+		t.Fatal("need independent valid tickets")
+	}
+	coins, seq := s.Coins, s.Economy.TransactionSeq
+	if ev, err := s.CommitResidentDelivery(a); err != nil || ev.Sequence != seq+1 {
+		t.Fatal(ev, err)
+	}
+	after := snapshot()
+	if _, err := s.CommitResidentDelivery(b); err == nil || !bytes.Equal(after, snapshot()) ||
+		s.Coins != coins+o.RewardCoins || s.Economy.TransactionSeq != seq+1 || !s.ResidentOffers()[0].Fulfilled {
+		t.Fatal("independent stale ticket granted a second reward")
+	}
+	for _, n := range o.Needs {
+		if s.BagQty(n.Item) != n.Quantity {
+			t.Fatal("second bundle consumed", n.Item)
+		}
+	}
+}
+
+func TestResidentOrderStateCoinOverflowLeavesFreshQuotePossible(t *testing.T) {
+	s, o := residentStateOffer(t)
+	coins := s.Coins
+	d := s.BeginResidentDelivery(o.ID)
+	if d == nil {
+		t.Fatal("initial quote")
+	}
+	s.Coins = int(^uint(0) >> 1)
+	before, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.CommitResidentDelivery(d)
+	q, _ := s.QuoteResidentDelivery(o.ID)
+	after, merr := json.Marshal(s)
+	if err == nil || merr != nil || q.Ready || s.BeginResidentDelivery(o.ID) != nil || !bytes.Equal(before, after) {
+		t.Fatal("overflow accepted or mutated state", err, merr)
+	}
+	s.Coins = coins
+	if fresh := s.BeginResidentDelivery(o.ID); fresh == nil {
+		t.Fatal("fresh quote unavailable after restoring balance")
+	} else {
+		fresh.Cancel()
 	}
 }
