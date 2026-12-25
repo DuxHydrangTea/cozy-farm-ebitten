@@ -107,13 +107,10 @@ func fishingStance(s *State, spot FishingSpot, facing FishingFacing, blocked boo
 		s.InTown() && s.TownVisit.Zone != activeTownID() {
 		return false
 	}
-	// Fits establishes finite coordinates and the exact native sole footprint
-	// before calculating a cell/reach. Check the stand cell separately so a
-	// rounded shoreline lip never allows standing on a water tile to cast.
-	if !s.Fits(s.Player) || Locate(s.Player) != spot.Stance || !fishingDryCell(spot.Site, spot.Stance) {
-		return false
-	}
-	return world.Dist2(s.Player, spot.Stance.Center()) <= 7*7
+	// The whole marked stance tile is eligible, not a hidden circle around
+	// its center. Still require a dry cell and the actual collision-safe
+	// sole; the independent ray check still starts at the player's feet.
+	return s.Fits(s.Player) && Locate(s.Player) == spot.Stance && fishingDryCell(spot.Site, spot.Stance)
 }
 
 func fishingCastClear(s *State, spot FishingSpot, target Cell) bool {

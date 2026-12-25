@@ -415,6 +415,7 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 		soilTrace = &tileTrace.soil
 	}
 	g.fields(ox, oy, soilTrace)
+	g.drawFishingStand(base, ox, oy)
 	// All freestanding sprites share one stable depth queue. Low vegetation
 	// and pathways have already been painted below the feet.
 	type layer struct {
