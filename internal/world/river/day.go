@@ -59,7 +59,7 @@ func (s *State) Advance(minutes int) {
 		w.advance()
 		s.Phase, s.Remaining, s.Seed = w.phase, w.remaining, w.seed
 		if s.Minutes%Day == 360 {
-			s.settleFarm()
+			s.settleRiverDawn()
 		}
 		if s.Minutes%60 == 0 {
 			s.advanceWorkshopHour()
@@ -107,7 +107,7 @@ func (s *State) advanceDenseFields(minutes int) {
 		w.advance()
 		s.Phase, s.Remaining, s.Seed = w.phase, w.remaining, w.seed
 		if s.Minutes%Day == 360 {
-			s.settleFarm()
+			s.settleRiverDawn()
 		}
 		if s.Minutes%60 == 0 {
 			s.advanceWorkshopHour()
@@ -207,6 +207,10 @@ func (s *State) Targets(t Tool, p, dir Cell, level int) []Target {
 						}
 					}
 				case Clear:
+					if node, ok := s.SurfaceResourceAt(q); ok {
+						status = s.SurfaceTarget(node)
+						break
+					}
 					if f.Planted {
 						if f.Crop.Orchard() || f.CanUproot() {
 							status = Ready
@@ -253,6 +257,14 @@ func (s *State) Targets(t Tool, p, dir Cell, level int) []Target {
 	return list
 }
 func (s *State) Use(t Tool, p, dir Cell, level int) int {
+	if t == Clear {
+		if node, ok := s.SurfaceResourceAt(p); ok {
+			if hit, _ := s.StrikeSurface(node); hit == ResourceHitDamaged || hit == ResourceHitDepleted {
+				return 1
+			}
+			return 0
+		}
+	}
 	n := 0
 	for _, q := range s.Targets(t, p, dir, level) {
 		if q.Status != Ready {

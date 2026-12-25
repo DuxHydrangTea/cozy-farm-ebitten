@@ -1,61 +1,82 @@
-# P1.3 — Surface resource nodes (domain slice)
+# P1.3 – Surface resource nodes
 
-This slice adds deterministic deposits without activating them in the game.
-It adds no item IDs, world placements, renderer, input routes, save fields,
-tool upgrades, or warehouse changes. The old `Rock` stays on the existing
-`Clear` path and yields two materials into the original Wood ledger.
+River's authored stone and ore deposits use an independent, versioned JSON
+catalog, `internal/world/river/resource-nodes.v1.json`. The four initial
+ground anchors are outside the reserved entrance, roads, crops, and pens, in
+reach of the starter yard. Stone delivers 2 Stone after 2 hits; ore delivers
+2 Ore after 3 hits. Both replenish two care days later at 06:00. Changing new
+catalog cooldowns does not recalculate already saved absolute due days.
+Ordinary generated `Rock` retains its own sprite, behavior, and +2 old Wood
+ledger reward. No tool tier, stamina, warehouse or watering change is included.
 
-## Domain contract
+| Stable node ID | Row, column (0-based) | Ground / output |
+| --- | --- | --- |
+| yard.stone.west | 60, 88 | Stone, 2 hits, 2 units |
+| yard.ore.east | 59, 103 | Ore, 3 hits, 2 units |
+| yard.stone.south | 65, 95 | Stone, 2 hits, 2 units |
+| yard.ore.south | 64, 98 | Ore, 3 hits, 2 units |
 
-- Author each deposit with a stable lowercase ID, unique dry grass cell,
-  material key, 1–32 hits, yield 1–99, and a cooldown of 1–365 game days.
-  These are validation bounds, not chosen game balance or registered items.
-- `groundFootprint` is a native-pixel, half-open collision rectangle relative
-  to the center of the anchor, not sprite bounds. Omitted/all-zero values
-  reserve just the legacy anchor tile; production must use verified ground
-  metadata. Actual bounds must intersect the anchor, stay in the world and on
-  grass, and not overlap other nodes. Touching edges is legal.
-- A partial hit changes only damage. On the final hit, a committed inventory
-  grant must succeed for the full yield. A rejected or missing grant leaves
-  the deposit at one hit and pays nothing. Capture saves and publish events
-  only after both inventory and depletion have committed.
-- Pass the zero-based River care day (`careDay(State.Minutes)`). At or after
-  the due day, a deposit respawns only when its occupancy callback says the
-  entire ground footprint is clear. A blocked deposit remains due and can be retried without
-  changing the cooldown. Check at dawn and again when eligible occupancy
-  changes; a repeated check is harmless.
-- Persist only `Snapshot()`, in stable ID order. A missing delta means
-  pristine. Invalid or orphaned deltas are rejected instead of silently
-  recreating mined deposits. The stored absolute due day is used unchanged if
-  the catalog cooldown changes; the new cooldown is used on future strikes.
-  A removed/renamed ID or incompatible partial-hit count needs an explicit
-  migration; it is never silently revived or discarded.
+## Integration and compatibility
 
-## Integration after B0 review
+- Dọn (5) switches to the pickaxe while facing a deposit. Release a normal
+  use action (mouse/Space or A). Only the single existing Mine swing impact
+  dispatches a hit, with locked node identity/damage, farm, range and solid
+  approach checked again. Holding the input doesn't strike. Escape or tool
+  reselection before the impact cancels; a refused/stale ore hit never clears
+  a regular world object. The existing sparks and chips provide contact feedback;
+  the notice reports the remaining hits or the quantity actually received.
+- Direct, atomic reward goes to the Farm bag via B0: `StoneItem=70`, `OreItem=71`,
+  `item_obtained`, source = authored node ID. At the last hit, no space means no
+  event, no cooldown, and no lost hit. Stone and ore are non-sellable for now.
+  Their real icons/quantity are visible under the Sổ nông vụ bag's All view.
+- The same half-open native pixel ground rectangle feeds movement contact,
+  construction/crop clearance, occupancy and F8. Held due nodes retry when
+  player motion clears the block; placed objects/crops stay untouched. Both
+  ordinary ticks and dense field sleep call the same settlement hook. Town
+  player positions don't count as farm feet, but their real return is safe.
+- The existing River save writer records a sparse additive `resourceNodes`
+  field of partial/depleted IDs; no separate file, pointer, art or map data is
+  saved. A legacy save's crop, object, or feet on a new site cause the deposit
+  to defer instead of displacing anything. No generated rewards on loading.
+  Removed node IDs, impossible damage or due days are rejected rather than
+  silently reviving paid deposits. Any intentional ID removal or hit-count
+  migration needs specific save migration. Don't downgrade a save after it
+  contains B0 Stone/Ore IDs; older executables don't know those item IDs.
 
-1. Resolve material keys with the B0 item catalog. Use a full-capacity atomic
-   B0 grant, not a preview or a second items ledger. No production material ID
-   is allocated here. Keep old balances and old-rock behavior.
-2. Author locations after checking the terrain, spawn requirements and route
-   clearance. Before first placement and on respawn, check the player,
-   crops and placed objects with their ground collision shapes against the
-   actual `Footprint`, not by anchor equality. Route only a validated mining
-   input (farm scene, range, obstructions, current target) into `Strike`.
-   Dispatch once per accepted action edge; held input and parallel device
-   bindings must not call `Strike` each frame or duplicate the same action.
-   Test those paths against B0's real inventory grant during integration.
-3. Wire the versioned save adapter and use disposable fixtures for migration
-   tests and the Windows playtest. Check exact `Ores.png` frames, source scale,
-   foot anchoring and collision before authoring art metadata; this PR claims
-   no atlas coordinates or native visuals.
-4. Preserve the existing watering-can Level/Can history and Shed Wood ledger.
-   Do not retrofit watering tiers or convert the ledger to slots in this PR.
+## Existing assets (Dot-On atlas verification)
 
-## Verification
+- Stone world art: existing `rock` registry entry, `Outdoor decoration/Outdoor_Decor.png`
+  (48,96,16,16) unchanged. Ore world art: `Outdoor decoration/Ores.png`, 128×128,
+  source (0,16,16,16) native pixels. Both render in the farm's shared y-sorted
+  scene, origin at the same tile base, nearest filter.
+- `Icons/No Outline/Resources_Icons_NO_Outline.png` 96×96: Stone icon (0,80,16,16);
+  Ore icon (0,16,16,16). No PNG or new audio bundled.
+- Live authored node footprint: `(-6,-2,12,8)` (x,y,width,height relative to
+  center), in the existing stone-footprint style. Confirm physical edges and
+  source art overlap in F8, not against the full 16px sprite.
 
-Tests exercise failed and successful final grants, damage and cooldown JSON
-round trips across cooldown edits, the 06:00 boundary, due/blocked/late
-respawn, deterministic ordering, world edges and half-open footprint overlap,
-malformed content/state, repeated hits and the real tier-0 rock action. Review references:
-repository `AGENTS.md`, `DESIGN_ENV.md`, and pinned
-[Ebitengine game skill](https://github.com/gamedev-skills/awesome-gamedev-agent-skills/blob/47ad654288b1dfa9056d8109af64e0e337e9e4d9/skills/ebitengine/ebitengine-game/SKILL.md).
+## Windows reviewer replay (isolated, actual art only)
+
+1. Build the PR SHA in a clean worktree; use the real assets folder with
+   `--river-preview --assets <existing-folder>` for a fresh unsaved farm.
+   Start at row 59/column 93; F6 identifies grid cells. Walk west to stone
+   (60,88), east/north to ore (59,103), or south to the other pair. Check that
+   roads and doors stay open. Toggle F8 before/after depletion to confirm the
+   shape agrees with real movement.
+2. Use Dọn; see the pickaxe icon and mine animation, first two ore hits, and
+   final two Ore in the All farm bag. Try holding and Escape during the
+   swing, then keyboard/mouse/controller release and wrong tool. Check one
+   queued hit per release and cancel/no replacement after switching.
+3. Full bag and saves: use the checked synthetic fixtures/tests or a new
+   disposable River slot, not the normal player save. At remaining 1 with a
+   full bag, retry does not pay or start a cooldown; after room opens it pays
+   once, including after save/reopen. Sleep across two 06:00 boundaries.
+   Block a depleted spot with a crop/prop or the player's feet at dawn; it
+   stays clear, then returns once the whole footprint is free. Confirm charged
+   watering and Shed supply have not changed.
+4. Only after Dot-On verifies the exact artifact natively and merges, capture
+   actual gameplay with the verified atlas, hit notice, Bag count and F8; do
+   not pass synthetic atlas tests off as an in-game art capture.
+
+Project references: `AGENTS.md`, `DESIGN_ENV.md`, River B0 contract and the
+[pinned Ebitengine skill](https://github.com/gamedev-skills/awesome-gamedev-agent-skills/blob/47ad654288b1dfa9056d8109af64e0e337e9e4d9/skills/ebitengine/ebitengine-game/SKILL.md).

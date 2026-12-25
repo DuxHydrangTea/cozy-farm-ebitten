@@ -14,6 +14,8 @@ const (
 	FlourItem
 	CheeseItem
 	LegacyItem
+	StoneItem // 70: reserved for verified surface resource nodes
+	OreItem   // 71: reserved for verified surface resource nodes
 	FarmItemCount
 )
 const BagSlots = 36
@@ -44,7 +46,7 @@ func (i FarmItem) Name() string {
 	case i < RationItem:
 		return Crop(i - produceBase).Name()
 	}
-	return [...]string{"Khẩu phần", "Trứng", "Sữa", "Bột mì", "Phô mai", "Sản phẩm cũ"}[i-RationItem]
+	return [...]string{"Khẩu phần", "Trứng", "Sữa", "Bột mì", "Phô mai", "Sản phẩm cũ", "Đá", "Quặng"}[i-RationItem]
 }
 func (i FarmItem) Price() int {
 	if !i.valid() {
@@ -82,6 +84,7 @@ type FarmEconomy struct {
 	LastForageDay            int
 	LatestReceipt            *ShipmentReceipt    `json:"latestReceipt,omitempty"`
 	LocalOrders              *LocalOrderProgress `json:"localOrders,omitempty"`
+	TransactionSeq           uint64              `json:"transactionSeq,omitempty"`
 }
 
 func careDay(m int) int {
