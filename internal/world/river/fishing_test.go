@@ -14,8 +14,9 @@ import (
 )
 
 func fishingFixture() (FishingConfig, FishingSpot, Cell) {
-	// Existing real deck/water exercised by lake_pier_walk_test; this is a
-	// test fixture, not a player-facing registration or approved asset.
+	// The older east-facing deck/water pair is retained for collision and
+	// timing regressions only. It is NOT the reviewed live fishing stance;
+	// the north-facing alternatives are tested separately below.
 	spot := FishingSpot{ID: "test-pier", Tag: "lake", Site: FishingFarm, Stance: At(95, 147),
 		Facing: FishEast, Targets: []Cell{At(95, 148), At(95, 149)}, CooldownMinutes: 7}
 	return FishingConfig{
@@ -151,6 +152,148 @@ func TestFishingUsesTownPondAndCurrentScene(t *testing.T) {
 		fishingSegmentHits(world.Vec{X: 0, Y: 8}, world.Vec{X: 10, Y: 8}, image.Rect(2, 4, 4, 6)) ||
 		fishingSegmentHits(world.Vec{X: 10, Y: 5}, world.Vec{X: 8, Y: 5}, image.Rect(2, 4, 4, 6)) {
 		t.Fatal("cast segment missed physical intersection or included extension")
+	}
+}
+
+// Reach the farm's already-tested western pier approach from the normal
+// starter location. Use the same cardinal swept sole as farm routing, then
+// actually walk every edge through State.Move instead of assigning Player.
+func walkFishingFarmTo(t *testing.T, s *State, goal Cell) int {
+	t.Helper()
+	start := Locate(s.Player)
+	if s.InTown() || s.Player != start.Center() || !s.Fits(s.Player) {
+		t.Fatalf("invalid farm route start: %v", s.Player)
+	}
+	parent := map[Cell]Cell{start: start}
+	queue := []Cell{start}
+	for head := 0; head < len(queue); head++ {
+		p := queue[head]
+		if p == goal {
+			break
+		}
+		for _, d := range [...]Cell{{0, 1}, {-1, 0}, {0, -1}, {1, 0}} {
+			q := p.Add(d.Row, d.Col)
+			if !q.Valid() {
+				continue
+			}
+			if _, found := parent[q]; found || !s.routeEdge(p.Center(), q.Center()) {
+				continue
+			}
+			parent[q] = p
+			queue = append(queue, q)
+		}
+	}
+	if _, ok := parent[goal]; !ok {
+		t.Fatalf("no native swept farm route from %v to %v", start, goal)
+	}
+	var path []Cell
+	for at := goal; at != start; at = parent[at] {
+		path = append(path, at)
+	}
+	for i := len(path) - 1; i >= 0; i-- {
+		want := path[i].Center()
+		d := want.Sub(s.Player).Scale(1.0 / 8)
+		for range 8 {
+			s.Move(d.X, d.Y)
+			if !s.Fits(s.Player) {
+				t.Fatal("farm route crossed a native obstacle at", s.Player)
+			}
+		}
+		if s.Player != want {
+			t.Fatalf("farm route stopped at %v en route to %v", s.Player, want)
+		}
+	}
+	return len(path)
+}
+
+func TestFishingReviewedNorthSpotsReachCastAndLand(t *testing.T) {
+	// Mai/Dot-On-reviewed design coordinates in native row/column order.
+	// These are physical test fixtures, never a live spot registration.
+	for _, p := range []FishingSpot{
+		{ID: "pier-north-fixture", Tag: "lake", Site: FishingFarm, Stance: At(94, 145),
+			Facing: FishNorth, Targets: []Cell{At(93, 145)}, CooldownMinutes: 7},
+		{ID: "pond-fixture", Tag: "pond", Site: FishingTown, Stance: At(32, 119),
+			Facing: FishNorth, Targets: []Cell{At(31, 119)}, CooldownMinutes: 5},
+	} {
+		t.Run(p.ID, func(t *testing.T) {
+			s := New()
+			start := Locate(s.Player)
+			target := p.Targets[0]
+			if p.Site == FishingFarm {
+				// Existing starter path joins the west edge of the six-by-two
+				// plank deck. Walk through that approach before the four
+				// eastward deck cells, not into the moored boat on its east.
+				approach := At(94, 141)
+				steps := walkFishingFarmTo(t, s, approach)
+				for col := approach.Col + 1; col <= p.Stance.Col; col++ {
+					want := At(p.Stance.Row, col)
+					if Land(want) != Dock {
+						t.Fatal("reviewed pier route left actual deck at", want)
+					}
+					for range Tile * 2 {
+						s.Move(.5, 0)
+					}
+					if s.Player != want.Center() || !s.Fits(s.Player) {
+						t.Fatal("native deck traversal stopped before", want)
+					}
+				}
+				if Land(p.Stance) != Dock || Land(target) != Water {
+					t.Fatal("reviewed pier stance/target changed terrain")
+				}
+				t.Logf("farm starter %v -> west approach %v in %d cardinal cells -> deck %v via Move", start, approach, steps, p.Stance)
+			} else {
+				enterVillage(t, s)
+				arrival := Locate(s.Player)
+				walkTownTo(t, s, p.Stance)
+				t.Logf("farm starter %v -> actual town gate -> town arrival %v -> pond %v via Move", start, arrival, p.Stance)
+			}
+			// The same ground footprints and water mesh that physically
+			// prevent a player from standing in the water permit a rod
+			// line across the dry bank. No art pixels or canopy bounds.
+			if !validFishingSpot(p) || s.Player != p.Stance.Center() || !fishingDryCell(p.Site, p.Stance) ||
+				!s.Fits(s.Player) || !fishingStance(s, p, FishNorth, false) || fishingDryCell(p.Site, target) ||
+				!fishingWater(p.Site, target) || s.Fits(target.Center()) ||
+				s.activeSweep(s.Player, target.Center()) || !fishingCastClear(s, p, target) {
+				t.Fatal("reviewed stance, native wet target or unobstructed ray does not match physical map")
+			}
+			old := s.Player
+			s.Move(0, -Tile)
+			if s.Player != old {
+				t.Fatal("player entered the approved wet cast target")
+			}
+			cfg := FishingConfig{Spots: []FishingSpot{p}, Species: []FishingSpecies{{ID: "fixture", SpotTags: []string{p.Tag}, Weight: 1}}}
+			// Geometry and reward staging require no production fish item
+			// mapping. The synthetic pending result does not touch B0.
+			a, err := NewFishingAuthority(s, 1234, cfg, FishingProgress{}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f, err := a.Session(s)
+			if err != nil || !f.UnlockRod() {
+				t.Fatal("cannot construct the isolated fixture", err)
+			}
+			bag, seq := maps.Clone(s.Economy.Bag), s.Economy.TransactionSeq
+			if err := f.Cast(s, p.ID, target.Add(0, 1), FishingInput{Facing: FishNorth, ActionDown: true}, FishingEasy, 0); !errors.Is(err, ErrFishingSpot) {
+				t.Fatal("cast accepted an unaudited neighbouring target", err)
+			}
+			pending := fishingEasyCatch(t, f, s, p, target, 0)
+			progress := f.Progress()
+			if pending != (FishingCatch{CastID: 1, Spot: p.ID, Species: "fixture", Quantity: 1}) ||
+				progress.CooldownUntil[p.ID] != s.Minutes+p.CooldownMinutes || len(progress.Discovered) != 0 ||
+				!maps.Equal(s.Economy.Bag, bag) || s.Economy.TransactionSeq != seq || !fishingCastClear(s, p, target) {
+				t.Fatalf("landing mutated B0 or did not preserve the exact staged result: %+v", progress)
+			}
+			// Leave the stance by the same physical route after landing.
+			// Both locations remain accessible and pending is not lost.
+			if p.Site == FishingFarm {
+				walkFishingFarmTo(t, s, At(94, 141))
+			} else {
+				walkTownTo(t, s, TownExit())
+			}
+			if f.Cancel() || !reflect.DeepEqual(progress, f.Progress()) || s.Economy.TransactionSeq != seq {
+				t.Fatal("moving away after landing consumed a pending catch or emitted an event")
+			}
+		})
 	}
 }
 

@@ -38,11 +38,12 @@ are unchanged.
   and optional local time window. Bounds are validated; gameplay never
   infers a spot from blue pixels. Stance uses the active scene's real
   movement sole, and the cast uses the current water collider and solid
-  footprints. Test fixtures use the existing lake pier and town pond, not
-  a fountain. Those fixtures do not register live locations. Exact live
-  spots, rod interaction, species-to-item IDs/prices, and atlas/rect
-  mappings remain with Dot-On and the mapper/audit owners. No commercial
-  asset or reserved inventory/stock ID is supplied here. The optional
+  footprints. The reviewed test pairs below use the existing lake pier
+  and town pond, not a fountain. They do not register live locations.
+  Production spot IDs, rod interaction, species-to-item IDs/prices and
+  complete species/icon mappings remain with Dot-On and the mapper/audit
+  owners. No commercial asset or reserved inventory/stock ID is supplied
+  here. The optional
   `approvedItems map[string]FarmItem` is cloned on authority creation; its
   keys must be configured species and its values valid existing item IDs,
   distinct across species. Unknown keys, invalid IDs and aliases reject
@@ -110,6 +111,45 @@ are unchanged.
   in-memory synthetic combined JSON payload only; no live save or format
   change is included in this draft.
 
+## Reviewed integration metadata (not registered in gameplay)
+
+Mai/Dot-On approved these design coordinates against the current map,
+using native **row, column** order (16-pixel cells). Both face north.
+
+| Scene | Dry stance | Allowed wet target | Approach |
+| --- | --- | --- | --- |
+| Farm lake pier | `[94,145]` | `[93,145]` | Western approach `[94,141]`, walk east on deck; cast north, away from moored boat. |
+| Town residential pond | `[32,119]` | `[31,119]` | Real town gate and public walkable path; cast north from the dry south bank. |
+
+`TestFishingReviewedNorthSpotsReachCastAndLand` verifies native walking,
+not teleporting to these fishing stances. It traverses from the starter
+farm `[59,93]` to the west approach in 83 cardinal cells, then four deck
+cells; and walks through the actual town gate, from arrival `[32,24]` to
+the pond. At both spots it checks the dry sole fits, the wet target is
+physically inaccessible to the player, and the cast's segment has no
+solid foot-collider intersection. It rejects an unaudited neighbouring
+target, stages one exact synthetic pending catch, walks away, and verifies
+no item or B0 event was granted. The older east-facing `[95,147]` to
+`[95,148]` physics fixture is intentionally **not** an approved live spot.
+Revalidate the two approved pairs against the final integrated base;
+no new terrain, NPC placement, colliders or spot registry is added here.
+
+Asset audit metadata reported by Mai/Dot-On, for the later renderer only:
+
+- Fish inventory icons: `Food_Icons_NO_Outline.png` (128×192), eight
+  16×16 cells with top-left x = `0,16,32,48,64,80,96,112`, y = `32`.
+  These are reported candidate icon cells, not species-to-item assignments;
+  do not confuse a water animation with an inventory fish icon.
+- Fishing rod sheet reported as 576×384: rows `0–2` cast (9 frames per
+  row), rows `3–5` reel (8 frames per row). Matching player base rows
+  `44–46` cast (9 frames), `47–49` reel (8 frames). Confirm exact direction,
+  alignment/pivot and frame pairing in the approved local asset pipeline.
+- No atlas rectangle, sprite, asset bytes, renderer or item IDs changed
+  in this slice. Asset contents were audited by the mapper/manager; these
+  recorded dimensions do not establish a rendered or animated fishing
+  feature on this cloud checkout. Final native Windows visual/interaction
+  checks are still required.
+
 ## QA boundaries
 
 - Native Go cases cover actual dry pier/town pond and collision-ray
@@ -121,7 +161,8 @@ are unchanged.
   reload, immutable one-to-one catalog with invalid/missing mappings,
   detached views in all five phases, and exactly-once B0 delivery across
   handles from the same authority. Also checks a cast becoming obstructed
-  before landing. The real owning State/save adapter and Windows input
+  before landing and native route/cast/landing at both reviewed north-facing
+  sites. The real owning State/save adapter and Windows input
   path are still required acceptance work, not claims made by this draft.
 - Verify the eventual wired interaction with keyboard, mouse, controller,
   high contrast, real Windows input and disposable saves. Audit exact art
