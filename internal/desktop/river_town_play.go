@@ -27,11 +27,14 @@ func (g *riverGame) openTownCollectionPanel() bool {
 	return g.openCollectionPanel()
 }
 func (g *riverGame) townModalOpen() bool {
-	return g.collectionModal() || g.marketPanel.mode != 0 || g.forge.owner != nil || g.fishingModal() || g.residentOrders.open || g.townTrade.open || g.townUI.bag || g.mapOpen || g.help || g.saveExit.open
+	return g.collectionModal() || g.kitchenPanel.owner != nil || g.marketPanel.mode != 0 || g.forge.owner != nil || g.fishingModal() || g.residentOrders.open || g.townTrade.open || g.townUI.bag || g.mapOpen || g.help || g.saveExit.open
 }
 func (g *riverGame) townActionCaption() string {
 	if g.s.NearTravel() {
 		return "Về nông trại"
+	}
+	if g.s.AtKitchen() {
+		return "Bếp quán trọ · nấu ăn"
 	}
 	switch g.s.NearbyMarket() {
 	case r.MarketStallMode:
@@ -111,6 +114,10 @@ func (g *riverGame) townAct() {
 		if !g.travelTown() {
 			g.say("Lối đi đang bị chắn.")
 		}
+		return
+	}
+	if g.s.AtKitchen() {
+		g.openKitchen()
 		return
 	}
 	if mode := g.s.NearbyMarket(); mode != 0 {
@@ -404,6 +411,7 @@ func (g *riverGame) drawTownOverlay(dst *e.Image) {
 	}
 	g.drawResidentOrders(dst)
 	g.drawPlayerMarket(dst)
+	g.drawKitchen(dst)
 	if g.forge.owner != nil {
 		g.drawForge(dst)
 	}

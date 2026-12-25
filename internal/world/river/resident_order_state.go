@@ -169,7 +169,9 @@ func (s *State) RefreshResidentOrders() error {
 	}
 	catalog := DefaultResidentOrderTemplates()
 	catalog = slices.DeleteFunc(catalog, func(t ResidentOrderTemplate) bool { return !residentOrderExists(t.ResidentID) })
-	elig := ResidentOrderEligibility{ResidentExists: residentOrderExists, ResidentMet: s.ResidentMet, ItemUnlocked: residentOrderItemUnlocked}
+	elig := ResidentOrderEligibility{ResidentExists: residentOrderExists, ResidentMet: s.ResidentMet, ItemUnlocked: residentOrderItemUnlocked, UnlockMet: func(key string) bool {
+		return key == "kitchen" && s.Economy.Kitchen != nil && s.ResidentMet(KitchenChef)
+	}}
 	if !p.Book.Initialized && !slices.ContainsFunc(catalog, func(t ResidentOrderTemplate) bool { return residentOrderTemplateEligible(t, elig) }) {
 		return nil
 	}
@@ -196,6 +198,24 @@ func (s *State) PinResidentOffer(id string, pinned bool) bool {
 // approach so independent resident routines never gate a reward.
 func (s *State) AtResidentOrderBoard() bool {
 	return s != nil && s.InTown() && !s.NearTravel() && s.NearbyTownService() == "produce_market"
+}
+
+// The shared board keeps its existing market delivery rule. Only the
+// actual restaurant offer may additionally be delivered at the kitchen.
+func (s *State) residentOrderDeliveryAt(id string) bool {
+	if s.AtResidentOrderBoard() {
+		return true
+	}
+	if !s.AtKitchen() || s.Economy == nil || s.Economy.ResidentOrders == nil {
+		return false
+	}
+	book := &s.Economy.ResidentOrders.Book
+	i := book.find(id)
+	if i < 0 {
+		return false
+	}
+	o := book.Offers[i]
+	return o.TemplateID == "hoa-omelette" && o.ResidentID == KitchenChef
 }
 
 func residentEconomyTransaction(tx ResidentOrderTransaction) EconomyTransaction {
@@ -285,14 +305,17 @@ func (s *State) residentDeliveryQuote(id string, w *residentOrderEconomyWallet) 
 	if p.validate(s.EconomyClock().DawnDay) != nil {
 		return ResidentOrderQuote{}, "Dữ liệu đơn chưa hợp lệ; không giao dịch."
 	}
-	q, ok := p.Book.Quote(id, s.EconomyClock().DawnDay, s.AtResidentOrderBoard(), w)
+	q, ok := p.Book.Quote(id, s.EconomyClock().DawnDay, s.residentOrderDeliveryAt(id), w)
 	if !ok {
 		return q, "Đơn đã đổi; hãy xem bảng lại."
 	}
 	if q.Offer.Fulfilled {
 		return q, "Đã hoàn thành đơn này."
 	}
-	if !s.AtResidentOrderBoard() {
+	if !s.residentOrderDeliveryAt(id) {
+		if q.Offer.TemplateID == "hoa-omelette" {
+			return q, "Đến Chợ Nông Sản hoặc bếp quán trọ để giao món."
+		}
 		return q, "Đến trước Chợ Nông Sản để giao đơn."
 	}
 	for i, n := range q.Offer.Needs {
@@ -335,7 +358,7 @@ func (s *State) CommitResidentDelivery(d *ResidentOrderDelivery) (EconomyEvent, 
 		return EconomyEvent{}, ErrResidentOrderStale
 	}
 	w := &residentOrderEconomyWallet{s: s, ticket: d.ticket}
-	_, ok := d.progress.Book.Fulfill(d.quote, s.EconomyClock().DawnDay, s.AtResidentOrderBoard(), w)
+	_, ok := d.progress.Book.Fulfill(d.quote, s.EconomyClock().DawnDay, s.residentOrderDeliveryAt(d.quote.Offer.ID), w)
 	if !ok {
 		return EconomyEvent{}, ErrResidentOrderStale
 	}

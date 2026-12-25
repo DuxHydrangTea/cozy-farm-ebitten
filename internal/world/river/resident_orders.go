@@ -32,6 +32,7 @@ func DefaultResidentOrderTemplates() []ResidentOrderTemplate {
 		{ID: "thao-cheese", ResidentID: "thao", Requirements: []LocalOrderLine{{CheeseItem, 1}, {ProduceItem(CropTomato), 2}}, Weight: 2, PremiumPercent: 120, BonusCoins: 2},
 		{ID: "tu-vegetables", ResidentID: "tu", Requirements: []LocalOrderLine{{ProduceItem(CropCarrot), 3}, {ProduceItem(CropCabbage), 1}}, Weight: 3, PremiumPercent: 115, BonusCoins: 2},
 		{ID: "tu-grain", ResidentID: "tu", Requirements: []LocalOrderLine{{ProduceItem(CropCorn), 2}, {ProduceItem(CropWheat), 2}}, Weight: 3, PremiumPercent: 115, BonusCoins: 2},
+		{ID: "hoa-omelette", ResidentID: KitchenChef, UnlockKey: "kitchen", Requirements: []LocalOrderLine{{OmeletteItem, 1}}, Weight: 2, PremiumPercent: 120, BonusCoins: 1},
 		{ID: "hoa-fruit", ResidentID: "hoa", Requirements: []LocalOrderLine{{ProduceItem(CropStrawberry), 2}, {ProduceItem(CropRedBerry), 2}}, Weight: 2, PremiumPercent: 125, BonusCoins: 1},
 		{ID: "lien-produce", ResidentID: "lien", Requirements: []LocalOrderLine{{ProduceItem(CropTomato), 2}, {ProduceItem(CropCucumber), 2}}, Weight: 3, PremiumPercent: 120, BonusCoins: 2},
 	}

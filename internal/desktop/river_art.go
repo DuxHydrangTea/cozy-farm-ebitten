@@ -78,7 +78,7 @@ func riverRenderSources(reg *rivercontent.Registry) ([]artSource, error) {
 	}
 	// GPU caches, overlays, and fixed simulation effects use internal keys;
 	// authored textures must never silently replace an engine-owned texture.
-	internal := map[string]bool{"pickaxe": true, "axe": true, "hoe": true, "wateringCan": true, "hotbarFood": true, "town-world-cobble": true, "contactHoe": true, "contactPour": true, "lampDusk": true, "lampNight": true}
+	internal := map[string]bool{"pickaxe": true, "axe": true, "hoe": true, "wateringCan": true, "hotbarFood": true, "kitchen-stove": true, "town-world-cobble": true, "contactHoe": true, "contactPour": true, "lampDusk": true, "lampNight": true}
 	for i, a := range sources {
 		if a.key != "bank" && a.key != "dock" && a.key != "boat" && a.key != "shore-dock-rim" {
 			sources[i].name += ".png"
@@ -219,6 +219,13 @@ func (g *riverGame) loadRiver(path string) error {
 	}
 	if sheet := localart.ReadPNG(root, "Icons/No Outline/Food_Icons_NO_Outline.png", 128, 192); sheet != nil {
 		g.art["hotbarFood"] = e.NewImageFromImage(sheet)
+	}
+	// Optional native UI crop, approved by Dot-On from the original atlas.
+	// An absent optional art file does not invalidate older local packs.
+	const stovePath = "Buildings/House_Decor/Kitchen_Furniture.png"
+	if sheet := localart.ReadPNG(root, stovePath, 112, 96); sheet != nil {
+		g.art["kitchen-stove"] = cutRiver(e.NewImageFromImage(sheet), 0, 0, 16, 32)
+		g.artSourcePaths["kitchen-stove"] = stovePath
 	}
 	g.fishingSprites = actors.LoadFishing(path)
 	var report actors.Report

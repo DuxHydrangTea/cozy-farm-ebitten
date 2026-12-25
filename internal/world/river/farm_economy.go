@@ -21,6 +21,7 @@ const (
 	CommonFishItem // 74
 	RiverFishItem  // 75
 	RareFishItem   // 76
+	OmeletteItem   // 77: verified existing Food Icons art
 	FarmItemCount
 )
 const BagSlots = 36
@@ -51,7 +52,7 @@ func (i FarmItem) Name() string {
 	case i < RationItem:
 		return Crop(i - produceBase).Name()
 	}
-	return [...]string{"Khẩu phần", "Trứng", "Sữa", "Bột mì", "Phô mai", "Sản phẩm cũ", "Đá", "Quặng", "Mứt quả mọng", "Nước ép trái cây", "Cá thường", "Cá sông", "Cá hiếm"}[i-RationItem]
+	return [...]string{"Khẩu phần", "Trứng", "Sữa", "Bột mì", "Phô mai", "Sản phẩm cũ", "Đá", "Quặng", "Mứt quả mọng", "Nước ép trái cây", "Cá thường", "Cá sông", "Cá hiếm", "Trứng chiên"}[i-RationItem]
 }
 func (i FarmItem) Price() int {
 	if !i.valid() {
@@ -81,6 +82,8 @@ func (i FarmItem) Price() int {
 		return 10
 	case RareFishItem:
 		return 20
+	case OmeletteItem:
+		return 13
 	}
 	return 0
 }
@@ -102,6 +105,7 @@ type FarmEconomy struct {
 	TransactionSeq           uint64                 `json:"transactionSeq,omitempty"`
 	ResidentOrders           *ResidentOrderProgress `json:"residentOrders,omitempty"`
 	PlayerStall              *PlayerStall           `json:"playerStall,omitempty"`
+	Kitchen                  *ProcessingQueue       `json:"kitchen,omitempty"`
 	ProduceFair              *ProduceFair           `json:"produceFair,omitempty"`
 }
 
@@ -417,6 +421,9 @@ func (s *State) ValidateEconomy() error {
 	}
 	if e.ProduceFair != nil && (!e.ProduceFair.Valid() || e.ProduceFair.LastMinute != s.Minutes) {
 		return fmt.Errorf("dữ liệu hội chợ không hợp lệ")
+	}
+	if e.Kitchen != nil && !validKitchenQueue(e.Kitchen) {
+		return fmt.Errorf("dữ liệu bếp không hợp lệ")
 	}
 	for i, n := range e.Bag {
 		if !i.valid() || n < 0 || n > StackLimit*BagSlots {
