@@ -48,13 +48,59 @@ func townBubbleBox(px, py, textWidth float64) (x, y, w float64, ok bool) {
 	x = math.Round(math.Max(10, math.Min(1270-w, px-w/2)))
 	return x, y, w, true
 }
+
+// Include the shadow and the full speech tail, not merely the text panel.
+func townBubbleOverlaps(x, y, w float64, avoid box) bool {
+	return x < float64(avoid.x+avoid.w) && x+w+2 > float64(avoid.x) &&
+		y < float64(avoid.y+avoid.h) && y+40 > float64(avoid.y)
+}
+
+// Preserve the original actor-anchored speech if it is already clear. If
+// fishing occupies that space, choose the nearest legal alternate location,
+// preferring a short lift over detaching the tail sideways. The center lane
+// avoids the town's side controls and the bottom fishing timing strip.
+func townFishingBubbleBox(px, py, textWidth float64, avoid box, active bool) (x, y, w float64, ok bool) {
+	x, y, w, ok = townBubbleBox(px, py, textWidth)
+	blocked := func(cx, cy float64) bool {
+		return townBubbleOverlaps(cx, cy, w, avoid) || townBubbleOverlaps(cx, cy, w, fishReelHUD)
+	}
+	if !ok || !active || !blocked(x, y) {
+		return
+	}
+	const left, right, top = 300., 970., 90.
+	bottom := float64(fishReelHUD.y)
+	x0, y0 := x, y
+	best := math.Inf(1)
+	for _, candidate := range [][2]float64{
+		{x0, float64(avoid.y) - 44},
+		{float64(avoid.x) - w - 6, y0},
+		{float64(avoid.x+avoid.w) + 4, y0},
+		{x0, float64(avoid.y+avoid.h) + 4},
+	} {
+		cx := math.Round(max(left, min(right-w-2, candidate[0])))
+		cy := math.Round(max(top, min(bottom-40, candidate[1])))
+		if blocked(cx, cy) {
+			continue
+		}
+		distance := math.Abs(cx-x0) + math.Abs(cy-y0)
+		if cy > y0 { // retain downward-facing speech tail whenever possible
+			distance += 60
+		}
+		if distance < best {
+			x, y, best = cx, cy, distance
+		}
+	}
+	return x, y, w, !math.IsInf(best, 1)
+}
+
 func (g *riverGame) drawTownChatter(dst *e.Image, cam riverCamera, f r.TownLifeFrame) {
+	avoid, fishing := g.fishingVisualBounds(cam)
 	for _, a := range f.Actors[:f.Count] {
 		if a.Line == "" {
 			continue
 		}
 		px, py := 2*math.Round(a.Pos.X)-float64(cam.x), 2*math.Round(a.Pos.Y)-float64(cam.y)
-		x, y, w, ok := townBubbleBox(px, py, g.ui.measure(a.Line, 17))
+		x, y, w, ok := townFishingBubbleBox(px, py, g.ui.measure(a.Line, 17), avoid, fishing)
 		if !ok {
 			return
 		}

@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "nodes": [
+    {"id":"yard.stone.west","anchor":{"Row":60,"Col":88},"groundFootprint":{"x":-6,"y":-2,"width":12,"height":8},"materialKey":"material.stone","hits":2,"yield":2,"respawnDays":2},
+    {"id":"yard.ore.east","anchor":{"Row":59,"Col":103},"groundFootprint":{"x":-6,"y":-2,"width":12,"height":8},"materialKey":"material.ore","hits":3,"yield":2,"respawnDays":2},
+    {"id":"yard.stone.south","anchor":{"Row":65,"Col":95},"groundFootprint":{"x":-6,"y":-2,"width":12,"height":8},"materialKey":"material.stone","hits":2,"yield":2,"respawnDays":2},
+    {"id":"yard.ore.south","anchor":{"Row":64,"Col":98},"groundFootprint":{"x":-6,"y":-2,"width":12,"height":8},"materialKey":"material.ore","hits":3,"yield":2,"respawnDays":2}
+  ]
+}

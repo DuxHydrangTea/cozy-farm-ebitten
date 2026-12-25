@@ -28,6 +28,8 @@ type toolSwing struct {
 	tick, level int
 	crop        r.Crop
 	uproot      riverAnnualUproot
+	mining      riverMiningSwing
+	upgrade     riverUpgradeSwing
 }
 
 type riverGame struct {
@@ -40,12 +42,17 @@ type riverGame struct {
 	townGround                                  townGroundCache
 	townBoundaryImages                          map[string][16]*e.Image
 	townUI                                      riverTownUI
+	forge                                       riverForgePanel
 	townTrade                                   riverTownTradePanel // transient, shopkeeper-bound review
 	dockTrim                                    *e.Image            // same deck art, without its authored flat water matte on supports
 	shoreDebug                                  shoreCollisionCache
 	debugTileGrid, debugCollision               bool
 	inputHints                                  riverInputHints
 	farmPanel                                   riverFarmPanel
+	timedFeel                                   timedWorkshopFeel
+	residentOrders                              riverResidentOrdersUI
+	fishing                                     riverFishingUI
+	fishingSprites                              *actors.FishingSprites
 	saveNotice                                  riverSaveNotice
 	saveRevision                                save.RiverRevision
 	saveConflict                                bool
@@ -70,6 +77,8 @@ type riverGame struct {
 	mouseAcquire                                riverMouseAcquirePress
 	mouseSleep                                  riverMouseSleepPress
 	mouseWorld, inspectMouse                    bool
+	miningFeel                                  riverMiningFeel
+	miningReleaseDenied                         bool // interrupted held gesture cannot release on a surface node
 	effects                                     []fieldEffect
 	swing                                       *toolSwing
 	stride, idle                                float64
@@ -246,6 +255,7 @@ type riverInput struct {
 	mouseAct                                                         bool
 	mouseSleep                                                       riverMouseSleepPress
 	keyDawn                                                          riverDawnPlan
+	fishRaw                                                          riverFishingRawInput
 }
 
 // Convert the stick's circular deadzone to a proportional 0–1 input.
@@ -325,6 +335,22 @@ func riverControls() riverInput {
 }
 func (g *riverGame) charge() int { return min(g.s.Level, g.held/24) }
 func (g *riverGame) Update() error {
+	focused := e.IsFocused()
+	g.settleMiningUpdate(focused)
+	defer g.settleMiningUpdate(focused)
+	g.fishingSyncOwner()
+	if !e.IsFocused() && (g.fishing.selected || g.fishingModal()) {
+		g.fishingInterruptOldModal()
+	}
+	if g.fishingOtherModal() {
+		g.fishingInterruptOldModal()
+	}
+	defer func() {
+		if g.fishingOtherModal() {
+			g.fishingInterruptOldModal()
+		}
+	}()
+	g.advanceTimedWorkshopFeel()
 	g.footBrush.advance(g.s)
 	if !g.build || g.saveExit.open || g.mapOpen || g.help || g.inv.open || g.cropPicker || g.farmPanel.open {
 		g.pathReclaim = riverPathReclaim{}
@@ -335,15 +361,33 @@ func (g *riverGame) Update() error {
 	}
 	g.trackRiverInputHints()
 	if g.saveExit.open {
+		g.fishingInterruptOldModal()
+		g.interruptFarmPanelInput()
 		g.inv.cancelPointer()
 		g.plantClear = riverPlantClear{}
 		g.mouseSleep = riverMouseSleepPress{}
 		saveFirst := g.saveExit.saveBeforeExit
 		return g.finishRiverSaveExit(g.updateRiverSaveExit(), saveFirst, g.writeRiverObserved)
 	}
-	saveFrame, closing, saveErr := g.beginRiverSaveFrame(inpututil.IsKeyJustPressed(e.KeyF5), e.IsWindowBeingClosed(), g.writeRiverObserved)
-	if closing || saveErr != nil {
+	manual, closingWindow := inpututil.IsKeyJustPressed(e.KeyF5), e.IsWindowBeingClosed()
+	fishSave := (manual || closingWindow) && (g.fishing.selected || g.fishingModal())
+	if fishSave {
+		g.fishingBeforeSave()
+	}
+	saveFrame, closing, saveErr := g.beginRiverSaveFrame(manual, closingWindow, g.writeRiverObserved)
+	if closing || saveErr != nil || fishSave {
 		return saveErr
+	}
+	if !e.IsFocused() && g.fishing.selected {
+		return nil
+	}
+	if g.fishingModal() {
+		g.fishingPanelInput()
+		return nil
+	}
+	if g.residentOrders.open {
+		g.residentOrderInput()
+		return nil
 	}
 	if g.s.InTown() {
 		return g.updateTown(&saveFrame)
@@ -427,6 +471,19 @@ func (g *riverGame) Update() error {
 	if tap(e.KeyF8) {
 		g.toggleRiverCollision()
 	}
+	if (tap(e.KeyF) || cmd == rhRod) && !in.act && !in.build && in.number == 0 && in.cycle == 0 {
+		g.fishingToggle()
+		return nil
+	}
+	if (g.fishingModeTap() || cmd == rhFishMode) && g.fishing.selected && !in.act && !in.build && in.number == 0 && in.cycle == 0 {
+		g.fishingCycleMode()
+		return nil
+	}
+	if cmd == rhSave && g.fishing.selected {
+		g.fishingBeforeSave()
+		return saveFrame.save(g, true, false, false, g.writeRiverObserved)
+	}
+	in.fishRaw = fishingRaw(g.mouseWorld && g.hitHUD(mx, my) == 0)
 	g.advanceRiverInputFrame(&in)
 	if cmd == rhMap && !g.help && !g.build && g.moving < 0 && g.swing == nil && g.held == 0 {
 		g.showRiverMap()
@@ -489,6 +546,9 @@ func (g *riverGame) riverHelpFrame(toggle, cancel bool) bool {
 	}
 	if toggle || (g.help && cancel) {
 		g.help = !g.help && !cancel
+		if g.help {
+			g.miningFeel.settle()
+		}
 		g.buildingReturn = riverBuildingReturn{}
 		g.mouseWorld = false
 		g.pressedHUD, g.armedHUD, g.held = 0, 0, 0
@@ -500,11 +560,22 @@ func (g *riverGame) riverHelpFrame(toggle, cancel bool) bool {
 }
 
 func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
+	defer func() {
+		if g.held == 0 {
+			g.miningReleaseDenied = false
+		}
+		g.settleMiningModal()
+	}()
 	if g.s.InTown() {
 		g.stepTown(in, run)
 		return nil
 	}
 	padQuick := g.routeRiverPadDpad(&in)
+	g.fishingToolSwitch(&in, padQuick)
+	if g.fishing.selected && in.cancel {
+		g.fishingStep(in, int64(g.frame))
+		return nil
+	}
 	if in.cancel || in.build || padQuick || in.use || g.swing != nil || in.act && !in.mouseAct {
 		g.mouseSleep = riverMouseSleepPress{}
 		in.mouseSleep = riverMouseSleepPress{}
@@ -531,7 +602,15 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 		g.velocity = world.Vec{}
 	}
 	g.advanceEffects()
+	g.miningFeel.advance(g.s)
 	g.s.StepWoodDrops()
+	if a := g.swing; a != nil && (a.mining.farm != nil || a.upgrade.farm != nil) && a.tick < poseTicks &&
+		(in.build || in.cycle != 0 || in.number != 0 || padQuick) {
+		// Carry the selection through to the normal hotbar handler, including
+		// bare-hand toggles. Never convert a simultaneous use into a new hit.
+		g.swing = nil
+		in.use, in.down, in.act = false, false, false
+	}
 	if a := g.swing; a != nil {
 		a.tick++
 		impact := poseTicks
@@ -547,7 +626,11 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 			return nil
 		}
 		if a.tick == impact {
-			if a.uproot.farm == nil {
+			if a.mining.farm != nil {
+				g.strikeRiverMining(a.mining)
+			} else if a.upgrade.farm != nil {
+				g.impactRiverUpgrade(a.upgrade)
+			} else if a.uproot.farm == nil {
 				g.applyTool(a.level)
 			} else if a.uproot.ready(g) {
 				g.applyTool(a.level)
@@ -649,6 +732,9 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 	if g.mouseSleep.source != nil && (g.mouseSleep.aim != g.aim || !g.mouseSleep.sameTarget(g.riverMouseSleepAt(g.aim))) {
 		g.mouseSleep = riverMouseSleepPress{}
 	}
+	if g.fishingStep(in, int64(g.frame)) {
+		return nil
+	}
 	if g.build {
 		g.construction(in, subR, subC)
 		return nil
@@ -726,6 +812,7 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 		return nil
 	}
 	if in.use && g.held == 0 {
+		g.miningReleaseDenied = false
 		g.held = 1
 	}
 	if g.held > 0 {
@@ -736,6 +823,9 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 			g.held = 0
 			var uproot riverAnnualUproot
 			if g.tool == r.Clear {
+				if g.queueRiverMining() {
+					return nil
+				}
 				var warned bool
 				warned, uproot = g.askRiverPlantClear()
 				if warned {
@@ -744,10 +834,10 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 				}
 			}
 			if a, ok := g.toolAction(); ok {
-				for _, target := range g.s.Targets(g.tool, g.aim, g.dir, level) {
+				for _, target := range g.toolTargets(level) {
 					if target.Status == r.Ready {
 						g.velocity = world.Vec{}
-						g.swing = &toolSwing{action: a, level: level, crop: g.s.Fields[target.ID()].Crop, uproot: uproot}
+						g.swing = &toolSwing{action: a, level: level, crop: g.s.Fields[target.ID()].Crop, uproot: uproot, upgrade: g.lockRiverUpgradeSwing(a)}
 						g.animateStep(g.s.Player)
 						g.notice = 0
 						return nil
@@ -762,7 +852,7 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 func (g *riverGame) applyTool(level int) {
 	start := len(g.effects)
 	g.captureEffects(level)
-	if g.s.Use(g.tool, g.aim, g.dir, level) == 0 {
+	if g.useRiverTool(level) == 0 {
 		g.effects = g.effects[:start]
 		g.say(g.riverToolFailure(level))
 	} else {

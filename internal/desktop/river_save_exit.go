@@ -99,6 +99,10 @@ func (g *riverGame) stepRiverSaveExit(in riverSaveExitInput) bool {
 	if !g.saveExit.open {
 		return false
 	}
+	// The higher-priority overlay consumes input edges. Invalidate a
+	// resident board press and quote before processing Stay or exit.
+	g.interruptResidentOrderInput()
+	g.interruptForgeInput()
 	if in.cancel {
 		g.saveExit = riverSaveExit{}
 		return false

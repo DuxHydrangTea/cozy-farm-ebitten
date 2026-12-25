@@ -94,7 +94,7 @@
     {"id":"inn-at-the-crossing","name":"Quán trọ Ba Mái","sprite":"town.inn","cell":[12,24],"solid":[0,0,0,0],"service":"none"},
     {"id":"market-house","name":"Nhà kho phố Chợ","sprite":"town.timber","cell":[23,39],"solid":[0,0,0,0],"service":"none"},
     {"id":"quay-house","name":"Nhà bác thuyền chài","sprite":"town.fisher","cell":[32,7],"solid":[0,0,0,0],"service":"none"},
-    {"id":"kiln-yard","name":"Lò rèn phố Đông","sprite":"town.forge","cell":[33,39],"solid":[0,0,0,0],"service":"none"},
+    {"id":"kiln-yard","name":"Lò rèn phố Đông","sprite":"town.forge","cell":[33,39],"solid":[0,0,0,0],"service":"blacksmith","approach":[34,40]},
     {"id":"north-cottage","name":"Nhà vôi vườn hoa","sprite":"town.limestone","cell":[22,6],"solid":[0,0,0,0],"service":"none"},
     {"id":"mews-house","name":"Nhà đá ngõ Sau","sprite":"town.mews","cell":[18,48],"solid":[0,0,0,0],"service":"none"},
     {"id":"garden-booth","name":"Sạp cây cảnh","sprite":"town.stall-green","cell":[11,13],"solid":[0,0,0,0],"service":"none"},

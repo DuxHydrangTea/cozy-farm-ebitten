@@ -1,6 +1,10 @@
 package river
 
-import "errors"
+import (
+	"errors"
+
+	"cozyfarm.local/golang/internal/world"
+)
 
 // UpgradeToolID is a durable content key. Never derive it from a Tool index:
 // Clear currently dispatches several tools, and watering already has levels.
@@ -11,7 +15,7 @@ const (
 	UpgradeHoe UpgradeToolID = "hoe"
 )
 
-// ToolProgress is an additive, scalar snapshot for future save wiring. It
+// ToolProgress is the additive, scalar snapshot for axe and hoe tiers. It
 // contains neither pending purchase tickets nor gameplay objects. Zero is
 // legacy behavior, including when older saves omit this entire field.
 type ToolProgress struct {
@@ -223,4 +227,43 @@ func (p ToolProgress) UseHoe(s *State, first, dir Cell) int {
 		}
 	}
 	return n
+}
+
+// ForgeOffer and purchase routes derive reach from the real town's authored
+// service and collision, never from the panel, proximity to a roaming NPC, or
+// bare numeric coordinates in the farm scene.
+func (s *State) AtForge() bool {
+	return s != nil && s.NearbyTownService() == "blacksmith"
+}
+
+func (s *State) PreviewForgeUpgrade(tool UpgradeToolID) (*ToolUpgradeTicket, error) {
+	if !s.AtForge() {
+		return nil, ErrToolUpgradeUnavailable
+	}
+	return s.PreviewToolUpgrade(&s.ToolUpgrades, DefaultToolUpgradeCatalog(), tool, true)
+}
+
+func (s *State) CommitForgeUpgrade(t *ToolUpgradeTicket) (EconomyEvent, error) {
+	if s == nil {
+		return EconomyEvent{}, ErrToolUpgradeUnavailable
+	}
+	return s.CommitToolUpgrade(&s.ToolUpgrades, DefaultToolUpgradeCatalog(), t, s.AtForge())
+}
+
+// EquippedHoeTargets is shared by hover and impact. Tier zero remains the
+// original one-tile routine; upgraded reach can't cut through intervening
+// collision or extend beyond the cursor's regular 64px reach.
+func (s *State) EquippedHoeTargets(first, dir Cell) []Target {
+	targets := s.ToolUpgrades.HoeTargets(s, first, dir)
+	if s.ToolUpgrades.Hoe != 1 || len(targets) == 0 {
+		return targets
+	}
+	line := first.Valid() && world.Dist2(s.Player, first.Center()) <= 64*64 &&
+		s.activeSweep(s.Player, first.Center())
+	for i := range targets {
+		if !line || world.Dist2(s.Player, targets[i].Center()) > 64*64 {
+			targets[i].Status = Invalid
+		}
+	}
+	return targets
 }

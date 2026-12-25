@@ -72,7 +72,7 @@ func (g *riverGame) drawTownMap(dst *e.Image) {
 			places++
 		}
 	}
-	n := min(4, places) + 1 + len(t.Landmarks)
+	n := min(4, places) + 2 + len(t.Landmarks)
 	spacing := min(64., 335./float64(max(1, n-1)))
 	row := 0
 	pin := func(p r.Cell, key, name, detail string, ink rgb) {
@@ -97,7 +97,9 @@ func (g *riverGame) drawTownMap(dst *e.Image) {
 		case "seed_shop":
 			pin(townPt(*f.Approach), "G", f.Name, "Mua hạt giống và thức ăn", townSeed)
 		case "produce_market":
-			pin(townPt(*f.Approach), "C", f.Name, "Bán hàng trong túi · nhận xu ngay", townSale)
+			pin(townPt(*f.Approach), "C", f.Name, "Bán hàng · giao đơn cư dân", townSale)
+		case "blacksmith":
+			pin(townPt(*f.Approach), "R", f.Name, "Nâng cấp rìu và cuốc", maize)
 		case "talk":
 			pin(townPt(*f.Approach), "N", f.Name, "Gặp người dân", maize)
 		}
@@ -105,6 +107,11 @@ func (g *riverGame) drawTownMap(dst *e.Image) {
 	pin(r.TownExit(), "V", "Lối về nông trại", "Đến cạnh biển rồi tương tác", cream)
 	for i, p := range t.Landmarks {
 		pin(townPt(p.Cell), fmt.Sprint(i+1), p.Name, "Đường đi bộ", townSeed)
+	}
+	for _, spot := range r.FishingSpots() {
+		if spot.ID == r.FishingTownPond {
+			pin(spot.Stance, "F", "Ao câu · Chú Đức", "Bờ nam, hướng bắc · nhận cần", maize)
+		}
 	}
 	px, py := toMap(g.s.Player.X, g.s.Player.Y)
 	border(dst, px-7, py-7, 15, 15, 3, white)

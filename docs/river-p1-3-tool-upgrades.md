@@ -57,3 +57,53 @@ Reviewed pinned [Ebitengine architecture and testing](https://github.com/gamedev
 and [save design](https://github.com/gamedev-skills/awesome-gamedev-agent-skills/blob/47ad654288b1dfa9056d8109af64e0e337e9e4d9/skills/disciplines/save-systems/SKILL.md):
 pure rules, stable scalar IDs, defensive load validation, and one atomic
 world snapshot before publishing events.
+
+## Playable candidate and native QA
+
+The existing Lò rèn phố Đông building (`kiln-yard`, row 33/column 39)
+now uses the existing clear `town-forge` QA vantage, row 34/column 40,
+as its authored front approach. No art, building, collision or tile changed.
+The F4 map marks it as R. Approach the front and press E/X or the town
+interaction button. Pick Rìu or Cuốc, review the price and counts, then
+confirm. Review starts focused on Quay lại; cancel does not debit. Existing
+axe/hoe icons and text communicate tier; no unverified Iron_Tools crops.
+The single observed save happens after the tier, B0 stock, Wood and coin
+transaction have committed. A failed write uses the standard save warning
+and retains the state in the current window; no repeat purchase is possible.
+Old saves omit the optional `toolUpgrades` field until a tier changes.
+
+- Tier-1 axe: a large tree now takes two hits total, and a prior hit remains.
+  No Wood appears merely because of buying a tier. Young trees still take
+  one hit. Tree contact art and the remaining-hit hint read the actual tier.
+- Tier-1 hoe: hover shows the first cell and the next in the facing direction
+  within reach. An existing crop is not destroyed and is not a wall. Geometric
+  blockers (including real ore/fence footprints) stop the strip. At release
+  the swing locks its footprint; impact rechecks eligibility, never adding
+  a cell that was already invalid on release. Cancel/slot change before
+  impact does not till or fell anything.
+- Tier 0, watering Level/Can and charge, Shed ledger and scalar balances are
+  unchanged. No warehouse capacity change is in this candidate.
+
+Native review commands (run with the exact candidate EXE and existing local
+asset pack from a disposable directory; no save argument):
+
+```powershell
+$scenes = 'forge-shop','forge-review','forge-bought','forge-hoe-preview','forge-hoe-impact','forge-axe-hit'
+$qa = New-Item -ItemType Directory (Join-Path $env:TEMP ("river-forge-" + [guid]::NewGuid()))
+foreach ($size in @("1280x720", "960x600")) {
+  foreach ($scene in $scenes) {
+    .\cozy_farm.exe --river-debug --assets "$assets" --growth 1 --scene $scene --size $size --capture (Join-Path $qa.FullName "$scene-$size.png")
+    if ($LASTEXITCODE -ne 0) { throw "Forge QA failed: $scene ($size)" }
+  }
+}
+```
+
+These scenes use the actual town route and interaction, real B0 purchase
+and tool impact; only stock and the QA farm stance/site are synthetic.
+Check the forge dialog at both sizes, the default cancel focus, and the
+impact matches hover across the two ground tiles. In a disposable interactive
+save, try the forge from behind, confirm with mouse/keyboard/controller,
+save/reload after purchase, check that the tiers remain and cannot be bought
+twice, and verify a real ore node and fence stop the hoe. Final native
+Windows captures/playability are for the reviewer; cross-building does not
+verify actual art or physical controller input.

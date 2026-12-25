@@ -57,6 +57,10 @@ func riverWorkshopFodderHelp(s *r.State) string {
 }
 
 func (g *riverGame) drawFarmWorkshop(dst *e.Image) {
+	if g.farmPanel.timedOpen {
+		g.drawTimedWorkshop(dst)
+		return
+	}
 	u, s := g.ui, g.s
 	u.label(dst, 166, 252, "Chế biến theo mẻ", 26, bark)
 	for i := 0; i < r.FarmRecipeCount; i++ {

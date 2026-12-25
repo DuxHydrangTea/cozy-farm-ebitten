@@ -22,7 +22,7 @@ type fieldEffect struct {
 
 func (g *riverGame) captureEffects(level int) {
 	// Targets already resolves full cells and prioritizes the remaining water.
-	for _, q := range g.s.Targets(g.tool, g.aim, g.dir, level) {
+	for _, q := range g.toolTargets(level) {
 		if q.Status != r.Ready {
 			continue
 		}
@@ -39,7 +39,7 @@ func (g *riverGame) captureEffects(level int) {
 				o := g.s.Objects[i]
 				fx.kind, fx.cell, fx.typeID = o.Kind, o.Foot, o.TypeID
 				if fx.tree() {
-					fx.survivingTree = o.RemainingStrikes() > 1
+					fx.survivingTree = g.s.TreeStrikesRemaining(o) > 1
 					fx.life = 35
 					fx.leafArt = o.LeafSprite()
 				}
