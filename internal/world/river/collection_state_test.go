@@ -215,11 +215,11 @@ func TestCollectionObservationAndWalletKeepCanonicalFishingOwner(t *testing.T) {
 	if ok, err := s.ClaimCollectionMilestone("nature:25", true, false, write); ok || !errors.Is(err, collection.ErrDisabled) {
 		t.Fatal("feature-disabled claim", ok, err)
 	}
-	s.Coins = math.MaxInt - 9
+	s.Coins = math.MaxInt - 2
 	if ok, err := s.ClaimCollectionMilestone("nature:25", true, true, write); ok || !errors.Is(err, collection.ErrWalletCapacity) || s.Collection != old {
 		t.Fatal("cap", ok, err)
 	}
-	s.Coins = math.MaxInt - 10
+	s.Coins = math.MaxInt - 3
 	before := s.Economy.Bag
 	if ok, err := s.ClaimCollectionMilestone("nature:25", true, true, func(got *State) error {
 		if e := write(got); e != nil {
@@ -229,7 +229,7 @@ func TestCollectionObservationAndWalletKeepCanonicalFishingOwner(t *testing.T) {
 			t.Fatal("unstaged claim")
 		}
 		return writeErr
-	}); ok || !errors.Is(err, writeErr) || s.Coins != math.MaxInt-10 || s.Economy.TransactionSeq != 0 || s.Collection != old || !reflect.DeepEqual(s.Economy.Bag, before) {
+	}); ok || !errors.Is(err, writeErr) || s.Coins != math.MaxInt-3 || s.Economy.TransactionSeq != 0 || s.Collection != old || !reflect.DeepEqual(s.Economy.Bag, before) {
 		t.Fatal("claim rollback", ok, err)
 	}
 	if ok, err := s.ClaimCollectionMilestone("nature:25", true, true, write); !ok || err != nil || s.Coins != math.MaxInt || s.Economy.TransactionSeq != 1 || s.Collection.Cursor != 1 {
@@ -240,5 +240,31 @@ func TestCollectionObservationAndWalletKeepCanonicalFishingOwner(t *testing.T) {
 	}
 	if _, rodOK, err := s.FishingStatus(); !rodOK || err != nil {
 		t.Fatal("fishing broken", err)
+	}
+}
+
+func TestCollectionRewardProjectionAllGroups(t *testing.T) {
+	want := map[string][3]int{
+		"crops": {10, 25, 50}, "animals": {5, 10, 15}, "processed": {10, 25, 50},
+		"fish": {10, 25, 50}, "nature": {3, 5, 10},
+	}
+	var entries, milestones, coins int
+	for _, g := range New().CollectionGroups(true) {
+		tiers, ok := want[g.ID]
+		if !ok || len(g.Milestones) != len(tiers) {
+			t.Fatalf("unexpected group: %s", g.ID)
+		}
+		delete(want, g.ID)
+		entries += g.Total
+		for i, m := range g.Milestones {
+			if m.Coins != tiers[i] || m.Earned || m.Claimed {
+				t.Fatalf("%s: %+v want %d unearned", g.ID, m, tiers[i])
+			}
+			coins += m.Coins
+			milestones++
+		}
+	}
+	if len(want) != 0 || entries != 41 || milestones != 15 || coins != 303 {
+		t.Fatalf("missing=%v entries=%d milestones=%d coins=%d", want, entries, milestones, coins)
 	}
 }

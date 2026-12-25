@@ -92,7 +92,8 @@ khác. Native chỉ lên gate sau panel/đường đi từ bản full play, hai 
   đã biết (kể cả disabled) không đổi nhóm; ID lịch sử chưa có registry
   hiện tại vẫn được giữ. Đây là kiểm shape/evidence chống lỗi save, không
   phải cơ chế mật mã chống người chỉnh sửa toàn bộ file.
-- V1 được chấp thuận đúng ba khoản xu 10/25/50, không cần sức chứa túi và
+- V1 thưởng xu theo mốc 25/50/100%: Thiên nhiên 3/5/10, Vật nuôi 5/10/15,
+  Cây trồng/Chế biến/Cá 10/25/50 (tổng 303 xu). Không cần sức chứa túi và
   không cho đồ độc quyền; khóa này được kiểm cả catalog/JSON đã nạp. Nếu
   sau này cân bằng khác, cần schema/migration tường minh giữ mức thưởng
   trước đó, không diễn giải lại schema 1. `PlanCoinClaim` trả candidate

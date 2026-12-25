@@ -53,8 +53,8 @@ func (w ObservationWindow) contains(minute int) bool {
 	return w == (ObservationWindow{}) || m >= w.Start && m < w.End
 }
 
-// Reward captures the earned payout. Schema 1 ONLY supports the three
-// authorized coin payouts. Item fields are reserved to detect and reject
+// Reward captures the earned payout. Schema 1 only supports the authorized
+// coin payouts for each category and threshold. Item fields are reserved to detect and reject
 // malformed/unsupported snapshots, never allocated or granted in V1.
 type Reward struct {
 	Coins    int    `json:"coins,omitempty"`
@@ -62,7 +62,25 @@ type Reward struct {
 	Quantity int    `json:"quantity,omitempty"`
 }
 
-var v1Rewards = [3]Reward{{Coins: 10}, {Coins: 25}, {Coins: 50}}
+func v1Reward(category string, tier int) Reward {
+	coins := [3]int{10, 25, 50}
+	switch category {
+	case "nature":
+		coins = [3]int{3, 5, 10}
+	case "animals":
+		coins = [3]int{5, 10, 15}
+	}
+	return Reward{Coins: coins[tier]}
+}
+
+// MilestoneReward is the single payout policy for snapshots and projections.
+func MilestoneReward(id string) (Reward, bool) {
+	category, tier, ok := milestoneParts(id)
+	if !ok {
+		return Reward{}, false
+	}
+	return v1Reward(category, tier), true
+}
 
 var (
 	ErrCatalog         = errors.New("invalid collection catalog")
@@ -89,7 +107,6 @@ type Catalog struct {
 	activeByGroup map[string][]string
 	itemRoutes    map[itemRoute]string
 	observations  map[string]string
-	rewards       [3]Reward
 }
 
 func stableID(s string) bool {
@@ -106,16 +123,13 @@ func stableID(s string) bool {
 
 // NewCatalog is called at content registration, not during rendering. Disabled
 // rows keep their contracts validated but participate in no routes/denominators.
-func NewCatalog(entries []Entry, rewards [3]Reward) (Catalog, error) {
+func NewCatalog(entries []Entry) (Catalog, error) {
 	if len(entries) > maxRecords {
-		return Catalog{}, ErrCatalog
-	}
-	if rewards != v1Rewards {
 		return Catalog{}, ErrCatalog
 	}
 	c := Catalog{
 		knownCategory: make(map[string]string), activeByID: make(map[string]Entry), activeByGroup: make(map[string][]string),
-		itemRoutes: make(map[itemRoute]string), observations: make(map[string]string), rewards: rewards,
+		itemRoutes: make(map[itemRoute]string), observations: make(map[string]string),
 	}
 	ids, observations, spots := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	items := map[uint16]bool{}

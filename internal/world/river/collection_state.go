@@ -90,9 +90,8 @@ func createCollectionRegistration() collectionRegistrationSet {
 	for _, e := range collectionNatureRows {
 		add(e)
 	}
-	rewards := [3]collection.Reward{{Coins: 10}, {Coins: 25}, {Coins: 50}}
 	var err error
-	reg.all, err = collection.NewCatalog(entries, rewards)
+	reg.all, err = collection.NewCatalog(entries)
 	if err != nil {
 		panic(err)
 	}
@@ -101,7 +100,7 @@ func createCollectionRegistration() collectionRegistrationSet {
 			entries[i].Disabled = true
 		}
 	}
-	reg.items, err = collection.NewCatalog(entries, rewards)
+	reg.items, err = collection.NewCatalog(entries)
 	if err != nil {
 		panic(err)
 	}
@@ -277,10 +276,11 @@ func (s *State) CollectionGroups(natureReady bool) []CollectionGroupView {
 			}
 			v.Entries = append(v.Entries, row)
 		}
-		for i, pct := range []int{25, 50, 100} {
+		for _, pct := range []int{25, 50, 100} {
 			id := fmt.Sprintf("%s:%d", g.id, pct)
+			reward, _ := collection.MilestoneReward(id)
 			m, earned := old.Milestones[id]
-			v.Milestones = append(v.Milestones, CollectionMilestoneView{ID: id, Percent: pct, Required: (p.Total*pct + 99) / 100, Coins: []int{10, 25, 50}[i], Earned: earned, Claimed: earned && m.Claimed})
+			v.Milestones = append(v.Milestones, CollectionMilestoneView{ID: id, Percent: pct, Required: (p.Total*pct + 99) / 100, Coins: reward.Coins, Earned: earned, Claimed: earned && m.Claimed})
 		}
 		out = append(out, v)
 	}

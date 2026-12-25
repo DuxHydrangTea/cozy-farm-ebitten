@@ -123,7 +123,7 @@ func TestRiverCollectionObservedOneProfileAcrossZones(t *testing.T) {
 	}
 	staleJSON := fishingStateBytes(t, stale)
 	coins := s.Coins
-	if ok, e := s.ClaimCollectionMilestone("animals:25", true, true, write); !ok || e != nil || s.Coins != coins+10 || s.Economy.TransactionSeq != 3 || s.Collection.Cursor != 5 {
+	if ok, e := s.ClaimCollectionMilestone("animals:25", true, true, write); !ok || e != nil || s.Coins != coins+5 || s.Economy.TransactionSeq != 3 || s.Collection.Cursor != 5 {
 		t.Fatal(ok, e)
 	}
 	disk := fishingReadFile(t, path)
@@ -131,7 +131,7 @@ func TestRiverCollectionObservedOneProfileAcrossZones(t *testing.T) {
 		t.Fatal("stale rollback", ok, e)
 	}
 	s, rev, err = OpenRiverObserved(path)
-	if err != nil || !s.Collection.Milestones["animals:25"].Claimed || s.Coins != coins+10 || s.Version != 2 {
+	if err != nil || !s.Collection.Milestones["animals:25"].Claimed || s.Coins != coins+5 || s.Version != 2 {
 		t.Fatal("claim reload", err)
 	}
 	if ok, e := s.ClaimCollectionMilestone("animals:25", true, true, write); ok || !errors.Is(e, collection.ErrClaimed) {
@@ -179,5 +179,71 @@ func TestRiverCollectionUnknownSchemaAndFutureJournalRefused(t *testing.T) {
 		if _, err := decodeRiver(fishingStateBytes(t, &changed)); !errors.Is(err, collection.ErrState) {
 			t.Fatal("malformed journal accepted", err)
 		}
+	}
+}
+
+func TestRiverCollectionAnimalPayoutAcrossObservedReload(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "collection-animals.json")
+	s, rev, err := OpenRiverObserved(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := func(owner *r.State) error { return SaveRiverObserved(path, owner, &rev) }
+	pens := map[r.Kind]int{}
+	for i, o := range s.Objects {
+		if o.Kind == r.Coop || o.Kind == r.Barn {
+			pens[o.Kind] = i
+		}
+	}
+	if len(pens) != 2 {
+		t.Fatal("missing starter pens")
+	}
+	take := func(kind r.Kind) {
+		i := pens[kind]
+		s.Objects[i].Herd[0].Goods = 1
+		if got := s.CollectPenYield(i).ProductToBag; got != 1 {
+			t.Fatalf("collect %v = %d", kind, got)
+		}
+	}
+	reopen := func() {
+		t.Helper()
+		s, rev, err = OpenRiverObserved(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	coins := s.Coins
+	take(r.Coop)
+	if err := write(s); err != nil {
+		t.Fatal(err)
+	}
+	reopen()
+	g := s.CollectionGroups(true)[1]
+	if g.ID != "animals" || g.Discovered != 1 || g.Total != 2 || len(g.Milestones) != 3 ||
+		!g.Milestones[0].Earned || g.Milestones[0].Coins != 5 ||
+		!g.Milestones[1].Earned || g.Milestones[1].Coins != 10 ||
+		g.Milestones[2].Earned || g.Milestones[2].Coins != 15 {
+		t.Fatalf("animal progress after reload: %+v", g)
+	}
+	for _, id := range []string{"animals:25", "animals:50"} {
+		if ok, err := s.ClaimCollectionMilestone(id, true, true, write); !ok || err != nil {
+			t.Fatal(id, ok, err)
+		}
+		reopen()
+		if ok, err := s.ClaimCollectionMilestone(id, true, true, write); ok || !errors.Is(err, collection.ErrClaimed) {
+			t.Fatal("already claimed", id, ok, err)
+		}
+	}
+	take(r.Coop)
+	if s.Coins != coins+15 || len(s.Collection.Milestones) != 2 {
+		t.Fatalf("repeat egg changed 100%% milestone: %d %+v", s.Coins-coins, s.Collection)
+	}
+	take(r.Barn)
+	if ok, err := s.ClaimCollectionMilestone("animals:100", true, true, write); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	reopen()
+	if s.Coins != coins+30 || !s.Collection.Milestones["animals:100"].Claimed {
+		t.Fatal("wrong reward after milk and reload", s.Coins-coins, s.Collection)
 	}
 }

@@ -75,7 +75,7 @@ func (s State) Validate() error {
 	for id, m := range s.Milestones {
 		category, i, ok := milestoneParts(id)
 		if !ok || m.EarnedDay < 1 || m.EarnedDay > displayDay(s.LastMinute) ||
-			m.Reward != v1Rewards[i] || m.TotalAtEarn < 1 || m.TotalAtEarn > maxRecords ||
+			m.Reward != v1Reward(category, i) || m.TotalAtEarn < 1 || m.TotalAtEarn > maxRecords ||
 			m.EarnedCount < threshold(m.TotalAtEarn, milestonePercents[i]) || m.EarnedCount > m.TotalAtEarn {
 			return ErrState
 		}
@@ -234,7 +234,7 @@ func (c Catalog) ApplyCommitted(s State, e Event) (State, Outcome, error) {
 				next.Milestones = make(map[string]Milestone)
 			}
 			next.Milestones[id] = Milestone{EarnedDay: displayDay(e.Minute), EarnedCount: after.Discovered,
-				TotalAtEarn: after.Total, Reward: c.rewards[i]}
+				TotalAtEarn: after.Total, Reward: v1Reward(category, i)}
 			outcome.NewMilestones = append(outcome.NewMilestones, id)
 		}
 	}

@@ -775,7 +775,7 @@ func (g *riverGame) drawCollectionPanel(dst *e.Image) {
 		b := collectionMilestoneBox(i)
 		status := fmt.Sprintf("Cần %d mục", m.Required)
 		if m.Claimed {
-			status = "✓ Đã nhận"
+			status = "Đã nhận"
 		} else if m.Earned {
 			status = "Chờ nhận và lưu"
 		}

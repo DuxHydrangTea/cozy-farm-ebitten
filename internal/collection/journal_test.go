@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-var provisionalRewards = [3]Reward{{Coins: 10}, {Coins: 25}, {Coins: 50}}
+var cropRewardReference = [3]int{10, 25, 50}
 
 func crop(id string, item uint16) Entry {
 	return Entry{ID: id, Category: "crops", Source: Harvest, ItemID: item, DisplayKey: id + ".name", HintKey: "crops.hint"}
@@ -20,7 +20,7 @@ func itemEvent(seq uint64, day int, source Source, item uint16, n int) Event {
 
 func mustCatalog(t *testing.T, entries ...Entry) Catalog {
 	t.Helper()
-	c, err := NewCatalog(entries, provisionalRewards)
+	c, err := NewCatalog(entries)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +206,7 @@ func TestNaturePerVerifiedSpotDayAndSaveRoundTrip(t *testing.T) {
 func TestSnapshotAndCatalogValidation(t *testing.T) {
 	e := crop("crop.wheat", 32)
 	for _, entries := range [][]Entry{{e, e}, {{ID: "bad", Category: "crop", Source: Harvest, ItemID: 0, DisplayKey: "ok", HintKey: "ok"}}, {{ID: "wrong place", Category: "crop", Source: Harvest, ItemID: 32, DisplayKey: "ok", HintKey: "ok"}}} {
-		if _, err := NewCatalog(entries, provisionalRewards); !errors.Is(err, ErrCatalog) {
+		if _, err := NewCatalog(entries); !errors.Is(err, ErrCatalog) {
 			t.Fatal(entries, err)
 		}
 	}
@@ -224,13 +224,8 @@ func TestSnapshotAndCatalogValidation(t *testing.T) {
 	}
 }
 
-func TestV1CatalogRejectsUnverifiedItemOrCoinPayout(t *testing.T) {
+func TestV1ClaimCandidateDoesNotAliasSource(t *testing.T) {
 	one := crop("crop.wheat", 32)
-	for _, rewards := range [][3]Reward{{{ItemID: 99, Quantity: 1}, {Coins: 25}, {Coins: 50}}, {{Coins: 1000000}, {Coins: 25}, {Coins: 50}}, {{Coins: 50}, {Coins: 25}, {Coins: 10}}} {
-		if _, err := NewCatalog([]Entry{one}, rewards); !errors.Is(err, ErrCatalog) {
-			t.Fatal(rewards, err)
-		}
-	}
 	c := mustCatalog(t, one)
 	s, _ := mustApply(t, c, State{}, itemEvent(1, 0, Harvest, 32, 1))
 	plan, err := c.PlanClaim(s, "crops:25")
@@ -352,7 +347,7 @@ func TestSmallGroupsAllMilestonesPayOnceAcrossReload(t *testing.T) {
 					t.Fatalf("cap consumed a pending reward: %v", err)
 				}
 				// Simulate ordinary expenditures before retry, not a grant.
-				wallet = limit - provisionalRewards[i].Coins
+				wallet = limit - cropRewardReference[i]
 				plan, err := c.PlanCoinClaim(s, milestone, wallet, limit)
 				if err != nil || plan.CoinsBefore != wallet || plan.CoinsAfter != limit || s.Milestones[milestone].Claimed {
 					t.Fatalf("boundary preview: %+v %v", plan, err)
@@ -416,7 +411,7 @@ func TestObservationFixtureHourWindow(t *testing.T) {
 		}
 	}
 	e.Hours = ObservationWindow{Start: 1080, End: 420}
-	if _, err := NewCatalog([]Entry{e}, provisionalRewards); !errors.Is(err, ErrCatalog) {
+	if _, err := NewCatalog([]Entry{e}); !errors.Is(err, ErrCatalog) {
 		t.Fatal(err)
 	}
 }
@@ -492,5 +487,26 @@ func TestCatalogShrinkCanEarnMissingMilestoneOnlyOnNewDiscovery(t *testing.T) {
 	}
 	if _, err := retired.PlanCoinClaim(s, "crops:50", 0, 100); err != nil {
 		t.Fatal("lost historically earned reward", err)
+	}
+}
+
+func TestV1RejectsOldDraftAnimalPayoutEvenWithEvidence(t *testing.T) {
+	egg := Entry{ID: "animal.egg", Category: "animals", Source: Animal, ItemID: 65, DisplayKey: "animal.egg.name", HintKey: "animals.hint"}
+	c := mustCatalog(t, egg)
+	s, _ := mustApply(t, c, State{}, itemEvent(1, 0, Animal, 65, 1))
+	if got := s.Milestones["animals:25"].Reward.Coins; got != 5 {
+		t.Fatalf("earned %d, want 5", got)
+	}
+	for _, claimed := range []bool{false, true} {
+		old := s.clone()
+		m := old.Milestones["animals:25"]
+		m.Reward.Coins, m.Claimed = 10, claimed
+		old.Milestones["animals:25"] = m
+		if err := c.ValidateState(old); !errors.Is(err, ErrState) {
+			t.Fatalf("pre-release draft reward accepted (claimed=%v): %v", claimed, err)
+		}
+	}
+	if _, ok := MilestoneReward("animals:75"); ok {
+		t.Fatal("unknown milestone accepted")
 	}
 }

@@ -30,7 +30,8 @@ ngày care 06:00. FirstDay theo HUD midnight. Không cần thời tiết đời 
 Optional `collectionJournal` nằm trên chính State cả v1 farm/v2 town; mỗi
 đổi zone giữ owner. Legacy nil không migrate lịch sử hoặc ghi thêm dữ
 liệu khi đọc. Catalog version 1 kiểm category/earned evidence, fixed
-milestone 25/50/100% 10/25/50 xu, pending/claimed không reset khi catalog
+milestone 25/50/100%: Thiên nhiên 3/5/10, Vật nuôi 5/10/15, ba nhóm còn lại
+10/25/50 xu (tổng 303); pending/claimed không reset khi catalog
 nở. Actual payout dùng B0 EventTransaction (thật, không phát seq giả)
 với source stable, wallet cap MaxInt. Claim/observe ghi qua callback
 SaveRiverObserved trên **cùng State**, không clone/replace fishing owner.
@@ -38,7 +39,10 @@ Nếu writer từ chối/refused/stale, rollback journal, wallet, bag pointer,
 B0 seq (quan sát không tạo B0); không phát thưởng/historic count. Còn
 harvest/pen/recipe/cá vẫn cùng RAM commit và lần save bình thường tiếp
 theo. Phiên bản cũ ghi đè save mới có thể bỏ field không biết; không dùng
-bản cũ ghi profile đã tiến triển sổ, thử trên profile riêng.
+bản cũ ghi profile đã tiến triển sổ, thử trên profile riêng. Các save QA
+từ draft chưa phát hành có mốc Thiên nhiên/Vật nuôi lưu giá thử cũ không
+được nạp; bảng giá mới không ghi đè hoặc trả thưởng lại các save QA đó.
+Save main trước P4.3 không có bảng mốc cũ, nên vẫn mở với sổ trống.
 
 Tại integration world test 4/4 và observed save 2/2 thật trong TempDir:
 old ownership badge, wrong/partial/full-bag, actual producers, rate/time,
