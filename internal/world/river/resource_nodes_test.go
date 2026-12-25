@@ -2,6 +2,7 @@ package river
 
 import (
 	"encoding/json"
+	"image"
 	"math"
 	"reflect"
 	"slices"
@@ -104,7 +105,7 @@ func TestResourceNodeHitAndRewardAtomicAcrossReload(t *testing.T) {
 	}
 }
 
-func TestResourceRespawnIsDeterministicAndSkipsOccupiedAnchors(t *testing.T) {
+func TestResourceRespawnIsDeterministicAndSkipsOccupiedFootprints(t *testing.T) {
 	a, b := testNode("ore.a", At(10, 10)), testNode("ore.b", At(10, 11))
 	a.Hits, b.Hits = 1, 1
 	specs := []ResourceNodeSpec{b, a}
@@ -118,7 +119,7 @@ func TestResourceRespawnIsDeterministicAndSkipsOccupiedAnchors(t *testing.T) {
 		t.Fatalf("snapshot not stable: %+v", s)
 	}
 	nodes = reloadResourceNodes(t, nodes, specs)
-	if got := nodes.Respawn(6, func(Cell) bool {
+	if got := nodes.Respawn(6, func(image.Rectangle) bool {
 		t.Fatal("occupancy checked before the due day")
 		return false
 	}); len(got) != 0 {
@@ -129,28 +130,30 @@ func TestResourceRespawnIsDeterministicAndSkipsOccupiedAnchors(t *testing.T) {
 	}
 	for _, occupiedBy := range []string{"player", "crop", "placed object"} {
 		t.Run(occupiedBy, func(t *testing.T) {
-			if got := nodes.Respawn(7, func(Cell) bool { return true }); len(got) != 0 {
-				t.Fatalf("occupied anchor respawned %v", got)
+			if got := nodes.Respawn(7, func(image.Rectangle) bool { return true }); len(got) != 0 {
+				t.Fatalf("occupied footprint respawned %v", got)
 			}
 		})
 	}
-	var checked []Cell
-	got := nodes.Respawn(7, func(p Cell) bool {
-		checked = append(checked, p)
-		return p == b.Anchor
+	var checked []image.Rectangle
+	groundA, _ := nodes.Footprint(a.ID)
+	groundB, _ := nodes.Footprint(b.ID)
+	got := nodes.Respawn(7, func(ground image.Rectangle) bool {
+		checked = append(checked, ground)
+		return ground == groundB
 	})
-	if !slices.Equal(got, []string{a.ID}) || !slices.Equal(checked, []Cell{a.Anchor, b.Anchor}) {
+	if !slices.Equal(got, []string{a.ID}) || !slices.Equal(checked, []image.Rectangle{groundA, groundB}) {
 		t.Fatalf("respawn order/result: %v, %v", checked, got)
 	}
 	if s := nodes.Snapshot(); len(s) != 1 || s[0].ID != b.ID || s[0].RespawnDay != 7 {
 		t.Fatalf("occupied node lost or due day shifted: %+v", s)
 	}
 	nodes = reloadResourceNodes(t, nodes, specs)
-	got = nodes.Respawn(15, func(Cell) bool { return false })
+	got = nodes.Respawn(15, func(image.Rectangle) bool { return false })
 	if !slices.Equal(got, []string{b.ID}) || len(nodes.Snapshot()) != 0 {
 		t.Fatalf("missed dawn should restore only the remaining node: %v", got)
 	}
-	if got := nodes.Respawn(15, func(Cell) bool { return false }); len(got) != 0 {
+	if got := nodes.Respawn(15, func(image.Rectangle) bool { return false }); len(got) != 0 {
 		t.Fatalf("repeat clock tick respawned %v", got)
 	}
 	for _, d := range specs {
@@ -237,5 +240,120 @@ func TestResourceNodesDoNotChangeTierZeroLegacyRock(t *testing.T) {
 	}
 	if got := s.Use(Clear, c, At(0, -1), 0); got != 0 || s.Wood != 9 {
 		t.Fatalf("legacy rock should not pay twice: got=%d wood=%d", got, s.Wood)
+	}
+}
+
+func TestResourceNodeGroundBoundsTouchEdgesButDoNotOverlap(t *testing.T) {
+	a, b := testNode("ore.a", At(10, 10)), testNode("ore.b", At(10, 11))
+	a.GroundFootprint = ResourceNodeFootprint{X: -4, Y: -3, Width: 15, Height: 6}
+	b.GroundFootprint = ResourceNodeFootprint{X: -5, Y: -3, Width: 7, Height: 6}
+	aBounds := image.Rect(164, 165, 179, 171)
+	bBounds := image.Rect(179, 165, 186, 171)
+	nodes := mustResourceNodes(t, []ResourceNodeSpec{a, b}, nil)
+	for id, want := range map[string]image.Rectangle{a.ID: aBounds, b.ID: bBounds} {
+		if got, ok := nodes.Footprint(id); !ok || got != want {
+			t.Fatalf("%s ground bounds %v, %v, want %v", id, got, ok, want)
+		}
+	}
+	if _, ok := nodes.Footprint("ore.unknown"); ok {
+		t.Fatal("unknown node reported ground bounds")
+	}
+	b.GroundFootprint.X--
+	for _, specs := range [][]ResourceNodeSpec{{a, b}, {b, a}} {
+		if _, err := NewResourceNodes(specs, nil); err == nil {
+			t.Fatal("accepted one-pixel overlap between different anchors")
+		}
+	}
+}
+
+func TestResourceNodeGroundBoundsValidateExtentBeforeArithmetic(t *testing.T) {
+	const width, height = Cols * Tile, Rows * Tile
+	d := testNode("ore.bounds", At(Rows-1, Cols-1))
+	nodes := mustResourceNodes(t, []ResourceNodeSpec{d}, nil)
+	if got, ok := nodes.Footprint(d.ID); !ok || got != image.Rect(width-Tile, height-Tile, width, height) {
+		t.Fatalf("default footprint at exact world edge: %v, %v", got, ok)
+	}
+	for _, tc := range []struct {
+		name   string
+		anchor Cell
+		ground ResourceNodeFootprint
+	}{
+		{"outside east", d.Anchor, ResourceNodeFootprint{X: 7, Width: 2, Height: 1}},
+		{"outside south", d.Anchor, ResourceNodeFootprint{Y: 7, Width: 1, Height: 2}},
+		{"outside west", At(0, 0), ResourceNodeFootprint{X: -9, Width: 2, Height: 1}},
+		{"outside north", At(0, 0), ResourceNodeFootprint{Y: -9, Width: 1, Height: 2}},
+		{"nonpositive extent", d.Anchor, ResourceNodeFootprint{Width: -1, Height: 2}},
+		{"partial extent", d.Anchor, ResourceNodeFootprint{Height: 2}},
+		{"extreme offsets", d.Anchor, ResourceNodeFootprint{X: math.MinInt, Y: math.MaxInt, Width: 1, Height: 1}},
+		{"extreme extent", d.Anchor, ResourceNodeFootprint{Width: math.MaxInt, Height: math.MaxInt}},
+		{"not on anchor", At(10, 10), ResourceNodeFootprint{X: 8, Width: 1, Height: 1}},
+		{"touches road", At(54, 120), ResourceNodeFootprint{Y: 7, Width: 1, Height: 2}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d.Anchor, d.GroundFootprint = tc.anchor, tc.ground
+			if Land(d.Anchor) != Grass {
+				t.Fatalf("fixture anchor %v is not grass", d.Anchor)
+			}
+			if _, err := NewResourceNodes([]ResourceNodeSpec{d}, nil); err == nil {
+				t.Fatal("accepted invalid footprint")
+			}
+		})
+	}
+}
+
+func TestResourceNodeRespawnChecksOverhangOutsideAnchor(t *testing.T) {
+	d := testNode("ore.overhang", At(10, 10))
+	d.Hits = 1
+	d.GroundFootprint = ResourceNodeFootprint{X: -4, Y: -3, Width: 16, Height: 6}
+	nodes := mustResourceNodes(t, []ResourceNodeSpec{d}, nil)
+	if nodes.Strike(d.ID, Clear, 0, func(ResourceNodeReward) bool { return true }) != ResourceHitDepleted {
+		t.Fatal("expected depleted test node")
+	}
+	anchor := image.Rect(160, 160, 176, 176)
+	blocker := image.Rect(176, 167, 177, 168)
+	if anchor.Overlaps(blocker) {
+		t.Fatal("blocker fixture must be outside anchor")
+	}
+	occupied := func(ground image.Rectangle) bool { return ground.Overlaps(blocker) }
+	if got := nodes.Respawn(2, occupied); len(got) != 0 {
+		t.Fatalf("respawn clipped edge collider beyond anchor: %v", got)
+	}
+	blocker = image.Rect(180, 167, 181, 168)
+	if got := nodes.Respawn(2, occupied); !slices.Equal(got, []string{d.ID}) {
+		t.Fatalf("edge-only contact should clear due node: %v", got)
+	}
+}
+
+func TestResourceNodeReloadKeepsDueDayWhenCooldownChanges(t *testing.T) {
+	d := testNode("ore.cooldown", At(10, 10))
+	d.Hits, d.RespawnDays = 1, 1
+	nodes := mustResourceNodes(t, []ResourceNodeSpec{d}, nil)
+	grant := func(ResourceNodeReward) bool { return true }
+	if nodes.Strike(d.ID, Clear, careDay(360), grant) != ResourceHitDepleted {
+		t.Fatal("first care-day hit did not deplete node")
+	}
+	d.RespawnDays = 9
+	nodes = reloadResourceNodes(t, nodes, []ResourceNodeSpec{d})
+	clear := func(image.Rectangle) bool { return false }
+	dawn := 360 + Day
+	if got := nodes.Respawn(careDay(dawn-1), clear); len(got) != 0 {
+		t.Fatalf("respawned before 06:00: %v", got)
+	}
+	if got := nodes.Respawn(careDay(dawn), clear); !slices.Equal(got, []string{d.ID}) {
+		t.Fatalf("saved due day should survive longer cooldown: %v", got)
+	}
+	if nodes.Strike(d.ID, Clear, careDay(dawn), grant) != ResourceHitDepleted {
+		t.Fatal("renewed node did not deplete")
+	}
+	if state := nodes.Snapshot(); len(state) != 1 || state[0].RespawnDay != 10 {
+		t.Fatalf("new depletion did not use the new cooldown: %+v", state)
+	}
+	d.RespawnDays = 1
+	nodes = reloadResourceNodes(t, nodes, []ResourceNodeSpec{d})
+	if got := nodes.Respawn(9, clear); len(got) != 0 {
+		t.Fatalf("shorter cooldown should not move saved due day earlier: %v", got)
+	}
+	if got := nodes.Respawn(10, clear); !slices.Equal(got, []string{d.ID}) {
+		t.Fatalf("saved due day should survive shorter cooldown: %v", got)
 	}
 }

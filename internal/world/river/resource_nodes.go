@@ -2,6 +2,7 @@ package river
 
 import (
 	"fmt"
+	"image"
 	"math"
 	"slices"
 )
@@ -16,12 +17,24 @@ const (
 // original Rock object. MaterialKey is resolved by the shared item catalog
 // when mining is wired to inventory; it is not a saved FarmItem number.
 type ResourceNodeSpec struct {
-	ID          string `json:"id"`
-	Anchor      Cell   `json:"anchor"`
-	MaterialKey string `json:"materialKey"`
-	Hits        int    `json:"hits"`
-	Yield       int    `json:"yield"`
-	RespawnDays int    `json:"respawnDays"`
+	// GroundFootprint describes collision, not the full art frame.
+	GroundFootprint ResourceNodeFootprint `json:"groundFootprint,omitzero"`
+	ID              string                `json:"id"`
+	Anchor          Cell                  `json:"anchor"`
+	MaterialKey     string                `json:"materialKey"`
+	Hits            int                   `json:"hits"`
+	Yield           int                   `json:"yield"`
+	RespawnDays     int                   `json:"respawnDays"`
+}
+
+// ResourceNodeFootprint is a half-open physical rectangle in native world
+// pixels relative to the center of the anchor tile (X right, Y down).
+// The zero value reserves the whole anchor tile for old specs and fixtures.
+type ResourceNodeFootprint struct {
+	X      int `json:"x"`
+	Y      int `json:"y"`
+	Width  int `json:"width"`
+	Height int `json:"height"`
 }
 
 // ResourceNodeState is the sparse persisted delta for one stable authored ID.
@@ -50,10 +63,11 @@ const (
 // ResourceNodes is a single-threaded world-domain model. It owns its catalog
 // and damage state, but does not mutate terrain, collision or River's bag.
 type ResourceNodes struct {
-	order []string
-	spec  map[string]ResourceNodeSpec
-	state map[string]ResourceNodeState
-	busy  bool // block nested mutations from transaction/occupancy adapters
+	order  []string
+	spec   map[string]ResourceNodeSpec
+	ground map[string]image.Rectangle
+	state  map[string]ResourceNodeState
+	busy   bool // block nested mutations from transaction/occupancy adapters
 }
 
 // NewResourceNodes validates authored configuration and synthetic/save deltas.
@@ -64,11 +78,15 @@ func NewResourceNodes(specs []ResourceNodeSpec, saved []ResourceNodeState) (*Res
 		return nil, fmt.Errorf("too many resource nodes or saved deltas")
 	}
 	n := &ResourceNodes{
-		order: make([]string, 0, len(specs)),
-		spec:  make(map[string]ResourceNodeSpec, len(specs)),
-		state: make(map[string]ResourceNodeState, len(saved)),
+		order:  make([]string, 0, len(specs)),
+		spec:   make(map[string]ResourceNodeSpec, len(specs)),
+		ground: make(map[string]image.Rectangle, len(specs)),
+		state:  make(map[string]ResourceNodeState, len(saved)),
 	}
 	anchors := make(map[Cell]bool, len(specs))
+	// Check only candidates sharing a tile. The tile bucket is not collision:
+	// distinct sub-tile footprints may touch edges or share a grass tile.
+	groundByCell := make(map[Cell][]string)
 	for _, d := range specs {
 		if !resourceNodeKey(d.ID) || !resourceNodeKey(d.MaterialKey) ||
 			!d.Anchor.Valid() || Land(d.Anchor) != Grass ||
@@ -80,6 +98,25 @@ func NewResourceNodes(specs []ResourceNodeSpec, saved []ResourceNodeState) (*Res
 		if _, exists := n.spec[d.ID]; exists || anchors[d.Anchor] {
 			return nil, fmt.Errorf("duplicate resource node ID or anchor: %q at %v", d.ID, d.Anchor)
 		}
+		ground, valid := d.groundBounds()
+		if !valid {
+			return nil, fmt.Errorf("invalid surface resource node footprint %q", d.ID)
+		}
+		for row := ground.Min.Y / Tile; row <= (ground.Max.Y-1)/Tile; row++ {
+			for col := ground.Min.X / Tile; col <= (ground.Max.X-1)/Tile; col++ {
+				cell := At(row, col)
+				if Land(cell) != Grass {
+					return nil, fmt.Errorf("surface resource node footprint %q crosses non-grass cell %v", d.ID, cell)
+				}
+				for _, other := range groundByCell[cell] {
+					if ground.Overlaps(n.ground[other]) {
+						return nil, fmt.Errorf("surface resource node footprints %q and %q overlap", d.ID, other)
+					}
+				}
+				groundByCell[cell] = append(groundByCell[cell], d.ID)
+			}
+		}
+		n.ground[d.ID] = ground
 		n.spec[d.ID] = d
 		anchors[d.Anchor] = true
 		n.order = append(n.order, d.ID)
@@ -88,7 +125,7 @@ func NewResourceNodes(specs []ResourceNodeSpec, saved []ResourceNodeState) (*Res
 	for _, delta := range saved {
 		d, known := n.spec[delta.ID]
 		if !known || delta.Remaining < 0 || delta.Remaining >= d.Hits ||
-			(delta.Remaining == 0 && delta.RespawnDay < d.RespawnDays) ||
+			(delta.Remaining == 0 && delta.RespawnDay <= 0) ||
 			(delta.Remaining > 0 && delta.RespawnDay != 0) {
 			return nil, fmt.Errorf("invalid resource node delta %q", delta.ID)
 		}
@@ -98,6 +135,37 @@ func NewResourceNodes(specs []ResourceNodeSpec, saved []ResourceNodeState) (*Res
 		n.state[delta.ID] = delta
 	}
 	return n, nil
+}
+
+func (d ResourceNodeSpec) groundBounds() (image.Rectangle, bool) {
+	f := d.GroundFootprint
+	if f == (ResourceNodeFootprint{}) {
+		f = ResourceNodeFootprint{X: -Tile / 2, Y: -Tile / 2, Width: Tile, Height: Tile}
+	}
+	const worldWidth, worldHeight = Cols * Tile, Rows * Tile
+	center := d.Anchor.Center()
+	x, y := int(center.X), int(center.Y)
+	// Bound offsets and extents before adding them, including invalid JSON
+	// near int extrema. The actual rectangle must touch its own anchor tile.
+	if f.Width < 1 || f.Height < 1 ||
+		f.X < -x || f.X > worldWidth-x ||
+		f.Y < -y || f.Y > worldHeight-y {
+		return image.Rectangle{}, false
+	}
+	x, y = x+f.X, y+f.Y
+	if f.Width > worldWidth-x || f.Height > worldHeight-y {
+		return image.Rectangle{}, false
+	}
+	ground := image.Rect(x, y, x+f.Width, y+f.Height)
+	anchor := image.Rect(d.Anchor.Col*Tile, d.Anchor.Row*Tile, (d.Anchor.Col+1)*Tile, (d.Anchor.Row+1)*Tile)
+	return ground, ground.Overlaps(anchor)
+}
+
+// Footprint returns the validated physical ground bounds used for placement,
+// occupancy queries and collision. It is independent of depletion state.
+func (n *ResourceNodes) Footprint(id string) (image.Rectangle, bool) {
+	ground, ok := n.ground[id]
+	return ground, ok
 }
 
 func resourceNodeKey(s string) bool {
@@ -166,11 +234,12 @@ func (n *ResourceNodes) Strike(id string, tool Tool, day int, grant func(Resourc
 	return ResourceHitDepleted
 }
 
-// Respawn restores due nodes in stable ID order. An occupied anchor stays
+// Respawn restores due nodes in stable ID order. An occupied footprint stays
 // depleted and is eligible on a later check; skipping never shifts its due day.
-// The adapter must account for actors, crops, and placed objects at the anchor.
+// The adapter checks actors, crops and props intersecting any part of the
+// supplied ground rectangle, just as on initial placement.
 // Missing occupancy information fails closed.
-func (n *ResourceNodes) Respawn(day int, occupied func(Cell) bool) []string {
+func (n *ResourceNodes) Respawn(day int, occupied func(image.Rectangle) bool) []string {
 	if n.busy || day < 0 || occupied == nil {
 		return nil
 	}
@@ -179,7 +248,7 @@ func (n *ResourceNodes) Respawn(day int, occupied func(Cell) bool) []string {
 	var restored []string
 	for _, id := range n.order {
 		delta, changed := n.state[id]
-		if changed && delta.Remaining == 0 && delta.RespawnDay <= day && !occupied(n.spec[id].Anchor) {
+		if changed && delta.Remaining == 0 && delta.RespawnDay <= day && !occupied(n.ground[id]) {
 			delete(n.state, id)
 			restored = append(restored, id)
 		}
