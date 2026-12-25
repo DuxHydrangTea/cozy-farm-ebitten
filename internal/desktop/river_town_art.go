@@ -549,7 +549,7 @@ func (g *riverGame) drawTownWorldHUD(dst *e.Image, t *c.TownSpec) {
 	g.ui.fitLabel(dst, 998, 35, 242, fmt.Sprintf("%02d:%02d     •     %d xu", g.s.Minutes/60%24, g.s.Minutes%60, g.s.Coins), 21, cream)
 	g.drawTownNotice(dst)
 	a := g.townActionCaption()
-	active := g.s.NearTravel() || g.s.NearbyVenue() != "" || g.s.NearbyResident() != ""
+	active := g.s.NearTravel() || g.s.NearbyVenue() != "" || g.s.NearbyResident() != "" || g.s.NearbyResidentGreeting(g.frame%r.TownLifeTicksPerMinute) != ""
 	btn := townWorldButtons()
 	keys := [3]string{g.riverHint("E", "X"), g.riverHint("I", "Menu"), g.riverHint("F4", "LT")}
 	labels := [3]string{a, "Túi", "Bản đồ"}
@@ -572,4 +572,5 @@ func (g *riverGame) drawTownWorldHUD(dst *e.Image, t *c.TownSpec) {
 		g.ui.fitLabel(dst, x+11, y+13, 40, keys[i], 17, key)
 		g.ui.fitLabel(dst, x+48, y+12, w-57, labels[i], 18, ink)
 	}
+	g.drawResidentTownButton(dst)
 }
