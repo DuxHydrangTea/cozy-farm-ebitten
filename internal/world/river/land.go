@@ -176,6 +176,7 @@ type State struct {
 	Seed                                         uint32
 	grid                                         [Size]int
 	structureEpoch                               uint64
+	surfaceRouteRetries                          map[string]surfaceRouteAttempt
 }
 
 func StarterPosition() Cell { return At(59, 93) }
@@ -373,7 +374,7 @@ func (s *State) Move(dx, dy float64) {
 		s.Player = v
 	}
 	if !s.InTown() && s.Player != before {
-		s.respawnSurfaceResources()
+		s.respawnSurfaceResources(false)
 	}
 }
 func (s *State) Routes() string {
@@ -707,6 +708,8 @@ func (s *State) validate(loading bool) error {
 		return err
 	}
 	if loading {
+		s.surfaceRouteRetries = nil
+		s.preserveLegacySurfaceRoutes()
 		if s.InTown() {
 			s.rebindTownContent()
 		} else {

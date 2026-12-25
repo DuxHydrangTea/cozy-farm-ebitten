@@ -32,7 +32,16 @@ ledger reward. No tool tier, stamina, warehouse or watering change is included.
 - The same half-open native pixel ground rectangle feeds movement contact,
   construction/crop clearance, occupancy and F8. Held due nodes retry when
   player motion clears the block; placed objects/crops stay untouched. Both
-  ordinary ticks and dense field sleep call the same settlement hook. Town
+  ordinary ticks and dense field sleep call the same settlement hook. A due
+  node also defers if its solid would sever the player's (or town return's)
+  swept route to a building or a previously reachable town gate. Each candidate
+  is checked against earlier restores in stable ID order. A seven-fence ring
+  with the depleted mine as its only exit now remains valid across dawn/save/
+  reload; opening an alternate exit or walking out allows a later retry.
+  Failed route checks are cached transiently until a structural edit, tile
+  crossing, half-tile movement or dawn; no per-frame full route scan while
+  standing within a blocked area. Old pristine catalog additions that alone
+  block a legacy route are deferred without changing saved feet. Town
   player positions don't count as farm feet, but their real return is safe.
 - The existing River save writer records a sparse additive `resourceNodes`
   field of partial/depleted IDs; no separate file, pointer, art or map data is
