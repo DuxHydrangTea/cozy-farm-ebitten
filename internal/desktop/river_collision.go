@@ -81,16 +81,20 @@ func (g *riverGame) drawRiverCollision(dst *e.Image, cam riverCamera) {
 		}
 	}
 	view := image.Rect(cam.x/2, cam.y/2, (cam.x+1280)/2+1, (cam.y+720)/2+1)
+	drawObjectBounds := func(q image.Rectangle) bool {
+		if q.Overlaps(view) {
+			x, y := float64(2*q.Min.X-cam.x), float64(2*q.Min.Y-cam.y)
+			w, h := float64(2*q.Dx()), float64(2*q.Dy())
+			fill(dst, x, y, w, h, rgb{38, 18, 9, 48})
+			border(dst, x, y, w, h, 2, collisionObjectInk)
+		}
+		return true
+	}
 	for i := range g.s.Objects {
-		g.s.CollisionRects(i, func(q image.Rectangle) bool {
-			if q.Overlaps(view) {
-				x, y := float64(2*q.Min.X-cam.x), float64(2*q.Min.Y-cam.y)
-				w, h := float64(2*q.Dx()), float64(2*q.Dy())
-				fill(dst, x, y, w, h, rgb{38, 18, 9, 48})
-				border(dst, x, y, w, h, 2, collisionObjectInk)
-			}
-			return true
-		})
+		g.s.CollisionRects(i, drawObjectBounds)
+	}
+	for n := range g.s.SurfaceResources {
+		drawObjectBounds(n.Ground)
 	}
 	probes := r.PlayerContactPoints(g.s.Player)
 	project := func(v float64, offset int) float64 { return math.Round(2*v) - float64(offset) }

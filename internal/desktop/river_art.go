@@ -62,6 +62,10 @@ func riverRenderSources(reg *rivercontent.Registry) ([]artSource, error) {
 		{"glint", "Player/Tools/Iron/Iron_Tools", 90, 16, 1, 1},
 		{"wheat", "Crops/Crops", 80, 16, 32, 16},
 		{"materials", "Icons/No Outline/Resources_Icons_NO_Outline", 0, 64, 16, 16},
+		{surfaceStoneArt, dec + "Ores", 0, 0, 16, 16},
+		{surfaceOreArt, dec + "Ores", 0, 16, 16, 16},
+		{surfaceStoneIcon, "Icons/No Outline/Resources_Icons_NO_Outline", 0, 80, 16, 16},
+		{surfaceOreIcon, "Icons/No Outline/Resources_Icons_NO_Outline", 0, 16, 16, 16},
 		{"dirt", "Tiles/Grass/Grass_Tiles_1", 0, 80, 48, 80},
 		{"dry", "Tiles/FarmLand/FarmLand_Tile", 0, 0, 112, 128}, {"wet", "Tiles/FarmLand/FarmLand_Wet_Tile", 0, 0, 112, 128},
 		{"water", "Tiles/Water/Water_Middle", 0, 0, 16, 16}, {"bank", bank.Asset, bank.X, bank.Y, bank.Width, bank.Height},
@@ -215,6 +219,7 @@ func (g *riverGame) loadRiver(path string) error {
 	if sheet := localart.ReadPNG(root, "Icons/No Outline/Food_Icons_NO_Outline.png", 128, 192); sheet != nil {
 		g.art["hotbarFood"] = e.NewImageFromImage(sheet)
 	}
+	g.fishingSprites = actors.LoadFishing(path)
 	var report actors.Report
 	g.actors, report = actors.Load(path)
 	g.cast, err = actors.LoadTownCast(path, &rivercontent.Active().TownLife)
@@ -535,6 +540,18 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 			})
 		}
 	}
+	for n := range g.s.SurfaceResources {
+		v := n.Anchor.Center()
+		x, y := int(v.X)-ox, int(v.Y)-oy
+		if x < -16 || x > g.view.Bounds().Dx()+16 || y < -16 || y > g.view.Bounds().Dy()+16 {
+			continue
+		}
+		if im := g.art[surfaceRockArt(n.Item)]; im != nil {
+			add(int(v.Y)+r.Tile/2, func() {
+				blitRiver(g.view, im, x-im.Bounds().Dx()/2+g.miningRecoil(n), y+r.Tile/2-im.Bounds().Dy(), 1)
+			})
+		}
+	}
 	for _, leaf := range g.wind.leaves[:g.wind.n] {
 		add(leaf.depth, func() { g.drawWindLeaf(g.view, leaf, ox, oy) })
 	}
@@ -560,9 +577,10 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 		g.playerLayer.Clear()
 		a := g.swing
 		action := a != nil && g.actors.DrawAction(g.playerLayer, 32, 41, face, a.action, a.tick/poseTicks)
-		if !action {
+		if !action && !g.drawFishingPose(g.playerLayer, face) {
 			g.actors.DrawPlayer(g.playerLayer, 32, 41, 1, face, g.walk, g.playerTime())
 		}
+		g.drawFishingLine(g.playerLayer)
 		playerOp := op
 		if night > 0 {
 			r, g, b := riverSceneTint(riverPlayerDarkness(night), dim)
@@ -612,11 +630,15 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 	topNotices := g.layoutRiverTopNotice(g.riverHUDText(visitor))
 	reservedGrid := g.drawRiverTileGrid(screen, cam, &tileTrace, topNotices.gridY)
 	g.riverHUD(screen, cam.x, cam.y, visitor, topNotices, reservedGrid)
+	g.drawMiningFeel(screen, cam)
 	g.drawCropPicker(screen)
 	g.drawRiverInventory(screen)
 	g.drawFarmPanel(screen)
+	g.drawResidentOrders(screen)
 	g.drawRiverMap(screen)
 	g.drawRiverWaypointHUD(screen)
+	g.drawFishingHUD(screen)
+	g.drawFishingPanel(screen)
 	g.drawRiverSaveNotice(screen)
 }
 

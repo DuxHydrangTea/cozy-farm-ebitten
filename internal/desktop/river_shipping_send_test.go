@@ -158,3 +158,37 @@ func shippingSendTestFarm(t *testing.T) (*riverGame, r.FarmItem) {
 	}
 	return g, item
 }
+
+// Unit price is part of the existing quantity review; an old estimate cannot
+// silently move the item under a newly rebalanced catalog.
+func TestRiverShippingSendFishingOldPriceRequiresFreshConfirmation(t *testing.T) {
+	for _, tc := range []struct {
+		item         r.FarmItem
+		old, current int
+	}{
+		{r.CommonFishItem, 8, 6}, {r.RiverFishItem, 14, 10}, {r.RareFishItem, 25, 20},
+	} {
+		t.Run(tc.item.Name(), func(t *testing.T) {
+			g := farmCheckGame()
+			s := g.s
+			s.Economy.Bag = map[r.FarmItem]int{tc.item: 3}
+			g.openFarmPanel(farmShipping, -1)
+			g.farmActivate(fAct + 1)
+			p := &g.farmPanel
+			if !p.send.open || p.send.item != tc.item || p.send.shown.unit != tc.current {
+				t.Fatal("fresh review used wrong price", p.send)
+			}
+			p.send.shown.unit = tc.old // previous release's transient estimate
+			wallet := s.Coins
+			g.activateShippingSend(sendConfirm)
+			if !p.send.open || p.send.shown.unit != tc.current || p.send.note == "" || s.BagQty(tc.item) != 3 || s.ShipQty(tc.item) != 0 || s.Coins != wallet {
+				t.Fatal("stale estimate moved goods or failed to refresh", p.send)
+			}
+			g.activateShippingSend(sendConfirm)
+			g.activateShippingSend(sendConfirm)
+			if p.send.open || s.BagQty(tc.item) != 0 || s.ShipQty(tc.item) != 3 || s.ShipmentValue() != 3*tc.current || s.Coins != wallet {
+				t.Fatal("fresh review sent incorrectly")
+			}
+		})
+	}
+}

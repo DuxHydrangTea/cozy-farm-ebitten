@@ -132,7 +132,7 @@ func validateTown(t *TownSpec, o *ObjectDocument, sole SoleSpec) error {
 			if v.Approach != nil {
 				return fail("noninteractive decor cannot declare approach")
 			}
-		case "talk", "seed_shop", "produce_market":
+		case "talk", "seed_shop", "produce_market", "blacksmith":
 			if other, dup := venueCells[v.Cell]; dup {
 				return fail("public venue occupies the same location as " + other)
 			}

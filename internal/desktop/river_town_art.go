@@ -372,7 +372,10 @@ func (g *riverGame) drawTownFrame(screen *e.Image) {
 			g.view.Clear()
 			g.playerLayer.Clear()
 			face := g.townFacing()
-			g.actors.DrawPlayer(g.playerLayer, 32, 41, 1, face, g.walk, g.playerTime())
+			if !g.drawFishingPose(g.playerLayer, face) {
+				g.actors.DrawPlayer(g.playerLayer, 32, 41, 1, face, g.walk, g.playerTime())
+			}
+			g.drawFishingLine(g.playerLayer)
 			pop := op
 			pop.GeoM.Reset()
 			pop.GeoM.Scale(2, 2)
@@ -407,6 +410,7 @@ func (g *riverGame) drawTownFrame(screen *e.Image) {
 		}
 		g.drawTownWorldHUD(screen, t)
 	}
+	g.drawFishingHUD(screen)
 	g.drawTownOverlay(screen)
 }
 
@@ -518,7 +522,7 @@ func (g *riverGame) drawTownLabels(dst *e.Image, cam riverCamera, t *c.TownSpec)
 			col = townSeed
 		case "produce_market":
 			col = townSale
-		case "talk":
+		case "talk", "blacksmith":
 			col = maize
 		default:
 			continue
@@ -549,7 +553,7 @@ func (g *riverGame) drawTownWorldHUD(dst *e.Image, t *c.TownSpec) {
 	g.ui.fitLabel(dst, 998, 35, 242, fmt.Sprintf("%02d:%02d     •     %d xu", g.s.Minutes/60%24, g.s.Minutes%60, g.s.Coins), 21, cream)
 	g.drawTownNotice(dst)
 	a := g.townActionCaption()
-	active := g.s.NearTravel() || g.s.NearbyVenue() != "" || g.s.NearbyResident() != ""
+	active := g.s.NearTravel() || g.s.NearbyVenue() != "" || g.s.NearbyResident() != "" || g.s.NearbyResidentGreeting(g.frame%r.TownLifeTicksPerMinute) != ""
 	btn := townWorldButtons()
 	keys := [3]string{g.riverHint("E", "X"), g.riverHint("I", "Menu"), g.riverHint("F4", "LT")}
 	labels := [3]string{a, "Túi", "Bản đồ"}
@@ -572,4 +576,6 @@ func (g *riverGame) drawTownWorldHUD(dst *e.Image, t *c.TownSpec) {
 		g.ui.fitLabel(dst, x+11, y+13, 40, keys[i], 17, key)
 		g.ui.fitLabel(dst, x+48, y+12, w-57, labels[i], 18, ink)
 	}
+	g.drawResidentTownButton(dst)
+	g.drawFishingTownHUD(dst)
 }

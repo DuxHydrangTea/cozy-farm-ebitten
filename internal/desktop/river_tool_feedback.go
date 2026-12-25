@@ -14,6 +14,9 @@ func (g *riverGame) riverToolFailure(level int) string {
 		return "Đến gần hơn, rồi nhắm vào ô bạn muốn thao tác."
 	}
 	f, has := s.Fields[p.ID()]
+	if g.tool == r.Hoe && s.ToolUpgrades.Hoe == 1 {
+		return "Không có ô cuốc hợp lệ trong dải 1×2. Nhắm ô cỏ trống, không vướng rào hay mỏ."
+	}
 	switch g.tool {
 	case r.Hoe, r.Sow:
 		if !s.CanCultivate(p) {
