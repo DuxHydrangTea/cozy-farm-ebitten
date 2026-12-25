@@ -69,16 +69,24 @@ func (s *State) InteriorPlacements() []InteriorPlacement {
 func interiorDoor(r *rc.InteriorRoom) world.Vec {
 	return world.Vec{X: float64(r.Door[0]), Y: float64(r.Door[1])}
 }
-func (s *State) setZoneVersion() {
+
+// requiredZoneVersion is the single durable-feature downgrade gate. Add
+// future feature cases in descending version order, based on actual durable
+// state, never on the incoming version number alone. Travel/exit must use
+// the same selector as validation so older writers cannot erase progress.
+func (s *State) requiredZoneVersion() int {
 	switch {
+	case s.CommunityGarden != nil:
+		return GardenSaveVersion
 	case s.Interior != nil:
-		s.Version = InteriorSaveVersion
+		return InteriorSaveVersion
 	case s.InTown():
-		s.Version = 2
+		return 2
 	default:
-		s.Version = 1
+		return 1
 	}
 }
+func (s *State) setZoneVersion() { s.Version = s.requiredZoneVersion() }
 func (s *State) houseInteriorReturn() (world.Vec, bool) {
 	if s == nil || len(s.Objects) < 3 || s.Objects[0].Kind != House {
 		return world.Vec{}, false
@@ -345,7 +353,7 @@ func (s *State) validateInterior(loading bool) error {
 	if room == nil {
 		return errors.New("thiếu cấu hình nội thất đã kiểm chứng; không ghi đè bản lưu")
 	}
-	if p.HouseID != MainHouseInteriorID || p.RoomID != room.ID || p.Stock == nil || len(p.Placements) > interiorMaxPlacements || s.Version != InteriorSaveVersion || p.Visit != nil && s.InTown() {
+	if p.HouseID != MainHouseInteriorID || p.RoomID != room.ID || p.Stock == nil || len(p.Placements) > interiorMaxPlacements || !s.validZoneVersion() {
 		return errors.New("dữ liệu nhà ở không hợp lệ")
 	}
 	for k, n := range p.Stock {

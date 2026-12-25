@@ -196,6 +196,7 @@ func TestPlayerMarketFooterBothViewports(t *testing.T) {
 
 func TestPlayerMarketTownPinSeparation(t *testing.T) {
 	town := &rc.Active().Town
+	_, _, hasGarden := rc.CommunityGardenLandmark(town)
 	x, y, w, h, tile := townMapGeometry(town.Cols, town.Rows)
 	type mark struct {
 		key string
@@ -203,7 +204,7 @@ func TestPlayerMarketTownPinSeparation(t *testing.T) {
 	}
 	var marks []mark
 	for _, f := range town.Fixtures {
-		if f.Approach == nil {
+		if !townMapFixtureHasPin(f, hasGarden) {
 			continue
 		}
 		key := map[string]string{"seed_shop": "G", "produce_market": "C", "blacksmith": "R"}[f.Service]
@@ -248,7 +249,7 @@ func TestPlayerMarketTownPinSeparation(t *testing.T) {
 			}
 			rects[m.key] = b
 		}
-		for _, key := range []string{"F", "3", "Q", "H", "G"} {
+		for _, key := range []string{"F", "3", "4", "Q", "H", "G", "B"} {
 			if rects[key].Empty() {
 				t.Fatal("missing key", key)
 			}

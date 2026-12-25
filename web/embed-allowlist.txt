@@ -5,6 +5,7 @@ content/river/legacy/terrain-7846710.v1.json
 content/river/legacy/trees-9d70c09.v1.json
 content/river/objects.v1.json
 content/river/terrain.v1.json
+content/river/testdata/community_garden_qa.json
 content/river/town-animals.v1.json
 content/river/town-life.v1.json
 content/river/town.v1.json

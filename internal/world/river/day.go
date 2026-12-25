@@ -31,6 +31,9 @@ func (s *State) Rain() float64     { return s.weather().rain() }
 func (s *State) Clouds() float64   { return s.weather().clouds() }
 func GrowthRate(m float64) float64 { return .25 + .75*min(1, max(0, m/60)) }
 func (s *State) Advance(minutes int) {
+	if minutes > 0 && s.CommunityGarden != nil {
+		defer s.settleCommunityGarden()
+	}
 	// Keep the original map loop for ordinary playing ticks and small farms.
 	if minutes >= 60 && len(s.Fields) >= 64 {
 		s.advanceDenseFields(minutes)

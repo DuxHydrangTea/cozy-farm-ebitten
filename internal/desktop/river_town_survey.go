@@ -75,6 +75,10 @@ func (g *riverGame) townFacing() int {
 // floor, sprites, standing positions and depth order. Nothing is teleported
 // or staged to make a thumbnail; the player's current walking pose is shown.
 func (g *riverGame) townSurvey(t *c.TownSpec) *e.Image {
+	return g.townSurveyWithGarden(t, g.gardenPhaseForDraw())
+}
+func (g *riverGame) townSurveyWithGarden(t *c.TownSpec, phase r.GardenPhase) *e.Image {
+	soil, visual := gardenVisualLayers(t, phase)
 	ground := g.townGroundLayer(t)
 	m := &g.townGround
 	w, h := t.Cols*r.Tile, t.Rows*r.Tile
@@ -92,6 +96,8 @@ func (g *riverGame) townSurvey(t *c.TownSpec) *e.Image {
 			}
 		}
 	}
+	g.drawGardenGround(dst, soil, 0, 0)
+	t = visual
 	life := g.s.TownLife(g.frame%r.TownLifeTicksPerMinute, false)
 	animals := g.s.TownAnimals(g.frame % r.TownLifeTicksPerMinute)
 	for _, l := range townYardLayers(townActorLayers(t, int(g.s.Player.Y), life), animals) {
@@ -115,7 +121,7 @@ func (g *riverGame) townSurvey(t *c.TownSpec) *e.Image {
 			g.townActor(dst, t, life, l.index, 0, 0)
 			continue
 		}
-		g.drawTownFixture(dst, t.Fixtures[l.index], 0, 0, 0)
+		g.drawGardenTownFixture(dst, t.Fixtures[l.index], 0, 0, 0, phase)
 	}
 	return dst
 }
