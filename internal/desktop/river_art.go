@@ -23,8 +23,10 @@ import (
 // CheckRiverRenderDefinitions validates the native renderer contract without opening
 // files, a GPU/window, a save, or consulting the process-global active registry.
 func CheckRiverRenderDefinitions(reg *rivercontent.Registry) error {
-	_, err := riverRenderSources(reg)
-	return err
+	if _, err := riverRenderSources(reg); err != nil {
+		return err
+	}
+	return validateOriginalFood()
 }
 
 type artSource struct {
@@ -122,6 +124,9 @@ func (g *riverGame) loadRiver(path string) error {
 	}
 	defer root.Close()
 	g.art = map[string]*e.Image{}
+	if err := g.loadOriginalFood(); err != nil {
+		return err
+	}
 	g.artSourcePaths = map[string]string{}
 	for _, a := range sources {
 		sourcePath := a.name

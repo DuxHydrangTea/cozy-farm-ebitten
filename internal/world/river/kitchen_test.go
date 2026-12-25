@@ -31,7 +31,7 @@ func TestKitchenEscrowCapacityAndStale(t *testing.T) {
 	s.Economy.Shipping[EggItem] = 50
 	seq := s.Economy.TransactionSeq
 	// Unrecognized or dormant dishes never manufacture an item.
-	for _, id := range []CookingID{CookingBread, CookingSalad, CookingFruitTart, "fish_dish", "bad"} {
+	for _, id := range []CookingID{"bad"} {
 		if _, err := s.PreviewKitchenStart(id, []FarmItem{EggItem}, 1); !errors.Is(err, ErrCookingCandidate) {
 			t.Fatal(id, err)
 		}
@@ -156,7 +156,7 @@ func TestKitchenOrderScopeAndLegacyFarmQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, o := range s.ResidentOffers() {
-		if o.TemplateID != "hoa-omelette" && s.residentOrderDeliveryAt(o.ID) {
+		if !chefRestaurantOffer(o.TemplateID) && s.residentOrderDeliveryAt(o.ID) {
 			t.Fatal("unrelated order can deliver to kitchen")
 		}
 	}

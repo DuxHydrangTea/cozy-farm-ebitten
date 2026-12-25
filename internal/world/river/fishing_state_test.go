@@ -83,7 +83,7 @@ func TestFishingStateCatalogStableAndExplicitEligibility(t *testing.T) {
 			t.Fatalf("catalog/consumer mismatch: %+v", info)
 		}
 	}
-	if FarmItemCount != 78 || OmeletteItem != 77 || StoneItem != 70 || OreItem != 71 || BerryJamItem != 72 || FruitJuiceItem != 73 || CommonFishItem != 74 || RiverFishItem != 75 || RareFishItem != 76 {
+	if FarmItemCount != 82 || OmeletteItem != 77 || StoneItem != 70 || OreItem != 71 || BerryJamItem != 72 || FruitJuiceItem != 73 || CommonFishItem != 74 || RiverFishItem != 75 || RareFishItem != 76 {
 		t.Fatal("durable item IDs shifted")
 	}
 	if _, ok := FishingItemForSpecies("fixture"); ok {

@@ -2,16 +2,15 @@ package river
 
 import "errors"
 
-// P3.2 candidate catalog: no new FarmItem IDs, art keys, station or save/UI
-// wiring. A symbolic dish ID cannot be collected/sold or used as ingredients.
-// After art approval, the coordinator will allocate output IDs and adapt these
-// definitions to RecipeDefinition + B0's actual transaction/processing queue.
+// P3.2 approved catalog. Preview remains read-only; only a real kitchen
+// ticket may enqueue or claim a dish.
 type CookingID string
 
 const (
 	CookingOmelette  CookingID = "omelette"
 	CookingBread     CookingID = "bread"
 	CookingSalad     CookingID = "salad"
+	CookingFishDish  CookingID = "fish_dish"
 	CookingFruitTart CookingID = "fruit_tart"
 )
 
@@ -20,19 +19,22 @@ type CookingUnlock string
 const (
 	CookingMeetChef            CookingUnlock = "meet_chef"
 	CookingLearnFlour          CookingUnlock = "learn_flour"
+	CookingFirstFish           CookingUnlock = "first_fish"
 	CookingRestaurantMilestone CookingUnlock = "restaurant_milestone"
 )
 
 // Unlocks are read-only inputs from existing systems; this draft does not
 // infer familiarity or progression from possession of an ingredient.
-type CookingUnlocks struct{ MetChef, FlourRecipeKnown, RestaurantMilestone bool }
+type CookingUnlocks struct{ MetChef, FlourRecipeKnown, RestaurantMilestone, FishClaimed bool }
 
 func (u CookingUnlocks) Allows(k CookingUnlock) bool {
 	switch k {
 	case CookingMeetChef:
 		return u.MetChef
 	case CookingLearnFlour:
-		return u.FlourRecipeKnown
+		return u.MetChef && u.FlourRecipeKnown
+	case CookingFirstFish:
+		return u.MetChef && u.FishClaimed
 	case CookingRestaurantMilestone:
 		return u.MetChef && u.RestaurantMilestone
 	}
@@ -69,14 +71,14 @@ func cookingFixed(label string, i FarmItem, n int) CookingIngredientSlot {
 	return CookingIngredientSlot{Label: label, Allowed: []FarmItem{i}, Units: n}
 }
 
-// CookingCandidates returns fresh slices in deterministic display order. Fish
-// dish deliberately excluded until P3.1 establishes durable catch item IDs.
+// CookingCandidates returns fresh slices in deterministic display order.
 func CookingCandidates() []CookingCandidate {
 	return []CookingCandidate{
 		{ID: CookingOmelette, Name: "Trứng chiên", Unlock: CookingMeetChef, Ingredients: []CookingIngredientSlot{cookingFixed("Trứng", EggItem, 2)}, DurationMinutes: 20, MaxBatch: MaxFarmBatchSize, OutputUnits: 1, ProposedUnitPrice: 13},
 		{ID: CookingBread, Name: "Bánh mì", Unlock: CookingLearnFlour, Ingredients: []CookingIngredientSlot{cookingFixed("Bột mì", FlourItem, 2)}, DurationMinutes: 30, MaxBatch: MaxFarmBatchSize, OutputUnits: 1, ProposedUnitPrice: 20},
-		{ID: CookingSalad, Name: "Salad rau củ", Unlock: CookingMeetChef, Ingredients: []CookingIngredientSlot{{Label: "Rau 1", Allowed: cookingVeg(), Units: 1}, {Label: "Rau 2", Allowed: cookingVeg(), Units: 1}}, DurationMinutes: 20, MaxBatch: MaxFarmBatchSize, OutputUnits: 1, ProposedUnitPrice: 18},
-		{ID: CookingFruitTart, Name: "Bánh trái cây", Unlock: CookingRestaurantMilestone, Ingredients: []CookingIngredientSlot{cookingFixed("Bột mì", FlourItem, 1), cookingFixed("Trứng", EggItem, 1), {Label: "Trái cây", Allowed: cookingFruit(), Units: 1}}, DurationMinutes: 45, MaxBatch: MaxFarmBatchSize, OutputUnits: 1, ProposedUnitPrice: 32},
+		{ID: CookingSalad, Name: "Salad", Unlock: CookingMeetChef, Ingredients: []CookingIngredientSlot{{Label: "Rau 1", Allowed: cookingVeg(), Units: 1}, {Label: "Rau 2", Allowed: cookingVeg(), Units: 1}}, DurationMinutes: 20, MaxBatch: MaxFarmBatchSize, OutputUnits: 1, ProposedUnitPrice: 16},
+		{ID: CookingFishDish, Name: "Cá áp chảo", Unlock: CookingFirstFish, Ingredients: []CookingIngredientSlot{cookingFixed("Cá thường", CommonFishItem, 1), {Label: "Rau", Allowed: cookingVeg(), Units: 1}}, DurationMinutes: 30, MaxBatch: MaxFarmBatchSize, OutputUnits: 1, ProposedUnitPrice: 16},
+		{ID: CookingFruitTart, Name: "Tart trái cây", Unlock: CookingRestaurantMilestone, Ingredients: []CookingIngredientSlot{cookingFixed("Bột mì", FlourItem, 1), cookingFixed("Trứng", EggItem, 1), {Label: "Trái cây", Allowed: cookingFruit(), Units: 1}}, DurationMinutes: 45, MaxBatch: MaxFarmBatchSize, OutputUnits: 1, ProposedUnitPrice: 28},
 	}
 }
 func CookingCandidateByID(id CookingID) (CookingCandidate, bool) {

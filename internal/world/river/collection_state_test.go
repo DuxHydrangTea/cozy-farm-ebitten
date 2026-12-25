@@ -26,7 +26,7 @@ func TestCollectionRegisteredCatalogOwnershipProjection(t *testing.T) {
 	s.Economy.Shipping[EggItem] = 2
 	s.Harvest = 12
 	for _, nature := range []bool{false, true} {
-		want := []int{28, 2, 4, 3}
+		want := []int{28, 2, 9, 3}
 		if nature {
 			want = append(want, 4)
 		}
@@ -264,7 +264,7 @@ func TestCollectionRewardProjectionAllGroups(t *testing.T) {
 			milestones++
 		}
 	}
-	if len(want) != 0 || entries != 41 || milestones != 15 || coins != 303 {
+	if len(want) != 0 || entries != 46 || milestones != 15 || coins != 303 {
 		t.Fatalf("missing=%v entries=%d milestones=%d coins=%d", want, entries, milestones, coins)
 	}
 }
