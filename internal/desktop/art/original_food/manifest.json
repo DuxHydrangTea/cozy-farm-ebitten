@@ -1,0 +1,109 @@
+{
+  "status": "approved_assets_not_integrated",
+  "provenance": "Original hand-authored pixel grids created for this Cozy Farm preview. No packaged/external pixels, no images used as source.",
+  "assets": [
+    {
+      "slug": "bread_loaf",
+      "label_vi": "Bánh mì",
+      "file": "bread_loaf.png",
+      "width": 16,
+      "height": 16,
+      "color_mode": "RGBA",
+      "byte_size": 198,
+      "opaque_pixels": 119,
+      "transparent_pixels": 137,
+      "sha256": "b1acc8e3cc5e0ba67f87d9e3e748cd2456982ba3fda51d9a094bf18bf2c3b333",
+      "palette": [
+        "#44303d",
+        "#98523d",
+        "#a93e4d",
+        "#a9573e",
+        "#c47042",
+        "#c57546",
+        "#db564d",
+        "#eea556",
+        "#ffce7c",
+        "#ffe3a3",
+        "#fff1b7"
+      ]
+    },
+    {
+      "slug": "salad_bowl",
+      "label_vi": "Salad",
+      "file": "salad_bowl.png",
+      "width": 16,
+      "height": 16,
+      "color_mode": "RGBA",
+      "byte_size": 234,
+      "opaque_pixels": 124,
+      "transparent_pixels": 132,
+      "sha256": "369cc10170ba05a2cd2bdd0b6c57bca6fe2b1c67cd93a2a67e24035efb1ef82e",
+      "palette": [
+        "#304b46",
+        "#397658",
+        "#44303d",
+        "#4e687d",
+        "#576879",
+        "#599751",
+        "#658b99",
+        "#a0c5c2",
+        "#a5c96c",
+        "#db564d",
+        "#f3c960",
+        "#f7a685",
+        "#fff4de"
+      ]
+    },
+    {
+      "slug": "cooked_fish_dish",
+      "label_vi": "Cá áp chảo",
+      "file": "cooked_fish_dish.png",
+      "width": 16,
+      "height": 16,
+      "color_mode": "RGBA",
+      "byte_size": 196,
+      "opaque_pixels": 108,
+      "transparent_pixels": 148,
+      "sha256": "fa7e1b8b96cd53f2a5d5640456a252a411c806b34149e5130ffa0829cdbb2d2d",
+      "palette": [
+        "#44303d",
+        "#658b99",
+        "#98523d",
+        "#a0c5c2",
+        "#a5c96c",
+        "#a9573e",
+        "#c57546",
+        "#eea556",
+        "#f3c960",
+        "#ffce7c",
+        "#fff1b7",
+        "#fff4de"
+      ]
+    },
+    {
+      "slug": "fruit_tart",
+      "label_vi": "Tart trái cây",
+      "file": "fruit_tart.png",
+      "width": 16,
+      "height": 16,
+      "color_mode": "RGBA",
+      "byte_size": 204,
+      "opaque_pixels": 125,
+      "transparent_pixels": 131,
+      "sha256": "4919b8914a778f2a08ac5ffc11ea9ecb2a36ad896f02ea30a67ee225bf955200",
+      "palette": [
+        "#44303d",
+        "#823954",
+        "#98523d",
+        "#a5c96c",
+        "#a93e4d",
+        "#c57546",
+        "#db564d",
+        "#eea556",
+        "#f7a685",
+        "#ffce7c"
+      ]
+    }
+  ],
+  "approval": "Dũng approved all four previews in Slack 1798212563.375369 (2026-12-25). No gameplay binding in this package."
+}

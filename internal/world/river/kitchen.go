@@ -3,6 +3,8 @@ package river
 import (
 	"fmt"
 	"reflect"
+
+	"cozyfarm.local/golang/internal/collection"
 )
 
 const KitchenVenue = "inn-at-the-crossing"
@@ -13,12 +15,19 @@ func (s *State) AtKitchen() bool {
 	return s != nil && s.InTown() && !s.NearTravel() && s.NearbyVenue() == KitchenVenue
 }
 
-// Only audited products are executable. Candidate rows remain design data,
-// and a symbolic preview is never permitted to manufacture an item.
+// Only the five audited products are executable.
 func KitchenProduct(id CookingID) (FarmItem, bool) {
 	switch id {
 	case CookingOmelette:
 		return OmeletteItem, true
+	case CookingBread:
+		return BreadItem, true
+	case CookingSalad:
+		return SaladItem, true
+	case CookingFishDish:
+		return CookedFishItem, true
+	case CookingFruitTart:
+		return FruitTartItem, true
 	}
 	return -1, false
 }
@@ -32,7 +41,20 @@ func KitchenRecipes() []CookingCandidate {
 	return out
 }
 func (s *State) KitchenUnlocks() CookingUnlocks {
-	return CookingUnlocks{MetChef: s.ResidentMet(KitchenChef), FlourRecipeKnown: true}
+	u := CookingUnlocks{MetChef: s.ResidentMet(KitchenChef), FlourRecipeKnown: true, RestaurantMilestone: s.KitchenChefOrderCount() >= 2}
+	if s != nil {
+		f, err := s.FishingSnapshot()
+		if err == nil && f != nil {
+			u.FishClaimed = f.Progress.Discovered["common"] || f.Progress.Discovered["river"] || f.Progress.Discovered["rare"]
+		}
+	}
+	return u
+}
+func (s *State) KitchenChefOrderCount() int {
+	if s == nil || s.Economy == nil || s.Economy.ResidentOrders == nil {
+		return 0
+	}
+	return int(s.Economy.ResidentOrders.ChefOrders)
 }
 func (s *State) KitchenJobs() []ProcessingJob {
 	if s == nil || s.Economy == nil {
@@ -50,7 +72,10 @@ func kitchenDefinition(s *State, id CookingID, choices []FarmItem, batch int) (R
 		return RecipeDefinition{}, err
 	}
 	c, _ := CookingCandidateByID(id)
-	info, _ := FarmItemInfo(item)
+	info, ok := FarmItemInfo(item)
+	if !ok || info.BasePrice != c.ProposedUnitPrice || p.RawValue >= p.ProposedSaleValue || p.ProposedSaleValue >= 2*p.RawValue {
+		return RecipeDefinition{}, ErrProcessingRecipe
+	}
 	var inputs []ItemAmount
 	for _, v := range p.Inputs {
 		inputs = append(inputs, ItemAmount{v.Item, v.Need / batch})
@@ -142,7 +167,22 @@ func (s *State) CommitKitchen(t *KitchenTicket) (EconomyEvent, error) {
 		return e, err
 	}
 	if t.collect != nil {
-		return t.queue.CommitCollect(s, t.collect)
+		if t.collect.economy == nil {
+			return EconomyEvent{}, ErrProcessingStale
+		}
+		tx := t.collect.economy.Quote().Transaction
+		if tx.EventKind != EventItemProcessed {
+			return EconomyEvent{}, ErrProcessingStale
+		}
+		next, err := s.planCollectionAcquisition(collection.Processing, tx.Outputs)
+		if err != nil {
+			return EconomyEvent{}, err
+		}
+		event, err := t.queue.CommitCollect(s, t.collect)
+		if err == nil {
+			s.installCollection(next)
+		}
+		return event, err
 	}
 	return EconomyEvent{}, ErrProcessingStale
 }
@@ -156,7 +196,7 @@ func validKitchenJob(j ProcessingJob) bool {
 		return false
 	}
 	c, ok := CookingCandidateByID(id)
-	if !ok || j.Batch < 1 || j.Batch > c.MaxBatch || !reflect.DeepEqual(j.Outputs, []ItemAmount{{out, c.OutputUnits * j.Batch}}) {
+	if !ok || j.Batch < 1 || j.Batch > c.MaxBatch || j.StartMinute < 0 || j.ReadyMinute-j.StartMinute != c.DurationMinutes*j.Batch || !reflect.DeepEqual(j.Outputs, []ItemAmount{{out, c.OutputUnits * j.Batch}}) {
 		return false
 	}
 	var match func(int, []ItemAmount) bool

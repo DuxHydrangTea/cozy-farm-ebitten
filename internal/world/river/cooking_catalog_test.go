@@ -6,11 +6,11 @@ import (
 	"testing"
 )
 
-var cookingAllUnlocked = CookingUnlocks{MetChef: true, FlourRecipeKnown: true, RestaurantMilestone: true}
+var cookingAllUnlocked = CookingUnlocks{MetChef: true, FlourRecipeKnown: true, RestaurantMilestone: true, FishClaimed: true}
 
-func TestCookingCandidateCatalogUnallocatedAndBounded(t *testing.T) {
+func TestCookingCandidateCatalogApprovedAndBounded(t *testing.T) {
 	all := CookingCandidates()
-	if len(all) != 4 || OreItem != 71 {
+	if len(all) != 5 || OreItem != 71 || BreadItem != 78 || SaladItem != 79 || CookedFishItem != 80 || FruitTartItem != 81 {
 		t.Fatalf("new item IDs or wrong candidate count: %d, %d", len(all), OreItem)
 	}
 	seen := map[CookingID]bool{}
@@ -31,8 +31,8 @@ func TestCookingCandidateCatalogUnallocatedAndBounded(t *testing.T) {
 			}
 		}
 	}
-	if _, ok := CookingCandidateByID("fish_dish"); ok {
-		t.Fatal("fish item not ready")
+	if c, ok := CookingCandidateByID("fish_dish"); !ok || len(c.Ingredients[0].Allowed) != 1 || c.Ingredients[0].Allowed[0] != CommonFishItem {
+		t.Fatal("fish ingredient not restricted")
 	}
 	all[0].Ingredients[0].Allowed[0] = OreItem
 	fresh, _ := CookingCandidateByID(CookingOmelette)
@@ -53,7 +53,7 @@ func TestCookingPreviewDuplicateAndMissingInputs(t *testing.T) {
 		t.Fatal(p, err)
 	}
 	p, err = PlanCookingCandidate(s, CookingSalad, []FarmItem{carrot, tomato}, 1, cookingAllUnlocked)
-	if err != nil || !p.CanSupply || len(p.Inputs) != 2 || p.OutputUnits != 1 || p.RawValue != 12 || p.ProposedSaleValue != 18 || p.DurationMinutes != 20 {
+	if err != nil || !p.CanSupply || len(p.Inputs) != 2 || p.OutputUnits != 1 || p.RawValue != 12 || p.ProposedSaleValue != 16 || p.DurationMinutes != 20 {
 		t.Fatal(p, err)
 	}
 	if !maps.Equal(before, s.Economy.Bag) || s.Coins != 100 || s.Wood != 12 || s.Economy.TransactionSeq != seq || s.ShipQty(carrot) != 90 {
@@ -75,7 +75,7 @@ func TestCookingPreviewBatchUnlockAndInvalidChoices(t *testing.T) {
 		}
 	}
 	p, err := PlanCookingCandidate(s, CookingFruitTart, choices, 10, cookingAllUnlocked)
-	if err != nil || !p.CanSupply || p.OutputUnits != 10 || p.DurationMinutes != 450 || p.ProposedSaleValue != 320 || p.RawValue != 250 {
+	if err != nil || !p.CanSupply || p.OutputUnits != 10 || p.DurationMinutes != 450 || p.ProposedSaleValue != 280 || p.RawValue != 250 {
 		t.Fatal(p, err)
 	}
 	s.Economy.Bag[EggItem] = 9
@@ -100,7 +100,7 @@ func TestCookingEveryIngredientCombinationHasBoundedPremium(t *testing.T) {
 					s.Economy.Bag[id] = 20
 				}
 				p, err := PlanCookingCandidate(s, c.ID, choices, 1, cookingAllUnlocked)
-				if err != nil || !p.CanSupply || p.ProposedSaleValue <= p.RawValue || p.ProposedSaleValue > 2*p.RawValue {
+				if err != nil || !p.CanSupply || p.ProposedSaleValue <= p.RawValue || p.ProposedSaleValue >= 2*p.RawValue {
 					t.Fatalf("%s %v quote %+v err %v", c.ID, choices, p, err)
 				}
 				return

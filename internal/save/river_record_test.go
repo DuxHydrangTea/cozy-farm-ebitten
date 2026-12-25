@@ -242,8 +242,8 @@ func TestRiverRecordInteriorV3KitchenJournalCrossSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, _, err = OpenRiverRecord(other)
-	if err != nil || !s.InTown() || s.Version != 3 || len(s.InteriorPlacements()) != 2 || s.BagQty(river.OmeletteItem) != 1 || s.Collection.Cursor != 1 {
-		t.Fatal("v3 town persisted", err)
+	if err != nil || !s.InTown() || s.Version != 3 || len(s.InteriorPlacements()) != 2 || s.BagQty(river.OmeletteItem) != 1 || s.Collection.Cursor != 2 || s.Collection.Discoveries["food.omelette"].Quantity != 1 {
+		t.Fatal("v3 town persisted with exactly one new cooked-food discovery", err)
 	}
 }
 

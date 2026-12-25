@@ -17,6 +17,7 @@ type ResidentOrderProgress struct {
 	RotationSeed uint64
 	Met          map[string]bool
 	Book         ResidentOrderBook
+	ChefOrders   uint8 `json:"chefOrders,omitempty"`
 }
 
 const residentOrderMaxMet = 256
@@ -26,6 +27,9 @@ var ErrResidentOrderStale = errors.New("resident order preview expired")
 func (p *ResidentOrderProgress) validate(day int) error {
 	if p == nil {
 		return nil
+	}
+	if p.ChefOrders > 2 || p.ChefOrders != 0 && !p.Met[KitchenChef] {
+		return fmt.Errorf("invalid chef order milestone")
 	}
 	if len(p.Met) == 0 || len(p.Met) > residentOrderMaxMet {
 		return fmt.Errorf("invalid met resident list")
@@ -170,7 +174,26 @@ func (s *State) RefreshResidentOrders() error {
 	catalog := DefaultResidentOrderTemplates()
 	catalog = slices.DeleteFunc(catalog, func(t ResidentOrderTemplate) bool { return !residentOrderExists(t.ResidentID) })
 	elig := ResidentOrderEligibility{ResidentExists: residentOrderExists, ResidentMet: s.ResidentMet, ItemUnlocked: residentOrderItemUnlocked, UnlockMet: func(key string) bool {
-		return key == "kitchen" && s.Economy.Kitchen != nil && s.ResidentMet(KitchenChef)
+		if s.Economy.Kitchen == nil {
+			return false
+		}
+		var recipe CookingID
+		switch key {
+		case "kitchen":
+			recipe = CookingOmelette
+		case "kitchen-bread":
+			recipe = CookingBread
+		case "kitchen-salad":
+			recipe = CookingSalad
+		case "kitchen-fish-dish":
+			recipe = CookingFishDish
+		case "kitchen-fruit-tart":
+			recipe = CookingFruitTart
+		default:
+			return false
+		}
+		c, ok := CookingCandidateByID(recipe)
+		return ok && s.KitchenUnlocks().Allows(c.Unlock)
 	}}
 	if !p.Book.Initialized && !slices.ContainsFunc(catalog, func(t ResidentOrderTemplate) bool { return residentOrderTemplateEligible(t, elig) }) {
 		return nil
@@ -215,7 +238,15 @@ func (s *State) residentOrderDeliveryAt(id string) bool {
 		return false
 	}
 	o := book.Offers[i]
-	return o.TemplateID == "hoa-omelette" && o.ResidentID == KitchenChef
+	return chefRestaurantOffer(o.TemplateID) && o.ResidentID == KitchenChef
+}
+
+func chefRestaurantOffer(id string) bool {
+	switch id {
+	case "hoa-omelette", "hoa-bread", "hoa-salad", "hoa-fish-dish", "hoa-fruit-tart":
+		return true
+	}
+	return false
 }
 
 func residentEconomyTransaction(tx ResidentOrderTransaction) EconomyTransaction {
@@ -361,6 +392,9 @@ func (s *State) CommitResidentDelivery(d *ResidentOrderDelivery) (EconomyEvent, 
 	_, ok := d.progress.Book.Fulfill(d.quote, s.EconomyClock().DawnDay, s.residentOrderDeliveryAt(d.quote.Offer.ID), w)
 	if !ok {
 		return EconomyEvent{}, ErrResidentOrderStale
+	}
+	if d.quote.Offer.ResidentID == KitchenChef && (chefRestaurantOffer(d.quote.Offer.TemplateID) || d.quote.Offer.TemplateID == "hoa-fruit") && d.progress.ChefOrders < 2 {
+		d.progress.ChefOrders++
 	}
 	return w.event, nil
 }

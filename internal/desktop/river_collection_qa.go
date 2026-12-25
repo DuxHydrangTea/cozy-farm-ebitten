@@ -79,6 +79,55 @@ func (g *riverGame) collectionQAClock(minute int) {
 	delta := (minute - g.s.Minutes%r.Day + r.Day) % r.Day
 	g.s.Advance(delta)
 }
+
+// Fixtures use earned discoveries rather than setting milestone counters. The
+// expanded processed catalog needs three distinct discoveries for its 25% tier.
+func collectionQAProcessed(s *r.State, reward bool) error {
+	s.Minutes = 360
+	s.Economy.Bag[r.ProduceItem(r.CropWheat)] = 3
+	if !s.ProcessFarmBatch(1, 3) || s.Collection == nil {
+		return fmt.Errorf("collection QA flour batch didn't record acquisition")
+	}
+	if !reward {
+		return nil
+	}
+	s.Economy.Bag[r.MilkItem] = 1
+	if !s.ProcessFarmBatch(2, 1) {
+		return fmt.Errorf("collection QA cheese batch failed")
+	}
+	s.Economy.Bag[r.EggItem] = 2
+	s.Player = r.FarmTownGate().Center()
+	if !s.TryTravel() {
+		return fmt.Errorf("collection QA couldn't enter town")
+	}
+	s.Player = r.At(16, 6).Center()
+	if id, _ := s.GreetResident(0); id != r.KitchenChef {
+		return fmt.Errorf("collection QA couldn't greet Chef")
+	}
+	s.Player = r.At(13, 24).Center()
+	start, err := s.PreviewKitchenStart(r.CookingOmelette, []r.FarmItem{r.EggItem}, 1)
+	if err != nil {
+		return err
+	}
+	if _, err = s.CommitKitchen(start); err != nil {
+		return err
+	}
+	job := s.KitchenJobs()[0]
+	s.Advance(job.ReadyMinute - s.Minutes)
+	claim, err := s.PreviewKitchenCollect(job.ID)
+	if err != nil {
+		return err
+	}
+	if _, err = s.CommitKitchen(claim); err != nil {
+		return err
+	}
+	s.Player = r.TownExit().Center()
+	if !s.TryTravel() {
+		return fmt.Errorf("collection QA couldn't return to farm")
+	}
+	return nil
+}
+
 func (g *riverGame) prepareCollectionQA(scene string) (bool, error) {
 	if !strings.HasPrefix(scene, "collection-") {
 		return false, nil
@@ -115,11 +164,8 @@ func (g *riverGame) prepareCollectionQA(scene string) (bool, error) {
 		}
 		return true, nil
 	case "collection-partial", "collection-claimed", "collection-wallet-full", "collection-confirm":
-		// Only supplied ingredients are staged; acquire the produced item by the
-		// exact successful legacy batch path, never fabricate journal/discovery.
-		s.Economy.Bag[r.ProduceItem(r.CropWheat)] = 3
-		if !s.ProcessFarmBatch(1, 3) || s.Collection == nil {
-			return true, fmt.Errorf("collection QA actual flour batch not recorded")
+		if err := collectionQAProcessed(s, scene != "collection-partial"); err != nil {
+			return true, err
 		}
 		if scene == "collection-wallet-full" {
 			s.Coins = math.MaxInt

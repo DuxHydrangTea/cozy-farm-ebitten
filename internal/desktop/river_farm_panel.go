@@ -903,6 +903,9 @@ func (g *riverGame) farmIcon(dst *e.Image, id r.FarmItem, x, y float64) {
 	// Reuse the River hotbar's No Outline sheet and the verified itemart
 	// coordinates. Only fall back for items without a known sprite.
 	im := g.art[surfaceResourceIcon(id)]
+	if food := g.originalFoodIcon(id); food != nil {
+		im = food
+	}
 	if sheet := g.art["hotbarFood"]; sheet != nil {
 		switch id {
 		case r.EggItem:

@@ -22,9 +22,8 @@ func collectionTestGame(t *testing.T, partial bool) *riverGame {
 	t.Helper()
 	s := r.New()
 	if partial {
-		s.Economy.Bag[r.ProduceItem(r.CropWheat)] = 3
-		if !s.ProcessFarmBatch(1, 3) || s.Collection == nil {
-			t.Fatal("real flour acquisition failed")
+		if err := collectionQAProcessed(s, true); err != nil {
+			t.Fatal(err)
 		}
 	}
 	g := &riverGame{s: s, ui: &Game{}, moving: -1, path: "disposable-test-only", collectionNatureReady: true}
@@ -151,7 +150,7 @@ func TestCollectionDesktopLayoutAndFilterNavigation(t *testing.T) {
 	g.journalUI.group = "crops"
 	g.journalUI.focus = "group:crops"
 	v := g.collectionProject()
-	if len(v.groups) != 5 || v.total != 41 || v.discovered != 0 || v.pages != 4 || len(v.rows) != 8 {
+	if len(v.groups) != 5 || v.total != 46 || v.discovered != 0 || v.pages != 4 || len(v.rows) != 8 {
 		t.Fatal("catalog layout", v.total, v.pages)
 	}
 	for _, size := range [][2]int{{1280, 720}, {960, 600}} {
@@ -219,7 +218,7 @@ func TestCollectionDesktopLayoutAndFilterNavigation(t *testing.T) {
 	}
 	g.collectionNatureReady = false
 	v = g.collectionProject()
-	if len(v.groups) != 4 || v.total != 37 {
+	if len(v.groups) != 4 || v.total != 42 {
 		t.Fatal("missing art shrank nature denominator partially", v.total)
 	}
 }

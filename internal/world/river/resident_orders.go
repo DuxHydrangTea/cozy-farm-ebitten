@@ -33,6 +33,10 @@ func DefaultResidentOrderTemplates() []ResidentOrderTemplate {
 		{ID: "tu-vegetables", ResidentID: "tu", Requirements: []LocalOrderLine{{ProduceItem(CropCarrot), 3}, {ProduceItem(CropCabbage), 1}}, Weight: 3, PremiumPercent: 115, BonusCoins: 2},
 		{ID: "tu-grain", ResidentID: "tu", Requirements: []LocalOrderLine{{ProduceItem(CropCorn), 2}, {ProduceItem(CropWheat), 2}}, Weight: 3, PremiumPercent: 115, BonusCoins: 2},
 		{ID: "hoa-omelette", ResidentID: KitchenChef, UnlockKey: "kitchen", Requirements: []LocalOrderLine{{OmeletteItem, 1}}, Weight: 2, PremiumPercent: 120, BonusCoins: 1},
+		{ID: "hoa-bread", ResidentID: KitchenChef, UnlockKey: "kitchen-bread", Requirements: []LocalOrderLine{{BreadItem, 1}}, Weight: 2, PremiumPercent: 115},
+		{ID: "hoa-salad", ResidentID: KitchenChef, UnlockKey: "kitchen-salad", Requirements: []LocalOrderLine{{SaladItem, 1}}, Weight: 2, PremiumPercent: 115},
+		{ID: "hoa-fish-dish", ResidentID: KitchenChef, UnlockKey: "kitchen-fish-dish", Requirements: []LocalOrderLine{{CookedFishItem, 1}}, Weight: 2, PremiumPercent: 115},
+		{ID: "hoa-fruit-tart", ResidentID: KitchenChef, UnlockKey: "kitchen-fruit-tart", Requirements: []LocalOrderLine{{FruitTartItem, 1}}, Weight: 2, PremiumPercent: 115},
 		{ID: "hoa-fruit", ResidentID: "hoa", Requirements: []LocalOrderLine{{ProduceItem(CropStrawberry), 2}, {ProduceItem(CropRedBerry), 2}}, Weight: 2, PremiumPercent: 125, BonusCoins: 1},
 		{ID: "lien-produce", ResidentID: "lien", Requirements: []LocalOrderLine{{ProduceItem(CropTomato), 2}, {ProduceItem(CropCucumber), 2}}, Weight: 3, PremiumPercent: 120, BonusCoins: 2},
 	}

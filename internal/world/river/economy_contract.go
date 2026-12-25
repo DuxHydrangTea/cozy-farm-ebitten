@@ -75,6 +75,14 @@ func FarmItemInfo(i FarmItem) (ItemInfo, bool) {
 			v.Category, v.IconKey = CategoryFish, "fish.rare"
 		case OmeletteItem:
 			v.Category, v.IconKey = CategoryProcessed, "processed.omelette"
+		case BreadItem:
+			v.Category, v.IconKey = CategoryProcessed, "original_food.bread_loaf"
+		case SaladItem:
+			v.Category, v.IconKey = CategoryProcessed, "original_food.salad_bowl"
+		case CookedFishItem:
+			v.Category, v.IconKey = CategoryProcessed, "original_food.cooked_fish_dish"
+		case FruitTartItem:
+			v.Category, v.IconKey = CategoryProcessed, "original_food.fruit_tart"
 		default:
 			return ItemInfo{}, false
 		}

@@ -84,6 +84,12 @@ func createCollectionRegistration() collectionRegistrationSet {
 	item("food.cheese", "processed", "Nhận thành phẩm từ xưởng chế biến.", collection.Processing, CheeseItem, CategoryProcessed)
 	item("food.berry-jam", "processed", "Nhận thành phẩm từ xưởng chế biến.", collection.Processing, BerryJamItem, CategoryProcessed)
 	item("food.fruit-juice", "processed", "Nhận thành phẩm từ xưởng chế biến.", collection.Processing, FruitJuiceItem, CategoryProcessed)
+	for _, row := range []struct {
+		id     string
+		itemID FarmItem
+	}{{"food.omelette", OmeletteItem}, {"food.bread", BreadItem}, {"food.salad", SaladItem}, {"food.fish-dish", CookedFishItem}, {"food.fruit-tart", FruitTartItem}} {
+		item(row.id, "processed", "Nhận món đã nấu tại bếp.", collection.Processing, row.itemID, CategoryProcessed)
+	}
 	item("fish.common", "fish", "Nhận cá vừa câu tại một điểm câu hợp lệ.", collection.Fishing, CommonFishItem, CategoryFish)
 	item("fish.river", "fish", "Nhận cá vừa câu tại một điểm câu hợp lệ.", collection.Fishing, RiverFishItem, CategoryFish)
 	item("fish.rare", "fish", "Nhận cá vừa câu tại một điểm câu hợp lệ.", collection.Fishing, RareFishItem, CategoryFish)
