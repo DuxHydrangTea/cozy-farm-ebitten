@@ -46,7 +46,9 @@ No image bytes are in Git.
 Native source coordinates (x,y,w,h); pivot relative to crop; Foot is
 half-open (minX,minY,maxX,maxY) relative to pivot. Collider dimensions
 are authored geometry for native F8 acceptance, not a claim that cloud
-measured every source pixel contour.
+measured every source pixel contour. The native table alpha bounds are
+(8,8) through (41,40) inclusive, i.e. Go half-open rectangle
+(8,8)-(42,41); both the original 48×48 crop and authored foot are unchanged.
 
 | Asset (Buildings/House_Decor/) | Atlas WxH | Source | Pivot | Foot | Snap | Xu |
 |---|---:|---|---|---|---:|---:|

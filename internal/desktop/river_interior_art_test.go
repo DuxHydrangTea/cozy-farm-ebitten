@@ -53,7 +53,8 @@ func TestNativeInteriorAuditedFramesAndSoleGeometry(t *testing.T) {
 		if !ok {
 			t.Fatal("blank", d.ID)
 		}
-		if d.ID == "interior.table" && b != image.Rect(8, 8, 41, 40) {
+		// Native audit inclusive maximum (41,40) becomes half-open (42,41).
+		if d.ID == "interior.table" && b != image.Rect(8, 8, 42, 41) {
 			t.Fatal("audited table alpha changed", b)
 		}
 		foot := image.Rect(d.Foot[0]+d.Art.Pivot[0], d.Foot[1]+d.Art.Pivot[1], d.Foot[2]+d.Art.Pivot[0], d.Foot[3]+d.Art.Pivot[1])

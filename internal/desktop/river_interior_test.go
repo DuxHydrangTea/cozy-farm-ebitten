@@ -2,9 +2,12 @@ package desktop
 
 import (
 	"errors"
+	"math"
+	"path/filepath"
 	"reflect"
 	"testing"
 
+	"cozyfarm.local/golang/internal/save"
 	r "cozyfarm.local/golang/internal/world/river"
 )
 
@@ -207,5 +210,86 @@ func TestInteriorClockAndMissingArtFailClosed(t *testing.T) {
 	g.stepInterior(riverInteriorInput{focused: true})
 	if s.Coins != coins+5 {
 		t.Fatal("duplicate dawn payout")
+	}
+}
+
+func TestInteriorContextGuideAndSaveNoticeOnEntryReloadExit(t *testing.T) {
+	for _, failure := range []bool{false, true} {
+		g := farmCheckGame()
+		g.s.Player = g.s.Objects[0].Door().Center()
+		g.interiorArtReady = true
+		g.initializeRiverGuide(false, false)
+		if g.msg != riverOutdoorStarterTip {
+			t.Fatal("outdoor onboarding changed", g.msg)
+		}
+		g.guideOpen = true
+		g.path = filepath.Join(t.TempDir(), "synthetic.json")
+		// Real synthetic save; optionally reproduce the independent sticky
+		// conflict toast without touching user files.
+		frame := riverSaveFrame{}
+		if err := frame.save(g, true, false, false, func(path string, s *r.State) error {
+			return save.SaveRiver(path, s)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if failure {
+			g.saveNotice = riverSaveNotice{text: riverSaveExitConflict.toast(), failed: true}
+			g.saveConflict = true
+		}
+		toast := g.saveNotice
+		before := g.s.Minutes
+		if err := g.stepRiver(riverInput{act: true}, 0, 0, false); err != nil || !g.s.InInterior() || g.guideOpen || g.msg != riverInteriorStarterTip || g.notice <= 0 || g.saveNotice != toast || !g.riverSaveToastVisible() {
+			t.Fatal("entry did not replace outdoor tip or preserved toast", err, g.msg, g.saveNotice)
+		}
+		if err := save.SaveRiver(g.path, g.s); err != nil {
+			t.Fatal(err)
+		}
+		loaded, err := save.OpenRiver(g.path)
+		if err != nil || !loaded.InInterior() {
+			t.Fatal("reload interior", err)
+		}
+		h := &riverGame{s: loaded, interiorArtReady: true, saveNotice: toast, saveConflict: failure}
+		h.initializeRiverGuide(false, false)
+		if h.msg != riverInteriorStarterTip || h.notice <= 0 || h.guideOpen || h.saveNotice != toast || !h.riverSaveToastVisible() {
+			t.Fatal("reload stale outdoor tip", h.msg)
+		}
+		// A meaningful gameplay receipt must not be erased by a panel reset.
+		h.say("Chuyến hàng 06:00 · Đã nhận 10 xu")
+		h.resetInteriorUI()
+		if h.msg != "Chuyến hàng 06:00 · Đã nhận 10 xu" {
+			t.Fatal("lost gameplay receipt")
+		}
+		if !h.stepInterior(riverInteriorInput{focused: true, act: true}) || loaded.InInterior() || loaded.Minutes != before || h.msg != "Đã ra sân nông trại." || h.saveNotice != toast || !h.riverSaveToastVisible() {
+			t.Fatal("exit tutorial/notice/clock regression", h.msg, h.saveNotice)
+		}
+	}
+}
+
+func TestInteriorExitLabelContrastAndViewport(t *testing.T) {
+	room := r.ActiveInteriorRoom()
+	x, y := interiorScreenPoint(room.Door[0], room.Door[1])
+	b := interiorExitLabelBox(x, y)
+	if b.x+b.w/2 != int(x) || b.y <= int(y)+7 || cropOverlap(b, interiorRoomBox) != b.w*b.h {
+		t.Fatal("exit label moved outside room/over marker", b)
+	}
+	for _, size := range [][2]float64{{1280, 720}, {960, 600}} {
+		scale := min(size[0]/1280, size[1]/720)
+		left, top := (size[0]-1280*scale)/2, (size[1]-720*scale)/2
+		if left+float64(b.x)*scale < 0 || left+float64(b.x+b.w)*scale > size[0] || top+float64(b.y)*scale < 0 || top+float64(b.y+b.h)*scale > size[1] || float64(b.h)*scale < 18 {
+			t.Fatal("exit label clipped", b, size)
+		}
+	}
+	lum := func(c rgb) float64 {
+		channel := func(v uint8) float64 {
+			x := float64(v) / 255
+			if x <= .04045 {
+				return x / 12.92
+			}
+			return math.Pow((x+.055)/1.055, 2.4)
+		}
+		return .2126*channel(c.R) + .7152*channel(c.G) + .0722*channel(c.B)
+	}
+	if cream.A != 255 || bark.A != 255 || (lum(cream)+.05)/(lum(bark)+.05) < 7 {
+		t.Fatal("exit label lacks strong opaque contrast")
 	}
 }

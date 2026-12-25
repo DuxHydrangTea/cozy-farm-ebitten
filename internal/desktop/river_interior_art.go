@@ -142,6 +142,13 @@ func (g *riverGame) drawInteriorArt(dst *e.Image, a rc.InteriorArt, x, y int, al
 	sx, sy := interiorScreenPoint(x-a.Pivot[0], y-a.Pivot[1])
 	interiorDrawImage(dst, g.interiorArt[a], int(sx), int(sy), interiorZoom, alpha)
 }
+
+// The label stays below the actual exit marker. Opaque contrasting ink
+// keeps it legible over every repeated floor tile at either viewport.
+func interiorExitLabelBox(doorX, doorY float64) box {
+	return box{int(doorX) - 43, int(doorY) + 42, 86, 24}
+}
+
 func (g *riverGame) drawInteriorFrame(dst *e.Image) {
 	room := r.ActiveInteriorRoom()
 	u, p := g.ui, &g.interiorUI
@@ -249,7 +256,9 @@ func (g *riverGame) drawInteriorFrame(dst *e.Image) {
 	}
 	doorX, doorY := interiorScreenPoint(room.Door[0], room.Door[1])
 	border(dst, doorX-15, doorY-7, 30, 14, 2, mint)
-	u.center(dst, doorX, doorY+44, "Cửa ra", 16, bark)
+	exitLabel := interiorExitLabelBox(doorX, doorY)
+	fill(dst, float64(exitLabel.x), float64(exitLabel.y), float64(exitLabel.w), float64(exitLabel.h), bark)
+	u.center(dst, doorX, doorY+44, "Cửa ra", 16, cream)
 	button := func(id int, label string, focus bool) {
 		b := interiorActionBoxes[id]
 		bg := invLight

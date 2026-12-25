@@ -178,18 +178,31 @@ func runRiverSession(root, path string, check bool, review *riverCropReview, s *
 	e.SetWindowResizingMode(e.WindowResizingModeEnabled)
 	e.SetWindowClosingHandled(true)
 
-	if !check && review == nil && s.Minutes == 360 && s.Harvest == 0 && s.Player == r.StarterPosition().Center() && s.SelectedCrop == r.CropWheat {
-		g.dir = r.At(0, 1)
-		g.guideOpen = true
-	} else {
-		g.say("Chọn công cụ rồi nhấp vào ô đất gần bạn để làm vườn")
-	}
+	g.initializeRiverGuide(check, review != nil)
 	err = e.RunGame(g)
 	if err == nil && review != nil {
 		return review.err
 	}
 	return err
 }
+
+const riverOutdoorStarterTip = "Chọn công cụ rồi nhấp vào ô đất gần bạn để làm vườn"
+const riverInteriorStarterTip = "B/Y: Nội thất · E/X tại cửa: Ra sân"
+
+func (g *riverGame) initializeRiverGuide(check, review bool) {
+	if g.s.InInterior() {
+		g.resetInteriorUI()
+		return
+	}
+	s := g.s
+	if !check && !review && s.Minutes == 360 && s.Harvest == 0 && s.Player == r.StarterPosition().Center() && s.SelectedCrop == r.CropWheat {
+		g.dir = r.At(0, 1)
+		g.guideOpen = true
+	} else {
+		g.say(riverOutdoorStarterTip)
+	}
+}
+
 func (g *riverGame) Layout(int, int) (int, int) { return 1280, 720 }
 func (g *riverGame) say(msg string)             { g.msg = msg; g.notice = 195 }
 

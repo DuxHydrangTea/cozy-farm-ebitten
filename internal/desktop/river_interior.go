@@ -95,6 +95,14 @@ func (g *riverGame) resetInteriorUI() {
 	g.swing = nil
 	g.effects = nil
 	g.walk = false
+	if g.s.InInterior() {
+		// Discard only the outdoor starter tutorial, not gameplay receipts or
+		// the independent save notice (including sticky save conflicts).
+		g.guideOpen = false
+		if g.msg == riverOutdoorStarterTip || g.notice <= 0 || g.msg == "" {
+			g.say(riverInteriorStarterTip)
+		}
+	}
 }
 func (g *riverGame) interruptInteriorInput() {
 	p := &g.interiorUI
