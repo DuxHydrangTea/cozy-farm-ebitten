@@ -27,7 +27,7 @@ func TestTownYardsClockMotionContactAndEconomy(t *testing.T) {
 	for i := range d.Animals {
 		a := &d.Animals[i]
 		l := &d.Looks[a.LookIndex()]
-		if a.Mode == "water-static" {
+		if a.Mode == "water-static" || a.Mode == "land-static" {
 			continue
 		}
 		if legacy[a.ID] != l.ID {
@@ -101,7 +101,7 @@ func TestTownYardFacingOnActualLegAndAtRest(t *testing.T) {
 	for ai := range d.Animals {
 		a := &d.Animals[ai]
 		l := &d.Looks[a.LookIndex()]
-		if a.Mode == "water-static" {
+		if a.Mode == "water-static" || a.Mode == "land-static" {
 			continue
 		}
 		t.Run(l.ID, func(t *testing.T) {

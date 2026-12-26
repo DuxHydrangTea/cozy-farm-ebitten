@@ -43,3 +43,29 @@ uses authored clips only; complete cycles before closing, then idle.
 Actual color, alpha, pivot, frame heading, water edge and timing require
 native asset review before adding production rows. The water-static flag
 allows renderer placement on the water layer; no new collision.
+
+## Optional stationary land looks
+
+An ambient actor may specify `mode:"land-static"` with
+`land:{anchor:[row,col],sequence:[{clip,repeats},...]}`, an optional look,
+no stride/night/directional motions, no yard/stops/travel and no water field.
+The anchor's native foot must be dry grass, away from existing yard sweeps,
+scenery, fishing, services and portals; the full art envelope stays in the map
+and does not cover fixed scenery or another stationary land envelope. Water
+and land visual rectangles may overlap at transparent edges, but the land
+foot cannot overlap stationary water art. Author review must check **actual
+union alpha** and depth order with neighbouring animals and buildings before
+authoring production data; do not infer opaque coverage from a transparent
+atlas rectangle. A land-static pose is ordinary depth-sorted (player wins a
+tie), never drawn in the water layer. It does not change physics or saves.
+The same bounded clip-beat/timing rules apply as water-static: starts with
+idle, 1–12 beats, repeats 1–8, complete cycles then idle until closing,
+max 3600 ticks. Quiet/RM uses the first idle frame, never a catch/croak frame.
+Missing/wrong-size/corrupt or alpha-empty optional artwork omits the entire
+look at its original index; required art stays strict.
+
+The optional production frog has 32px frames, pivot [16,20], grass anchor
+[31,116], idle/rest 2 frames, croak 8, catch-fly 10; no hopping or hit-flash.
+Its 520-tick sequence is idle×8, croak, idle×3, catch-fly (06:00–19:00).
+Only source-pack metadata is included; no new/redistributed art. The synthetic
+fixture verifies the contract independently of the production entry.

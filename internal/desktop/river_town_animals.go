@@ -192,11 +192,11 @@ func (g *riverGame) townOptionalAmbientQuietAtFocus(focused bool) bool {
 	return (g.ui != nil && g.ui.reduced) || g.debugCollision || g.townModalOpen() || !focused
 }
 
-// A reduced-motion water actor rests in the authored idle frame. Optional
-// land actors keep their actual position and facing; only sprite cycling stops.
+// A reduced-motion stationary actor rests in the authored idle frame. Optional
+// walking land actors retain position/facing and freeze the current clip.
 func yardVisualPose(p r.YardPose, l c.YardLook, quiet bool) r.YardPose {
 	if quiet && l.Optional {
-		if p.WaterStatic {
+		if p.WaterStatic || p.LandStatic {
 			p.Clip = "idle"
 		}
 		p.Column = 0

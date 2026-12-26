@@ -45,7 +45,7 @@ func overlapsTownFishing(rect image.Rectangle, t *TownSpec) bool {
 }
 func validateWaterAnimal(a *YardAnimal, l *YardLook, t *TownSpec) error {
 	bad := func(s string) error { return fmt.Errorf("%s: water-static %s", a.ID, s) }
-	if !l.Optional || a.Water == nil || len(a.Stops) != 0 || a.Travel != 0 || a.Yard != [4]int{} || l.Night != "" || l.Stride != "" || l.North != "" || l.South != "" || l.NorthIdle != "" || l.SouthIdle != "" {
+	if !l.Optional || a.Water == nil || a.Land != nil || len(a.Stops) != 0 || a.Travel != 0 || a.Yard != [4]int{} || l.Night != "" || l.Stride != "" || l.North != "" || l.South != "" || l.NorthIdle != "" || l.SouthIdle != "" {
 		return bad("requires optional stationary look and no land route/stride/night")
 	}
 	w := a.Water
