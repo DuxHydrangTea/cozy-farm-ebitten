@@ -44,6 +44,8 @@ Trên đường làng gần nhà có biển **Phố Bến Sậy**. Tới gần, 
 
 Cần trái tay cầm hỗ trợ đi chậm theo độ nghiêng; di chuyển bằng WASD giữ tốc độ cũ. Bấm **F4** / **LT** hoặc chọn **Bản đồ** để định vị nhà, giếng, chuồng và vị trí đang đứng. Thời gian trong game tạm dừng khi mở bản đồ. Dấu vuông là cây chín, gạch ngang là cây cần tưới, chấm nhỏ là cây đang lớn và đủ ẩm. Cột **Dự báo** cho biết đang mưa hay không và lần mưa bắt đầu hoặc tạnh tiếp theo trong 12 giờ trong game. Mưa được tính khi cường độ thực lớn hơn 0, kể cả lúc chuyển pha; đây không phải dự báo độ ẩm của từng ô đất. Hướng về người khách đang đi dạo rồi bấm **E** / **X** để hỏi mẹo theo tình hình nông trại.
 
+**Ảnh toàn nông trại:** Mở bản đồ nông trại bằng F4 rồi chọn **Chụp toàn nông trại** (hoặc phím J / nút R3 tay cầm khi đang ở bản đồ). Game xuất ảnh JPEG 3200 × 2048, chất lượng 95, không có HUD. Trên desktop ảnh nằm trong `Downloads/CozyFarm` với tên riêng theo thời điểm; trên web trình duyệt tải ảnh trực tiếp về thiết bị. Chụp ảnh không lưu tiến độ, không tải lên mạng và không sửa thời gian chơi. Chờ trạng thái hoàn tất trên bản đồ.
+
 ### Tương thích bản lưu và quay lại EXE cũ
 
 - Trước khi nâng cấp, đóng mọi phiên game rồi sao chép cả hồ sơ River và các bản sao lưu hiện có sang thư mục riêng. Không dùng EXE cũ với hồ sơ đã được bản mới ghi. Ngay cả v1/v2 cũng có thể chứa vật phẩm, giao dịch hoặc trường dữ liệu mới mà EXE cũ không hiểu.

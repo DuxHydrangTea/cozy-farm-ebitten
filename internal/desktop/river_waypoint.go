@@ -26,12 +26,13 @@ const (
 	riverMapPointerNone riverMapPointer = iota
 	riverMapPointerTerrain
 	riverMapPointerClose
+	riverMapPointerJPEG
 )
 
 type riverMapPinInput struct {
 	x, y, dx, dy                      int
 	press, release, set, clear, cycle bool
-	close, lostFocus                  bool
+	close, lostFocus, jpeg            bool
 }
 
 var riverMapPinInk = rgb{255, 157, 186, 255}
@@ -96,12 +97,15 @@ func riverMapPointerAt(x, y int) riverMapPointer {
 		return riverMapPointerTerrain
 	case riverMapClose.b.contains(x, y):
 		return riverMapPointerClose
+	case riverMapJPEGBox.contains(x, y):
+		return riverMapPointerJPEG
 	default:
 		return riverMapPointerNone
 	}
 }
 
 func (g *riverGame) closeRiverMap() {
+	g.cancelQueuedFarmJPEG()
 	g.mapOpen, g.hoveredHUD = false, 0
 	g.mapPin.pointer = riverMapPointerNone
 }
@@ -120,6 +124,14 @@ func (g *riverGame) stepRiverMapPin(in riverMapPinInput) {
 		g.closeRiverMap()
 		return
 	}
+	// Pin navigation/selection and close retain priority if inputs coincide.
+	// A fresh J/R3 click alone owns the JPEG action and cancels any armed
+	// map pointer so a later mouse release cannot pin or trigger again.
+	if in.jpeg && !in.clear && !in.set && !in.cycle && in.dx == 0 && in.dy == 0 {
+		p.pointer = riverMapPointerNone
+		g.requestFarmJPEG()
+		return
+	}
 	if in.clear {
 		p.hasPin, p.pointer = false, riverMapPointerNone
 		p.note = "Đã bỏ ghim."
@@ -127,6 +139,11 @@ func (g *riverGame) stepRiverMapPin(in riverMapPinInput) {
 	}
 	if in.press {
 		p.pointer = riverMapPointerAt(in.x, in.y)
+		// A press that starts while rendering, encoding or in the
+		// post-completion debounce cannot acquire a later ready release.
+		if p.pointer == riverMapPointerJPEG && !g.farmJPEGReady() {
+			p.pointer = riverMapPointerNone
+		}
 	}
 
 	// Give deliberate keyboard/controller actions priority over a release
@@ -188,6 +205,8 @@ func (g *riverGame) stepRiverMapPin(in riverMapPinInput) {
 		switch from {
 		case riverMapPointerClose:
 			g.closeRiverMap()
+		case riverMapPointerJPEG:
+			g.requestFarmJPEG()
 		case riverMapPointerTerrain:
 			q, _ := riverMapCellAt(in.x, in.y)
 			p.cursor, p.cursorVisible = q, false
@@ -207,6 +226,7 @@ func riverMapPinControls(x, y int) riverMapPinInput {
 		set:     tap(e.KeyEnter),
 		clear:   tap(e.KeyBackspace),
 		cycle:   tap(e.KeyTab),
+		jpeg:    tap(e.KeyJ),
 	}
 	for _, id := range e.AppendGamepadIDs(nil) {
 		if !e.IsStandardGamepadLayoutAvailable(id) {
@@ -219,6 +239,7 @@ func riverMapPinControls(x, y int) riverMapPinInput {
 		in.set = in.set || hit(e.StandardGamepadButtonRightBottom)
 		in.clear = in.clear || hit(e.StandardGamepadButtonRightLeft)
 		in.cycle = in.cycle || hit(e.StandardGamepadButtonRightTop)
+		in.jpeg = in.jpeg || hit(e.StandardGamepadButtonRightStick)
 		break
 	}
 	axis := func(lo, hi bool) int {
@@ -248,6 +269,11 @@ func (g *riverGame) riverMapPinBearing() string {
 	return riverTipBearing(g.s.Player, q.Center())
 }
 
+// Keep the complete legacy note in its dedicated footer, separate from
+// the JPEG title/status/button row and existing pin-control instructions.
+var riverMapPinNoteBox = box{123, 663, 1030, 20}
+var riverMapPinGuideBox = box{123, 642, 794, 20}
+
 func (g *riverGame) drawRiverMapPinMarks(dst *e.Image) {
 	p := g.mapPin
 	if p.hasPin {
@@ -267,11 +293,11 @@ func (g *riverGame) drawRiverMapPinMarks(dst *e.Image) {
 		border(dst, x-8, y-8, 16, 16, 1, paper)
 	}
 	if p.note != "" {
-		g.ui.fitLabel(dst, 628, 79, 391, p.note, 16, bark)
+		g.ui.fitLabel(dst, float64(riverMapPinNoteBox.x), float64(riverMapPinNoteBox.y), float64(riverMapPinNoteBox.w), p.note, 16, bark)
 	} else if p.hasPin {
-		g.ui.fitLabel(dst, 628, 79, 391, fmt.Sprintf("Ghim: hàng %d, cột %d", p.pin.Row+1, p.pin.Col+1), 16, bark)
+		g.ui.fitLabel(dst, float64(riverMapPinNoteBox.x), float64(riverMapPinNoteBox.y), float64(riverMapPinNoteBox.w), fmt.Sprintf("Ghim: hàng %d, cột %d", p.pin.Row+1, p.pin.Col+1), 16, bark)
 	}
-	g.ui.fitLabel(dst, 123, 642, 794, "Nhấp / Enter / A: ghim   ·   Phím hướng / D-pad: di   ·   Tab / Y: cửa   ·   Backspace / X: bỏ", 15, bark)
+	g.ui.fitLabel(dst, float64(riverMapPinGuideBox.x), float64(riverMapPinGuideBox.y), float64(riverMapPinGuideBox.w), "Nhấp / Enter / A: ghim   ·   Phím hướng / D-pad: di   ·   Tab / Y: cửa   ·   Backspace / X: bỏ", 15, bark)
 }
 
 func (g *riverGame) drawRiverWaypointHUD(dst *e.Image) {

@@ -168,13 +168,13 @@ func penDirtRim(joined, grass func(dc, dr int) bool) ([8]penDirtRimPart, int) {
 	return out, n
 }
 
-func (g *riverGame) drawRiverPenGround(ox, oy int) {
+func (g *riverGame) drawRiverPenGroundInView(ox, oy, width, height int) {
 	for i, o := range g.s.Objects {
 		if !o.Kind.Pen() {
 			continue
 		}
 		v := o.Anchor()
-		if x, y := int(v.X)-ox, int(v.Y)-oy; x < -90 || x > 730 || y < -48 || y > 480 {
+		if x, y := int(v.X)-ox, int(v.Y)-oy; x < -90 || x > width+90 || y < -48 || y > height+120 {
 			continue
 		}
 		dirt := func(p r.Cell) bool {

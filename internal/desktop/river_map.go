@@ -11,7 +11,8 @@ import (
 
 const riverMapScale = 4
 
-var riverMapFrame = box{96, 53, 1088, 612}
+// Extra footer line gives the existing map pin note its own space.
+var riverMapFrame = box{96, 53, 1088, 636}
 var riverMapArea = box{121, 121, r.Cols * riverMapScale, r.Rows * riverMapScale}
 var riverMapClose = riverControl{rhMap, box{1031, 70, 125, 40}, "Đóng", "F4"}
 
@@ -237,4 +238,5 @@ func (g *riverGame) drawRiverMap(dst *e.Image) {
 	g.ui.fitLabel(dst, sideX+13, sideY+452, 188, "Thời gian tạm dừng", 16, mint)
 	g.ui.fitLabel(dst, sideX+13, sideY+477, 193, "F4 / LT / Esc để trở về", 14, farmAmber)
 	g.drawRiverMapPinMarks(dst)
+	g.drawFarmJPEGButton(dst)
 }

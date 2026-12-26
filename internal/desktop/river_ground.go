@@ -268,8 +268,11 @@ func (g *riverGame) plotLayer(p r.Cell, x, y int, key string, trace *riverTileSo
 }
 
 func (g *riverGame) fields(ox, oy int, trace *riverTileSoilTrace) {
-	for row := oy / 16; row <= (oy+360+8)/16; row++ {
-		for col := ox / 16; col <= (ox+640+8)/16; col++ {
+	g.fieldsInView(ox, oy, 640, 360, trace)
+}
+func (g *riverGame) fieldsInView(ox, oy, width, height int, trace *riverTileSoilTrace) {
+	for row := oy / 16; row <= (oy+height+8)/16; row++ {
+		for col := ox / 16; col <= (ox+width+8)/16; col++ {
 			mask := 0
 			for i := 0; i < 4; i++ {
 				p := r.At(row-1+i/2, col-1+i%2)
@@ -287,8 +290,8 @@ func (g *riverGame) fields(ox, oy int, trace *riverTileSoilTrace) {
 			}
 		}
 	}
-	for row := oy / 16; row <= min(r.Rows-1, (oy+360)/16); row++ {
-		for col := ox / 16; col <= min(r.Cols-1, (ox+640)/16); col++ {
+	for row := oy / 16; row <= min(r.Rows-1, (oy+height)/16); row++ {
+		for col := ox / 16; col <= min(r.Cols-1, (ox+width)/16); col++ {
 			p := r.At(row, col)
 			f, ok := g.s.Fields[p.ID()]
 			if !ok || f.Bare {
