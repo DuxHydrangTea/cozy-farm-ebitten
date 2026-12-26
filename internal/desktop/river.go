@@ -762,46 +762,47 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 		case g.moving >= 0:
 			g.moving = -1
 		default:
+			if g.build && g.quickActive != 0 {
+				g.emptyRiverHand()
+			}
 			g.build = false
 		}
 		g.say("Đã hủy")
 		return nil
 	}
-	if g.held == 0 && g.moving < 0 && in.number >= 6 && in.number <= 8 {
+	g.stowUnavailableRiverHand()
+	if g.held == 0 && g.moving < 0 && in.number >= 1 && in.number <= 5+r.QuickSlotCount {
 		if padQuick {
 			// Preview the facing tile, not the stale cursor from before switching to a controller.
 			g.pointer, g.inspectMouse = false, false
 			g.aim = r.Locate(g.s.Player).Add(g.dir.Row, g.dir.Col)
 		}
-		g.selectRiverQuick(in.number - 6)
+		g.selectRiverHotbar(in.number)
+		// A selection edge must not double as a world action.
 		return nil
 	}
-	if in.cancel || in.build || in.cycle != 0 || (in.number > 0 && in.number <= 5) {
-		g.quickActive = 0
-	}
-	if in.number == 2 && g.held == 0 && g.moving < 0 {
-		in.use, in.act, in.down = false, false, false
-	}
-	if in.number > 0 && in.number <= 5 && g.held == 0 && g.moving < 0 {
-		g.build = false
-	}
 	if in.build && g.held == 0 && g.moving < 0 {
-		g.build = !g.build
+		build := !g.build
+		if g.quickActive != 0 {
+			g.emptyRiverHand()
+		}
+		g.build = build
 		g.notice = 0
 	}
-	if g.held == 0 && g.moving < 0 {
+	if g.held == 0 && g.moving < 0 && in.cycle != 0 {
 		if g.build {
+			g.quickActive = 0
 			idx := slices.Index(r.Buildable, g.kind)
 			n := len(r.Buildable)
 			g.kind = r.Buildable[(idx+in.cycle+n)%n]
 		} else {
-			g.tool = (g.tool + r.Tool(in.cycle) + 5) % 5
-			if in.number > 0 && in.number <= 5 {
-				g.tool = r.Tool(in.number - 1)
+			n := len(r.Tools)
+			i := int(g.tool)
+			if g.tool == riverBareHand && in.cycle < 0 {
+				i = 0 // From a bare hand, cycle backward to the last tool.
 			}
-			if g.tool == r.Sow && (in.number == 2 || in.cycle != 0) {
-				g.s.SelectedCrop = g.s.PrimarySeed()
-			}
+			slot := ((i+in.cycle)%n+n)%n + 1
+			g.selectRiverHotbar(slot)
 		}
 	}
 	if in.upgrade && g.held == 0 {
@@ -842,6 +843,7 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 	}
 	if g.build {
 		g.construction(in, subR, subC)
+		g.stowUnavailableRiverHand()
 		return nil
 	}
 	if g.held == 0 && in.act && g.s.NearTravel() && (g.aim == r.FarmTownGate() || !g.pointer) {
@@ -927,7 +929,7 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 		g.farmPaymentNotice(previous)
 		return nil
 	}
-	if in.use && g.held == 0 {
+	if in.use && g.held == 0 && g.tool != riverBareHand {
 		g.miningReleaseDenied = false
 		g.held = 1
 	}
@@ -966,6 +968,9 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 	return nil
 }
 func (g *riverGame) applyTool(level int) {
+	if g.tool == riverBareHand {
+		return
+	}
 	start := len(g.effects)
 	g.captureEffects(level)
 	if g.useRiverTool(level) == 0 {

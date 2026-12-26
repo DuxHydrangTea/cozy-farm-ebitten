@@ -16,6 +16,7 @@ func (g *riverGame) prepareSeedSlotProof(bag bool) error {
 		return fmt.Errorf("seed proof: wrong stack after merchant")
 	}
 	g.guideOpen = false
+	g.emptyRiverHand()
 	for i, c := range []r.Crop{r.CropWheat, r.CropTomato} {
 		q, dir := r.At(59, 94+i), r.At(0, 1)
 		s.Player = q.Add(0, -1).Center()

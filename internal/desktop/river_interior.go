@@ -89,7 +89,10 @@ func (g *riverGame) resetInteriorUI() {
 	v := g.s.InteriorPosition()
 	g.interiorUI = riverInteriorPanel{owner: g.s, focus: interiorPlaceButton, cursor: [2]int{int(v.X) / 4 * 4, int(v.Y) / 4 * 4}}
 	g.velocity = world.Vec{}
-	g.held, g.pressedHUD, g.armedHUD, g.quickActive = 0, 0, 0, 0
+	if g.quickActive != 0 {
+		g.emptyRiverHand()
+	}
+	g.held, g.pressedHUD, g.armedHUD = 0, 0, 0
 	g.mouseWorld, g.pointer, g.inspectMouse = false, false, false
 	g.mouseSleep = riverMouseSleepPress{}
 	g.swing = nil

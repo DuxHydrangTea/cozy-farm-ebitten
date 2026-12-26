@@ -66,7 +66,7 @@ func (g *riverGame) layoutRiverTopNotice(msg string) riverTopNoticeLayout {
 // target must not be painted over the rod or bobber. Contextual E/X prompts
 // and the higher-priority construction/visitor overlays remain separate.
 func (g *riverGame) riverToolReticleTargets() []r.Target {
-	if g.fishing.selected {
+	if g.fishing.selected || g.tool == riverBareHand {
 		return nil
 	}
 	return g.toolTargets(g.charge())
