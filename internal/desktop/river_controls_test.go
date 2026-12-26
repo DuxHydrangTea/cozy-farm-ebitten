@@ -20,6 +20,7 @@ func TestRiverDockCommands(t *testing.T) {
 		}
 		return in, cmd
 	}
+	g.emptyRiverHand() // No initial slot to toggle off in this selection test.
 	assertFishingCommand := func(in riverInput, id int, tool r.Tool, held int) {
 		t.Helper()
 		if in.number != 0 || in.cycle != 0 || in.use || in.down || in.act || in.build || in.buy || in.craft || in.move || in.remove || in.cancel || in.upgrade || g.tool != tool || g.held != held {
