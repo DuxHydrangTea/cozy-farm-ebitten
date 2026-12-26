@@ -1,0 +1,90 @@
+{
+  "name": "Đậu bắp / Okra",
+  "growth": {
+    "file": "okra-sheet.png",
+    "width": 64,
+    "height": 32,
+    "frameWidth": 16,
+    "frameHeight": 32,
+    "cols": 4,
+    "rows": 1,
+    "padding": 0,
+    "pivot": [
+      8,
+      29
+    ],
+    "rects": [
+      [
+        0,
+        0,
+        16,
+        32
+      ],
+      [
+        16,
+        0,
+        16,
+        32
+      ],
+      [
+        32,
+        0,
+        16,
+        32
+      ],
+      [
+        48,
+        0,
+        16,
+        32
+      ]
+    ],
+    "states": [
+      "seedling",
+      "young leaves",
+      "flowering",
+      "mature pods"
+    ],
+    "version": "V7 shadow-only down2",
+    "shadow": {
+      "visibleCounts": [
+        9,
+        23,
+        33,
+        37
+      ],
+      "alpha": [
+        65,
+        100
+      ],
+      "offsetFromV6": [
+        0,
+        2
+      ],
+      "note": "Exact V6 underlying mask geometry translated +2y. Changed visible shadow count due to different overlap with unchanged opaque plant; row31 transparent. Original V5/V6 opaque pixels and pivot byte-identical."
+    }
+  },
+  "seed": {
+    "file": "okra-seed.png",
+    "size": [
+      16,
+      16
+    ]
+  },
+  "produce": {
+    "file": "okra-produce.png",
+    "size": [
+      16,
+      16
+    ]
+  },
+  "sha256": {
+    "okra-sheet.png": "7fdb402efbc310de93e7703d995e648a73823345b4d949c9353bbf59980bbd02",
+    "okra-produce.png": "c09158bd2071549bb64868762060c138f8e4e2df022479986b3602658f001bd8",
+    "okra-seed.png": "cacb9d4b11fc4363169b05bb965f3a209ce45915931028779cea763a7c4f9d2c",
+    "source/okra.cjs": "f8d1d7fb60ebda5ffc6a336fe95d6dad7a193e3b46c4a59b9eec465be78ec778",
+    "source/okra-produce.cjs": "2f25bf38f564acccf959d3f8f3c813819e64b72dcbbbd1763f0e2aab94499c00",
+    "source/okra-seed.cjs": "bd6724f0c5be8164d7bed65339d4426def13224e0f8ce7a2e9ad094ddca09e05"
+  },
+  "note": "Art only, no crop runtime IDs, growth timing, economic values or gameplay rules."
+}
