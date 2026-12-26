@@ -161,7 +161,7 @@ func (g *riverGame) fishingToggle() {
 	}
 	g.fishingDisarm(true)
 	g.fishing.selected = !g.fishing.selected
-	g.quickActive, g.held = 0, 0
+	g.held = 0
 	g.velocity = world.Vec{}
 	if g.fishing.selected {
 		g.say("Đã chọn cần câu · Đứng trên điểm câu, hướng mặt nước.")
@@ -191,6 +191,11 @@ func (g *riverGame) fishingToolSwitch(in *riverInput, padQuick bool) {
 	if in.cycle != 0 || in.number != 0 || in.build || padQuick || in.move || in.remove || in.buy || in.craft || in.upgrade || in.padDpad != 0 {
 		g.fishingDisarm(true)
 		g.fishing.selected = false
+		if in.number != 0 || padQuick {
+			// The rod, not the remembered tool, was focused. A numbered
+			// selection must equip the requested slot instead of toggling it off.
+			g.emptyRiverHand()
+		}
 		in.use, in.down = false, false
 	}
 }

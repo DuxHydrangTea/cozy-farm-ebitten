@@ -38,7 +38,7 @@ func TestSeedSlotsActualMerchantToTwoIndependentWorldUses(t *testing.T) {
 		t.Fatal("select spent seeds")
 	}
 	g.s.Economy.Bag[tomato] = 0
-	if g.selectRiverQuick(0) || g.s.SelectedCrop != r.CropTomato || g.s.Hotbar[0].Quantity(g.s) != 0 {
+	if g.selectRiverHotbar(6) || g.s.SelectedCrop != r.CropTomato || g.s.Hotbar[0].Quantity(g.s) != 0 {
 		t.Fatal("empty slot did not retain species")
 	}
 	if g.s.Use(r.Sow, r.At(60, 96), r.At(0, 1), 0) != 0 || g.s.BagQty(wheat) != 11 {

@@ -276,14 +276,14 @@ func (g *riverGame) riverButton(dst *e.Image, c riverControl) {
 	if (c.id == 2 && !g.build) || c.id >= 6 && c.id <= 8 {
 		id := g.seedHUDItem(c.id)
 		if seed, ok := id.Seed(); ok {
-			selected := !g.build && !g.fishing.selected && g.tool == r.Sow && g.s.SelectedCrop == seed
+			selected := g.activeRiverHotbarSlot() == c.id && g.s.SelectedCrop == seed
 			g.drawSeedSlot(dst, b, seed, c.key, selected, g.hoverHUD() == c.id)
 			return
 		}
 	}
 	if c.id >= 6 && c.id <= 8 {
 		id := g.quickLinks()[c.id-6]
-		g.invSlot(dst, b, id, id.Quantity(g.s), c.key, g.quickActive == c.id, g.pressedHUD == c.id, g.hoverHUD() == c.id)
+		g.invSlot(dst, b, id, id.Quantity(g.s), c.key, g.activeRiverHotbarSlot() == c.id, g.pressedHUD == c.id, g.hoverHUD() == c.id)
 		return
 	}
 	color := paper
@@ -294,7 +294,7 @@ func (g *riverGame) riverButton(dst *e.Image, c riverControl) {
 		}
 	}
 	tool := c.id >= 1 && c.id <= 5
-	if tool && int(g.tool) == c.id-1 && !g.fishing.selected || g.armedHUD == c.id || c.id == rhRod && g.fishing.selected {
+	if tool && g.activeRiverHotbarSlot() == c.id || g.armedHUD == c.id || c.id == rhRod && g.fishing.selected {
 		color = honey
 		y -= 4
 		fill(dst, x+3, y-2, w-6, h+4, maize)

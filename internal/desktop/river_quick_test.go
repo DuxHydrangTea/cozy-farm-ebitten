@@ -151,7 +151,7 @@ func TestRiverHotbarActivateExactItemAndNeverUsesWorldClick(t *testing.T) {
 		t.Fatal("keys 1–5 still select tools")
 	}
 	s.Stock[r.Bloom] = 0
-	if g.selectRiverQuick(0) || g.build {
+	if g.selectRiverHotbar(6) || g.build {
 		t.Fatal("depleted link should not equip")
 	}
 	g.s = r.New()
