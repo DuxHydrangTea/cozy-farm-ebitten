@@ -14,8 +14,6 @@ import (
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/colorm"
-	"github.com/hajimehoshi/ebiten/v2/text/v2"
-	"golang.org/x/image/font/gofont/goregular"
 )
 
 // riverFarmQA uses the same world, controls and renderer as River, but owns
@@ -37,11 +35,7 @@ func RunRiverFarmDebug(root, scene, capture string, width, height, growth int) e
 	}
 	s := r.New()
 	s.DebugGrowth = growth
-	font := goregular.TTF
-	if f, err := os.ReadFile(filepath.Join(os.Getenv("WINDIR"), "Fonts", "segoeui.ttf")); err == nil {
-		font = f
-	}
-	face, err := text.NewGoTextFaceSource(bytes.NewReader(font))
+	face, err := riverDesktopFace()
 	if err != nil {
 		return err
 	}

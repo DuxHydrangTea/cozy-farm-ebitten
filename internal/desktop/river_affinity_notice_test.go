@@ -46,7 +46,11 @@ func TestAffinityPortraitNoticeWrapPreservesReceipt(t *testing.T) {
 	if len(messages) < 80 {
 		t.Fatal("insufficient authored notice coverage", len(messages))
 	}
-	for _, font := range []*text.GoTextFaceSource{riverMetricsTestFont(t), noto} {
+	desktop, err := riverSessionFace(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, font := range []*text.GoTextFaceSource{riverMetricsTestFont(t), noto, desktop} {
 		u := &Game{font: font, riverMetrics: &riverTextMetrics{}}
 		for _, msg := range messages {
 			lines := townPortraitNoticeLayout(u, msg)

@@ -1,11 +1,8 @@
 package desktop
 
 import (
-	"bytes"
 	"fmt"
 	"math"
-	"os"
-	"path/filepath"
 	"slices"
 
 	"cozyfarm.local/golang/internal/actors"
@@ -16,8 +13,6 @@ import (
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
-	"github.com/hajimehoshi/ebiten/v2/text/v2"
-	"golang.org/x/image/font/gofont/goregular"
 )
 
 const poseTicks = 4
@@ -146,13 +141,7 @@ func runRiverSession(root, path string, check bool, review *riverCropReview, s *
 			return err
 		}
 	}
-	if font == nil {
-		font = goregular.TTF
-		if f, err := os.ReadFile(filepath.Join(os.Getenv("WINDIR"), "Fonts", "segoeui.ttf")); err == nil {
-			font = f
-		}
-	}
-	face, err := text.NewGoTextFaceSource(bytes.NewReader(font))
+	face, err := riverSessionFace(font)
 	if err != nil {
 		return err
 	}
