@@ -170,7 +170,8 @@ func penDirtRim(joined, grass func(dc, dr int) bool) ([8]penDirtRimPart, int) {
 
 func (g *riverGame) drawRiverPenGroundInView(ox, oy, width, height int) {
 	for i, o := range g.s.Objects {
-		if !o.Kind.Pen() {
+		if !o.Kind.Pen() || o.IsCustomPen() {
+			// Custom paths require the authoritative service lane from L1.
 			continue
 		}
 		v := o.Anchor()
@@ -240,6 +241,10 @@ func (g *riverGame) loadRiverPenDecor(root *os.Root) {
 }
 
 func (g *riverGame) queueRiverPenProps(i int, o r.Object, ox, oy int, alpha float32, lampKey string, add func(int, func())) {
+	if o.IsCustomPen() {
+		// Never infer Custom prop sites from Standard offsets.
+		return
+	}
 	v := o.Anchor()
 	for _, p := range riverPenProps(o.Kind) {
 		spec := r.ObjectSpecFor(p.kind)
@@ -283,4 +288,84 @@ func (g *riverGame) queueRiverPenProps(i int, o r.Object, ox, oy int, alpha floa
 			})
 		}
 	}
+}
+
+// The service lane is authoritative layout data. Draw only the actual grass
+// portion of that lane (e.g. an existing roadway is never painted over).
+// A valid gate remains the normal independently placed world object.
+func (g *riverGame) drawCustomPenGroundInView(statuses map[int]r.PenStatus, ox, oy, width, height int) {
+	for i, o := range g.s.Objects {
+		if !o.IsCustomPen() {
+			continue
+		}
+		status, ok := statuses[i]
+		if !ok || !status.PenLayoutValid() {
+			continue
+		}
+		lane := make(map[r.Cell]bool, len(status.ServiceLane))
+		trough := make(map[r.Cell]bool, len(status.TroughCells))
+		for _, p := range status.TroughCells {
+			trough[p] = true
+		}
+		grass := func(p r.Cell) bool {
+			return p.Valid() && r.Land(p) == r.Grass && g.s.Index(p) < 0 && g.penVisualCell(p, i) && !trough[p]
+		}
+		for _, p := range status.ServiceLane {
+			if grass(p) {
+				lane[p] = true
+			}
+		}
+		for _, p := range status.ServiceLane {
+			if !lane[p] {
+				continue
+			}
+			x, y := p.Col*r.Tile-ox, p.Row*r.Tile-oy
+			if x+r.Tile <= 0 || x >= width || y+r.Tile <= 0 || y >= height {
+				continue
+			}
+			key, src := penDirtSource(p)
+			if tile := g.art[key]; tile != nil {
+				blitRiver(g.view, cutRiver(tile, src.Min.X, src.Min.Y, src.Dx(), src.Dy()), x, y, 1)
+				if edge := g.art["edge"]; edge != nil {
+					parts, n := penDirtRim(func(dc, dr int) bool { return lane[p.Add(dr, dc)] }, func(dc, dr int) bool { return grass(p.Add(dr, dc)) })
+					for _, part := range parts[:n] {
+						src, dst := part.Source, part.Dest
+						blitRiver(g.view, cutRiver(edge, src.Min.X, src.Min.Y, src.Dx(), src.Dy()), x+dst.Min.X, y+dst.Min.Y, 1)
+					}
+				}
+			}
+		}
+	}
+}
+
+// The world reserves both horizontal cells for the real 32x16 trough and
+// supplies its exact foot pivot (16,14). Reject malformed status instead of
+// inventing a position or putting half of the art over an unreserved tile.
+func customPenTroughRect(status r.PenStatus) (image.Rectangle, bool) {
+	if status.Mode != r.PenCustom || !status.PenLayoutValid() || !status.HasTrough || len(status.TroughCells) != 2 {
+		return image.Rectangle{}, false
+	}
+	a, b := status.TroughCells[0], status.TroughCells[1]
+	if !a.Valid() || !b.Valid() {
+		return image.Rectangle{}, false
+	}
+	if a.Col > b.Col {
+		a, b = b, a
+	}
+	if a.Row != b.Row || b.Col != a.Col+1 {
+		return image.Rectangle{}, false
+	}
+	at := image.Pt(b.Col*r.Tile, a.Row*r.Tile+14)
+	if status.TroughAnchor.X != float64(at.X) || status.TroughAnchor.Y != float64(at.Y) {
+		return image.Rectangle{}, false
+	}
+	return penSpriteRect(at, 32, 16, 14), true
+}
+func (g *riverGame) queueCustomPenTrough(status r.PenStatus, ox, oy, width, height int, add func(int, func())) {
+	dst, ok := customPenTroughRect(status)
+	sprite := g.art[riverPenTrough]
+	if !ok || sprite == nil || !dst.Overlaps(image.Rect(ox, oy, ox+width, oy+height)) {
+		return
+	}
+	add(int(status.TroughAnchor.Y), func() { blitRiver(g.view, sprite, dst.Min.X-ox, dst.Min.Y-oy, 1) })
 }

@@ -14,6 +14,7 @@ type riverPenHeading struct {
 	foot               r.Cell
 	slot, frame, clock int
 	kind               r.Kind
+	customRef          r.PenRef
 }
 type riverAnimalHeadings struct {
 	owner *r.State
@@ -78,8 +79,12 @@ func (g *riverGame) updateRiverAnimalHeadings() {
 		h.pen = make(map[int]riverPenHeading)
 	}
 	clock := g.riverAnimalClock()
-	for _, o := range g.s.Objects {
+	for i, o := range g.s.Objects {
 		if !o.Kind.Pen() {
+			continue
+		}
+		if o.IsCustomPen() {
+			g.updateCustomPenHeadings(i, o, clock)
 			continue
 		}
 		for j, a := range o.Herd {
