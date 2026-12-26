@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 
-	"cozyfarm.local/golang/internal/farm"
 	"cozyfarm.local/golang/internal/world"
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
@@ -58,6 +57,10 @@ type riverFarmPanel struct {
 	message                      string
 	legacyStartArmed             bool
 	confirm                      bool
+	penRef                       r.PenRef
+	penBound                     bool
+	penTicket                    *r.PenActionTicket
+	penQuotes                    [3]riverPenQuoteCache
 	stall                        riverStallReview
 	send                         riverShippingSendReview
 }
@@ -87,6 +90,7 @@ var farmBlue = rgb{63, 138, 169, 255}
 var farmAmber = rgb{243, 196, 112, 255}
 
 func (g *riverGame) openFarmPanel(v farmView, object int) {
+	g.farmPanel.cancelPenTicket()
 	g.bindTimedWorkshopFeel()
 	if v == farmPen && (object < 0 || object >= len(g.s.Objects) || !g.s.Objects[object].Kind.Pen()) {
 		return
@@ -97,6 +101,9 @@ func (g *riverGame) openFarmPanel(v farmView, object int) {
 	g.cropPicker = false
 	g.miningFeel.settle()
 	g.farmPanel = riverFarmPanel{open: true, mode: v, object: object, focus: fCell, item: r.FarmItem(-1), pick: g.s.SelectedCrop}
+	if object >= 0 {
+		g.bindPanelPen(object)
+	}
 	if v == farmShop {
 		g.farmPanel.page = int(g.s.SelectedCrop) / 8
 	}
@@ -214,10 +221,8 @@ func (g *riverGame) selectShippingFilter(filter shippingFilter) {
 }
 
 func (g *riverGame) farmPenInfo() (r.Object, bool) {
-	p := g.farmPanel
-	if p.object >= 0 && p.object < len(g.s.Objects) {
-		o := g.s.Objects[p.object]
-		return o, o.Kind.Pen()
+	if i, ok := g.panelPenIndex(); ok {
+		return g.s.Objects[i], true
 	}
 	return r.Object{}, false
 }
@@ -234,6 +239,12 @@ func (g *riverGame) farmPageCount() int {
 		return max(1, (len(g.farmGridItems())+7)/8)
 	case farmShop:
 		return (len(r.Crops()) + 7) / 8
+	case farmPen:
+		if v, ok := g.panelPenStatus(); ok {
+			n := max(v.LevelCapacity, v.HerdCount)
+			size := g.penPanelPageSize()
+			return max(1, (n+size-1)/size)
+		}
 	}
 	return 1
 }
@@ -339,13 +350,10 @@ func (g *riverGame) farmButtons() []farmButton {
 		add(0, label, s.CanFulfillLocalOrder(offer.Sequence))
 		add(1, "Đơn cư dân", true)
 	case farmPen:
-		if o, ok := g.farmPenInfo(); ok {
-			collect := s.PenCollection(p.object)
-			price := 84
-			if o.Kind == r.Coop {
-				price = 36
-			}
-			feed := s.PlanPenFeed(p.object)
+		if v, ok := g.panelPenStatus(); ok {
+			i, _ := g.panelPenIndex()
+			collect := s.PenCollection(i)
+			feed := s.PlanPenFeed(i)
 			maxLabel, dawnLabel := "Nạp tối đa", "Nạp 06:00"
 			if feed.ToMax > 0 {
 				maxLabel = fmt.Sprintf("%s · %d", maxLabel, feed.ToMax)
@@ -355,13 +363,28 @@ func (g *riverGame) farmButtons() []farmButton {
 			}
 			add(0, maxLabel, feed.ToMax > 0)
 			add(1, farmPenCollectLabel(collect), collect.Taken() > 0)
+			a = append(a, g.penActionButton(fAct+2, v))
 			add(3, dawnLabel, feed.ForDawn > 0)
-			name := fmt.Sprintf("Mua con · %d xu", price)
-			if p.confirm {
-				name = "Xác nhận mua?"
+			a = append(a, g.penActionButton(fAct+4, v))
+			add(5, "Xem sân", true)
+			if g.farmPageCount() > 1 {
+				a = append(a, farmButton{fPrev, box{159, 492, 128, 30}, "‹ Trước", p.page > 0}, farmButton{fNext, box{582, 492, 128, 30}, "Tiếp ›", p.page+1 < g.farmPageCount()})
 			}
-			add(2, name, len(o.Herd) < 4 && s.Coins >= price)
+			if p.penTicket != nil {
+				action := p.penTicket.Quote().Action
+				for j := range a {
+					if a[j].id >= fAct && a[j].id < fAct+6 {
+						if a[j].id == fAct+5 {
+							a[j].label = "Hủy xác nhận"
+							a[j].enabled = true
+							continue
+						}
+						a[j].enabled = penActionFor(a[j].id, v.Mode) == action && a[j].enabled
+					}
+				}
+			}
 		}
+
 	}
 	return a
 }
@@ -373,7 +396,7 @@ func (g *riverGame) farmHit(mx, my int) int {
 		if !b.enabled && (b.id == fLegacyStart || b.id == fLegacySell || p.mode == farmWorkshop && b.id == fAct+3) {
 			continue
 		}
-		if !b.enabled && ((p.mode == farmPen && b.id >= fAct && b.id < fAct+4) || (p.mode == farmShipping && farmShippingGoodsAction(b.id))) {
+		if !b.enabled && ((p.mode == farmPen && b.id >= fAct && b.id < fAct+6) || (p.mode == farmShipping && farmShippingGoodsAction(b.id))) {
 			continue
 		}
 		if b.b.contains(mx, my) {
@@ -391,6 +414,7 @@ func (g *riverGame) farmNavigate(dx, dy int) {
 	defer func() {
 		if p.focus != previous {
 			p.cancelTimedPreview()
+			p.cancelPenTicket()
 			p.disarmPointer()
 		}
 	}()
@@ -484,6 +508,11 @@ func (g *riverGame) farmPage(delta int) {
 	}
 	p.disarmPointer()
 	p.page = v
+	if p.mode == farmPen {
+		p.cancelPenTicket()
+		p.focus = fTab + int(farmPen)
+		return
+	}
 	p.focus = fCell
 	g.farmChoose(0)
 	p.confirm = false
@@ -497,6 +526,38 @@ func (g *riverGame) farmActivate(id int) {
 	if id == 0 {
 		return
 	}
+	if p.mode == farmPen && p.penTicket != nil {
+		q := p.penTicket.Quote()
+		if id == fAct+5 {
+			p.cancelPenTicket()
+			p.disarmPointer()
+			p.focus = fTab + int(farmPen)
+			p.message = "Đã hủy xác nhận"
+			return
+		}
+		if id >= fAct && id < fAct+6 && penActionFor(id, q.Mode) != q.Action {
+			p.cancelPenTicket()
+			p.disarmPointer()
+			p.focus = fTab + int(farmPen)
+			p.message = "Đã hủy xác nhận"
+			return
+		}
+	}
+	if p.mode == farmPen && (id == fAct+2 || id == fAct+4) {
+		g.activatePenAction(id)
+		return
+	}
+	if p.mode == farmPen && id == fAct+5 {
+		p.cancelPenTicket()
+		if v, ok := g.panelPenStatus(); ok {
+			g.penInspect = v.Ref
+			g.penInspectOn = true
+			g.farmActivate(fClose)
+			g.say("Xem sân · E mở chuồng · Esc đóng")
+			return
+		}
+	}
+	p.cancelPenTicket()
 	if p.mode == farmWorkshop && (id == fTimedToggle || p.timedOpen && (id >= fTimedRecipe && id <= fTimedCollect+1 || id >= fWorkshopBatch && id < fWorkshopBatch+len(farmWorkshopSizes))) {
 		g.timedWorkshopActivate(id)
 		return
@@ -699,8 +760,10 @@ func (g *riverGame) farmActivate(id int) {
 			p.focus = fTab + int(farmOrders)
 		}
 	case farmPen:
-		if _, valid := g.farmPenInfo(); !valid {
+		if idx, valid := g.panelPenIndex(); !valid {
 			return
+		} else {
+			p.object = idx
 		}
 		if i == 0 || i == 3 {
 			var n int
@@ -727,14 +790,6 @@ func (g *riverGame) farmActivate(id int) {
 				// a purchase, or feeding on a repeated confirmation.
 				p.focus = fTab + int(farmPen)
 			}
-		} else if !p.confirm {
-			p.confirm = true
-			p.message = "Chọn lại nút mua để xác nhận chi xu."
-			return
-		} else {
-			ok = g.s.BuyAnimal(p.object)
-			p.confirm = false
-			success = "Đã đón thêm vật nuôi."
 		}
 	}
 	if ok {
@@ -832,6 +887,7 @@ func (g *riverGame) interruptFarmPanelInput() {
 	}
 	timed, legacy := p.timedStart != nil || p.timedCollect != nil, p.legacyStartArmed
 	p.disarmPointer()
+	p.cancelPenTicket()
 	p.send.down, p.stall.down = 0, 0
 	p.confirm = false
 	p.cancelTimedPreview()
@@ -852,6 +908,16 @@ func (g *riverGame) farmPointer(x, y int, pressed, released bool) {
 	}
 	h := g.farmHit(x, y)
 	if pressed {
+		if p.mode == farmPen && p.penTicket != nil && h != fAct+5 && penActionFor(h, p.penTicket.Quote().Mode) != p.penTicket.Quote().Action {
+			p.cancelPenTicket()
+			p.disarmPointer()
+			p.message = "Đã hủy xác nhận"
+			// A press outside the quote cannot become a feed, buy, or yard action
+			// when the old confirmation disappears beneath the pointer.
+			if h == 0 || h >= fAct && h < fAct+6 {
+				return
+			}
+		}
 		if p.timedOpen && h != fTimedStart && h != fTimedCollect && h != fTimedCollect+1 {
 			p.cancelTimedPreview()
 		}
@@ -1046,41 +1112,7 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 	case farmWorkshop:
 		g.drawFarmWorkshop(dst)
 	case farmPen:
-		if o, ok := g.farmPenInfo(); ok {
-			species, good, sprite := "Bò", "sữa", farm.Cow
-			if o.Kind == r.Coop {
-				species, good, sprite = "Gà", "trứng", farm.Chicken
-			}
-			n, legacy := farmGoods(o)
-			forecast := s.NextPenDawn(p.object)
-			u.label(dst, 164, 251, r.Catalog[o.Kind].Name, 28, bark)
-			u.fitLabel(dst, 165, 299, 543, fmt.Sprintf("%d / 4 con   •   Dự kiến mốc 06:00 tới: %d %s", len(o.Herd), forecast.Producing, good), 19, bark)
-			for j, a := range o.Herd {
-				x := 164. + float64(j*137)
-				fill(dst, x, 348, 127, 103, farmCream)
-				border(dst, x, 348, 127, 103, 1, farmLine)
-				u.fitLabel(dst, x+9, 356, 110, fmt.Sprintf("%s #%d", species, a.ID), 19, farmGreen)
-				u.fitLabel(dst, x+9, 388, 75, fmt.Sprintf("%d / 3 %s", a.Goods, good), 16, bark)
-				g.animals.Draw(dst, sprite, x+103, 404, 1, 0, a.ID, true, 0, false)
-				status, tint := "Thiếu cám", farmAmber
-				switch forecast.Status[j] {
-				case r.PenWillProduce:
-					status, tint = "Sẽ cho "+good, mint
-				case r.PenStorageFull:
-					status, tint = "Đã đầy", invField
-				}
-				fill(dst, x+5, 417, 117, 27, tint)
-				u.fitLabel(dst, x+10, 421, 105, status, 14, bark)
-			}
-			u.fitLabel(dst, 165, 485, 542, "Thứ tự ăn luân phiên. Con đã đầy không tốn cám.", 16, farmMuted)
-			u.fitLabel(dst, 762, 249, 348, fmt.Sprintf("Sẵn sàng: %d %s", n, good), 25, bark)
-			feed := s.PlanPenFeed(p.object)
-			u.fitLabel(dst, 763, 292, 350, fmt.Sprintf("Trong máng: %d/%d phần   ·   Cám trong túi: %d", feed.Trough, feed.Capacity, feed.Bag), 16, farmMuted)
-			if legacy > 0 {
-				u.fitLabel(dst, 763, 319, 352, fmt.Sprintf("+ %d sản phẩm từ nông trại cũ", legacy), 15, bark)
-			}
-			u.fitLabel(dst, 763, 466, 352, farmPenCollectHint(s.PenCollection(p.object)), 16, farmMuted)
-		}
+		g.drawPenPanel(dst)
 	}
 	mx, my := e.CursorPosition()
 	items := g.farmGridItems()

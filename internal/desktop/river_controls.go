@@ -25,7 +25,8 @@ const (
 	rhMap
 	rhRod
 	rhFishMode
-	rhRow = 30
+	rhRow     = 30
+	rhPenMode = 50
 )
 
 type riverControl struct {
@@ -52,6 +53,13 @@ func (g *riverGame) controlsHUD() []riverControl {
 			{rhRemove, box{620, 651, 160, 43}, "Thu hồi", "R"},
 			{rhCancel, box{786, 651, 175, 43}, "Hủy", "Esc"},
 			{rhBuild, box{967, 651, 177, 43}, "Đóng kho", "B"},
+		}
+		if g.kind.Pen() && g.moving < 0 {
+			label := "Chuồng có sân"
+			if g.penBuild.custom {
+				label = "Sân tự do"
+			}
+			a = append(a, riverControl{rhPenMode, box{297, 112, 205, 42}, label, "E"})
 		}
 		for i := range r.QuickSlotCount {
 			a = append(a, riverControl{6 + i, box{135 + i*65, 544, 60, 54}, "", fmt.Sprint(6 + i)})
@@ -239,6 +247,9 @@ func (g *riverGame) routeMouse(in *riverInput, x, y int, press, down, release bo
 			g.moving = -1
 		}
 		in.build = true
+	case rhPenMode:
+		in.act = true
+		in.use = false
 	case rhAct:
 		in.mouseAct, in.mouseSleep = !in.act, sleep
 		in.act = true
@@ -351,6 +362,9 @@ func (g *riverGame) riverDock(dst *e.Image) {
 		text := g.problem
 		if text == "" {
 			text = g.riverPlacementPrompt()
+			if summary := g.penBuildSummary(); summary != "" {
+				text = summary
+			}
 		}
 		if g.armedHUD == rhMove {
 			text = "Chọn vật thể cần di dời"
