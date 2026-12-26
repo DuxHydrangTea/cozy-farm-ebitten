@@ -32,7 +32,13 @@ type riverPenBuildUI struct {
 func (g *riverGame) validatePenUIContext() {
 	p := &g.farmPanel
 	if p.mode == farmPen && p.open {
-		p.page = min(p.page, g.farmPageCount()-1)
+		if i, ok := g.panelPenIndex(); !ok || !g.panelPenInReach(i) {
+			p.cancelPenTicket()
+			g.farmActivate(fClose)
+			g.say("Đến đúng cửa chuồng rồi mở lại")
+		} else {
+			p.page = min(p.page, g.farmPageCount()-1)
+		}
 	}
 	if p.penTicket != nil {
 		i, ok := g.panelPenIndex()
@@ -228,7 +234,7 @@ func (g *riverGame) penBuildSummary() string {
 	if !ok {
 		return ""
 	}
-	before := v.Capacity
+	before := 0
 	for _, old := range p.change.Before {
 		if sameStatusPen(old, v) {
 			before = old.Capacity

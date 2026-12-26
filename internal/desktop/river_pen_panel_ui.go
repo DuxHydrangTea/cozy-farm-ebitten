@@ -236,7 +236,10 @@ func (g *riverGame) activatePenAction(id int) {
 		case r.PenUpgrade:
 			p.message = fmt.Sprintf("%s %d · %d → %d", penText(vi, "Đã nâng cấp", "Upgraded"), q.NewLevel, q.Capacity, q.NewCapacity)
 		case r.PenConvertCustom:
-			p.message = penText(vi, "Đã chuyển sân tự do · Đàn được giữ nguyên", "Custom pasture created · Herd preserved")
+			// Conversion moves the interaction door by four tiles. Close the modal
+			// and require a fresh physical interaction from the new door.
+			g.farmActivate(fClose)
+			g.say(penText(vi, "Đã chuyển sân tự do · Đàn giữ nguyên · E tại cửa nhà mới", "Custom pasture created · Herd preserved · Reopen at new door"))
 		}
 		return
 	}

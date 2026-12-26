@@ -270,3 +270,81 @@ func TestFlexiblePenUIResponsivePagination(t *testing.T) {
 		}
 	}
 }
+
+func TestFlexiblePenUICustomIDExhaustionNeverPlacesStandard(t *testing.T) {
+	g := farmCheckGame()
+	s := g.s
+	s.NextPenID = ^uint64(0)
+	s.Stock[r.Coop] = 1
+	g.kind = r.Coop
+	g.build = true
+	g.penBuild.custom = true
+	g.aim = r.At(76, 122)
+	raw := penUIBytes(t, s)
+	g.construction(riverInput{use: true}, 0, 0)
+	if !bytes.Equal(raw, penUIBytes(t, s)) || g.problem == "" || g.preview.Foot.Valid() {
+		t.Fatal("failed custom proposal placed or previewed Standard", g.problem)
+	}
+}
+func TestFlexiblePenUIConversionRequiresNewDoor(t *testing.T) {
+	g := farmCheckGame()
+	s := g.s
+	oldFoot := r.At(65, 105)
+	for i := len(s.Objects) - 1; i >= 0; i-- {
+		o := s.Objects[i]
+		if !o.Kind.Interactive() && o.Foot.Row >= 51 && o.Foot.Row <= 73 && o.Foot.Col >= 94 && o.Foot.Col <= 116 {
+			s.Remove(i)
+		}
+	}
+	i := s.Index(oldFoot)
+	if i < 0 {
+		t.Fatal("starter coop missing")
+	}
+	oldDoor := s.Objects[i].Door().Center()
+	s.Player = oldDoor
+	s.Stock[r.Fence] = 100
+	s.Stock[r.Gate] = 10
+	s.Economy.Bag[r.RationItem] = 20
+	g.openFarmPanel(farmPen, i)
+	before := penUIBytes(t, s)
+	farmClick(t, g, fAct+4)
+	if g.farmPanel.penTicket == nil || !bytes.Equal(before, penUIBytes(t, s)) {
+		t.Fatal("conversion preview changed data")
+	}
+	farmClick(t, g, fAct+4)
+	i = s.Index(oldFoot.Add(-4, 0))
+	if i < 0 || !s.Objects[i].IsCustomPen() || g.farmPanel.open || s.Player != oldDoor {
+		t.Fatal("conversion failed to close panel at old gate")
+	}
+	raw := penUIBytes(t, s)
+	g.openFarmPanel(farmPen, i) // direct stale UI entry, intentionally far from the new door
+	for _, id := range []int{fAct, fAct + 1, fAct + 2, fAct + 3, fAct + 4} {
+		g.farmActivate(id)
+	}
+	if !bytes.Equal(raw, penUIBytes(t, s)) {
+		t.Fatal("remote action mutated world")
+	}
+	s.Player = s.Objects[i].Door().Center()
+	g.openFarmPanel(farmPen, i)
+	farmClick(t, g, fAct)
+	if s.Objects[i].Feed == 0 {
+		t.Fatal("valid new door no longer allows care")
+	}
+}
+func TestFlexiblePenUIFocusLossCancelsPointerAndQuote(t *testing.T) {
+	g := farmCheckGame()
+	s := g.s
+	i := s.Index(r.At(65, 105))
+	s.Player = s.Objects[i].Door().Center()
+	g.openFarmPanel(farmPen, i)
+	farmClick(t, g, fAct+2)
+	ticket := g.farmPanel.penTicket
+	b := farmActionBox(2)
+	g.farmPointer(b.x+2, b.y+2, true, false)
+	raw := penUIBytes(t, s)
+	g.interruptFarmPanelInput()
+	g.farmPointer(b.x+2, b.y+2, false, true)
+	if _, err := s.CommitPenAction(ticket); err == nil || !bytes.Equal(raw, penUIBytes(t, s)) || g.farmPanel.penTicket != nil || g.farmPanel.focus != fTab+int(farmPen) {
+		t.Fatal("focus-loss retained action")
+	}
+}

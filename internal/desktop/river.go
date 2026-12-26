@@ -381,7 +381,11 @@ func riverControls() riverInput {
 func (g *riverGame) charge() int { return min(g.s.Level, g.held/24) }
 func (g *riverGame) Update() (updateErr error) {
 	g.pollFarmJPEG()
-	defer g.s.PreparePenLayouts()
+	defer func() {
+		if g.s != nil {
+			g.s.PreparePenLayouts()
+		}
+	}()
 	g.detourSeen = false
 	defer func() {
 		if !g.detourSeen {
@@ -1103,6 +1107,15 @@ func (g *riverGame) construction(in riverInput, sr, sc int) {
 	if g.moving < 0 && k.Pen() && g.penBuild.custom {
 		if proposal, ok := s.NewCustomPenObject(k, g.aim); ok {
 			o = proposal
+		} else {
+			// Never fall back to a different building mode after the user selected custom.
+			g.preview = r.Object{Kind: k, Foot: r.At(-1, -1)}
+			g.problem = "Không thể tạo sân tự do · Hết mã chuồng"
+			g.penBuild.valid, g.penBuild.armed = false, false
+			if in.use {
+				g.say(g.problem)
+			}
+			return
 		}
 	}
 	if k.Decor() {

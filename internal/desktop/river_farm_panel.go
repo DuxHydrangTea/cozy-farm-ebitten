@@ -526,6 +526,14 @@ func (g *riverGame) farmActivate(id int) {
 	if id == 0 {
 		return
 	}
+	if p.mode == farmPen && id >= fAct && id < fAct+6 {
+		if i, ok := g.panelPenIndex(); !ok || !g.panelPenInReach(i) {
+			p.cancelPenTicket()
+			p.disarmPointer()
+			p.message = "Đến đúng cửa chuồng rồi mở lại"
+			return
+		}
+	}
 	if p.mode == farmPen && p.penTicket != nil {
 		q := p.penTicket.Quote()
 		if id == fAct+5 {
@@ -885,14 +893,17 @@ func (g *riverGame) interruptFarmPanelInput() {
 	if !p.open {
 		return
 	}
-	timed, legacy := p.timedStart != nil || p.timedCollect != nil, p.legacyStartArmed
+	timed, legacy, pen := p.timedStart != nil || p.timedCollect != nil, p.legacyStartArmed, p.penTicket != nil
 	p.disarmPointer()
 	p.cancelPenTicket()
 	p.send.down, p.stall.down = 0, 0
 	p.confirm = false
 	p.cancelTimedPreview()
 	p.legacyStartArmed = false
-	if timed && p.timedOpen {
+	if pen {
+		p.focus = fTab + int(farmPen)
+		p.message = "Đã hủy xác nhận. Hãy xem trước lại."
+	} else if timed && p.timedOpen {
 		p.focus = fTimedRecipe + p.timedKind
 		p.message = "Đã hủy xác nhận. Hãy xem trước lại."
 	} else if legacy {
