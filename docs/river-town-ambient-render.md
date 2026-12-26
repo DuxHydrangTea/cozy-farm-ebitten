@@ -24,14 +24,15 @@ terrain evidence is approved.
   colour/pivot and the full 32x32 plus 8px wet margin at the actual [29,117]
   candidate require the real pack and art review. If they fail, keep the
   production actor off. No collision or fishing target change.
-- Reduced Motion, loss of focus, modal and F8 quiet the town's decorative
-  wind/leaf, brush and fixture loop motion. The optional water look uses the
+- Reduced Motion, loss of focus, modal and F8 quiet only new optional fauna.
+  Existing wind/leaf, brush and fixture loop (including journal butterfly)
+  paths are unchanged from main. The optional water look uses the
   first authored idle frame; optional land actors retain true coordinates,
   visibility, facing and clip, with frame zero. Legacy yard and NPC
   movement/clock and actual gameplay cues are unchanged. The existing lamp
   time-of-day frame and scene tint remain in the same draw path; no new glow
   or replacement sprites. Returning to normal uses the current deterministic
-  frame/leaf phase, not queued/catch-up effects. No animation state is serialized.
+  optional pose phase, not queued/catch-up effects. No animation state is serialized.
 
 ## Verification and remaining visual gates
 
@@ -41,6 +42,9 @@ cached-old-pack equivalent (no new files), missing alternate clip, wrong-size
 alternate clip, empty alpha, valid two-sheet look, and missing required sheet.
 It verifies stable indices, one GPU owner per shared atlas, disposal, water
 exclusion from y-sort, native mirrored culling and modal/focus/RM modes.
+Five legacy-loop/yard mode regressions verify original frame selection and
+visibility windows (including the journal butterfly), and all seven prior
+look poses. Existing wind/brush/loop renderer code is unchanged from main.
 Node checks that the existing import/mount allows older cached entries and
 passes header-valid size mismatch to Go, yet rejects corrupt PNG headers on
 a new import before Go is invoked. It does not weaken picker validation.

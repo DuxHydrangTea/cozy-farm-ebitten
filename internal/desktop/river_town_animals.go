@@ -154,6 +154,16 @@ func townYardLayers(layers []townLayer, f r.YardFrame) []townLayer {
 	return layers
 }
 
+// V1 quiet mode is exclusive to new optional fauna. Legacy wind, fixture
+// loops, NPC/yard movement, journal timing and gameplay cues keep their old
+// behavior. The current authored pose is projected without changing state.
+func (g *riverGame) townOptionalAmbientQuiet() bool {
+	return g.townOptionalAmbientQuietAtFocus(e.IsFocused())
+}
+func (g *riverGame) townOptionalAmbientQuietAtFocus(focused bool) bool {
+	return (g.ui != nil && g.ui.reduced) || g.debugCollision || g.townModalOpen() || !focused
+}
+
 // A reduced-motion water actor rests in the authored idle frame. Optional
 // land actors keep their actual position and facing; only sprite cycling stops.
 func yardVisualPose(p r.YardPose, l c.YardLook, quiet bool) r.YardPose {
@@ -186,7 +196,9 @@ func (g *riverGame) drawYardAnimal(dst *e.Image, p r.YardPose, ox, oy int) {
 		return
 	}
 	l := animals.Looks[p.Look]
-	p = yardVisualPose(p, l, g.townAmbientQuiet())
+	if l.Optional {
+		p = yardVisualPose(p, l, g.townOptionalAmbientQuiet())
+	}
 	frames := g.townYards[p.Look][p.Clip]
 	if p.Column < 0 || p.Column >= len(frames) || frames[p.Column] == nil {
 		return

@@ -60,11 +60,7 @@ func (g *riverGame) townFrame(id string) (*e.Image, image.Point) {
 		if g.s != nil && !loop.spec.Visible(g.s.Minutes) {
 			return nil, image.Point{}
 		}
-		idx := loop.spec.Index(g.frame)
-		if g.townAmbientQuiet() {
-			idx = 0
-		}
-		f := loop.frames[idx]
+		f := loop.frames[loop.spec.Index(g.frame)]
 		return f.img, f.offset
 	}
 	if f, ok := g.townFrames[id]; ok {

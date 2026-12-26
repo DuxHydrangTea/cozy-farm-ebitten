@@ -3,6 +3,7 @@ package desktop
 import (
 	c "cozyfarm.local/golang/content/river"
 	r "cozyfarm.local/golang/internal/world/river"
+	e "github.com/hajimehoshi/ebiten/v2"
 	"image"
 	"image/color"
 	"image/png"
@@ -160,38 +161,99 @@ func TestTownAmbientWaterLayerAndQuietPose(t *testing.T) {
 
 func TestTownAmbientQuietForModalFocusAndReducedMotion(t *testing.T) {
 	g := &riverGame{}
-	if g.townAmbientQuietAtFocus(true) {
+	if g.townOptionalAmbientQuietAtFocus(true) {
 		t.Fatal("focused town should animate")
 	}
-	if !g.townAmbientQuietAtFocus(false) {
+	if !g.townOptionalAmbientQuietAtFocus(false) {
 		t.Fatal("unfocused should be quiet")
 	}
 	g.help = true
-	if !g.townAmbientQuietAtFocus(true) {
+	if !g.townOptionalAmbientQuietAtFocus(true) {
 		t.Fatal("Help should suppress ambient FX")
 	}
 	g.help = false
 	g.mapOpen = true
-	if !g.townAmbientQuietAtFocus(true) {
+	if !g.townOptionalAmbientQuietAtFocus(true) {
 		t.Fatal("F4 should suppress ambient FX")
 	}
 	g.mapOpen = false
 	g.saveExit.open = true
-	if !g.townAmbientQuietAtFocus(true) {
+	if !g.townOptionalAmbientQuietAtFocus(true) {
 		t.Fatal("exit should suppress ambient FX")
 	}
 	g.saveExit.open = false
 	g.debugCollision = true
-	if !g.townAmbientQuietAtFocus(true) {
+	if !g.townOptionalAmbientQuietAtFocus(true) {
 		t.Fatal("collision overlay should be quiet")
 	}
 	g.debugCollision = false
 	g.ui = &Game{reduced: true}
-	if !g.townAmbientQuietAtFocus(true) {
+	if !g.townOptionalAmbientQuietAtFocus(true) {
 		t.Fatal("Reduced Motion should be quiet")
 	}
 	g.ui.reduced = false
-	if g.townAmbientQuietAtFocus(true) {
+	if g.townOptionalAmbientQuietAtFocus(true) {
 		t.Fatal("quiet mode must settle immediately")
+	}
+}
+
+// V1 only quiets new optional fauna. Test every existing authored fixture loop
+// using its real minute window, offset and index formula (no licensed pixels).
+func TestTownLegacyLoopsAndLooksIgnoreNewAmbientQuiet(t *testing.T) {
+	g := &riverGame{s: &r.State{}, ui: &Game{}, townLoops: map[string]townAnimatedArt{}}
+	for _, art := range c.Active().Town.Art {
+		if art.Loop == nil {
+			continue
+		}
+		a := *art.Loop
+		loop := townAnimatedArt{spec: a, frames: make([]townNativeFrame, a.Frames)}
+		for i := range loop.frames {
+			loop.frames[i] = townNativeFrame{img: e.NewImage(1, 1), offset: image.Pt(a.DrawOffset[0], a.DrawOffset[1])}
+			defer loop.frames[i].img.Deallocate()
+		}
+		g.townLoops[art.ID] = loop
+	}
+	if _, ok := g.townLoops["town.garden-butterfly"]; !ok {
+		t.Fatal("journal butterfly missing")
+	}
+	for _, mode := range []string{"normal", "reduced", "help", "map", "F8"} {
+		t.Run(mode, func(t *testing.T) {
+			g.ui.reduced = mode == "reduced"
+			g.help = mode == "help"
+			g.mapOpen = mode == "map"
+			g.debugCollision = mode == "F8"
+			for id, a := range g.townLoops {
+				for _, minute := range []int{0, 419, 420, 720, 1079, 1080, 1439} {
+					g.s.Minutes = minute
+					for tick := 0; tick < a.spec.Frames*a.spec.HoldTicks*2; tick++ {
+						g.frame = tick
+						got, off := g.townFrame(id)
+						if !a.spec.Visible(minute) {
+							if got != nil {
+								t.Fatalf("%s hidden window changed", id)
+							}
+							continue
+						}
+						want := a.frames[a.spec.Index(tick)]
+						if got != want.img || off != want.offset {
+							t.Fatalf("%s minute %d tick %d changed legacy frame", id, minute, tick)
+						}
+					}
+				}
+			}
+			for _, l := range c.Active().TownAnimals.Looks {
+				if l.Optional {
+					continue
+				}
+				for clip, f := range l.Clips {
+					for col := 0; col < f.Count; col++ {
+						p := r.YardPose{Clip: clip, Column: col, X: 100, Y: 120, Moving: true, Flip: true}
+						if got := yardVisualPose(p, l, true); got != p {
+							t.Fatalf("legacy %s/%s/%d quiet changed pose", l.ID, clip, col)
+						}
+					}
+				}
+			}
+		})
 	}
 }
