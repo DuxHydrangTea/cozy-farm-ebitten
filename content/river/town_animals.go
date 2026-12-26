@@ -123,6 +123,7 @@ func validateAnimals(d *TownAnimals, t *TownSpec) error {
 		looks[l.ID] = i
 	}
 	ids := map[string]bool{}
+	var waterRects []image.Rectangle
 	for i := range d.Animals {
 		a := &d.Animals[i]
 		k, ok := looks[a.Look]
@@ -141,6 +142,13 @@ func validateAnimals(d *TownAnimals, t *TownSpec) error {
 			if err := validateWaterAnimal(a, &l, t); err != nil {
 				return err
 			}
+			rect := waterActorRect(a.Water, &l)
+			for _, prior := range waterRects {
+				if prior.Overlaps(rect) {
+					return fmt.Errorf("%s: overlapping stationary-water actor footprint", a.ID)
+				}
+			}
+			waterRects = append(waterRects, rect)
 			continue
 		}
 		if a.Mode != "" || a.Water != nil || l.Stride == "" || len(a.Stops) < 2 || len(a.Stops) > 16 || a.Travel < 16 || a.Travel > 240 || b[0] < 0 || b[1] < 0 || b[2] < 1 || b[2] > 32 || b[3] < 1 || b[3] > 32 || b[0] > t.Rows-b[2] || b[1] > t.Cols-b[3] {

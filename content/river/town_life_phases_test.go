@@ -102,3 +102,79 @@ func TestTownLifePhaseValidatorRejectsInvalidWindowsRoutesAndDwell(t *testing.T)
 		})
 	}
 }
+
+func TestTownLifePhaseWorkStationMustActuallyBeReachedDuringHours(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		hours [2]int
+		want  bool
+	}{
+		{"first-minute-away", [2]int{420, 421}, false},
+		{"outside-awake", [2]int{390, 420}, false},
+		{"real-dwell", [2]int{430, 460}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b, err := Bundled()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var r *TownRoutine
+			for i := range b.TownLife.Routines {
+				if b.TownLife.Routines[i].ResidentID == "cuong" {
+					r = &b.TownLife.Routines[i]
+				}
+			}
+			if r == nil {
+				t.Fatal("missing craftsman")
+			}
+			w := r.Walk
+			r.Work[0].Hours = tc.hours
+			w.Phases = []TownWalkPhase{
+				{Hours: [2]int{w.Open, 750}, Stops: append([][2]int(nil), w.Stops...), Activity: "morning-work"},
+				{Hours: [2]int{750, w.Close}, Stops: append([][2]int(nil), w.Stops...), Activity: "afternoon-work"},
+			}
+			err = validateTownLife(&b.TownLife, &b.Town, b.Terrain.PlayerSole)
+			if (err == nil) != tc.want {
+				t.Fatalf("window %v got %v", tc.hours, err)
+			}
+		})
+	}
+}
+
+func TestTownLifePhaseAnalyticWorkWitnessMatchesPerTickSampling(t *testing.T) {
+	home := [2]int{22, 60}
+	p := TownWalkPhase{Hours: [2]int{420, 510}, Stops: [][2]int{{0, -3}, {1, -3}, {1, 0}}, Dwell: []int{13, 481, 15}, Activity: "qa-work"}
+	w := TownWalk{Open: 420, Close: 510, Retire: true, Phases: []TownWalkPhase{p}}
+	w.Phases[0].compile(nil, home)
+	checked := 0
+	for slot := 0; slot < 3; slot++ {
+		w.Slot = slot
+		for _, off := range [][2]int{{0, 0}, {0, -3}, {1, -3}, {1, 0}, {7, 7}} {
+			for minute := 420; minute < 510; minute++ {
+				job := TownWork{At: [2]int{home[0] + off[0], home[1] + off[1]}, Hours: [2]int{minute, minute + 1}}
+				want := false
+				for tick := minute * TownLifeTicksPerMinute; tick < (minute+1)*TownLifeTicksPerMinute; tick++ {
+					if tick < w.Open*TownLifeTicksPerMinute+TownLifeFadeTicks-1 || tick >= w.Close*TownLifeTicksPerMinute-TownLifeFadeTicks+1 {
+						continue
+					}
+					seg, phase, ok := w.Phases[0].Sample(tick, slot)
+					if !ok {
+						want = off == [2]int{}
+					} else {
+						want = seg.From == off && (seg.From == seg.To || tick/TownLifeSlotTicks%3 != slot && phase == seg.Start)
+					}
+					if want {
+						break
+					}
+				}
+				if got := phaseWorkWitness(&w, job, home); got != want {
+					t.Fatalf("slot=%d off=%v minute=%d got=%v want=%v", slot, off, minute, got, want)
+				}
+				checked++
+			}
+		}
+	}
+	if checked != 1350 {
+		t.Fatal(checked)
+	}
+}

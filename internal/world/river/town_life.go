@@ -61,7 +61,7 @@ func routinePose(n c.TownResident, r *c.TownRoutine, minute, subtick int) TownLi
 		return a
 	}
 	since, until := t-w.Open*TownLifeTicksPerMinute, w.Close*TownLifeTicksPerMinute-t
-	const fade = 36 // doorway only; no snap or fade out in the middle of a route
+	const fade = c.TownLifeFadeTicks // doorway only; no snap or fade out in the middle of a route
 	if w.Retire {
 		a.Opacity = float64(min(fade, min(since+1, until))) / fade
 	}

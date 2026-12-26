@@ -20,7 +20,7 @@ pad each tour to a whole slot, and return home before changing phase.
 No fade/teleport between routes, no per-frame pathfinding. The current
 per-district cap, stationed merchants, work/night pose rules and real
 greeting/affinity target remain unchanged. Work must still be reachable
-at an authored dwelling stop in an overlapping active phase.
+at a fully visible stationary dwelling stop during its actual authored hours; validation checks the compiled timeline, not just route membership.
 
 ## Optional fauna and stationary water looks
 `YardLook.optional` defaults false. Existing required atlases must retain
@@ -38,7 +38,7 @@ stationary look (no stride/directional/night clips), no land route, and
 First clip is idle; repeats 1–8, max 12 beats, total ≤3600 ticks. The native
 rectangle is footprint-validated with an additional 8px wet margin, not
 just the anchor tile. No overlap with real fishing stance/target, service
-approach, portal or scenery contact. The pose keeps a fixed anchor and
+approach, portal, scenery contact or another opaque water actor footprint. The pose keeps a fixed anchor and
 uses authored clips only; complete cycles before closing, then idle.
 Actual color, alpha, pivot, frame heading, water edge and timing require
 native asset review before adding production rows. The water-static flag

@@ -14,15 +14,7 @@ func townPhasedPose(a TownLifeActor, w *c.TownWalk, minute, t int, home world.Ve
 		if minute < p.Hours[0] || minute >= p.Hours[1] {
 			continue
 		}
-		start := c.TownPhaseStart((p.Hours[0]+1)*TownLifeTicksPerMinute, w.Slot)
-		end := c.TownLifeActive((p.Hours[1]-1)*TownLifeTicksPerMinute, w.Slot)
-		elapsed := c.TownLifeActive(t, w.Slot) - start
-		period := p.Period()
-		if period <= 0 || elapsed < 0 || elapsed >= (end-start)/period*period {
-			return a
-		}
-		phase := elapsed % period
-		seg, ok := p.SegmentAt(phase)
+		seg, phase, ok := p.Sample(t, w.Slot)
 		if !ok {
 			return a
 		}

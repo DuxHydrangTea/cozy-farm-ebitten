@@ -37,6 +37,20 @@ func TestTownLifePhasesActualRegistryProjection(t *testing.T) {
 		{Hours: [2]int{w.Open, 810}, Stops: [][2]int{{2, 0}}, Dwell: []int{90}, Activity: "morning-stroll"},
 		{Hours: [2]int{810, w.Close}, Stops: append([][2]int(nil), w.Stops...), Activity: "afternoon-visit"},
 	}
+	// A real phased craftsman must still perform his registered work
+	// during the validated narrow time window, not merely visit the cell.
+	for i := range d.Routines {
+		r := &d.Routines[i]
+		if r.ResidentID != "cuong" {
+			continue
+		}
+		w := r.Walk
+		r.Work[0].Hours = [2]int{430, 460}
+		w.Phases = []c.TownWalkPhase{
+			{Hours: [2]int{w.Open, 750}, Stops: append([][2]int(nil), w.Stops...), Activity: "morning-work"},
+			{Hours: [2]int{750, w.Close}, Stops: append([][2]int(nil), w.Stops...), Activity: "afternoon-work"},
+		}
+	}
 	data, err = json.Marshal(d)
 	if err != nil {
 		t.Fatal(err)
@@ -104,6 +118,22 @@ func TestTownLifePhasesActualRegistryProjection(t *testing.T) {
 	}
 	if len(seen) != 2 {
 		t.Fatal("both phases must be exercised", seen)
+	}
+	workSeen := false
+	for tick := 430 * TownLifeTicksPerMinute; tick < 460*TownLifeTicksPerMinute; tick++ {
+		s.Minutes = tick / TownLifeTicksPerMinute
+		f := s.TownLife(tick%TownLifeTicksPerMinute, false)
+		for _, p := range f.Actors[:f.Count] {
+			if p.ID == "cuong" && p.Motion == "chop" {
+				if p.Moving || p.Pos != At(22, 57).Center() || p.Facing != "north" {
+					t.Fatal("actual work pose mismatch", p)
+				}
+				workSeen = true
+			}
+		}
+	}
+	if !workSeen {
+		t.Fatal("validated narrow window did not produce actual work")
 	}
 	s.Minutes = 825
 	b, err := json.Marshal(s)

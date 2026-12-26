@@ -52,8 +52,7 @@ func validateWaterAnimal(a *YardAnimal, l *YardLook, t *TownSpec) error {
 	if !townIn(w.Anchor, t.Rows, t.Cols) || len(w.Sequence) < 1 || len(w.Sequence) > 12 || w.Sequence[0].Clip != "idle" {
 		return bad("invalid anchor or sequence")
 	}
-	x, y := w.Anchor[1]*16+8, w.Anchor[0]*16+8
-	rect := image.Rect(x-l.Pivot[0], y-l.Pivot[1], x-l.Pivot[0]+l.Size, y-l.Pivot[1]+l.Size)
+	rect := waterActorRect(w, l)
 	// An opaque water sprite needs clearance on all sides. This queries
 	// authored wet cells; actual water palette/edge still needs native review.
 	wet := rect.Inset(-8)
@@ -97,4 +96,11 @@ func validateWaterAnimal(a *YardAnimal, l *YardLook, t *TownSpec) error {
 		return bad("sequence exceeds one real minute")
 	}
 	return nil
+}
+
+// The full opaque envelope is also used to reject overlapping actors in the
+// same water body, independent of their visual clips or schedule.
+func waterActorRect(w *YardWater, l *YardLook) image.Rectangle {
+	x, y := w.Anchor[1]*16+8, w.Anchor[0]*16+8
+	return image.Rect(x-l.Pivot[0], y-l.Pivot[1], x-l.Pivot[0]+l.Size, y-l.Pivot[1]+l.Size)
 }

@@ -7,6 +7,7 @@ const (
 	TownLifeWalkCellTicks  = 40
 	TownLifeSlotTicks      = TownLifeSlotMinutes * TownLifeTicksPerMinute
 	TownLifePhaseMaxLeg    = TownLifeSlotTicks / TownLifeWalkCellTicks
+	TownLifeFadeTicks      = 36
 )
 
 type TownWalkPhase struct {
@@ -45,6 +46,88 @@ func TownLifeActive(t, slot int) int {
 func TownPhaseStart(t, slot int) int {
 	v := TownLifeActive(t, slot)
 	return (v + TownLifeSlotTicks - 1) / TownLifeSlotTicks * TownLifeSlotTicks
+}
+
+// Bounds is the full-tour domain in the resident's active-time clock.
+func (p *TownWalkPhase) activeBounds(slot int) (start, limit int) {
+	start = TownPhaseStart((p.Hours[0]+1)*TownLifeTicksPerMinute, slot)
+	end := TownLifeActive((p.Hours[1]-1)*TownLifeTicksPerMinute, slot)
+	if p.period > 0 && end > start {
+		limit = (end - start) / p.period * p.period
+	}
+	return
+}
+
+// Sample uses the same bounded timeline for validation and live projection.
+// A false result means the resident is at their home for this tick.
+func (p *TownWalkPhase) Sample(tick, slot int) (TownPhaseSegment, int, bool) {
+	start, limit := p.activeBounds(slot)
+	elapsed := TownLifeActive(tick, slot) - start
+	if elapsed < 0 || elapsed >= limit || p.period <= 0 {
+		return TownPhaseSegment{}, 0, false
+	}
+	phase := elapsed % p.period
+	seg, ok := p.SegmentAt(phase)
+	return seg, phase, ok
+}
+
+func phaseStationaryAt(p *TownWalkPhase, tick, slot int, offset [2]int) bool {
+	seg, phase, ok := p.Sample(tick, slot)
+	if !ok {
+		return offset == [2]int{}
+	}
+	if seg.From == seg.To {
+		return seg.From == offset
+	}
+	// An inactive slot can only freeze at a waypoint. The next leg may
+	// begin exactly there; frame projection reports Moving=false.
+	return tick/TownLifeSlotTicks%3 != slot && phase == seg.Start && seg.From == offset
+}
+
+// Work must actually sample a stationary actor during its authored hours,
+// not merely list a matching waypoint. Inspect at most the day’s 480
+// active-slot blocks and their stationary segment starts, not every tick.
+func phaseWorkWitness(w *TownWalk, work TownWork, home [2]int) bool {
+	offset := [2]int{work.At[0] - home[0], work.At[1] - home[1]}
+	for i := range w.Phases {
+		p := &w.Phases[i]
+		lo := max(p.Hours[0], work.Hours[0]) * TownLifeTicksPerMinute
+		hi := min(p.Hours[1], work.Hours[1]) * TownLifeTicksPerMinute
+		if w.Retire {
+			// Match routinePose's fully visible (Opacity==1) contract.
+			lo = max(lo, w.Open*TownLifeTicksPerMinute+TownLifeFadeTicks-1)
+			hi = min(hi, w.Close*TownLifeTicksPerMinute-TownLifeFadeTicks+1)
+		}
+		start, limit := p.activeBounds(w.Slot)
+		for lo < hi {
+			blockEnd := min(hi, (lo/TownLifeSlotTicks+1)*TownLifeSlotTicks)
+			if phaseStationaryAt(p, lo, w.Slot, offset) || phaseStationaryAt(p, blockEnd-1, w.Slot, offset) {
+				return true
+			}
+			if lo/TownLifeSlotTicks%3 == w.Slot && limit > 0 {
+				// Active clock advances 1:1 within this block.
+				raw := TownLifeActive(lo, w.Slot) - start
+				from, to := max(raw, 0), min(raw+blockEnd-lo, limit)
+				if from < to {
+					for _, seg := range p.segments {
+						if seg.From != offset || seg.To != offset {
+							continue
+						}
+						// First stationary-segment occurrence at/after from.
+						k := from/p.period*p.period + seg.Start
+						if k < from {
+							k += p.period
+						}
+						if k < to && phaseStationaryAt(p, lo+k-raw, w.Slot, offset) {
+							return true
+						}
+					}
+				}
+			}
+			lo = blockEnd
+		}
+	}
+	return false
 }
 
 func phaseFacing(a, b [2]int) string {
@@ -139,6 +222,11 @@ func validatePhases(w *TownWalk, work []TownWork, home [2]int, validateRoute fun
 	}
 	if expected != w.Close {
 		return fmt.Errorf("phase windows do not cover entire awake shift")
+	}
+	for _, job := range work {
+		if !phaseWorkWitness(w, job, home) {
+			return fmt.Errorf("work %q never reaches a fully visible stationary stop during its hours", job.Motion)
+		}
 	}
 	return nil
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -116,5 +117,19 @@ func TestTownWaterStaticRejectsInvalidLookHabitatAndClip(t *testing.T) {
 				t.Fatal("invalid water actor accepted")
 			}
 		})
+	}
+}
+
+func TestTownWaterStaticRejectsOverlappingOpaqueActors(t *testing.T) {
+	r, err := Bundled()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.TownAnimals.Looks = append(r.TownAnimals.Looks, testWaterLookFixture())
+	a, b := testWaterActorFixture(), testWaterActorFixture()
+	b.ID = "qa-water-other"
+	r.TownAnimals.Animals = append(r.TownAnimals.Animals, a, b)
+	if err = validateAnimals(r.TownAnimals, &r.Town); err == nil || !strings.Contains(err.Error(), "overlapping stationary-water actor footprint") {
+		t.Fatal(err)
 	}
 }
