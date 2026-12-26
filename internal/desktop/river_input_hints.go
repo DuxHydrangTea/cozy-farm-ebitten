@@ -90,6 +90,9 @@ func (g *riverGame) riverPresentControl(c riverControl) riverControl {
 	switch c.id {
 	case rhHelp:
 		c.key = "Túi > R3"
+		if g.s != nil && g.s.InTown() {
+			c.key = "R3"
+		}
 		if g.help {
 			c.key = "B"
 		}
@@ -173,13 +176,13 @@ var riverPadHelp = [...]string{
 	"X: tương tác   ·   Y: mở/đóng kho xây   ·   View: nâng bình nước",
 	"R3 (nhấn cần phải): chọn giống   ·   Giữ A để tưới nhiều ô, thả để tưới",
 	"Cuốc trên cỏ trống rồi gieo. Tưới để cây lớn nhanh; gặt cây chín vào túi.",
-	"Ô ngắm: + dùng được, × không hợp lệ, ! bình thiếu nước, = đất đủ ẩm, □ túi đầy.",
+	"Ô ngắm: + dùng được, × không hợp lệ, ! bình thiếu nước, = đất đủ ẩm, khung rỗng: túi đầy.",
 	"Menu mở túi; R3 trong túi mở màn này. B trở về.",
 	"L3: sổ nông vụ. Mục Hạt giống chỉ đường ra phố mua giống hoặc bán nông sản.",
 	"LT: bản đồ · A ghim tại con trỏ · X bỏ ghim · Y chọn điểm đến.",
-	"D-pad ngoài xây: ← ↑ → chọn ô nhanh 6–8.",
-	"Trong kho xây: LB/RB đổi mẫu, A đặt; ↑ di dời, ↓ thu hồi, ← chế, → mua.",
+	"D-pad ngoài xây: trái/lên/phải chọn ô nhanh 6–8.",
+	"Kho xây: LB/RB đổi mẫu, A đặt; lên di dời, xuống thu hồi, trái chế, phải mua.",
 	"X khi hướng vào cửa nhà để ngủ; cạnh giếng hoặc mặt nước để châm bình.",
 	"X ở cửa chuồng: nạp máng, thu hàng, mua thêm. 06:00 chốt chi trả và sản xuất.",
-	"A xác nhận, B đóng; dùng D-pad để di chuyển trong các bảng.",
+	"Ở đây A bật/tắt giảm chuyển động, B đóng; D-pad di chuyển trong các bảng khác.",
 }

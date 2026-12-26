@@ -732,7 +732,7 @@ var fishTownBagRod = box{646, 200, 155, 39}
 var fishTownBagMode = box{815, 200, 183, 39}
 
 func (g *riverGame) townFishingHUDHit(x, y int) bool {
-	if g.fishingHUDHit(x, y) || fishTownRodHUD.contains(x, y) || g.fishing.selected && fishTownModeHUD.contains(x, y) || residentTownButton.contains(x, y) {
+	if g.fishingHUDHit(x, y) || fishTownRodHUD.contains(x, y) || g.fishing.selected && fishTownModeHUD.contains(x, y) || residentTownButton.contains(x, y) || riverMotionTownOpen.contains(x, y) {
 		return true
 	}
 	for _, b := range townWorldButtons() {

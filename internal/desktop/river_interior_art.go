@@ -163,6 +163,9 @@ func (g *riverGame) drawInteriorFrame(dst *e.Image) {
 	}
 	if room == nil || !g.interiorArtReady {
 		u.fitLabel(dst, 76, 180, 1120, "Thiếu art nội thất đã kiểm chứng. Hãy mở lại với gói asset phù hợp.", 22, farmCream)
+		if g.help {
+			g.drawRiverInteriorHelp(dst)
+		}
 		g.drawRiverSaveNotice(dst)
 		return
 	}
@@ -309,6 +312,7 @@ func (g *riverGame) drawInteriorFrame(dst *e.Image) {
 		u.fitLabel(dst, 700, 252, 510, "Mở chế độ xây để mua, đặt, di chuyển hoặc thu hồi đồ.", 18, farmMuted)
 		button(interiorExitButton, g.riverHint("Ra ngoài · E", "Ra ngoài · X"), false)
 		button(interiorBuildButton, g.riverHint("Trang trí · B", "Trang trí · Y"), false)
+		button(interiorHelpButton, g.riverHint("Trợ giúp · F1", "Trợ giúp · R3"), false)
 	}
 	button(interiorSaveButton, "Lưu · F5", p.focus == interiorSaveButton && p.build)
 	if p.message != "" {
@@ -322,6 +326,9 @@ func (g *riverGame) drawInteriorFrame(dst *e.Image) {
 		u.fitLabel(dst, 338, 360, 600, "Chỉ cập nhật kho và xu khi xác nhận.", 18, farmMuted)
 		button(interiorCancelQuote, "Quay lại", !p.confirm)
 		button(interiorAcceptQuote, "Xác nhận", p.confirm)
+	}
+	if g.help {
+		g.drawRiverInteriorHelp(dst)
 	}
 	g.drawRiverSaveNotice(dst)
 }

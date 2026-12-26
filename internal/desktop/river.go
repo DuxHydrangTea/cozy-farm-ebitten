@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"sync/atomic"
 
 	"cozyfarm.local/golang/internal/actors"
 	"cozyfarm.local/golang/internal/animalart"
@@ -28,6 +29,10 @@ type toolSwing struct {
 }
 
 type riverGame struct {
+	motion                                      riverMotionPreference
+	motionGate, motionCloseGate                 riverMotionGate
+	motionFrameSeen                             bool
+	motionViewport                              atomic.Uint64
 	interiorUI                                  riverInteriorPanel
 	interiorArt                                 interiorArtSet
 	interiorArtReady                            bool
@@ -132,10 +137,10 @@ func runRiverGame(root, path string, check bool, review *riverCropReview) error 
 			return err
 		}
 	}
-	return runRiverSession(root, path, check, review, s, revision, nil, nil)
+	return runRiverSession(root, path, check, review, s, revision, nil, nil, riverNativeSessionMotion(path, check, review != nil))
 }
 
-func runRiverSession(root, path string, check bool, review *riverCropReview, s *r.State, revision save.RiverRevision, browserWrite func(*r.State) error, font []byte) error {
+func runRiverSession(root, path string, check bool, review *riverCropReview, s *r.State, revision save.RiverRevision, browserWrite func(*r.State) error, font []byte, motion riverMotionPreference) error {
 	if review != nil {
 		if err := review.plant(s); err != nil {
 			return err
@@ -145,7 +150,7 @@ func runRiverSession(root, path string, check bool, review *riverCropReview, s *
 	if err != nil {
 		return err
 	}
-	g := &riverGame{cropReview: review, saveRevision: revision, browserWrite: browserWrite, s: s, ui: &Game{font: face, riverMetrics: &riverTextMetrics{}}, path: path, check: check, dir: r.At(1, 0), moving: -1, kind: r.Fence, tool: r.Sow, view: e.NewImage(641, 361), foreground: e.NewImage(641, 361), playerLayer: e.NewImage(64, 64)}
+	g := &riverGame{motion: motion, cropReview: review, saveRevision: revision, browserWrite: browserWrite, s: s, ui: &Game{font: face, riverMetrics: &riverTextMetrics{}, reduced: motion.reduced}, path: path, check: check, dir: r.At(1, 0), moving: -1, kind: r.Fence, tool: r.Sow, view: e.NewImage(641, 361), foreground: e.NewImage(641, 361), playerLayer: e.NewImage(64, 64)}
 	if review == nil {
 		s.SelectedCrop = s.PrimarySeed()
 	}
@@ -198,7 +203,14 @@ func (g *riverGame) initializeRiverGuide(check, review bool) {
 	}
 }
 
-func (g *riverGame) Layout(int, int) (int, int) { return 1280, 720 }
+func (g *riverGame) Layout(outsideW, outsideH int) (int, int) {
+	// Outside dimensions are available on desktop and browser, unlike WindowSize
+	// (which always reports 0,0 on JS). This is presentation/input metadata only.
+	if outsideW > 0 && outsideH > 0 {
+		g.motionViewport.Store(uint64(uint32(outsideW))<<32 | uint64(uint32(outsideH)))
+	}
+	return 1280, 720
+}
 func (g *riverGame) say(msg string) {
 	g.msg = msg
 	g.notice = 195
@@ -364,6 +376,15 @@ func riverControls() riverInput {
 func (g *riverGame) charge() int { return min(g.s.Level, g.held/24) }
 func (g *riverGame) Update() (updateErr error) {
 	focused := e.IsFocused()
+	g.motionFrameSeen = false
+	if !g.help || !focused {
+		g.motionGate, g.motionCloseGate = riverMotionGate{}, riverMotionGate{}
+	}
+	defer func() {
+		if !g.motionFrameSeen {
+			g.motionGate, g.motionCloseGate = riverMotionGate{}, riverMotionGate{}
+		}
+	}()
 	before := g.beginOriginalFX(focused)
 	defer func() { g.endOriginalFX(before, focused && updateErr == nil) }()
 	if g.gardenCeremonyFlash > 0 && (!focused || !g.s.InTown() || g.townModalOpen()) {
@@ -549,6 +570,7 @@ func (g *riverGame) Update() (updateErr error) {
 			g.toggleRiverGuide()
 		}
 		g.riverHelpFrame(helpTap, in.cancel)
+		g.runRiverMotionHelp(riverMotionFarmHelp, helpTap || in.cancel || saveFrame.handled || manual || closingWindow || cmd == rhGuide || riverGuideToggleTap())
 		g.hoveredHUD = g.hitHUD(mx, my)
 		return saveFrame.save(g, cmd == rhSave, false, false, g.writeRiverObserved)
 	}
@@ -635,6 +657,7 @@ func (g *riverGame) riverHelpFrame(toggle, cancel bool) bool {
 		return false
 	}
 	if toggle || (g.help && cancel) {
+		g.motionGate, g.motionCloseGate = riverMotionGate{}, riverMotionGate{}
 		g.help = !g.help && !cancel
 		if g.help {
 			g.miningFeel.settle()
