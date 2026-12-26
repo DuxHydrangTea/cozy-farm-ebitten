@@ -584,6 +584,7 @@ func (g *riverGame) drawTownWorldHUD(dst *e.Image, t *c.TownSpec) {
 		g.ui.fitLabel(dst, x+11, y+13, 40, keys[i], 17, key)
 		g.ui.fitLabel(dst, x+48, y+12, w-57, labels[i], 18, ink)
 	}
+	g.riverButton(dst, riverControl{rhHelp, riverMotionTownOpen, "Trợ giúp", "F1"})
 	g.drawResidentTownButton(dst)
 	g.drawFishingTownHUD(dst)
 }

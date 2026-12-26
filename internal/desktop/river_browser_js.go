@@ -7,5 +7,5 @@ import (
 
 // RunRiverBrowser runs the same game and GUI with browser-local persistence.
 func RunRiverBrowser(root string, state *r.State, write func(*r.State) error) error {
-	return runRiverSession(root, "browser://river", false, nil, state, save.RiverRevision{}, write, webFont)
+	return runRiverSession(root, "browser://river", false, nil, state, save.RiverRevision{}, write, webFont, newBrowserRiverMotionPreference())
 }

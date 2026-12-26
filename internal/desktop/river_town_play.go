@@ -311,10 +311,15 @@ func (g *riverGame) updateTown(f *riverSaveFrame) error {
 	close := in.cancel
 	switch {
 	case g.help:
+		if f.handled {
+			g.townUI.pressed = 0
+			return nil
+		}
 		if close || key(e.KeyF1) || townPadTap(e.StandardGamepadButtonRightStick) || g.townClick([]box{townBookClose.b}) == 1 {
-			g.help = false
+			g.riverHelpFrame(true, false)
 			g.townUI.pressed = 0
 		}
+		g.runRiverMotionHelp(riverMotionTownHelp, !g.help)
 		return nil
 	case g.mapOpen:
 		if close || mapTap || g.townClick([]box{riverMapClose.b}) == 1 {
@@ -372,7 +377,8 @@ func (g *riverGame) updateTown(f *riverSaveFrame) error {
 			return nil
 		}
 		if key(e.KeyF1) || townPadTap(e.StandardGamepadButtonRightStick) {
-			g.help = true
+			g.riverHelpFrame(true, false)
+			g.townUI.pressed = 0
 			return nil
 		}
 		dir := 0
@@ -386,7 +392,7 @@ func (g *riverGame) updateTown(f *riverSaveFrame) error {
 		return nil
 	}
 	btn := townWorldButtons()
-	click := g.townClick(append(btn[:], residentTownButton, fishTownRodHUD, fishTownModeHUD))
+	click := g.townClick(append(btn[:], residentTownButton, fishTownRodHUD, fishTownModeHUD, riverMotionTownOpen))
 	if click == 1 {
 		in.act = true
 	}
@@ -400,8 +406,8 @@ func (g *riverGame) updateTown(f *riverSaveFrame) error {
 		g.townUI.bag = true
 		g.townUI.page = 0
 		g.townUI.fishingFocus = 0
-	case key(e.KeyF1):
-		g.help = true
+	case key(e.KeyF1) || click == 7 || townPadTap(e.StandardGamepadButtonRightStick):
+		g.riverHelpFrame(true, false)
 	case (key(e.KeyF) || click == 5) && !in.act && !in.build && in.cycle == 0 && in.number == 0:
 		g.fishingToggle()
 		return nil
@@ -463,6 +469,8 @@ func (g *riverGame) drawTownBook(dst *e.Image, help bool) {
 	g.riverButton(dst, townBookClose)
 	if help {
 		u.label(dst, 284, 121, "Sổ tay phố chợ", 30, farmCream)
+		g.drawCurrentRiverMotion(dst, riverMotionTownHelp)
+		g.drawRiverMotionStatus(dst, 287, 185, 704, bark)
 		for i, line := range []string{"Đi bằng WASD, phím mũi tên hoặc cần trái. Giữ Shift để chạy.", "E / X khi đứng trước người bán để xem giá. Xem trước rồi xác nhận.", "Tiệm giống chỉ bán hạt và cám. Chợ nông sản chỉ mua đồ từ túi.", "Xu bán ở chợ nhận ngay; giỏ giao tại trại vẫn trả tiền lúc 06:00.", "F2 / LS xem đơn cư dân; F4 / LT sơ đồ; I / Menu túi và nhật ký.", "Ao cạnh chú Đức: F4 tìm ao, đứng ở bờ nam và nhìn bắc, F để nhận cần.", "Muốn về trại, đi đến biển ở lối vào rồi bấm E / X.", "F8 xem va chạm. F5 lưu tiến độ. Esc / B đóng sổ."} {
 			u.fitLabel(dst, 287, 209+float64(i)*42, 704, line, 20, bark)
 		}
