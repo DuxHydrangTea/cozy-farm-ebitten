@@ -1,0 +1,2 @@
+# Preserve the exact upstream LF renderer and text license on all checkouts.
+* text eol=lf
