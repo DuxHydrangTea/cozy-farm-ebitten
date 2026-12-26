@@ -445,32 +445,47 @@ func (s *State) farmRoutes(player world.Vec, verifyPortal bool) string {
 		}
 		return p.Center()
 	}
-	if visit[start] == door && s.routeEdge(player, node(Locate(player))) {
-		remaining--
+	// The player may occupy a legal sub-tile point whose own tile center
+	// is separated by a pen rail or a narrow post. Seed only graph nodes
+	// with a witnessed collision-free path from the actual feet, rather
+	// than marking the player's cell center reachable unconditionally.
+	tail := 0
+	enqueue := func(p Cell) {
+		id := p.ID()
+		if visit[id] == reached {
+			return
+		}
+		if visit[id] == door {
+			remaining--
+		}
+		visit[id] = reached
+		queue[tail] = uint16(id)
+		tail++
 	}
-	visit[start] = reached
-	queue[0] = uint16(start)
-	for head, tail := 0, 1; head < tail && remaining > 0; head++ {
+	trySeed := func(from world.Vec, p Cell) {
+		if p.Valid() && visit[p.ID()] != reached && s.routeEdge(from, node(p)) {
+			enqueue(p)
+		}
+	}
+	for _, d := range [...]Cell{{0, 0}, {0, 1}, {0, -1}, {1, 0}, {-1, 0}} {
+		trySeed(player, From(start).Add(d.Row, d.Col))
+	}
+	if tail == 0 {
+		// Rare off-center contact: search at most one tile in each axis,
+		// on a 1px lattice anchored at the real fractional player point.
+		// Each edge is the same swept-foot collision check as movement;
+		// no teleport or fence bypass, and the live player is unchanged.
+		s.localFarmRouteSeeds(player, trySeed)
+	}
+	for head := 0; head < tail && remaining > 0; head++ {
 		p := From(int(queue[head]))
 		from := node(p)
-		if head == 0 {
-			from = player
-		}
 		for _, d := range [...]Cell{{0, 1}, {0, -1}, {1, 0}, {-1, 0}} {
 			n := p.Add(d.Row, d.Col)
-			if !n.Valid() {
+			if !n.Valid() || visit[n.ID()] == reached || !s.routeEdge(from, node(n)) {
 				continue
 			}
-			id := n.ID()
-			if visit[id] == reached || !s.routeEdge(from, node(n)) {
-				continue
-			}
-			if visit[id] == door {
-				remaining--
-			}
-			visit[id] = reached
-			queue[tail] = uint16(id)
-			tail++
+			enqueue(n)
 			if remaining == 0 {
 				break
 			}
