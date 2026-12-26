@@ -88,9 +88,9 @@ func TestRiverDesktopFontFishingCaptions(t *testing.T) {
 }
 
 // Build a disposable cmap in memory, preserving the required precomposed
-// glyphs and all combining marks except one. Do not alter or distribute the
+// glyphs, combining marks and printable Basic Latin except one. Do not alter or distribute the
 // bundled font. This is a controlled coverage failure, not a corrupt font.
-func riverFontWithoutMark(t *testing.T, missing rune) []byte {
+func riverFontWithoutGlyph(t *testing.T, missing rune) []byte {
 	t.Helper()
 	font, err := sfnt.Parse(webFont)
 	if err != nil {
@@ -165,26 +165,51 @@ func TestRiverVietnameseCombiningCoverage(t *testing.T) {
 			if !strings.ContainsRune(riverVietnameseGlyphs, mark) || !strings.ContainsRune(nfd, mark) {
 				t.Fatalf("coverage or sample omits %U", mark)
 			}
-			bad := riverFontWithoutMark(t, mark)
-			parsed, err := sfnt.Parse(bad)
-			if err != nil {
-				t.Fatal("test font must parse", err)
-			}
-			for _, ch := range riverVietnameseGlyphs {
-				g, err := parsed.GlyphIndex(nil, ch)
-				if err != nil || (g == 0) != (ch == mark) {
-					t.Fatalf("missing glyphs must be exactly %U, found %U=%d %v", mark, ch, g, err)
-				}
-			}
-			if face, err := riverVietnameseFace(bad); face != nil || err == nil || !strings.Contains(err.Error(), fmt.Sprintf("%U", mark)) {
-				t.Fatal("preferred font missing the combining mark was not rejected", err)
-			}
-			if face, err := chooseRiverDesktopFace(bad, webFont); face == nil || err != nil {
-				t.Fatal("valid fallback not selected", err)
-			}
-			if face, err := chooseRiverDesktopFace(bad, nil); face != nil || err == nil {
-				t.Fatal("incomplete preferred font bypassed fallback validation", err)
-			}
+			assertRiverGlyphFallback(t, mark)
+		})
+	}
+}
+
+func assertRiverGlyphFallback(t *testing.T, missing rune) {
+	t.Helper()
+	bad := riverFontWithoutGlyph(t, missing)
+	parsed, err := sfnt.Parse(bad)
+	if err != nil {
+		t.Fatal("test font must parse", err)
+	}
+	for _, ch := range riverVietnameseGlyphs {
+		g, err := parsed.GlyphIndex(nil, ch)
+		if err != nil || (g == 0) != (ch == missing) {
+			t.Fatalf("missing glyphs must be exactly %U, found %U=%d %v", missing, ch, g, err)
+		}
+	}
+	if face, err := riverVietnameseFace(bad); face != nil || err == nil || !strings.Contains(err.Error(), fmt.Sprintf("%U", missing)) {
+		t.Fatal("preferred font missing required glyph was not rejected", err)
+	}
+	if face, err := chooseRiverDesktopFace(bad, webFont); face == nil || err != nil {
+		t.Fatal("valid fallback not selected", err)
+	}
+	if face, err := chooseRiverDesktopFace(bad, nil); face != nil || err == nil {
+		t.Fatal("incomplete preferred font bypassed fallback validation", err)
+	}
+}
+
+func TestRiverPrintableBasicLatinCoverage(t *testing.T) {
+	font, err := sfnt.Parse(webFont)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for ch := rune(0x20); ch <= 0x7e; ch++ {
+		if !strings.ContainsRune(riverVietnameseGlyphs, ch) {
+			t.Fatalf("coverage omits %U", ch)
+		}
+		if g, err := font.GlyphIndex(nil, ch); err != nil || g == 0 {
+			t.Fatalf("font missing %U", ch)
+		}
+	}
+	for _, ch := range "Aa0!~" {
+		t.Run(fmt.Sprintf("%04X", ch), func(t *testing.T) {
+			assertRiverGlyphFallback(t, ch)
 		})
 	}
 }

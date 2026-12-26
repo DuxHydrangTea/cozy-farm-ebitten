@@ -19,7 +19,8 @@ import (
 var webFont []byte
 
 const riverVietnameseGlyphs = "ĂÂĐÊÔƠƯăâđêôơư ÁÀẢÃẠáàảãạ ẮẰẲẴẶắằẳẵặ ẤẦẨẪẬấầẩẫậ ÉÈẺẼẸéèẻẽẹ ẾỀỂỄỆếềểễệ ÍÌỈĨỊíìỉĩị ÓÒỎÕỌóòỏõọ ỐỒỔỖỘốồổỗộ ỚỜỞỠỢớờởỡợ ÚÙỦŨỤúùủũụ ỨỪỬỮỰứừửữự ÝỲỶỸỴýỳỷỹỵ ·" +
-	"\u0300\u0301\u0303\u0309\u0323\u0302\u0306\u031B" // Vietnamese combining marks (NFD)
+	"\u0300\u0301\u0303\u0309\u0323\u0302\u0306\u031B" + // Vietnamese combining marks (NFD)
+	" !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~" // Printable Basic Latin
 
 func riverVietnameseFace(data []byte) (*text.GoTextFaceSource, error) {
 	font, err := sfnt.Parse(data)
