@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -24,12 +25,20 @@ func testWaterActorFixture() YardAnimal {
 		Water: &YardWater{Anchor: [2]int{29, 117}, Sequence: []YardWaterBeat{{"idle", 3}, {"dive", 1}, {"emerge", 1}}},
 	}
 }
+
+// The synthetic fixture intentionally occupies the same audited pond anchor
+// as the production capybara. Keep its tests isolated from that actor.
+func withoutCapybaraFixture(d *TownAnimals) {
+	d.Animals = slices.DeleteFunc(d.Animals, func(a YardAnimal) bool { return a.ID == "capybara-pond" })
+	d.Looks = slices.DeleteFunc(d.Looks, func(l YardLook) bool { return l.ID == "capybara" })
+}
 func TestTownWaterStaticOptionalMultiSheetContent(t *testing.T) {
 	r, err := Bundled()
 	if err != nil {
 		t.Fatal(err)
 	}
 	d := r.TownAnimals
+	withoutCapybaraFixture(d)
 	d.Looks = append(d.Looks, testWaterLookFixture())
 	d.Animals = append(d.Animals, testWaterActorFixture())
 	if err := validateAnimals(d, &r.Town); err != nil {
@@ -110,6 +119,7 @@ func TestTownWaterStaticRejectsInvalidLookHabitatAndClip(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
+			withoutCapybaraFixture(r.TownAnimals)
 			l, a := testWaterLookFixture(), testWaterActorFixture()
 			tc.change(&l, &a, &r.Town)
 			r.TownAnimals.Looks = append(r.TownAnimals.Looks, l)
@@ -126,6 +136,7 @@ func TestTownWaterStaticRejectsOverlappingOpaqueActors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	withoutCapybaraFixture(r.TownAnimals)
 	r.TownAnimals.Looks = append(r.TownAnimals.Looks, testWaterLookFixture())
 	a, b := testWaterActorFixture(), testWaterActorFixture()
 	b.ID = "qa-water-other"
@@ -176,5 +187,47 @@ func TestTownVisibilityRejectsIntegerOverflowAndAcceptsBoundaries(t *testing.T) 
 				t.Fatalf("window %v: %v", tc.window, err)
 			}
 		})
+	}
+}
+
+func TestProductionCapybaraWetFootprint(t *testing.T) {
+	r, err := Bundled()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := r.TownAnimals
+	var l *YardLook
+	var a *YardAnimal
+	for i := range d.Looks {
+		if d.Looks[i].ID == "capybara" {
+			l = &d.Looks[i]
+		}
+	}
+	for i := range d.Animals {
+		if d.Animals[i].ID == "capybara-pond" {
+			a = &d.Animals[i]
+		}
+	}
+	if l == nil || a == nil || !l.Optional || a.Look != l.ID || a.Mode != "water-static" || a.Water == nil || a.Water.Anchor != [2]int{29, 117} {
+		t.Fatal("missing authored capybara")
+	}
+	rect := waterActorRect(a.Water, l)
+	if rect.Min.X != 1864 || rect.Min.Y != 456 || rect.Dx() != 32 || rect.Dy() != 32 {
+		t.Fatal(rect)
+	}
+	wet := rect.Inset(-8)
+	for row := wet.Min.Y / 16; row <= (wet.Max.Y-1)/16; row++ {
+		for col := wet.Min.X / 16; col <= (wet.Max.X-1)/16; col++ {
+			if _, ok := r.Town.WaterMask(row, col); !ok {
+				t.Fatal("bank margin", row, col)
+			}
+		}
+	}
+	// Prove the production actor participates in the same collision guard.
+	duplicate := *a
+	duplicate.ID = "qa-capybara-overlap"
+	d.Animals = append(d.Animals, duplicate)
+	if err = validateAnimals(d, &r.Town); err == nil || !strings.Contains(err.Error(), "overlapping stationary-water actor footprint") {
+		t.Fatal(err)
 	}
 }

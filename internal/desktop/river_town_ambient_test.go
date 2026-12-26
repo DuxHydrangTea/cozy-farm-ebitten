@@ -47,9 +47,20 @@ func TestTownOptionalYardOldPackAndClipAtlas(t *testing.T) {
 		t.Run(bad, func(t *testing.T) {
 			dir := t.TempDir()
 			old := c.Active().TownAnimals
-			d := &c.TownAnimals{Looks: append([]c.YardLook(nil), old.Looks...)}
-			if len(d.Looks) != 7 {
-				t.Fatal("update legacy witness before changing count")
+			d := &c.TownAnimals{}
+			required := map[string]bool{"hen": true, "rooster": true, "duck": true, "goose": true, "ewe": true, "pig": true, "honeybee": true}
+			for _, look := range old.Looks {
+				if look.Optional {
+					continue
+				}
+				if !required[look.ID] {
+					t.Fatal("unexpected legacy look", look.ID)
+				}
+				delete(required, look.ID)
+				d.Looks = append(d.Looks, look)
+			}
+			if len(d.Looks) != 7 || len(required) != 0 {
+				t.Fatal("missing legacy looks", required)
 			}
 			for _, l := range d.Looks {
 				yardWriteTestSheet(t, dir, l.Asset, l.Sheet, true)
@@ -93,7 +104,7 @@ func TestTownOptionalYardOldPackAndClipAtlas(t *testing.T) {
 			err = g.loadYardAnimals(root, d)
 			defer g.loadYardAnimals(root, nil)
 			if bad == "required-missing" || bad == "required-truncated" {
-				if err == nil || !strings.Contains(err.Error(), old.Looks[0].ID) {
+				if err == nil || !strings.Contains(err.Error(), d.Looks[1].ID) {
 					t.Fatalf("required failure lost: %v", err)
 				}
 				return
@@ -112,7 +123,7 @@ func TestTownOptionalYardOldPackAndClipAtlas(t *testing.T) {
 				}
 			}
 			unique := map[string]bool{}
-			for _, prior := range old.Looks {
+			for _, prior := range d.Looks[1:] {
 				unique[prior.Asset] = true
 			}
 			want := len(unique)
@@ -262,6 +273,83 @@ func TestTownLegacyLoopsAndLooksIgnoreNewAmbientQuiet(t *testing.T) {
 							t.Fatalf("legacy %s/%s/%d quiet changed pose", l.ID, clip, col)
 						}
 					}
+				}
+			}
+		})
+	}
+}
+
+func TestProductionCapybaraAtomicOptionalAtlas(t *testing.T) {
+	d := c.Active().TownAnimals
+	idx := -1
+	for i, l := range d.Looks {
+		if l.ID == "capybara" {
+			idx = i
+		}
+	}
+	if idx < 0 || !d.Looks[idx].Optional {
+		t.Fatal("missing optional capybara")
+	}
+	l := d.Looks[idx]
+	for _, missing := range []string{"all", "look", "bubbles", "submerged", "dive", "emerge", "none"} {
+		t.Run(missing, func(t *testing.T) {
+			dir := t.TempDir()
+			for _, look := range d.Looks {
+				if look.Optional && look.ID != "capybara" {
+					continue
+				}
+				if look.ID == "capybara" && missing == "all" {
+					continue
+				}
+				yardWriteTestSheet(t, dir, look.Asset, look.Sheet, true)
+				for id, clip := range look.Clips {
+					if look.ID == "capybara" && id == missing {
+						continue
+					}
+					if clip.Asset != "" {
+						yardWriteTestSheet(t, dir, clip.Asset, *clip.Sheet, true)
+					}
+				}
+			}
+			root, err := os.OpenRoot(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer root.Close()
+			g := &riverGame{}
+			if err = CheckTownYardArtwork(root, d, false); err != nil {
+				t.Fatal("old required pack", err)
+			}
+			if err = g.loadYardAnimals(root, d); err != nil {
+				t.Fatal(err)
+			}
+			defer g.loadYardAnimals(root, nil)
+			for i, look := range d.Looks {
+				if !look.Optional {
+					for id, cl := range look.Clips {
+						if len(g.townYards[i][id]) != cl.Count {
+							t.Fatal("required slot lost", i, id)
+						}
+					}
+				}
+			}
+			if missing != "none" {
+				if g.townYards[idx] != nil {
+					t.Fatal("partial optional look renders")
+				}
+				return
+			}
+			if len(g.townYards[idx]) != 6 {
+				t.Fatal("six audited clips missing")
+			}
+			for id, cl := range l.Clips {
+				if len(g.townYards[idx][id]) != cl.Count {
+					t.Fatal(id)
+				}
+				p := r.YardPose{X: 1880, Y: 472, Clip: id, Column: cl.Count - 1, WaterStatic: true}
+				q := yardVisualPose(p, l, true)
+				if q.Clip != "idle" || q.Column != 0 || q.X != p.X || q.Y != p.Y {
+					t.Fatal(q)
 				}
 			}
 		})

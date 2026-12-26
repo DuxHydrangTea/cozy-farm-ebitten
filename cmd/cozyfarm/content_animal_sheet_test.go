@@ -103,9 +103,20 @@ func TestLaunchYardArtOptionalFallbackAndRequiredFailure(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			legacy := c.Active().TownAnimals.Looks
-			if len(legacy) != 7 {
-				t.Fatal("update legacy witness")
+			var legacy []c.YardLook
+			required := map[string]bool{"hen": true, "rooster": true, "duck": true, "goose": true, "ewe": true, "pig": true, "honeybee": true}
+			for _, l := range c.Active().TownAnimals.Looks {
+				if l.Optional {
+					continue
+				}
+				if !required[l.ID] {
+					t.Fatal("unexpected required look", l.ID)
+				}
+				delete(required, l.ID)
+				legacy = append(legacy, l)
+			}
+			if len(legacy) != 7 || len(required) != 0 {
+				t.Fatal("missing legacy looks", required)
 			}
 			for _, l := range legacy {
 				write(l.Asset, l.Sheet, "none")
@@ -148,5 +159,80 @@ func TestLaunchYardArtOptionalFallbackAndRequiredFailure(t *testing.T) {
 				t.Fatalf("author should diagnose broken sheet: %v", authorErr)
 			}
 		})
+	}
+}
+
+func TestLaunchProductionCapybaraRemainsOptional(t *testing.T) {
+	d := c.Active().TownAnimals
+	dir := t.TempDir()
+	write := func(path string, sheet [2]int) {
+		t.Helper()
+		path = filepath.Join(dir, filepath.FromSlash(path))
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		im := image.NewNRGBA(image.Rect(0, 0, sheet[0], sheet[1]))
+		for i := 3; i < len(im.Pix); i += 4 {
+			im.Pix[i] = 255
+		}
+		var b bytes.Buffer
+		if err := png.Encode(&b, im); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, b.Bytes(), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var capy *c.YardLook
+	var looks []c.YardLook
+	for i, l := range d.Looks {
+		if l.ID == "capybara" {
+			capy = &d.Looks[i]
+			continue
+		}
+		if l.Optional {
+			continue
+		}
+		write(l.Asset, l.Sheet)
+		for _, cl := range l.Clips {
+			if cl.Asset != "" {
+				write(cl.Asset, *cl.Sheet)
+			}
+		}
+		looks = append(looks, l)
+	}
+	if len(looks) != 7 || capy == nil || !capy.Optional {
+		t.Fatal("required legacy set or capybara optional flag changed")
+	}
+	looks = append(looks, *capy)
+	write("shore.png", [2]int{16, 16})
+	reg := &c.Registry{Terrain: c.TerrainSpec{Shore: c.BankSpec{Atlas: c.BankAtlas{Asset: "shore.png", Width: 16, Height: 16}}}, TownAnimals: &c.TownAnimals{Looks: looks}}
+	if err := checkLaunchContentArt(reg, dir); err != nil {
+		t.Fatal("old pack stopped launching", err)
+	}
+	if err := checkContentArt(reg, dir); err == nil || !strings.Contains(err.Error(), "town.animal.capybara") {
+		t.Fatal("author check must diagnose absent optional capybara", err)
+	}
+	write(capy.Asset, capy.Sheet)
+	for _, cl := range capy.Clips {
+		if cl.Asset != "" {
+			write(cl.Asset, *cl.Sheet)
+		}
+	}
+	if err := checkContentArt(reg, dir); err != nil {
+		t.Fatal("complete synthetic capybara", err)
+	}
+	for id, cl := range capy.Clips {
+		path, sz := capy.ClipSource(cl)
+		if err := os.Remove(filepath.Join(dir, filepath.FromSlash(path))); err != nil {
+			t.Fatal(err)
+		}
+		if err := checkLaunchContentArt(reg, dir); err != nil {
+			t.Fatal(id, "missing optional clip prevents launch", err)
+		}
+		if err := checkContentArt(reg, dir); err == nil || !strings.Contains(err.Error(), "town.animal.capybara") {
+			t.Fatal(id, "strict author check failed", err)
+		}
+		write(path, sz)
 	}
 }
