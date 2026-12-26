@@ -223,7 +223,7 @@ func TestTownAmbientQuietForModalFocusAndReducedMotion(t *testing.T) {
 func TestTownLegacyLoopsAndLooksIgnoreNewAmbientQuiet(t *testing.T) {
 	g := &riverGame{s: &r.State{}, ui: &Game{}, townLoops: map[string]townAnimatedArt{}}
 	for _, art := range c.Active().Town.Art {
-		if art.Loop == nil {
+		if art.Loop == nil || art.Loop.OptionalCosmetic {
 			continue
 		}
 		a := *art.Loop

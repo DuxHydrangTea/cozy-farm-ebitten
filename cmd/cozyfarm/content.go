@@ -176,6 +176,14 @@ func checkContentArtMode(c *rivercontent.Registry, dir string, author bool) erro
 	}
 	for _, p := range c.Town.Art {
 		if a := p.Loop; a != nil {
+			if a.OptionalCosmetic {
+				if author {
+					if err := desktop.CheckTownOptionalLoopArtwork(root, p); err != nil {
+						return err
+					}
+				}
+				continue
+			}
 			for i := 0; i < a.Frames; i++ {
 				q := a.Frame(i)
 				if err := check(fmt.Sprintf("town.art.%s.loop:%d", p.ID, i), a.Asset, q[0], q[1], q[2], q[3]); err != nil {
@@ -185,6 +193,9 @@ func checkContentArtMode(c *rivercontent.Registry, dir string, author bool) erro
 		}
 	}
 	for _, p := range c.Town.Art {
+		if p.Loop != nil && p.Loop.OptionalCosmetic {
+			continue
+		}
 		b := p.Source
 		if err := check("town.art."+p.ID, p.Asset, b[0], b[1], b[2], b[3]); err != nil {
 			return err
