@@ -10,12 +10,16 @@ import (
 	"image"
 	"image/color"
 	"image/jpeg"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"cozyfarm.local/golang/internal/save"
 	r "cozyfarm.local/golang/internal/world/river"
@@ -75,6 +79,115 @@ func TestFarmJPEGMapFreshPointerOnly(t *testing.T) {
 		t.Fatal("town requested farm export")
 	}
 }
+
+// Both actual J and R3 JustPressed edges feed this same semantic action.
+func TestFarmJPEGMapShortcutDoesNotStealPinsOrClose(t *testing.T) {
+	g := farmCheckGame()
+	g.showRiverMap()
+	pin := r.At(55, 92)
+	g.mapPin.hasPin, g.mapPin.pin = true, pin
+	g.mapPin.cursor = r.At(58, 93)
+	// J/R3 cancels an armed mouse-on-terrain release, not the old pin.
+	x, y := riverMapCellPoint(r.At(56, 92))
+	g.stepRiverMapPin(riverMapPinInput{x: int(x), y: int(y), press: true})
+	g.stepRiverMapPin(riverMapPinInput{jpeg: true})
+	if g.farmJPEG.phase != farmJPEGQueued || g.mapPin.pin != pin || !g.mapPin.hasPin || g.mapPin.pointer != riverMapPointerNone {
+		t.Fatal("shortcut stole map pin")
+	}
+	g.stepRiverMapPin(riverMapPinInput{x: int(x), y: int(y), release: true})
+	if g.mapPin.pin != pin {
+		t.Fatal("old release changed pin")
+	}
+	g.cancelQueuedFarmJPEG()
+	g.stepRiverMapPin(riverMapPinInput{jpeg: true, clear: true})
+	if g.farmJPEG.phase != farmJPEGIdle || g.mapPin.hasPin {
+		t.Fatal("clear did not retain priority")
+	}
+	g.stepRiverMapPin(riverMapPinInput{jpeg: true, set: true})
+	if g.farmJPEG.phase != farmJPEGIdle || !g.mapPin.hasPin {
+		t.Fatal("pin set conflict")
+	}
+	g.stepRiverMapPin(riverMapPinInput{jpeg: true, dx: 1})
+	if g.farmJPEG.phase != farmJPEGIdle {
+		t.Fatal("navigation fired export")
+	}
+	g.stepRiverMapPin(riverMapPinInput{jpeg: true, lostFocus: true})
+	if g.farmJPEG.phase != farmJPEGIdle {
+		t.Fatal("lost focus fired export")
+	}
+	g.stepRiverMapPin(riverMapPinInput{jpeg: true, close: true})
+	if g.farmJPEG.phase != farmJPEGIdle || g.mapOpen {
+		t.Fatal("close did not retain priority")
+	}
+	g.requestFarmJPEG()
+	if g.farmJPEG.phase != farmJPEGIdle {
+		t.Fatal("out of map fired export")
+	}
+}
+
+func TestFarmJPEGInFlightShortcutAndStatusLayout(t *testing.T) {
+	g := farmCheckGame()
+	g.showRiverMap()
+	ch := make(chan farmJPEGResult, 1)
+	g.farmJPEG = farmJPEGExport{phase: farmJPEGEncoding, result: ch, message: "Đang mã hóa JPEG…"}
+	g.stepRiverMapPin(riverMapPinInput{jpeg: true})
+	b := riverMapJPEGBox
+	x, y := b.x+b.w/2, b.y+b.h/2
+	g.stepRiverMapPin(riverMapPinInput{x: x, y: y, press: true})
+	g.stepRiverMapPin(riverMapPinInput{x: x, y: y, release: true})
+	if g.farmJPEG.phase != farmJPEGEncoding || g.farmJPEG.result != ch {
+		t.Fatal("busy key/mouse replaced encoding")
+	}
+	g.pollFarmJPEG()
+	if g.farmJPEG.phase != farmJPEGEncoding {
+		t.Fatal("poll consumed nonexistent completion")
+	}
+	ch <- farmJPEGResult{name: "Đã lưu: cozy-farm-20261226-215744.980314256.jpg"}
+	g.pollFarmJPEG()
+	if g.farmJPEG.phase != farmJPEGIdle || g.farmJPEG.failed {
+		t.Fatal("completion did not enable new capture")
+	}
+	g.stepRiverMapPin(riverMapPinInput{jpeg: true})
+	if g.farmJPEG.phase != farmJPEGQueued {
+		t.Fatal("fresh key after completion not accepted")
+	}
+	face, err := riverDesktopFace()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ui := &Game{font: face, riverMetrics: &riverTextMetrics{}}
+	status := image.Rect(farmJPEGStatusX, 64, farmJPEGStatusX+farmJPEGStatusWidth, 106)
+	rect := func(b box) image.Rectangle { return image.Rect(b.x, b.y, b.x+b.w, b.y+b.h) }
+	for _, dims := range [][2]int{{1280, 720}, {960, 600}} {
+		scale := math.Min(float64(dims[0])/1280, float64(dims[1])/720)
+		// At physical 960×600 letterbox and 1280×720 these logical regions
+		// remain independently separated, with a real pixel gutter.
+		areas := []image.Rectangle{status, rect(riverMapJPEGBox), rect(riverMapClose.b), rect(riverMapPinNoteBox), rect(riverMapPinGuideBox)}
+		for i, a := range areas {
+			for j, b := range areas {
+				if i != j && a.Overlaps(b) {
+					t.Fatal("map header/footer overlap", dims, i, j)
+				}
+			}
+			if float64(a.Dx())*scale < 12 || float64(a.Dy())*scale < 12 || !a.In(rect(riverMapFrame)) {
+				t.Fatal("map area clipped", dims, a)
+			}
+		}
+	}
+	if farmJPEGStatusX+farmJPEGStatusWidth > riverMapJPEGBox.x-30 {
+		t.Fatal("status not separated by gutter")
+	}
+	for _, in := range []string{"cozy-farm-20261226-215744.980314256-123.jpg", "Không ghi được ảnh: tên tệp vượt quá giới hạn của thư mục tải xuống"} {
+		label := farmJPEGStatusText(ui, in, 13)
+		if !utf8.ValidString(label) || ui.measure(label, 13) > farmJPEGStatusWidth {
+			t.Fatal("header status overflow", label)
+		}
+		if strings.HasSuffix(in, ".jpg") && !strings.HasSuffix(label, "jpg") {
+			t.Fatal("filename lost extension")
+		}
+	}
+}
+
 func TestFarmJPEGQualityDimensionsAndExclusiveFilename(t *testing.T) {
 	if farmJPEGWidth != 3200 || farmJPEGHeight != 2048 || farmJPEGQuality != 95 {
 		t.Fatal("native export contract")
@@ -205,14 +318,15 @@ func TestFarmJPEGNativeRenderer(t *testing.T) {
 	q.check = func() error {
 		before, _ := json.Marshal(s)
 		frame, follow, cam, pin, selected := g.frame, g.follow, g.cameraPixels(), g.mapPin, s.SelectedCrop
-		oldView, oldForeground, oldPlayer, oldWind, oldArtCount, oldShore := g.view, g.foreground, g.playerLayer, g.wind, len(g.art), g.shoreArtGeneration
+		oldView, oldForeground, oldPlayer, oldWind, oldArt, oldShore := g.view, g.foreground, g.playerLayer, cloneFarmJPEGWind(g.wind), maps.Clone(g.art), g.shoreArtGeneration
+		oldBrush, oldFoot, oldHeads, oldEffects, oldRoute := maps.Clone(g.brushShapes), g.footBrush, maps.Clone(g.animalHeadings.pen), slices.Clone(g.effects), slices.Clone(g.route)
 		full, err := g.captureFarmJPEGFrame()
 		if err != nil {
 			return err
 		}
 		after, _ := json.Marshal(s)
 		disk, err := os.ReadFile(p)
-		if err != nil || !bytes.Equal(disk, raw) || !bytes.Equal(before, after) || g.frame != frame || g.follow != follow || g.cameraPixels() != cam || g.mapPin != pin || s.SelectedCrop != selected || g.saveRevision != rev || g.view != oldView || g.foreground != oldForeground || g.playerLayer != oldPlayer || !reflect.DeepEqual(g.wind, oldWind) || len(g.art) != oldArtCount || g.shoreArtGeneration != oldShore {
+		if err != nil || !bytes.Equal(disk, raw) || !bytes.Equal(before, after) || g.frame != frame || g.follow != follow || g.cameraPixels() != cam || g.mapPin != pin || s.SelectedCrop != selected || g.saveRevision != rev || g.view != oldView || g.foreground != oldForeground || g.playerLayer != oldPlayer || !reflect.DeepEqual(g.wind, oldWind) || !maps.Equal(g.art, oldArt) || g.shoreArtGeneration != oldShore || !maps.Equal(g.brushShapes, oldBrush) || g.footBrush != oldFoot || !maps.Equal(g.animalHeadings.pen, oldHeads) || !reflect.DeepEqual(g.effects, oldEffects) || !slices.Equal(g.route, oldRoute) {
 			return errors.New("capture modified live frame/state/cache/save")
 		}
 		if !g.mapOpen || !g.debugTileGrid || !g.debugCollision {
@@ -230,10 +344,14 @@ func TestFarmJPEGNativeRenderer(t *testing.T) {
 		// absolute map edges are included where the viewport begins/ends there.
 		g.debugTileGrid = false
 		g.debugCollision = false
-		check := func(ox, oy int, roi image.Rectangle) error {
+		check := func(full *image.RGBA, ox, oy int, roi image.Rectangle, weather bool) error {
 			view, fg, player := g.view, g.foreground, g.playerLayer
 			g.view, g.foreground, g.playerLayer = e.NewImage(641, 361), e.NewImage(641, 361), e.NewImage(64, 64)
-			dst := e.NewImage(1280, 720)
+			scale := 2
+			if weather {
+				scale = 1
+			}
+			dst := e.NewImage(640*scale, 360*scale)
 			defer func() {
 				dst.Deallocate()
 				g.view.Deallocate()
@@ -243,14 +361,18 @@ func TestFarmJPEGNativeRenderer(t *testing.T) {
 			}()
 			g.wind.begin(g.frame, g.s.Rain())
 			viewport := riverCamera{x: ox * 2, y: oy * 2, px: framePlayer(s.Player.X), py: framePlayer(s.Player.Y)}
-			g.drawFarmScene(dst, viewport, 640, 360, 2, false)
-			raw := make([]byte, 1280*720*4)
+			if weather {
+				viewport.px = 2 * int(math.Round(s.Player.X))
+				viewport.py = 2 * int(math.Round(s.Player.Y))
+			}
+			g.drawFarmScene(dst, viewport, 640, 360, float64(scale), weather)
+			raw := make([]byte, 640*360*scale*scale*4)
 			dst.ReadPixels(raw)
 			var total, bad int
 			for y := roi.Min.Y; y < roi.Max.Y; y++ {
 				for x := roi.Min.X; x < roi.Max.X; x++ {
 					fc := full.RGBAAt(x, y)
-					i := ((y-oy)*2*1280 + (x-ox)*2) * 4
+					i := ((y-oy)*scale*640*scale + (x-ox)*scale) * 4
 					if i < 0 || i+3 >= len(raw) {
 						return fmt.Errorf("ROI out of range %v", roi)
 					}
@@ -264,7 +386,7 @@ func TestFarmJPEGNativeRenderer(t *testing.T) {
 			if bad > total/100 {
 				return fmt.Errorf("world ROI %v mismatch %d/%d", roi, bad, total)
 			}
-			t.Logf("native 2x reference region %v matched %d/%d", roi, total-bad, total)
+			t.Logf("native reference scale=%d weather=%v region %v matched %d/%d", scale, weather, roi, total-bad, total)
 			return nil
 		}
 		tests := []struct {
@@ -281,9 +403,82 @@ func TestFarmJPEGNativeRenderer(t *testing.T) {
 			{1344, 704, image.Rect(1456, 912, 1568, 992)},    // starter prepared crops
 		}
 		for _, a := range tests {
-			if err = check(a.ox, a.oy, a.roi); err != nil {
+			if err = check(full, a.ox, a.oy, a.roi, false); err != nil {
 				return err
 			}
+		}
+		// Real heavy rain/wind and evening tint. The full-state deep snapshot
+		// checks the original wind maps/config/slice rather than aliasing
+		// changed values. Full and clipped weather share world coordinates.
+		s.Minutes, s.Phase, s.Remaining = 22*60, 3, 100
+		g.wind.mute = false
+		if !g.wind.active() || s.Rain() != 1 {
+			return errors.New("actual wind/rain fixture not active")
+		}
+		wind := cloneFarmJPEGWind(g.wind)
+		art := maps.Clone(g.art)
+		route, effects, heads, brush, foot := slices.Clone(g.route), slices.Clone(g.effects), maps.Clone(g.animalHeadings.pen), maps.Clone(g.brushShapes), g.footBrush
+		wetBefore, _ := json.Marshal(s)
+		wetFollow, wetCam, wetPin, wetFrame, wetShore := g.follow, g.cameraPixels(), g.mapPin, g.frame, g.shoreArtGeneration
+		rainy, err := g.captureFarmJPEGFrame()
+		if err != nil {
+			return err
+		}
+		rainyAgain, err := g.captureFarmJPEGFrame()
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(rainy.Pix, rainyAgain.Pix) || bytes.Equal(full.Pix, rainy.Pix) {
+			return errors.New("frozen real rain/wind capture not deterministic/distinct")
+		}
+		// Isolate the existing actual rain atlas, without changing any weather
+		// or animation clock. The capture must include visible real drop texels,
+		// not a half-scale nearest sprite whose diagonal rasterizes away.
+		nativeRain := g.art["rain"]
+		blank := e.NewImage(nativeRain.Bounds().Dx(), nativeRain.Bounds().Dy())
+		g.art["rain"] = blank
+		noDrops, err := g.captureFarmJPEGFrame()
+		g.art["rain"] = nativeRain
+		blank.Deallocate()
+		if err != nil {
+			return err
+		}
+		rainPixels := 0
+		for i := 0; i < len(rainy.Pix); i += 4 {
+			if !bytes.Equal(rainy.Pix[i:i+3], noDrops.Pix[i:i+3]) {
+				rainPixels++
+			}
+		}
+		if rainPixels < 1000 {
+			return fmt.Errorf("rain overlay disappeared: %d pixels", rainPixels)
+		}
+		t.Logf("actual heavy-rain native sprite changes %d world pixels", rainPixels)
+
+		wetAfter, _ := json.Marshal(s)
+		disk, err = os.ReadFile(p)
+		if err != nil || !bytes.Equal(wetBefore, wetAfter) || !bytes.Equal(disk, raw) || g.frame != wetFrame || g.follow != wetFollow || g.cameraPixels() != wetCam || g.mapPin != wetPin || g.shoreArtGeneration != wetShore || !maps.Equal(g.art, art) || !reflect.DeepEqual(g.wind, wind) || !slices.Equal(g.route, route) || !reflect.DeepEqual(g.effects, effects) || !maps.Equal(g.animalHeadings.pen, heads) || !maps.Equal(g.brushShapes, brush) || g.footBrush != foot || g.saveRevision != rev {
+			return errors.New("real rain/wind capture mutated state/cache/saved bytes")
+		}
+		// Check on a native clipped view across old viewport seams and actual
+		// waterfront and pen. The global weather plane must not repeat/tile
+		// viewport-local weather or shift when showing a different region.
+		for _, a := range tests {
+			if err = check(rainy, a.ox, a.oy, a.roi, true); err != nil {
+				return err
+			}
+		}
+		for i := 3; i < len(rainy.Pix); i += 4 {
+			if rainy.Pix[i] != 255 {
+				return fmt.Errorf("rainy map transparent pixel %d", i/4)
+			}
+		}
+		wetJPEG, err := encodeFarmJPEG(rainy)
+		if err != nil {
+			return err
+		}
+		wetCfg, err := jpeg.DecodeConfig(bytes.NewReader(wetJPEG))
+		if err != nil || wetCfg.Width != 3200 || wetCfg.Height != 2048 {
+			return fmt.Errorf("bad rainy JPEG %v %v", wetCfg, err)
 		}
 		data, err := encodeFarmJPEG(full)
 		if err != nil {

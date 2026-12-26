@@ -679,12 +679,14 @@ func (g *riverGame) drawFarmScene(screen *e.Image, cam riverCamera, width, heigh
 	if export {
 		// Same existing cloud sprite/tint, one world-sized deterministic plane.
 		// Camera-local transient leaves are omitted rather than tiled.
-		count := 6 * width * height / (640 * 360)
+		count := 6 * farmJPEGWidth * farmJPEGHeight / (640 * 360)
 		for i := 0; i < count; i++ {
 			seed := uint64(r.Hash(i + 401))
-			x := int((seed+uint64(max(0, g.frame/5)))%uint64(width+128)) - 64
-			y := int((seed/101+uint64(i*73))%uint64(height+64)) - 32
-			blitRiver(g.view, cutRiver(g.art["cloud"], 0, 0, 64, 64), x, y, float32(clouds*.4))
+			x := int((seed+uint64(max(0, g.frame/5)))%uint64(farmJPEGWidth+128)) - 64 - ox
+			y := int((seed/101+uint64(i*73))%uint64(farmJPEGHeight+64)) - 32 - oy
+			if x >= -64 && y >= -64 && x < width && y < height {
+				blitRiver(g.view, cutRiver(g.art["cloud"], 0, 0, 64, 64), x, y, float32(clouds*.4))
+			}
 		}
 	} else {
 		for i := 0; i < 6; i++ {
@@ -696,15 +698,18 @@ func (g *riverGame) drawFarmScene(screen *e.Image, cam riverCamera, width, heigh
 	if export {
 		// Native-scale rain: same art and approximate density per world area.
 		// Use stable world positions and one frozen frame, not camera copies.
-		count := int(g.s.Rain() * 280 * float64(width*height) / float64(640*360))
+		// The rain atlas contains thin one-pixel diagonals. Half-scale
+		// nearest filtering can erase them completely. Preserve its original
+		// pixels and match the ordinary *display* pixel density instead.
+		count := int(g.s.Rain() * 280 * float64(farmJPEGWidth*farmJPEGHeight) / float64(1280*720))
 		for i := 0; i < count; i++ {
 			n := uint64(r.Hash(i))
-			var rainOp e.DrawImageOptions
-			rainOp.Filter = e.FilterNearest
-			rainOp.ColorScale.ScaleAlpha(.92)
-			rainOp.GeoM.Scale(.5, .5)
-			rainOp.GeoM.Translate(float64(int((n/7+uint64(max(0, g.frame)))%uint64(width+16))-8), float64(int((n/100+uint64(max(0, g.frame*4)))%uint64(height+10))-5))
-			screen.DrawImage(g.art["rain"], &rainOp)
+			x := int((n/7+uint64(max(0, g.frame)))%uint64(farmJPEGWidth+16)) - 8 - ox
+			y := int((n/100+uint64(max(0, g.frame*4)))%uint64(farmJPEGHeight+10)) - 5 - oy
+			if x < -16 || y < -16 || x >= width || y >= height {
+				continue
+			}
+			blitRiver(screen, g.art["rain"], x, y, .92)
 		}
 	} else {
 		for i := 0; i < int(g.s.Rain()*280); i++ {

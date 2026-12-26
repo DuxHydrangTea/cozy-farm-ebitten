@@ -7,6 +7,7 @@ import (
 	"image/jpeg"
 	"maps"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -110,6 +111,23 @@ func (g *riverGame) drawRequestedFarmJPEG() {
 	}()
 }
 
+// Clone all wind-owned maps and the config collections before rendering.
+// The old renderer state is restored by identity after capture, including
+// existing leaf positions; no map or slice aliases the temporary wind.
+func cloneFarmJPEGWind(w riverWind) riverWind {
+	w.reg = maps.Clone(w.reg)
+	w.townKeys = maps.Clone(w.townKeys)
+	w.speciesLeaf = maps.Clone(w.speciesLeaf)
+	w.shapes = maps.Clone(w.shapes)
+	if w.cfg != nil {
+		cfg := *w.cfg
+		cfg.Town = maps.Clone(cfg.Town)
+		cfg.Leaves.Allowed = slices.Clone(cfg.Leaves.Allowed)
+		w.cfg = &cfg
+	}
+	return w
+}
+
 // The normal renderer and capture use the same terrain, soil, sprites and
 // stable world-depth queue. Three unmanaged native textures avoid atlas
 // packing churn and are disposed immediately after readback. Only render
@@ -125,6 +143,8 @@ func (g *riverGame) captureFarmJPEGFrame() (pixels *image.RGBA, err error) {
 	}
 	oldView, oldForeground, oldPlayer, oldWind := g.view, g.foreground, g.playerLayer, g.wind
 	oldArt, oldShore := g.art, g.shoreArtGeneration
+	oldBrush, oldFoot, oldHeadings := g.brushShapes, g.footBrush, g.animalHeadings
+	oldRoute, oldEffects := g.route, g.effects
 	var screen, view, foreground, player *e.Image
 	defer func() {
 		g.view, g.foreground, g.playerLayer, g.wind = oldView, oldForeground, oldPlayer, oldWind
@@ -136,6 +156,8 @@ func (g *riverGame) captureFarmJPEGFrame() (pixels *image.RGBA, err error) {
 			}
 		}
 		g.art, g.shoreArtGeneration = oldArt, oldShore
+		g.brushShapes, g.footBrush, g.animalHeadings = oldBrush, oldFoot, oldHeadings
+		g.route, g.effects = oldRoute, oldEffects
 		for _, im := range []*e.Image{screen, view, foreground, player} {
 			if im != nil {
 				im.Deallocate()
@@ -156,7 +178,18 @@ func (g *riverGame) captureFarmJPEGFrame() (pixels *image.RGBA, err error) {
 	g.art = maps.Clone(oldArt)
 	// Never deallocate a live cache generation when resolving a stamp
 	// during this short, isolated full-map draw.
+	// Do not reuse a possibly stale generation's scratch shore textures.
+	for _, pair := range shoreKeys {
+		for _, key := range pair {
+			delete(g.art, key)
+		}
+	}
 	g.shoreArtGeneration = nil
+	g.wind = cloneFarmJPEGWind(oldWind)
+	g.brushShapes = maps.Clone(oldBrush)
+	g.animalHeadings.pen = maps.Clone(oldHeadings.pen)
+	g.route = slices.Clone(oldRoute)
+	g.effects = slices.Clone(oldEffects)
 	g.wind.begin(g.frame, g.s.Rain())
 	cam := riverCamera{px: 2 * int(math.Round(g.s.Player.X)), py: 2 * int(math.Round(g.s.Player.Y))}
 	g.drawFarmScene(screen, cam, farmJPEGWidth, farmJPEGHeight, 1, true)
@@ -176,6 +209,27 @@ func encodeFarmJPEG(pixels *image.RGBA) ([]byte, error) {
 }
 func farmJPEGFilename(now time.Time) string {
 	return "cozy-farm-" + now.Format("20060102-150405.000000000") + ".jpg"
+}
+
+const farmJPEGStatusX, farmJPEGStatusWidth = 450, 230
+
+func farmJPEGStatusText(ui *Game, text string, size float64) string {
+	if ui.measure(text, size) <= farmJPEGStatusWidth {
+		return text
+	}
+	suffix := "…"
+	if strings.HasSuffix(text, ".jpg") {
+		suffix = "…jpg"
+	}
+	runes := []rune(text)
+	for len(runes) > 0 {
+		runes = runes[:len(runes)-1]
+		short := string(runes) + suffix
+		if ui.measure(short, size) <= farmJPEGStatusWidth {
+			return short
+		}
+	}
+	return suffix
 }
 
 func (g *riverGame) drawFarmJPEGButton(dst *e.Image) {
@@ -198,7 +252,8 @@ func (g *riverGame) drawFarmJPEGButton(dst *e.Image) {
 	if p.phase == farmJPEGEncoding {
 		label = "Đang mã hóa JPEG…"
 	}
-	g.ui.fitLabel(dst, float64(b.x+12), float64(b.y+7), float64(b.w-24), label, 17, bark)
+	// Both pointer and keyboard/controller actions are visible.
+	g.ui.fitLabel(dst, float64(b.x+12), float64(b.y+7), float64(b.w-24), label+" · J/R3", 17, bark)
 	if p.message != "" && p.phase == farmJPEGIdle {
 		ink := bark
 		head, detail := p.message, ""
@@ -221,9 +276,9 @@ func (g *riverGame) drawFarmJPEGButton(dst *e.Image) {
 		}
 		// Own header space between the existing title and export button.
 		// Never cover map pin instructions, map legend or either control.
-		g.ui.fitLabel(dst, 450, 68, 252, head, 15, ink)
+		g.ui.label(dst, farmJPEGStatusX, 68, farmJPEGStatusText(g.ui, head, 14), 14, ink)
 		if detail != "" {
-			g.ui.fitLabel(dst, 450, 88, 252, detail, 13, ink)
+			g.ui.label(dst, farmJPEGStatusX, 88, farmJPEGStatusText(g.ui, detail, 13), 13, ink)
 		}
 	}
 }

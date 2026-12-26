@@ -11,7 +11,8 @@ import (
 
 const riverMapScale = 4
 
-var riverMapFrame = box{96, 53, 1088, 612}
+// Extra footer line gives the existing map pin note its own space.
+var riverMapFrame = box{96, 53, 1088, 636}
 var riverMapArea = box{121, 121, r.Cols * riverMapScale, r.Rows * riverMapScale}
 var riverMapClose = riverControl{rhMap, box{1031, 70, 125, 40}, "Đóng", "F4"}
 
