@@ -32,11 +32,17 @@ func JoinsRail(k Kind) bool           { t := ContentGroundKind(k); return t == "
 // GateCell identifies configured openings for the debug overlay; caller still
 // checks the real grounded player box against the surrounding geometry.
 func GateCell(o Object, p Cell) bool {
+	if o.IsCustomPen() {
+		return false
+	}
 	g := groundOf(&rivercontent.Active().Objects, o.Kind)
 	return g.Kind == "gate" && o.Foot == p || g.Kind == "pen" && p.Row == o.Foot.Row && abs(p.Col-o.Foot.Col) <= g.GapCells/2
 }
 func FenceTile(mask uint8) int { return rivercontent.Active().Objects.Fence.Tiles[mask&15] }
 func PenRailPresent(o Object, p Cell) bool {
+	if o.IsCustomPen() {
+		return false
+	}
 	d := &rivercontent.Active().Objects
 	spec := d.Objects[int(o.Kind)]
 	gap := groundOf(d, o.Kind).GapCells
@@ -132,6 +138,14 @@ func (s *State) objectGroundRects(index int, rev groundRevision, yield func(imag
 			yield(o.LegacyTreeGround().Root.Add(anchor))
 		}
 	case "pen":
+		if o.IsCustomPen() {
+			for _, b := range profile.Boxes {
+				if !yield(objRect(b).Add(anchor.Add(image.Pt(0, 64)))) {
+					return
+				}
+			}
+			return
+		}
 		half := (meta.Width / 2) * Tile
 		back := -(meta.Depth - 1) * Tile
 		opening := (profile.GapCells/2 + 1) * Tile

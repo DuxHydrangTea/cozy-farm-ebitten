@@ -120,6 +120,7 @@ func (k Kind) Natural() bool     { return ObjectSpecFor(k).Has("natural") }
 
 type Animal struct{ ID, Goods int }
 type Object struct {
+	Pen        *PenMeta         `json:"pen,omitempty"`
 	Processing *ProcessingQueue `json:"processing,omitempty"`
 	ChopDamage int              `json:"chopDamage,omitempty"`
 	TypeID     string           `json:"typeId,omitempty"` // stable authored species; empty on pre-content-pack saves
@@ -137,13 +138,13 @@ func (o Object) Anchor() world.Vec {
 	return o.Foot.Center().Add(world.Vec{X: float64(o.SubCol * 4), Y: float64(o.SubRow * 4)})
 }
 func (o Object) Covers(p Cell) bool {
-	s := Catalog[o.Kind]
+	s := o.FootprintSpec()
 	x := p.Col - o.Foot.Col + s.Width/2
 	y := o.Foot.Row - p.Row
 	return x >= 0 && x < s.Width && y >= 0 && y < s.Depth
 }
 func (o Object) Cells(yield func(Cell) bool) {
-	s := Catalog[o.Kind]
+	s := o.FootprintSpec()
 	for r := 0; r < s.Depth; r++ {
 		for c := 0; c < s.Width; c++ {
 			if !yield(o.Foot.Add(-r, c-s.Width/2)) {
@@ -157,6 +158,8 @@ func (o Object) Solid() bool {
 }
 
 type State struct {
+	NextPenID                                    uint64 `json:"nextPenId,omitempty"`
+	penLayout                                    penLayoutCache
 	CommunityGarden                              *GardenProgress     `json:"communityGarden,omitempty"`
 	Interior                                     *HouseInterior      `json:"interior,omitempty"`
 	ToolUpgrades                                 ToolProgress        `json:"toolUpgrades,omitzero"`
@@ -328,7 +331,7 @@ func (s *State) PreparedPlotsAtRisk(o Object, yield func(Cell) bool) {
 	if o.Kind < House || !o.Kind.Interactive() || !o.Foot.Valid() || len(s.Fields) == 0 {
 		return
 	}
-	spec := Catalog[o.Kind]
+	spec := o.FootprintSpec()
 	left := o.Foot.Col - spec.Width/2
 	right := left + spec.Width - 1
 	top := o.Foot.Row - spec.Depth + 1
@@ -531,7 +534,21 @@ func (s *State) Place(o Object, moving int, commit bool) string {
 	} else if s.Stock[o.Kind] <= 0 {
 		return "Hết vật phẩm"
 	}
-	if !o.OffsetOK() || !o.Foot.Valid() || o.Foot.Row < height(o.Kind) || o.Foot.Row == Rows-1 && o.SubRow > 0 || o.Foot.Col == Cols-1 && o.SubCol > 0 {
+	if moving < 0 && o.Kind.Pen() {
+		if len(o.Herd) != 0 || o.Feed != 0 || o.LegacyGoods != 0 || o.Stored != 0 || o.Work != 0 || o.Level != 0 {
+			return "Không thể đặt bản sao đàn vật nuôi"
+		}
+		if o.Pen != nil {
+			// The new-house placement itself is one atomic stock transaction.
+			// Allocate a fresh ID only when its geometry succeeded.
+			if !o.IsCustomPen() || !o.validPenMeta() || o.Pen.Level != 1 || s.NextPenID == ^uint64(0) || o.Pen.ID != s.NextPenID+1 {
+				return "Dữ liệu chuồng mới không hợp lệ"
+			}
+			meta := *o.Pen
+			o.Pen = &meta
+		}
+	}
+	if !o.OffsetOK() || !o.Foot.Valid() || o.Foot.Row < o.placementMinRow() || o.Foot.Row == Rows-1 && o.SubRow > 0 || o.Foot.Col == Cols-1 && o.SubCol > 0 {
 		return "Ngoài bản đồ"
 	}
 	for p := range o.Cells {
@@ -548,7 +565,7 @@ func (s *State) Place(o Object, moving int, commit bool) string {
 			return "Đang có luống"
 		}
 	}
-	if len(o.Herd) > 4 {
+	if !o.validPenMeta() || o.Kind.Pen() && len(o.Herd) > o.penLevelCapacity() || !o.Kind.Pen() && len(o.Herd) > 0 {
 		return "Không đủ chỗ cho đàn"
 	}
 	if s.blocksPreparedPlot(o) {
@@ -612,6 +629,10 @@ func (s *State) Place(o Object, moving int, commit bool) string {
 	} else {
 		if moving < 0 {
 			s.Stock[o.Kind]--
+			if o.Pen != nil {
+				s.NextPenID = o.Pen.ID
+				s.setZoneVersion()
+			}
 		}
 		s.structureEpoch++
 	}
@@ -687,6 +708,8 @@ func (s *State) Validate() error { return s.validate(false) }
 // for old saves whose feet now overlap a quarter-tile-offset prop.
 func (s *State) ValidateLoaded() error { return s.validate(true) }
 func (s *State) validate(loading bool) error {
+	s.penLayout.statuses = nil
+	s.penLayout.roams = nil
 	if err := validateGarden(s.CommunityGarden, s.Minutes, loading); err != nil {
 		return err
 	}
@@ -717,9 +740,16 @@ func (s *State) validate(loading bool) error {
 	}
 	clear(s.grid[:])
 	var homes [3]int
+	penIDs := make(map[uint64]bool)
 	for i, o := range s.Objects {
-		if o.Kind < 0 || o.Kind >= Count || !o.Foot.Valid() || !o.OffsetOK() || len(o.Herd) > 4 || !o.Kind.Pen() && len(o.Herd) > 0 {
+		if o.Kind < 0 || o.Kind >= Count || !o.Foot.Valid() || !o.OffsetOK() || !o.validPenMeta() || o.Kind.Pen() && len(o.Herd) > o.penLevelCapacity() || !o.Kind.Pen() && len(o.Herd) > 0 {
 			return bad
+		}
+		if o.Pen != nil {
+			if penIDs[o.Pen.ID] || o.Pen.ID > s.NextPenID {
+				return bad
+			}
+			penIDs[o.Pen.ID] = true
 		}
 		if o.IsTree() {
 			def, ok := o.treeDefinition()
@@ -765,7 +795,9 @@ func (s *State) validate(loading bool) error {
 		if s.InTown() {
 			s.rebindTownContent()
 		} else {
-			s.recoverLegacyContact()
+			if !s.hasCustomPens() {
+				s.recoverLegacyContact()
+			}
 		}
 	}
 	if msg := s.Routes(); msg != "" {
