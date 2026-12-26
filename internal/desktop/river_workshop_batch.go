@@ -70,7 +70,7 @@ func (g *riverGame) drawFarmWorkshop(dst *e.Image) {
 		border(dst, x, y, 539, 42, 1, farmLine)
 		g.farmIcon(dst, p.Input, x+25, y+20)
 		u.fitLabel(dst, x+47, y+11, 135, fmt.Sprintf("%d %s", p.Need, p.Input.Name()), 17, bark)
-		u.label(dst, x+182, y+10, "→", 17, farmGreen)
+		u.label(dst, x+182, y+10, riverWorkshopOutputCue, 17, farmGreen)
 		u.fitLabel(dst, x+209, y+11, 130, fmt.Sprintf("%d %s", p.Give, workshopItemName(p.Output)), 17, farmGreen)
 		detail := workshopBatchFeedback(p)
 		if p.Status == r.FarmBatchReady {

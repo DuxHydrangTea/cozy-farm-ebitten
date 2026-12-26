@@ -323,7 +323,7 @@ func (g *riverGame) drawForge(dst *e.Image) {
 			x := 326 + float64(i)*210
 			u.fitLabel(dst, x, 345, 198, fmt.Sprintf("%s: %d / %d", label, have[i], need[i]), 20, ink)
 		}
-		u.fitLabel(dst, 326, 380, 625, "Đang có / cần để nâng cấp · Cấp 0 → 1", 17, farmMuted)
+		u.fitLabel(dst, 326, 380, 625, riverForgeLevelCopy, 17, farmMuted)
 	} else {
 		u.fitLabel(dst, 326, 345, 625, "Đã đạt cấp tối đa.", 20, farmGreen)
 	}
@@ -345,5 +345,5 @@ func (g *riverGame) drawForge(dst *e.Image) {
 		}
 		button(forgeReview, "Xem phiếu nâng cấp", true, err == nil && enough)
 	}
-	u.fitLabel(dst, 326, 544, 627, g.riverHint("← / → chọn · Enter xem/đồng ý · Esc quay lại", "D-pad chọn · A xem/đồng ý · B quay lại"), 16, farmMuted)
+	u.fitLabel(dst, 326, 544, 627, g.riverHint(riverForgeConfirmHint, "D-pad chọn · A xem/đồng ý · B quay lại"), 16, farmMuted)
 }

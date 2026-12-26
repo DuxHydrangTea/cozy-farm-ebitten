@@ -264,7 +264,7 @@ func (g *riverGame) drawCropPicker(dst *e.Image) {
 		g.ui.center(dst, float64(b.x+b.w/2), float64(b.y+9), label, 18, ink)
 	}
 	g.ui.center(dst, 640, 481, fmt.Sprintf("Trang %d/%d  ·  %d–%d/%d giống", first/riverCropPageSize+1, (len(crops)+riverCropPageSize-1)/riverCropPageSize, first+1, end, len(crops)), 19, bark)
-	g.ui.center(dst, 640, 520, "Cuộn / PgUp · PgDn / D-pad ↑ ↓ qua trang", 15, invInk)
+	g.ui.center(dst, 640, 520, riverCropPickerPageHint, 15, invInk)
 	focus := r.Crops()[g.cropFocus]
 	target := g.cropTarget
 	if target == 0 {

@@ -533,7 +533,7 @@ func (g *riverGame) drawResidentOrders(dst *e.Image) {
 	}
 	notice := p.message
 	if notice == "" {
-		notice = g.riverHint("↑ ↓ / Tab chọn · Enter xác nhận · Esc quay lại", "D-pad chọn · A xác nhận · B quay lại")
+		notice = g.riverHint(riverResidentConfirmHint, "D-pad chọn · A xác nhận · B quay lại")
 	}
 	u.fitLabel(dst, 164, 600, 940, notice, 17, bark)
 	g.drawResidentDeliveryFeel(dst)

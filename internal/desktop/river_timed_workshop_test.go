@@ -84,7 +84,7 @@ func TestTimedWorkshopReviewScenesAndQueueTime(t *testing.T) {
 				if ticket == nil {
 					t.Fatal("missing queued preview")
 				}
-				want := "Bắt đầu Ngày 1 · 11:00 → Xong Ngày 1 · 11:45"
+				want := "Bắt đầu Ngày 1 · 11:00 · Xong Ngày 1 · 11:45"
 				if got := processingSchedule(ticket.Job()); got != want {
 					t.Fatalf("preview schedule %q != %q", got, want)
 				}

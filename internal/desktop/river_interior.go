@@ -31,6 +31,7 @@ const (
 	interiorSaveButton
 	interiorCancelQuote
 	interiorAcceptQuote
+	interiorHelpButton
 	interiorItemBase = 100
 )
 
@@ -38,7 +39,7 @@ var interiorActionBoxes = map[int]box{
 	interiorBuyButton: {700, 440, 250, 40}, interiorPlaceButton: {968, 440, 250, 40},
 	interiorMoveButton: {700, 488, 250, 40}, interiorReclaimButton: {968, 488, 250, 40},
 	interiorBackButton: {700, 536, 250, 38}, interiorExitButton: {700, 536, 250, 38},
-	interiorBuildButton: {968, 536, 250, 38}, interiorSaveButton: {968, 584, 250, 38},
+	interiorBuildButton: {968, 536, 250, 38}, interiorSaveButton: {968, 584, 250, 38}, interiorHelpButton: {700, 584, 250, 38},
 	interiorCancelQuote: {360, 442, 236, 46}, interiorAcceptQuote: {684, 442, 236, 46},
 }
 
@@ -66,7 +67,7 @@ type riverInteriorPanel struct {
 }
 type riverInteriorInput struct {
 	focused, build, act, cancel, use, buy, move, remove, save, debug bool
-	prev, next, up, down, left, right                                bool
+	help, prev, next, up, down, left, right                          bool
 	dx, dy                                                           float64
 	run                                                              bool
 	mx, my                                                           int
@@ -78,7 +79,7 @@ func interiorInput() riverInteriorInput {
 	in := riverControls()
 	x, y := e.CursorPosition()
 	return riverInteriorInput{
-		focused: e.IsFocused(), build: in.build, act: in.act, cancel: in.cancel, use: in.use || k(e.KeyEnter),
+		help: k(e.KeyF1) || townPadTap(e.StandardGamepadButtonRightStick), focused: e.IsFocused(), build: in.build, act: in.act, cancel: in.cancel, use: in.use || k(e.KeyEnter),
 		buy: in.buy, move: in.move, remove: in.remove, save: k(e.KeyF5), debug: k(e.KeyF8), prev: in.cycle < 0, next: in.cycle > 0,
 		up: in.padDpad == riverPadUp, down: in.padDpad == riverPadDown, left: in.padDpad == riverPadLeft || k(e.KeyArrowLeft), right: in.padDpad == riverPadRight || k(e.KeyArrowRight),
 		dx: in.dx, dy: in.dy, run: e.IsKeyPressed(e.KeyShift), mx: x, my: y, press: inpututil.IsMouseButtonJustPressed(e.MouseButtonLeft), release: inpututil.IsMouseButtonJustReleased(e.MouseButtonLeft),
@@ -145,7 +146,15 @@ func (g *riverGame) updateInterior(f *riverSaveFrame) error {
 		return nil
 	}
 	in := interiorInput()
+	if g.help {
+		closed := g.riverInteriorHelpFrame(in, g.riverInteriorCloseRuntime())
+		g.runRiverMotionHelp(riverMotionInteriorHelp, closed || !in.focused)
+		return nil
+	}
 	changed := g.stepInterior(in)
+	if g.help {
+		return nil
+	}
 	if changed {
 		return f.save(g, true, false, false, g.writeRiverObserved)
 	}
@@ -206,6 +215,15 @@ func (g *riverGame) stepInterior(in riverInteriorInput) bool {
 	}
 	defer g.refreshInteriorPreview()
 	p := &g.interiorUI
+	if g.help {
+		g.velocity = world.Vec{}
+		return false
+	}
+	if in.focused && !in.save && !g.saveExit.open && !p.build && p.ticket == nil && in.help {
+		g.riverHelpFrame(true, false)
+		g.interruptInteriorInput()
+		return false
+	}
 	pointerMoved := p.mouseSeen && (absRiver(in.mx-p.mouseX) > 2 || absRiver(in.my-p.mouseY) > 2)
 	p.mouseSeen = true
 	p.mouseX, p.mouseY = in.mx, in.my
@@ -263,7 +281,7 @@ func (g *riverGame) stepInterior(in riverInteriorInput) bool {
 			if g.interiorPointer(in) {
 				return true
 			}
-			if p.build || p.pressed != 0 {
+			if g.help || p.build || p.pressed != 0 {
 				return false
 			}
 		}
@@ -503,6 +521,11 @@ func (g *riverGame) activateInteriorButton(id int) bool {
 		p.focus = interiorPlaceButton
 	case interiorSaveButton:
 		return true
+	case interiorHelpButton:
+		if !p.build && p.ticket == nil {
+			g.riverHelpFrame(true, false)
+			g.interruptInteriorInput()
+		}
 	case interiorCancelQuote:
 		g.interruptInteriorInput()
 	case interiorAcceptQuote:
@@ -514,7 +537,7 @@ func (g *riverGame) activateInteriorButton(id int) bool {
 }
 func (g *riverGame) interiorHit(x, y int) int {
 	p := &g.interiorUI
-	ids := []int{interiorExitButton, interiorBuildButton, interiorSaveButton}
+	ids := []int{interiorExitButton, interiorBuildButton, interiorSaveButton, interiorHelpButton}
 	if p.ticket != nil {
 		ids = []int{interiorCancelQuote, interiorAcceptQuote}
 	} else if p.build {
@@ -567,13 +590,13 @@ func (g *riverGame) interiorPointer(in riverInteriorInput) bool {
 func interiorQuoteSummary(q r.InteriorQuote) string {
 	switch q.Request.Operation {
 	case r.InteriorBuy:
-		return fmt.Sprintf("Mua 1 món · %d xu · kho %d → %d", q.Price, q.StockBefore, q.StockAfter)
+		return fmt.Sprintf("Mua 1 món · %d xu · kho %d sang %d", q.Price, q.StockBefore, q.StockAfter)
 	case r.InteriorPlace:
-		return fmt.Sprintf("Đặt 1 món · kho %d → %d", q.StockBefore, q.StockAfter)
+		return fmt.Sprintf("Đặt 1 món · kho %d sang %d", q.StockBefore, q.StockAfter)
 	case r.InteriorMove:
 		return "Di chuyển đồ · Không trừ xu hay vật liệu"
 	case r.InteriorReclaim:
-		return fmt.Sprintf("Thu hồi về kho · %d → %d", q.StockBefore, q.StockAfter)
+		return fmt.Sprintf("Thu hồi về kho · %d sang %d", q.StockBefore, q.StockAfter)
 	}
 	return ""
 }
