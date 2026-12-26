@@ -241,5 +241,5 @@ func (g *riverGame) penBuildSummary() string {
 			break
 		}
 	}
-	return fmt.Sprintf("Sân %d ô · %d→%d con · %s", v.UsableTiles, before, v.Capacity, penLayoutReason(v.Reason, true))
+	return fmt.Sprintf("Sân %d ô · %d->%d con · %s", v.UsableTiles, before, v.Capacity, penLayoutReason(v.Reason, true))
 }

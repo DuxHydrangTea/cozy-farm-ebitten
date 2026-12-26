@@ -234,7 +234,7 @@ func (g *riverGame) activatePenAction(id int) {
 		case r.PenBuyAnimal:
 			p.message = penText(vi, "Đã đón thêm vật nuôi.", "New animal arrived.")
 		case r.PenUpgrade:
-			p.message = fmt.Sprintf("%s %d · %d → %d", penText(vi, "Đã nâng cấp", "Upgraded"), q.NewLevel, q.Capacity, q.NewCapacity)
+			p.message = fmt.Sprintf("%s %d · %d -> %d", penText(vi, "Đã nâng cấp", "Upgraded"), q.NewLevel, q.Capacity, q.NewCapacity)
 		case r.PenConvertCustom:
 			// Conversion moves the interaction door by four tiles. Close the modal
 			// and require a fresh physical interaction from the new door.
@@ -255,7 +255,7 @@ func (g *riverGame) activatePenAction(id int) {
 		return
 	}
 	p.penTicket, p.confirm, p.focus = t, true, id
-	p.message = fmt.Sprintf("%s · %s · %d → %d", penText(vi, "Xác nhận chi", "Confirm"), penPriceText(t.Quote(), vi), q.Capacity, q.NewCapacity)
+	p.message = fmt.Sprintf("%s · %s · %d -> %d", penText(vi, "Xác nhận chi", "Confirm"), penPriceText(t.Quote(), vi), q.Capacity, q.NewCapacity)
 }
 func (g *riverGame) penPanelCols() int {
 	w := int(uint32(g.motionViewport.Load() >> 32))
@@ -367,7 +367,7 @@ func (g *riverGame) drawPenPanel(dst *e.Image) {
 		q := p.penTicket.Quote()
 		warning = penPriceText(q, vi)
 		fill(dst, 754, 297, 366, 51, farmAmber)
-		u.fitLabel(dst, 763, 325, 351, fmt.Sprintf("Xác nhận · %d → %d con · Cấp %d → %d", q.Capacity, q.NewCapacity, q.Level, q.NewLevel), 15, bark)
+		u.fitLabel(dst, 763, 325, 351, fmt.Sprintf("Xác nhận · %d -> %d con · Cấp %d -> %d", q.Capacity, q.NewCapacity, q.Level, q.NewLevel), 15, bark)
 	} else {
 		mx, my := e.CursorPosition()
 		for _, id := range []int{fAct + 2, fAct + 4} {
@@ -376,7 +376,7 @@ func (g *riverGame) drawPenPanel(dst *e.Image) {
 				if !q.Enabled {
 					warning = penActionReason(q, vi)
 				} else {
-					warning = penPriceText(q, vi) + fmt.Sprintf(" · %d→%d", q.Capacity, q.NewCapacity)
+					warning = penPriceText(q, vi) + fmt.Sprintf(" · %d->%d", q.Capacity, q.NewCapacity)
 				}
 				break
 			}
