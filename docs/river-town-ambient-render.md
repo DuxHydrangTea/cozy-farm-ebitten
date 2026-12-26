@@ -68,3 +68,19 @@ Ebitengine loop/resource/rendering (decode once, nearest filters, transform orde
 pure draw projection); game-feel accessibility (no gameplay delay or replay,
 no loss of state cues). DESIGN_ENV.md: native coordinates and pivot, ground
 water before shared y-sort, unchanged collision and terrain/autotile.
+
+### Launch preflight regression (review A–E)
+
+Native and WASM use the same launch preflight before opening a save. It
+validates every required yard look with the renderer's bounded exact-size,
+full PNG and per-frame alpha checks, including clip-specific overrides.
+Optional looks are deliberately left to the renderer (atomic omission
+without shifting legacy slots); the separate author content-check remains
+strict for all declared looks. This does not change other art validation,
+routing, data, saves, or the JS picker's corrupt-header rejection.
+Regression fixtures cover missing and wrong-sized optional sheets, corrupt
+headers, truncated payload with a valid header on an alternate clip,
+required legacy truncated payload and required override failures. The
+renderer tests additionally assert all seven old looks and no partial
+optional GPU atlas on the truncated-override path. The live browser A–E
+profile matrix must be repeated by the independent reviewer.

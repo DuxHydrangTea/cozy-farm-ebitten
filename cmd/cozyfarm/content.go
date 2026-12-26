@@ -66,8 +66,9 @@ func activateRiverContent(requested, artRoot string) error {
 	if err != nil {
 		return err
 	}
-	// Fail before the normal game opens its save if an authored frame is missing.
-	if err := checkContentArt(c, artRoot); err != nil {
+	// Required authored frames must pass before opening the normal save;
+	// optional fauna can be absent from an older installed pack.
+	if err := checkLaunchContentArt(c, artRoot); err != nil {
 		return err
 	}
 	return r.UseContent(c)
@@ -99,11 +100,19 @@ func runRiverContentCheck(args []string, out io.Writer) error {
 	return nil
 }
 
-// Optional author check: server validation works without art. Use os.Root so
-// every configured PNG (including symlinks) must resolve inside the art root.
-// Check bounded PNG headers; also verify the walkable planks are opaque
-// and that both authored rims join continuously. Never read saves or create GPU textures.
+// Launch preflight is shared by native and browser entry points.
+func checkLaunchContentArt(c *rivercontent.Registry, dir string) error {
+	return checkContentArtMode(c, dir, false)
+}
+
+// Strict author validation includes optional looks. All configured PNGs must
+// resolve inside the art root; no save or GPU access.
 func checkContentArt(c *rivercontent.Registry, dir string) error {
+	return checkContentArtMode(c, dir, true)
+}
+
+// Check bounded PNG headers and the opaque walkable planks / continuous rims.
+func checkContentArtMode(c *rivercontent.Registry, dir string, author bool) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return fmt.Errorf("River assets: %w", err)
@@ -139,16 +148,11 @@ func checkContentArt(c *rivercontent.Registry, dir string) error {
 		}
 		return nil
 	}
-	if yards := c.TownAnimals; yards != nil {
-		for _, look := range yards.Looks {
-			id := "town.animal." + look.ID
-			if err := check(id, look.Asset, 0, 0, look.Sheet[0], look.Sheet[1]); err != nil {
-				return err
-			}
-			if dims[look.Asset] != image.Pt(look.Sheet[0], look.Sheet[1]) {
-				return fmt.Errorf("%s: declared native dimensions %v do not match %s (%v)", id, look.Sheet, look.Asset, dims[look.Asset])
-			}
-		}
+	// Share the renderer's complete sheet/clip validator. The author command
+	// diagnoses every declared look; launch enforces required looks only.
+	// Optional art is atomically accepted or skipped by the actual renderer.
+	if err := desktop.CheckTownYardArtwork(root, c.TownAnimals, author); err != nil {
+		return err
 	}
 	for _, m := range c.Town.FloorMaterials {
 		if q := m.GrassOverlap; q != nil {

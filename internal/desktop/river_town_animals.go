@@ -70,6 +70,42 @@ func yardLookSources(l c.YardLook, get func(yardSheetKey) image.Image) (map[stri
 	}
 	return sources, nil
 }
+
+// yardSheetReader is local to one validation or loading pass. A failed
+// optional atlas cannot mask a required look that references the same path.
+func yardSheetReader(root *os.Root) (map[yardSheetKey]image.Image, func(yardSheetKey) image.Image) {
+	decoded := map[yardSheetKey]image.Image{}
+	get := func(k yardSheetKey) image.Image {
+		if im, ok := decoded[k]; ok {
+			return im
+		}
+		im := localart.ReadPNG(root, k.asset, k.sheet[0], k.sheet[1])
+		decoded[k] = im
+		return im
+	}
+	return decoded, get
+}
+
+// CheckTownYardArtwork uses the same complete CPU validation as the runtime.
+// It never allocates GPU images or accesses a save. Launch must verify all
+// required art, including overridden clips, before opening a save; optional
+// art is left to the renderer's atomic fallback. Author checks stay strict.
+func CheckTownYardArtwork(root *os.Root, d *c.TownAnimals, includeOptional bool) error {
+	if d == nil {
+		return nil
+	}
+	_, get := yardSheetReader(root)
+	for _, l := range d.Looks {
+		if l.Optional && !includeOptional {
+			continue
+		}
+		if _, err := yardLookSources(l, get); err != nil {
+			return fmt.Errorf("town.animal.%s: %w", l.ID, err)
+		}
+	}
+	return nil
+}
+
 func (g *riverGame) loadYardAnimals(root *os.Root, d *c.TownAnimals) error {
 	g.townYards = nil
 	if g.townFrames == nil {
@@ -85,15 +121,7 @@ func (g *riverGame) loadYardAnimals(root *os.Root, d *c.TownAnimals) error {
 	if d == nil {
 		return nil
 	}
-	decoded := map[yardSheetKey]image.Image{}
-	get := func(k yardSheetKey) image.Image {
-		if im, ok := decoded[k]; ok {
-			return im
-		}
-		im := localart.ReadPNG(root, k.asset, k.sheet[0], k.sheet[1])
-		decoded[k] = im
-		return im
-	}
+	decoded, get := yardSheetReader(root)
 	uploaded := map[yardSheetKey]*e.Image{}
 	g.townYards = make([]yardView, len(d.Looks))
 	for idx, l := range d.Looks {

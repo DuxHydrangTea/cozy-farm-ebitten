@@ -43,7 +43,7 @@ func yardWriteTestSheet(t *testing.T, dir, asset string, sz [2]int, opaque bool)
 func TestTownOptionalYardOldPackAndClipAtlas(t *testing.T) {
 	// Uses actual legacy metadata and only synthetic pixels in a disposable root.
 	// No owner artwork or player save.
-	for _, bad := range []string{"old-pack", "missing", "wrong-size", "transparent", "valid", "required-missing"} {
+	for _, bad := range []string{"old-pack", "missing", "wrong-size", "transparent", "truncated-override", "valid", "required-missing", "required-truncated"} {
 		t.Run(bad, func(t *testing.T) {
 			dir := t.TempDir()
 			old := c.Active().TownAnimals
@@ -53,6 +53,11 @@ func TestTownOptionalYardOldPackAndClipAtlas(t *testing.T) {
 			}
 			for _, l := range d.Looks {
 				yardWriteTestSheet(t, dir, l.Asset, l.Sheet, true)
+			}
+			if bad == "required-truncated" {
+				if err := os.Truncate(filepath.Join(dir, filepath.FromSlash(d.Looks[0].Asset)), 40); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if bad == "required-missing" {
 				if err := os.Remove(filepath.Join(dir, filepath.FromSlash(d.Looks[0].Asset))); err != nil {
@@ -69,6 +74,11 @@ func TestTownOptionalYardOldPackAndClipAtlas(t *testing.T) {
 			switch bad {
 			case "wrong-size":
 				yardWriteTestSheet(t, dir, l.Clips["dive"].Asset, [2]int{64, 32}, true)
+			case "truncated-override":
+				yardWriteTestSheet(t, dir, l.Clips["dive"].Asset, [2]int{96, 32}, true)
+				if err := os.Truncate(filepath.Join(dir, filepath.FromSlash(l.Clips["dive"].Asset)), 40); err != nil {
+					t.Fatal(err)
+				}
 			case "transparent":
 				yardWriteTestSheet(t, dir, l.Clips["dive"].Asset, [2]int{96, 32}, false)
 			case "valid":
@@ -82,7 +92,7 @@ func TestTownOptionalYardOldPackAndClipAtlas(t *testing.T) {
 			g := &riverGame{}
 			err = g.loadYardAnimals(root, d)
 			defer g.loadYardAnimals(root, nil)
-			if bad == "required-missing" {
+			if bad == "required-missing" || bad == "required-truncated" {
 				if err == nil || !strings.Contains(err.Error(), old.Looks[0].ID) {
 					t.Fatalf("required failure lost: %v", err)
 				}
