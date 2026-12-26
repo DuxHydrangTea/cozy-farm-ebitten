@@ -63,7 +63,6 @@ type riverGame struct {
 	gardenBoard                                 riverGardenBoard
 	gardenCeremonyFlash                         int
 	affinityPanel                               riverAffinityPanel
-	affinityPortraits                           map[string]*e.Image
 	affinityNoticeID                            string
 	collectionNatureReady                       bool
 	fishingSprites                              *actors.FishingSprites

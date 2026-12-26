@@ -1,25 +1,8 @@
-# Full original V3 portraits — proposed integration
+# NPC idle sprites in resident UI
+The prior hand-drawn portrait asset set has been retired at the owner's request. Game UI reuses the existing daytime TownCast outfit, with the actual front-facing idle clip (six native frames, 36 update ticks each). The texture is borrowed from the already validated, locally loaded cast; the bounding box is the common alpha extent across all six cells. No source atlas is embedded or copied; if a configured look is unavailable the UI remains text-only. The resident list is static. Reduced Motion and unfocused UI settle to frame zero. Diary animation uses a disposable UI tick and does not move the world, clock, inventory, relationship or save.
 
-Base main 3e7927ac3bc440f91e207f0b498719a6fde01de9 (includes #22).
-The complete 8×3 art handoff is approved for this candidate; all 24 existing
-keys and approved PNG bytes are preserved. See original_npc README and
-manifest. This is a draft PR candidate, not an accepted production release:
-native full-pack/125% DPI verification and CI/coordinator approval remain
-required before merge or deployment.
+- A: talk notices retain their anchored text and existing 96 logical-pixel sprite slot when art is available.
+- B: diary identity and story heading use compact 48/50 logical-pixel sprite slots. The story card wraps up to five lines without changing story controls. Gift preview retains the actual character and existing consent/transaction behavior.
+- Eight resident IDs map through the existing TownLife document, not a parallel hand-authored sprite mapping. Never show unknown resident art before meeting them.
 
-Layout: portrait image size is explicit, independent of source dimensions.
-Diary/avatar confirmation 128 logical px; story 192; notice 96; list 32.
-Diary portrait y146 through274 and score bar y284 gives a 10 logical px
-breathing gap (7.5 at 960×600) before source transparent margins; score text
-y309, talk y337 unchanged, all controls/labels/focus/receipts/save unchanged.
-Larger notice uses x362..972, y601..705, text width472, preserves all authored
-words and score/story receipts while leaving existing HUD/fishing boxes intact.
-Missing artwork leaves text and previous compact geometry.
-
-Run `go test ./internal/desktop/art/original_npc ./internal/desktop -run 'TestApprovedPortraits|TestDecodePortraitFailsClosed|TestOriginalPortraitAllEightDrawOnly|TestAffinity'`.
-Opt-in `COZY_PORTRAIT_ALL8_DIR=/absolute/disposable-empty-directory go test ./internal/desktop -run '^TestRecordOriginalPortraitAllEight$' -v`
-uses real Ebitengine renderer, synthetic fresh no-save QA states, actual
-authored notices and input-generated gift preview/receipt; story unlock is
-test-only. Captures are not full-world footage or a physical input test.
-No licensed pack pixels are used in the screenshots. Normal/reduced and
-1280×720/960×600 GPU-scaled letterboxed frames are captured for all residents.
+Validation: `go test ./internal/actors ./internal/desktop -run 'TestIdleFaceBoundsAndFrameClock|TestResidentIdle|TestAffinity'`. For actual asset check set `COZY_NPC_IDLE_ASSETS` to the authorized local assets directory; the all-eight capture test uses `COZY_PORTRAIT_ALL8_DIR` as an existing isolated absolute output directory and `TestRecordResidentIdleAllEight`. It uses synthetic game state and actual renderer at 960×600/1280×720, not physical play. No source atlas is shared.

@@ -16,8 +16,9 @@ import (
 // 64px poses into CPU stamps and drop each 3584px-high source before decoding
 // the next. Never publish/copy the paid source pack or decode a PNG per frame.
 type townClip struct {
-	rows [3][]*e.Image
-	page *e.Image
+	rows   [3][]*e.Image
+	page   *e.Image
+	idleUI []*e.Image
 }
 type TownCast struct {
 	cur map[string]map[string]townClip
@@ -157,6 +158,13 @@ func LoadTownCast(path string, d *c.TownLifeDocument) (*TownCast, error) {
 		for face, n := range ns {
 			for i := 0; i < n; i++ {
 				clip.rows[face] = append(clip.rows[face], clip.page.SubImage(image.Rect(i*64, face*64, (i+1)*64, (face+1)*64)).(*e.Image))
+			}
+		}
+		if key == "idle" {
+			if crop := idleFaceBounds(im, ns[0]); !crop.Empty() {
+				for i := 0; i < ns[0]; i++ {
+					clip.idleUI = append(clip.idleUI, clip.page.SubImage(crop.Add(image.Pt(i*64, 0))).(*e.Image))
+				}
 			}
 		}
 		if a.cur[id] == nil {

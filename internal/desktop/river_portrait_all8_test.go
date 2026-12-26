@@ -8,17 +8,17 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	rc "cozyfarm.local/golang/content/river"
-	originalnpc "cozyfarm.local/golang/internal/desktop/art/original_npc"
+	"cozyfarm.local/golang/internal/actors"
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 )
 
 var portraitFinalScenes = []string{"notice", "diary", "gift", "receipt", "story"}
-var portraitFinalExpressions = []string{"neutral", "smile", "thoughtful"}
 
 type portraitFinalRow struct {
 	id, scene string
@@ -147,9 +147,23 @@ func portraitFinalFont(t *testing.T) *text.GoTextFaceSource {
 func checkPortraitFinalDraw(t *testing.T, row portraitFinalRow) {
 	t.Helper()
 	g, id := row.g, row.id
-	for _, expr := range portraitFinalExpressions {
-		if !g.largeResidentPortrait(id, expr) {
-			t.Fatal("missing exact 64px frame", id, expr)
+	if residentIdleLook(id) == "" {
+		t.Fatal("missing actual town look", id)
+	}
+	if g.cast != nil {
+		if !g.residentIdleAvailable(id) {
+			t.Fatal("missing exact existing idle sprite", id)
+		}
+		look := residentIdleLook(id)
+		first := g.cast.IdleUIFrame(look, 0)
+		if first == nil || g.cast.IdleUIFrame(look, 35) != first || g.cast.IdleUIFrame(look, 36) == first || g.cast.IdleUIFrame(look, 216) != first {
+			t.Fatal("wrong six-frame native idle timing", id)
+		}
+		for n := 0; n < 6; n++ {
+			f := g.cast.IdleUIFrame(look, n*36)
+			if f == nil || f.Bounds().Size() != first.Bounds().Size() {
+				t.Fatal("unstable crop", id, n)
+			}
 		}
 	}
 	// Check the exact current gift labels and hit targets in the existing
@@ -175,10 +189,24 @@ func checkPortraitFinalDraw(t *testing.T, row portraitFinalRow) {
 	}
 }
 
-func TestOriginalPortraitAllEightDrawOnly(t *testing.T) {
-	if err := originalnpc.Validate(); err != nil {
+func loadIdleCastForTest(t *testing.T, required bool) *actors.TownCast {
+	t.Helper()
+	root := os.Getenv("COZY_NPC_IDLE_ASSETS")
+	if root == "" {
+		if required {
+			t.Fatal("set COZY_NPC_IDLE_ASSETS to authorized local asset directory")
+		}
+		return nil
+	}
+	cast, err := actors.LoadTownCast(root, &rc.Active().TownLife)
+	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(cast.Close)
+	return cast
+}
+func TestResidentIdleAllEightDrawOnly(t *testing.T) {
+	cast := loadIdleCastForTest(t, false)
 	face := portraitFinalFont(t)
 	for _, profile := range r.AffinityProfiles() {
 		for _, scene := range portraitFinalScenes {
@@ -186,6 +214,7 @@ func TestOriginalPortraitAllEightDrawOnly(t *testing.T) {
 				t.Run(fmt.Sprintf("%s/%s/reduced=%t", profile.ID, scene, reduced), func(t *testing.T) {
 					g := makePortraitFinalFixture(t, face, profile.ID, scene, reduced)
 					defer g.closeAffinity(false)
+					g.cast = cast
 					checkPortraitFinalDraw(t, portraitFinalRow{profile.ID, scene, reduced, g})
 				})
 			}
@@ -193,10 +222,10 @@ func TestOriginalPortraitAllEightDrawOnly(t *testing.T) {
 	}
 }
 
-// Opt-in native renderer captures all eight and all three expressions at
+// Opt-in native renderer captures all eight actual NPC idle sprites at
 // 1280×720 and GPU-scaled/letterboxed 960×600. Uses actual draw methods with
-// synthetic no-save states, not a proprietary world pack or physical input.
-func TestRecordOriginalPortraitAllEight(t *testing.T) {
+// synthetic no-save states using the authorized local pack, not physical input.
+func TestRecordResidentIdleAllEight(t *testing.T) {
 	out := os.Getenv("COZY_PORTRAIT_ALL8_DIR")
 	if out == "" {
 		t.Skip("opt-in display capture")
@@ -207,9 +236,7 @@ func TestRecordOriginalPortraitAllEight(t *testing.T) {
 	if stat, err := os.Stat(out); err != nil || !stat.IsDir() {
 		t.Fatal("output directory must exist")
 	}
-	if err := originalnpc.Validate(); err != nil {
-		t.Fatal(err)
-	}
+	cast := loadIdleCastForTest(t, true)
 	face := portraitFinalFont(t)
 	var rows []portraitFinalRow
 	for _, p := range r.AffinityProfiles() {
@@ -217,6 +244,7 @@ func TestRecordOriginalPortraitAllEight(t *testing.T) {
 			for _, reduced := range []bool{false, true} {
 				g := makePortraitFinalFixture(t, face, p.ID, scene, reduced)
 				defer g.closeAffinity(false)
+				g.cast = cast
 				row := portraitFinalRow{p.ID, scene, reduced, g}
 				checkPortraitFinalDraw(t, row)
 				rows = append(rows, row)
@@ -287,15 +315,15 @@ func (q *portraitFinalFilm) DrawFinalScreen(screen e.FinalScreen, offscreen *e.I
 
 // Cached nil simulates a rejected/missing frame, as returned by fail-closed
 // loader validation. The existing labels and input state still render safely.
-func TestOriginalPortraitMissingArtFallback(t *testing.T) {
+func TestResidentIdleMissingArtFallback(t *testing.T) {
 	face := portraitFinalFont(t)
 	for _, scene := range []string{"notice", "diary", "gift", "receipt", "story"} {
 		t.Run(scene, func(t *testing.T) {
 			g := makePortraitFinalFixture(t, face, "lien", scene, true)
 			defer g.closeAffinity(false)
-			g.affinityPortraits = map[string]*e.Image{"lien/neutral": nil, "lien/smile": nil, "lien/thoughtful": nil}
+			g.cast = nil
 			before, buttons, panel := portraitFinalState(t, g)
-			if g.largeResidentPortrait("lien", "neutral") {
+			if g.residentIdleAvailable("lien") {
 				t.Fatal("missing art selected large geometry")
 			}
 			dst := e.NewImage(1280, 720)
@@ -305,11 +333,73 @@ func TestOriginalPortraitMissingArtFallback(t *testing.T) {
 			if !bytes.Equal(before, after) || !reflect.DeepEqual(buttons, afterButtons) || !reflect.DeepEqual(panel, afterPanel) {
 				t.Fatal("fallback changed state/controls")
 			}
-			for _, expr := range portraitFinalExpressions {
-				if g.affinityPortraits["lien/"+expr] != nil {
-					t.Fatal("unverified fallback art loaded")
-				}
+			if g.residentIdleAvailable("lien") {
+				t.Fatal("unverified fallback art loaded")
 			}
 		})
+	}
+}
+
+func TestResidentIdleModalClock(t *testing.T) {
+	g := makePortraitFinalFixture(t, portraitFinalFont(t), "lien", "diary", false)
+	defer g.closeAffinity(false)
+	tick := g.frame
+	g.affinityPanel.idleTick = 0
+	before, _, _ := portraitFinalState(t, g)
+	for i := 0; i < 36; i++ {
+		g.stepAffinityInput(riverCollectionInput{focused: true})
+	}
+	if g.affinityPanel.idleTick != 36 || g.frame != tick {
+		t.Fatal("UI animation advanced world clock or not 36 ticks")
+	}
+	for i := 36; i < 216; i++ {
+		g.stepAffinityInput(riverCollectionInput{focused: true})
+	}
+	if g.affinityPanel.idleTick != 0 || g.frame != tick {
+		t.Fatal("idle loop timing")
+	}
+	after, _, _ := portraitFinalState(t, g)
+	if !bytes.Equal(before, after) {
+		t.Fatal("UI idle changed world/save")
+	}
+	g.affinityPanel.idleTick = 95
+	g.stepAffinityInput(riverCollectionInput{focused: false})
+	if g.affinityPanel.idleTick != 0 || g.affinityPanel.idleFocused {
+		t.Fatal("unfocused didn't settle")
+	}
+	g.ui.reduced = true
+	for i := 0; i < 100; i++ {
+		g.stepAffinityInput(riverCollectionInput{focused: true})
+	}
+	if g.affinityPanel.idleTick != 0 || g.frame != tick {
+		t.Fatal("reduced motion animated")
+	}
+}
+
+func TestResidentIdleAllStoryTextFits(t *testing.T) {
+	desktop, err := riverSessionFace(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, face := range []*text.GoTextFaceSource{portraitFinalFont(t), desktop, riverMetricsTestFont(t)} {
+		g := &riverGame{ui: &Game{font: face, riverMetrics: &riverTextMetrics{}}}
+		count := 0
+		for _, profile := range r.AffinityProfiles() {
+			for _, story := range profile.Stories {
+				count++
+				lines := g.affinityTextLines(story, 531, 23, 5)
+				if len(lines) == 0 || len(lines) > 5 || strings.Join(lines, " ") != strings.Join(strings.Fields(story), " ") {
+					t.Fatal("lost story", profile.ID)
+				}
+				for i, line := range lines {
+					if g.ui.measure(line, 23) > 531 || 243+float64(i)*29+23 > 420 || 23*.75 < 16 {
+						t.Fatal("story shrunk/clipped", profile.ID, line)
+					}
+				}
+			}
+		}
+		if count != 32 {
+			t.Fatal("story count", count)
+		}
 	}
 }

@@ -18,11 +18,15 @@ func (g *riverGame) drawTownNotice(dst *e.Image) {
 	const w = 588.
 	if _, ok := r.AffinityProfile(g.affinityNoticeID); ok {
 		lines := townPortraitNoticeLayout(g.ui, g.msg)
-		large := g.largeResidentPortrait(g.affinityNoticeID, "neutral")
+		large := g.s != nil && g.s.ResidentMet(g.affinityNoticeID) && g.residentIdleAvailable(g.affinityNoticeID)
 		geom := townPortraitNoticeGeometry(len(lines), large)
 		fill(dst, geom.x, geom.y, geom.w, geom.h, rgb{40, 51, 43, 246})
 		fill(dst, geom.x, geom.y, 3, geom.h, townSeed)
-		g.residentPortrait(dst, g.affinityNoticeID, "neutral", geom.x+7, geom.y+(geom.h-geom.portrait)/2, geom.portrait)
+		if large {
+			g.residentIdleSprite(dst, g.affinityNoticeID, geom.x+7, geom.y+(geom.h-geom.portrait)/2, geom.portrait, false)
+		} else {
+			geom.textOffset = 14
+		}
 		textDY := (geom.h - townPortraitNoticeHeight(len(lines))) / 2
 		for _, l := range lines {
 			color := cream

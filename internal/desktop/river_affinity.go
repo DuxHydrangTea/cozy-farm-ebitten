@@ -5,11 +5,12 @@ import (
 	"fmt"
 	"strings"
 
-	originalnpc "cozyfarm.local/golang/internal/desktop/art/original_npc"
+	rc "cozyfarm.local/golang/content/river"
 	"cozyfarm.local/golang/internal/world"
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
+	"math"
 )
 
 const (
@@ -35,6 +36,8 @@ type riverAffinityPanel struct {
 	neutral, wasRunnable           bool
 	viewport                       [2]int
 	flash                          int
+	idleTick                       int
+	idleFocused                    bool
 }
 
 func (g *riverGame) affinityModal() bool { return g.affinityPanel.owner != nil }
@@ -87,6 +90,7 @@ func (g *riverGame) interruptAffinityInput() {
 	p.pressed = 0
 	p.neutral = false
 	p.flash = 0
+	p.idleTick, p.idleFocused = 0, false
 	if p.ticket != nil {
 		p.ticket.Cancel()
 		p.ticket = nil
@@ -271,6 +275,7 @@ func (g *riverGame) affinityActivate(id int) {
 		p.message = ""
 		p.expression = "neutral"
 		p.flash = 0
+		p.idleTick, p.idleFocused = 0, false
 	case p.mode == 0 && id >= affStory && id < affStory+4:
 		i := id - affStory
 		if !g.s.ReadAffinityStory(g.affinityID(), i) {
@@ -305,6 +310,7 @@ func (g *riverGame) affinitySetFocus(id int) {
 			p.expression = "neutral"
 			p.message = ""
 			p.flash = 0
+			p.idleTick, p.idleFocused = 0, false
 		}
 	}
 }
@@ -380,6 +386,12 @@ func (g *riverGame) stepAffinityInput(in riverCollectionInput) {
 	if !in.focused {
 		g.interruptAffinityInput()
 		return
+	}
+	p.idleFocused = true
+	if g.ui != nil && g.ui.reduced {
+		p.idleTick = 0
+	} else {
+		p.idleTick = (p.idleTick + 1) % 216
 	}
 	if p.flash > 0 {
 		p.flash--
@@ -480,59 +492,79 @@ func (g *riverGame) affinityInput() {
 	g.stepAffinityInput(in)
 }
 
-// residentPortraitImage caches only a validated portrait for the existing
-// resident/expression key. Missing art is handled by visible text labels.
-func (g *riverGame) residentPortraitImage(id, expr string) *e.Image {
-	key := id + "/" + expr
-	if g.affinityPortraits == nil {
-		g.affinityPortraits = map[string]*e.Image{}
-	}
-	img, ok := g.affinityPortraits[key]
-	if !ok {
-		im := originalnpc.Load(id, expr)
-		if im != nil {
-			img = e.NewImageFromImage(im)
+// residentIdleLook resolves the same daytime outfit used by the town renderer.
+// No fabricated portrait or ambiguous skin fallback when the authored look is missing.
+func residentIdleLook(id string) string {
+	for _, routine := range rc.Active().TownLife.Routines {
+		if routine.ResidentID == id {
+			return routine.Look
 		}
-		g.affinityPortraits[key] = img
 	}
-	return img
+	return ""
 }
-
-func (g *riverGame) largeResidentPortrait(id, expr string) bool {
-	img := g.residentPortraitImage(id, expr)
-	return img != nil && img.Bounds().Dx() == 64 && img.Bounds().Dy() == 64
+func (g *riverGame) residentIdleAvailable(id string) bool {
+	return g.cast.IdleUIFrame(residentIdleLook(id), 0) != nil
 }
-
-// size is an explicit logical display size, independent of source resolution.
-func (g *riverGame) residentPortrait(dst *e.Image, id, expr string, x, y, size float64) bool {
-	img := g.residentPortraitImage(id, expr)
-	if img == nil || img.Bounds().Dx() != img.Bounds().Dy() || (img.Bounds().Dx() != 32 && img.Bounds().Dx() != 64) {
+func (g *riverGame) residentIdleSprite(dst *e.Image, id string, x, y, size float64, static bool) bool {
+	if dst == nil || size <= 0 {
 		return false
 	}
-	scale := size / float64(img.Bounds().Dx())
+	tick := g.frame
+	if g.affinityModal() {
+		tick = g.affinityPanel.idleTick
+		if !g.affinityPanel.idleFocused {
+			tick = 0
+		}
+	} else if !e.IsFocused() {
+		tick = 0
+	}
+	if static || (g.ui != nil && g.ui.reduced) {
+		tick = 0
+	}
+	im := g.cast.IdleUIFrame(residentIdleLook(id), tick)
+	if im == nil {
+		return false
+	}
+	w, h := float64(im.Bounds().Dx()), float64(im.Bounds().Dy())
+	if w <= 0 || h <= 0 {
+		return false
+	}
+	scale := math.Min(3, math.Min(size/w, size/h))
+	if static {
+		scale = math.Min(1, scale)
+	}
+	if scale >= 1 {
+		scale = math.Floor(scale)
+	}
 	op := e.DrawImageOptions{Filter: e.FilterNearest}
 	op.GeoM.Scale(scale, scale)
-	op.GeoM.Translate(x, y)
-	dst.DrawImage(img, &op)
+	op.GeoM.Translate(math.Floor(x+(size-w*scale)/2), math.Floor(y+(size-h*scale)/2))
+	dst.DrawImage(im, &op)
 	return true
 }
 
-// Wrap at stable layout width to avoid tiny squeezed labels at 960×600.
-func (g *riverGame) affinityText(dst *e.Image, x, y, w, size float64, txt string, c rgb, maxLines int) {
+// Wrap at stable layout width before rendering, so text never shrinks
+// because the old half-width portrait consumed the reading card.
+func (g *riverGame) affinityTextLines(txt string, w, size float64, maxLines int) []string {
 	words := strings.Fields(txt)
+	var lines []string
 	line := ""
-	i := 0
 	for _, word := range words {
 		candidate := strings.TrimSpace(line + " " + word)
-		if line != "" && g.ui.measure(candidate, size) > w && i < maxLines-1 {
-			g.ui.label(dst, x, y+float64(i)*(size+6), line, size, c)
-			i++
+		if line != "" && g.ui.measure(candidate, size) > w && len(lines) < maxLines-1 {
+			lines = append(lines, line)
 			line = word
 		} else {
 			line = candidate
 		}
 	}
 	if line != "" {
+		lines = append(lines, line)
+	}
+	return lines
+}
+func (g *riverGame) affinityText(dst *e.Image, x, y, w, size float64, txt string, c rgb, maxLines int) {
+	for i, line := range g.affinityTextLines(txt, w, size, maxLines) {
 		g.ui.fitLabel(dst, x, y+float64(i)*(size+6), w, line, size, c)
 	}
 }
@@ -550,11 +582,7 @@ func (g *riverGame) drawAffinity(dst *e.Image) {
 	if p.mode == 3 && p.ticket != nil {
 		q := p.ticket.Quote()
 		u.center(dst, 640, 165, "Xem trước tặng quà · chưa thay đổi túi", 26, bark)
-		if g.largeResidentPortrait(q.ResidentID, "neutral") {
-			g.residentPortrait(dst, q.ResidentID, "neutral", 352, 222, 128)
-		} else {
-			g.residentPortrait(dst, q.ResidentID, "neutral", 394, 222, 96)
-		}
+		g.residentIdleSprite(dst, q.ResidentID, 394, 222, 96, false)
 		u.label(dst, 510, 220, v.Name, 26, bark)
 		g.farmIcon(dst, q.Item, 530, 275)
 		u.label(dst, 555, 264, fmt.Sprintf("Túi bớt 1 %s · còn %d", q.Item.Name(), q.Owned-1), 21, bark)
@@ -567,13 +595,16 @@ func (g *riverGame) drawAffinity(dst *e.Image) {
 		u.center(dst, 640, 435, "Chỉ xác nhận mới tặng; tối đa một quà mỗi ngày.", 20, bark)
 	} else if p.mode == 2 {
 		story := v.Stories[p.story]
-		u.center(dst, 640, 167, fmt.Sprintf("Mẩu chuyện · %s · mốc %d", v.Name, story.Threshold), 26, bark)
-		if g.largeResidentPortrait(v.ID, "thoughtful") {
-			g.residentPortrait(dst, v.ID, "thoughtful", 300, 214, 192)
+		title := fmt.Sprintf("Mẩu chuyện · %s · mốc %d", v.Name, story.Threshold)
+		if g.residentIdleSprite(dst, v.ID, 400, 161, 50, false) {
+			border(dst, 400, 161, 50, 52, 1, farmLine)
+			u.fitLabel(dst, 463, 173, 465, title, 26, bark)
 		} else {
-			g.residentPortrait(dst, v.ID, "thoughtful", 350, 220, 128)
+			u.center(dst, 640, 167, title, 26, bark)
 		}
-		g.affinityText(dst, 510, 232, 430, 23, story.Text, bark, 5)
+		fill(dst, 350, 223, 581, 197, invLight)
+		border(dst, 350, 223, 581, 197, 1, farmLine)
+		g.affinityText(dst, 375, 243, 531, 23, story.Text, bark, 5)
 		u.center(dst, 640, 430, "Đã đọc · không có thưởng xu hoặc vật phẩm.", 19, farmMuted)
 	} else if p.mode == 1 {
 		u.center(dst, 640, 166, "Chọn quà cho "+v.Name, 25, bark)
@@ -585,19 +616,10 @@ func (g *riverGame) drawAffinity(dst *e.Image) {
 		u.center(dst, 640, 549, "Chỉ lấy một món từ túi nông sản, không lấy hàng ký gửi.", 18, farmMuted)
 	} else {
 		u.label(dst, 144, 142, "CƯ DÂN", 14, farmMuted)
-		expr := p.expression
-		if expr == "" {
-			expr = "neutral"
-		}
-		textX, hintWidth, barY, scoreY := 600., 520., 278., 303.
-		if v.Met {
-			if g.largeResidentPortrait(v.ID, expr) {
-				g.residentPortrait(dst, v.ID, expr, 490, 146, 128)
-				// Give a 10px breathing gap between portrait box and score bar.
-				textX, hintWidth, barY, scoreY = 636, 484, 284, 309
-			} else {
-				g.residentPortrait(dst, v.ID, expr, 490, 166, 96)
-			}
+		textX, hintWidth, barY, scoreY := 490., 630., 278., 303.
+		if v.Met && g.residentIdleSprite(dst, v.ID, 497, 181, 48, false) {
+			border(dst, 496, 179, 50, 52, 1, farmLine)
+			textX, hintWidth = 563, 557
 		}
 		u.label(dst, textX, 164, v.Name, 29, bark)
 		u.label(dst, textX, 204, v.Role, 20, farmMuted)
@@ -647,7 +669,7 @@ func (g *riverGame) drawAffinity(dst *e.Image) {
 			}
 		} else if p.mode == 0 && b.id >= affProfile && b.id < affProfile+len(r.AffinityProfiles()) {
 			id := r.AffinityProfiles()[b.id-affProfile].ID
-			if g.s.ResidentMet(id) && g.residentPortrait(dst, id, "neutral", x+5, y+5, 32) {
+			if g.s.ResidentMet(id) && g.residentIdleSprite(dst, id, x+5, y+5, 32, true) {
 				labelX = x + 43
 			}
 		} else if p.mode == 1 && b.id >= affItem && b.id < affItem+affinityGiftPageSize {
