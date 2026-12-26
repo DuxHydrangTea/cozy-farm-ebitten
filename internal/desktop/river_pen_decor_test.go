@@ -422,3 +422,108 @@ func TestRiverPenDecorExteriorLampGuardActualPlot(t *testing.T) {
 		t.Fatal("actual foreign nonanchor prop did not suppress exterior lamp")
 	}
 }
+
+func TestRiverPenDecorRimClipsNativePerimeterExhaustive(t *testing.T) {
+	// All eight neighbors independently grass / dirt / unavailable (6561
+	// neighborhoods): verify exact pixel coverage, source atlas and no overlap.
+	neighbors := [8]image.Point{{-1, -1}, {0, -1}, {1, -1}, {-1, 0}, {1, 0}, {-1, 1}, {0, 1}, {1, 1}}
+	for mask := 0; mask < 6561; mask++ {
+		state := map[image.Point]int{{}: 1}
+		v := mask
+		for _, p := range neighbors {
+			state[p] = v % 3
+			v /= 3
+		}
+		joined := func(x, y int) bool { return state[image.Pt(x, y)] == 1 }
+		grass := func(x, y int) bool { return state[image.Pt(x, y)] == 0 }
+		parts, n := penDirtRim(joined, grass)
+		var counts [16][16]int
+		for _, p := range parts[:n] {
+			if !p.Source.In(image.Rect(0, 0, 48, 80)) || p.Source.Empty() || !p.Dest.In(image.Rect(0, 0, 16, 16)) || p.Dest.Empty() || p.Source.Size() != p.Dest.Size() || p.Source.Min.X%16 != p.Dest.Min.X || p.Source.Min.Y%16 != p.Dest.Min.Y || p.Source.Min.X >= 32 && p.Source.Min.Y >= 48 {
+				t.Fatal("invalid native strip", mask, p)
+			}
+			for y := p.Dest.Min.Y; y < p.Dest.Max.Y; y++ {
+				for x := p.Dest.Min.X; x < p.Dest.Max.X; x++ {
+					counts[y][x]++
+				}
+			}
+		}
+		for y := 0; y < 16; y++ {
+			for x := 0; x < 16; x++ {
+				// Independently derive the permitted union from the actual grass
+				// side(s), or a true concave grass corner between two dirt sides.
+				dx, dy := 1, 1
+				if x < 8 {
+					dx = -1
+				}
+				if y < 8 {
+					dy = -1
+				}
+				xBand := x < 4 || x >= 12
+				yBand := y < 4 || y >= 12
+				want := 0
+				if (xBand && grass(dx, 0)) || (yBand && grass(0, dy)) || (xBand && yBand && joined(dx, 0) && joined(0, dy) && grass(dx, dy)) {
+					want = 1
+				}
+				if counts[y][x] != want {
+					t.Fatalf("mask=%d pixel=%d,%d rim paints %d want %d", mask, x, y, counts[y][x], want)
+				}
+				if x >= 4 && x < 12 && y >= 4 && y < 12 && counts[y][x] != 0 {
+					t.Fatal("soil core overwritten", mask, x, y)
+				}
+			}
+		}
+	}
+	// Verified Grass_Tiles_3 north edge is atlas [16,80] relative [16,0].
+	parts, n := penDirtRim(func(x, y int) bool { return x != 0 || y != -1 }, func(x, y int) bool { return x == 0 && y == -1 })
+	want := []penDirtRimPart{{image.Rect(16, 0, 24, 4), image.Rect(0, 0, 8, 4)}, {image.Rect(24, 0, 32, 4), image.Rect(8, 0, 16, 4)}}
+	if !reflect.DeepEqual(parts[:n], want) {
+		t.Fatal("wrong verified north rim", parts[:n])
+	}
+}
+
+func TestRiverPenDecorRimActualStarterAndJoinedTracks(t *testing.T) {
+	s := r.New()
+	g := &riverGame{s: s}
+	before, _ := json.Marshal(s)
+	for i, o := range s.Objects {
+		if !o.Kind.Pen() {
+			continue
+		}
+		dirt := func(p r.Cell) bool {
+			return riverPenDirt(o.Kind, p.Row-o.Foot.Row, p.Col-o.Foot.Col) && !r.PenRailPresent(o, p) && g.penVisualCell(p, i)
+		}
+		grass := func(p r.Cell) bool { return g.penVisualCell(p, i) && !r.PenRailPresent(o, p) }
+		for dr := 0; dr <= 1; dr++ {
+			if !dirt(o.Foot.Add(dr, 0)) {
+				t.Fatal("starter gate core blocked", o.Kind, dr)
+			}
+		}
+		for dr := -3; dr <= 1; dr++ {
+			for dc := -2; dc <= 2; dc++ {
+				p := o.Foot.Add(dr, dc)
+				if !dirt(p) {
+					continue
+				}
+				if r.PenRailPresent(o, p) || !g.penVisualCell(p, i) {
+					t.Fatal("invalid dirt cell", p)
+				}
+				parts, n := penDirtRim(func(x, y int) bool { return dirt(p.Add(y, x)) }, func(x, y int) bool { return grass(p.Add(y, x)) })
+				for _, v := range parts[:n] {
+					for _, q := range []struct {
+						dx, dy int
+						mid    image.Rectangle
+					}{{0, -1, image.Rect(4, 0, 12, 4)}, {0, 1, image.Rect(4, 12, 12, 16)}, {-1, 0, image.Rect(0, 4, 4, 12)}, {1, 0, image.Rect(12, 4, 16, 12)}} {
+						if dirt(p.Add(q.dy, q.dx)) && v.Dest.Overlaps(q.mid) {
+							t.Fatal("actual joined edge blocked", p, q, v)
+						}
+					}
+				}
+			}
+		}
+	}
+	after, _ := json.Marshal(s)
+	if !bytes.Equal(before, after) {
+		t.Fatal("rim geometry mutated state")
+	}
+}

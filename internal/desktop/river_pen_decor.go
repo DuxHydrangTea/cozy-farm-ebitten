@@ -4,6 +4,7 @@ import (
 	"image"
 	"os"
 
+	"cozyfarm.local/golang/internal/landground"
 	"cozyfarm.local/golang/internal/localart"
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
@@ -116,6 +117,57 @@ func penDirtSource(p r.Cell) (string, image.Rectangle) {
 	return "path", image.Rect(0, 0, r.Tile, r.Tile)
 }
 
+// The native edge atlas uses four 8px topology quarters. Clip each to the
+// exterior four pixels of the 16px tile: even a narrow one-cell path always
+// retains its complete 8x8 soil core and every joined-side midpoint. Non-grass
+// or unavailable neighbors are treated as closed for art, never painted over.
+const penRimWidth = 4
+
+type penDirtRimPart struct{ Source, Dest image.Rectangle }
+
+func penDirtRim(joined, grass func(dc, dr int) bool) ([8]penDirtRimPart, int) {
+	var out [8]penDirtRimPart
+	n := 0
+	exposed := func(dc, dr int) bool { return !joined(dc, dr) && grass(dc, dr) }
+	quarters := landground.Neighborhood(func(dc, dr int) bool { return !exposed(dc, dr) })
+	for i, src := range quarters {
+		qx, qy := i%2*8, i/2*8
+		dx, dy := i%2*2-1, i/2*2-1
+		left, top := qx, qy
+		if dx > 0 {
+			left += 8 - penRimWidth
+		}
+		if dy > 0 {
+			top += 8 - penRimWidth
+		}
+		xside, yside := exposed(dx, 0), exposed(0, dy)
+		add := func(dst image.Rectangle) {
+			out[n] = penDirtRimPart{Source: dst.Sub(image.Pt(qx, qy)).Add(src), Dest: dst}
+			n++
+		}
+		if yside {
+			add(image.Rect(qx, top, qx+8, top+penRimWidth))
+		}
+		if xside {
+			y0, y1 := qy, qy+8
+			if yside {
+				if dy < 0 {
+					y0 += penRimWidth
+				} else {
+					y1 -= penRimWidth
+				}
+			}
+			add(image.Rect(left, y0, left+penRimWidth, y1))
+		}
+		// A true diagonal grass hole receives only the corresponding native
+		// inside corner; don't erode a road or rail neighbor or a joined edge.
+		if !xside && !yside && joined(dx, 0) && joined(0, dy) && exposed(dx, dy) {
+			add(image.Rect(left, top, left+penRimWidth, top+penRimWidth))
+		}
+	}
+	return out, n
+}
+
 func (g *riverGame) drawRiverPenGround(ox, oy int) {
 	for i, o := range g.s.Objects {
 		if !o.Kind.Pen() {
@@ -139,6 +191,16 @@ func (g *riverGame) drawRiverPenGround(ox, oy int) {
 				key, src := penDirtSource(p)
 				if tile := g.art[key]; tile != nil {
 					blitRiver(g.view, cutRiver(tile, src.Min.X, src.Min.Y, src.Dx(), src.Dy()), x, y, 1)
+					if edge := g.art["edge"]; edge != nil {
+						parts, n := penDirtRim(func(dc, dr int) bool { return dirt(p.Add(dr, dc)) }, func(dc, dr int) bool {
+							q := p.Add(dr, dc)
+							return g.penVisualCell(q, i) && !r.PenRailPresent(o, q)
+						})
+						for _, part := range parts[:n] {
+							src, dst := part.Source, part.Dest
+							blitRiver(g.view, cutRiver(edge, src.Min.X, src.Min.Y, src.Dx(), src.Dy()), x+dst.Min.X, y+dst.Min.Y, 1)
+						}
+					}
 				}
 			}
 		}

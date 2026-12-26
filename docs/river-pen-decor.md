@@ -9,7 +9,7 @@ Các vị trí bám vào chân công trình. Toàn bộ hình chữ nhật sprit
 
 ## Nguồn hình
 
-- Dùng lại atlas đường/cỏ, hoa, thùng, đèn và rơm mà River đã nạp. Lối đất một ô dùng Path_Middle.png 16×16 và ba ô Path_Decoration.png cùng màu nền, chọn ổn định theo hash như đường trong River. Không dùng autotile viền làm mất lõi đất.
+- Dùng lại atlas đường/cỏ, hoa, thùng, đèn và rơm mà River đã nạp. Lối đất một ô dùng Path_Middle.png 16×16 và ba ô Path_Decoration.png cùng màu nền, chọn ổn định theo hash như đường trong River. Viền cỏ ghép từ Grass_Tiles_3.png [0,80,48,80] nhưng chỉ cắt dải ngoài 4px và góc hợp lệ cạnh cỏ. Luôn giữ lõi đất 8×8 và giữa các cạnh nối liền; không dùng cả bốn phần viền phủ kín ô.
 - Outdoor decoration/Water_Troughs.png (96×32), [64, 0, 32, 16] theo internal/penart/spec.go.
 - Outdoor decoration/Nests.png (48×64), [0, 16, 16, 16] theo src/cozy_farm/farm_care_nest.odin của bản Odin. Chưa có tọa độ đã xác minh cho ổ trống nên không dùng khung suy đoán.
 - Hai sheet bổ sung là tùy chọn; nếu thiếu/sai kích thước thì bỏ riêng hình đó. Không kèm PNG thương mại trong mã nguồn.
