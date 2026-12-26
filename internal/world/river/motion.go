@@ -8,6 +8,19 @@ import (
 // Velocity is in world pixels per 60 Hz update. The caller owns it so that
 // loading a farm never resumes a slide.
 func (s *State) MoveWithInertia(v, input world.Vec, run, aiming bool) world.Vec {
+	v = motionVelocity(v, input, run, aiming)
+	before := s.Player
+	s.Move(v.X, v.Y)
+	if before.X == s.Player.X {
+		v.X = 0
+	}
+	if before.Y == s.Player.Y {
+		v.Y = 0
+	}
+	return v
+}
+
+func motionVelocity(v, input world.Vec, run, aiming bool) world.Vec {
 	speed := 1.75
 	if run {
 		speed = 2.9
@@ -32,14 +45,6 @@ func (s *State) MoveWithInertia(v, input world.Vec, run, aiming bool) world.Vec 
 		v = target
 	} else {
 		v = v.Add(delta.Scale(accel / n))
-	}
-	before := s.Player
-	s.Move(v.X, v.Y)
-	if before.X == s.Player.X {
-		v.X = 0
-	}
-	if before.Y == s.Player.Y {
-		v.Y = 0
 	}
 	return v
 }
