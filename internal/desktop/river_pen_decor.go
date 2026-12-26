@@ -4,7 +4,6 @@ import (
 	"image"
 	"os"
 
-	"cozyfarm.local/golang/internal/landground"
 	"cozyfarm.local/golang/internal/localart"
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
@@ -15,7 +14,11 @@ const (
 	riverPenEggNest = "pen.decor.nest-egg"
 )
 
-var coopNestAnchors = [...]image.Point{{X: -19, Y: -53}, {X: 0, Y: -53}, {X: 19, Y: -53}}
+// Owner-audited Nests.png frame [0,16,16,16] has alpha [0,1,16,14).
+// Both nests and the trough occupy the gap between the four hen foot lanes.
+var coopNestAnchors = [...]image.Point{{X: 16, Y: -35}, {X: 32, Y: -35}}
+var coopTroughAnchor = image.Pt(-24, -35)
+var barnTroughAnchor = image.Pt(-40, -35)
 
 func riverPenEggNests(o r.Object) int {
 	if o.Kind != r.Coop {
@@ -34,12 +37,13 @@ type penProp struct {
 }
 
 var barnProps = [...]penProp{
-	{r.Hay, 39, -48}, {r.Hay, 47, -35}, {r.Barrel, 49, -54},
-	{r.Lamp, -26, 22},
+	// Keep the right margin and the gate clear of animal feet and each other.
+	{r.Barrel, 47, -34}, {r.Hay, 47, -14}, {r.Lamp, -26, 56},
 }
-var coopProps = [...]penProp{
-	{r.Hay, 30, -45}, {r.Barrel, 34, -59},
-}
+
+// The small coop's trough + two nests already occupy the safe inter-lane gap.
+// Additional hay/barrel art would overlap stairs, rails, or the animals.
+var coopProps = [...]penProp{}
 
 func riverPenProps(k r.Kind) []penProp {
 	switch k {
@@ -77,6 +81,41 @@ func (g *riverGame) penVisualCell(p r.Cell, owner int) bool {
 	return i < 0 || i == owner
 }
 
+// All touched cells in the native destination rectangle must be safe. Use the
+// full sprite rectangle (including transparent margins) for conservative
+// moved-pen checks; never sample GPU alpha in Draw. Own reserved pen cells
+// remain valid, but rail cells and fields/foreign objects never do.
+func (g *riverGame) penVisualRect(o r.Object, owner int, q image.Rectangle) bool {
+	if q.Empty() || q.Min.X < 0 || q.Min.Y < 0 || q.Max.X > r.Cols*r.Tile || q.Max.Y > r.Rows*r.Tile {
+		return false
+	}
+	for row := q.Min.Y / r.Tile; row <= (q.Max.Y-1)/r.Tile; row++ {
+		for col := q.Min.X / r.Tile; col <= (q.Max.X-1)/r.Tile; col++ {
+			p := r.At(row, col)
+			if !g.penVisualCell(p, owner) || r.PenRailPresent(o, p) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func penSpriteRect(at image.Point, w, h, footY int) image.Rectangle {
+	return image.Rect(at.X-w/2, at.Y-footY, at.X-w/2+w, at.Y-footY+h)
+}
+
+// The verified Path_Middle is an opaque native 16px soil core. Edge-only
+// autotiles can swallow the core on one-cell tracks; use the real dirt tile
+// and the same stable variation policy as ordinary River roads instead.
+func penDirtSource(p r.Cell) (string, image.Rectangle) {
+	n := r.Hash(p.ID())
+	if n%9 == 0 {
+		x := int(n/9%3) * r.Tile
+		return "spots", image.Rect(x, 0, x+r.Tile, r.Tile)
+	}
+	return "path", image.Rect(0, 0, r.Tile, r.Tile)
+}
+
 func (g *riverGame) drawRiverPenGround(ox, oy int) {
 	for i, o := range g.s.Objects {
 		if !o.Kind.Pen() {
@@ -97,9 +136,9 @@ func (g *riverGame) drawRiverPenGround(ox, oy int) {
 					continue
 				}
 				x, y := p.Col*r.Tile-ox, p.Row*r.Tile-oy
-				parts := landground.Neighborhood(func(dx, dy int) bool { return dirt(p.Add(dy, dx)) })
-				for q, src := range parts {
-					blitRiver(g.view, cutRiver(g.art["edge"], src.X, src.Y, 8, 8), x+q%2*8, y+q/2*8, 1)
+				key, src := penDirtSource(p)
+				if tile := g.art[key]; tile != nil {
+					blitRiver(g.view, cutRiver(tile, src.Min.X, src.Min.Y, src.Dx(), src.Dy()), x, y, 1)
 				}
 			}
 		}
@@ -147,34 +186,38 @@ func (g *riverGame) queueRiverPenProps(i int, o r.Object, ox, oy int, alpha floa
 			sprite = g.art[lampKey]
 		}
 		x, y := int(v.X)+p.x, int(v.Y)+p.y
-		if sprite == nil || !g.penVisualCell(r.At(y/r.Tile, x/r.Tile), i) {
+		if sprite == nil {
+			continue
+		}
+		dst := penSpriteRect(image.Pt(x, y), sprite.Bounds().Dx(), sprite.Bounds().Dy(), sprite.Bounds().Dy())
+		if !g.penVisualRect(o, i, dst) {
 			continue
 		}
 		add(y, func() {
-			blitRiver(g.view, sprite, x-ox-sprite.Bounds().Dx()/2, y-oy-sprite.Bounds().Dy(), alpha)
+			blitRiver(g.view, sprite, dst.Min.X-ox, dst.Min.Y-oy, alpha)
 		})
 	}
 	if sprite := g.art[riverPenEggNest]; sprite != nil {
 		for _, nest := range coopNestAnchors[:riverPenEggNests(o)] {
 			at := image.Pt(int(v.X), int(v.Y)).Add(nest)
-			if g.penVisualCell(r.At(at.Y/r.Tile, at.X/r.Tile), i) {
+			dst := penSpriteRect(at, 16, 16, 14)
+			if g.penVisualRect(o, i, dst) {
 				add(at.Y, func() {
-					blitRiver(g.view, sprite, at.X-ox-8, at.Y-oy-14, alpha)
+					blitRiver(g.view, sprite, dst.Min.X-ox, dst.Min.Y-oy, alpha)
 				})
 			}
 		}
 	}
 	if sprite := g.art[riverPenTrough]; sprite != nil {
-		rx, ry := -43, -40
+		offset := barnTroughAnchor
 		if o.Kind == r.Coop {
-			// A 32px sprite reaches x=-45 here; stay inside the
-			// x=-48 side rail and between the animal lanes at y=-48/-32.
-			rx, ry = -29, -40
+			offset = coopTroughAnchor
 		}
-		at := image.Pt(int(v.X)+rx, int(v.Y)+ry)
-		if g.penVisualCell(r.At(at.Y/r.Tile, at.X/r.Tile), i) {
+		at := image.Pt(int(v.X), int(v.Y)).Add(offset)
+		dst := penSpriteRect(at, 32, 16, 14)
+		if g.penVisualRect(o, i, dst) {
 			add(at.Y, func() {
-				blitRiver(g.view, sprite, at.X-ox-16, at.Y-oy-14, alpha)
+				blitRiver(g.view, sprite, dst.Min.X-ox, dst.Min.Y-oy, alpha)
 			})
 		}
 	}

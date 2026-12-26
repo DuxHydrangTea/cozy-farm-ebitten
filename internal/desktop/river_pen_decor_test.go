@@ -9,12 +9,14 @@ import (
 	"reflect"
 	"testing"
 
-	"cozyfarm.local/golang/internal/landground"
+	"bytes"
 	r "cozyfarm.local/golang/internal/world/river"
+	"encoding/json"
 )
 
 func TestRiverPenDecorUsesExistingAtlasAndLeavesGateClear(t *testing.T) {
-	atlas := image.Rect(0, 0, 48, 80)
+	path := image.Rect(0, 0, 16, 16)
+	spots := image.Rect(0, 0, 48, 16)
 	for _, k := range []r.Kind{r.Barn, r.Coop} {
 		o := r.Object{Kind: k, Foot: r.At(60, 110)}
 		if !r.GateCell(o, o.Foot) || r.PenRailPresent(o, o.Foot) || !riverPenDirt(k, 0, 0) || !riverPenDirt(k, 1, 0) {
@@ -30,11 +32,9 @@ func TestRiverPenDecorUsesExistingAtlasAndLeavesGateClear(t *testing.T) {
 				if !riverPenDirt(k, dr, dc) {
 					continue
 				}
-				parts := landground.Neighborhood(func(x, y int) bool { return riverPenDirt(k, dr+y, dc+x) })
-				for _, p := range parts {
-					if !image.Rect(p.X, p.Y, p.X+8, p.Y+8).In(atlas) {
-						t.Fatalf("%v: source outside atlas at %v", k, p)
-					}
+				key, src := penDirtSource(o.Foot.Add(dr, dc))
+				if !(key == "path" && src == path || key == "spots" && src.In(spots) && src.Dx() == 16 && src.Dy() == 16 && src.Min.X%16 == 0) {
+					t.Fatalf("%v: not a real full soil tile: %s %v", k, key, src)
 				}
 			}
 		}
@@ -55,8 +55,8 @@ func TestRiverPenEggNestsReflectOnlyCurrentEggGoods(t *testing.T) {
 		t.Fatal("render count mutated the herd")
 	}
 	coop.Herd[1].Goods = 4
-	if n := riverPenEggNests(coop); n != 3 {
-		t.Fatal("more nests than the three anchor points", n)
+	if n := riverPenEggNests(coop); n != 2 {
+		t.Fatal("more nests than the two safe anchors", n)
 	}
 	coop.Kind = r.Barn
 	if n := riverPenEggNests(coop); n != 0 {
@@ -131,5 +131,294 @@ func TestRiverPenDecorOptionalSheets(t *testing.T) {
 	if nest == nil || nest.Bounds().Dx() != 16 || nest.Bounds().Dy() != 16 ||
 		g.artSourcePaths[riverPenEggNest] != "Outdoor decoration/Nests.png" {
 		t.Fatal("verified nest frame not loaded")
+	}
+}
+
+func TestRiverPenDecorOwnerAlphaAndAnimalLanes(t *testing.T) {
+	// Fixed owner-verified native alpha bounds, not a guessed collision box.
+	// Coop draw bottom is -56; ensure intact steps and central gate lane.
+	coopArt := image.Rect(-27, -171, 27, -56)
+	lane := image.Rect(-8, -72, 8, -8)
+	inside := image.Rect(-40, -72, 40, -8)
+	full := []image.Rectangle{penSpriteRect(coopTroughAnchor, 32, 16, 14)}
+	alpha := []image.Rectangle{image.Rect(1, 1, 31, 15).Add(full[0].Min)}
+	for _, a := range coopNestAnchors {
+		q := penSpriteRect(a, 16, 16, 14)
+		full = append(full, q)
+		alpha = append(alpha, image.Rect(0, 1, 16, 14).Add(q.Min))
+	}
+	for i, q := range full {
+		if !q.In(inside) || q.Overlaps(coopArt) || q.Overlaps(lane) {
+			t.Fatal("sprite clips rail, stairs or gate", q)
+		}
+		for j := 0; j < i; j++ {
+			if q.Overlaps(full[j]) {
+				t.Fatal("prop buffers overlap", q, full[j])
+			}
+		}
+	}
+	// All four hens, every shelter fraction, complete 16px horizontal lane
+	// interval from State.AnimalPos, with conservative 6x2 foot envelope.
+	for j := 0; j < 4; j++ {
+		for n := 0; n <= 1000; n++ {
+			shelter := float64(n) / 1000
+			y := -16. - 32.*float64(j/2) - 16.*shelter
+			left := -32. + 48.*float64(j%2)
+			right := left + 16.*(1-shelter)
+			for _, a := range alpha {
+				if float64(a.Min.X) < right+3 && float64(a.Max.X) > left-3 && float64(a.Min.Y) < y && float64(a.Max.Y) > y-2 {
+					t.Fatal("alpha hits swept animal foot", j, shelter, a)
+				}
+			}
+		}
+	}
+}
+
+func TestRiverPenDecorFullFootprintAndRealEggLifecycle(t *testing.T) {
+	s := r.New()
+	g := &riverGame{s: s}
+	owner := -1
+	for i, o := range s.Objects {
+		if o.Kind == r.Coop {
+			owner = i
+			break
+		}
+	}
+	if owner < 0 {
+		t.Fatal("no starter coop")
+	}
+	check := func(o r.Object) {
+		t.Helper()
+		v := o.Anchor()
+		base := image.Pt(int(v.X), int(v.Y))
+		q := penSpriteRect(base.Add(coopTroughAnchor), 32, 16, 14)
+		if !g.penVisualRect(o, owner, q) {
+			t.Fatal("own pen trough suppressed", o.Foot, q)
+		}
+		for _, a := range coopNestAnchors {
+			if !g.penVisualRect(o, owner, penSpriteRect(base.Add(a), 16, 16, 14)) {
+				t.Fatal("own nest suppressed", a)
+			}
+		}
+		// A non-anchor touched cell must suppress the entire prop, even for
+		// a defensive malformed/externally authored field within the pen.
+		p := r.At(q.Min.Y/16, q.Min.X/16)
+		anchor := r.At((base.Y+coopTroughAnchor.Y)/16, (base.X+coopTroughAnchor.X)/16)
+		if p == anchor {
+			t.Fatal("not a non-anchor test")
+		}
+		s.Fields[p.ID()] = r.Plot{}
+		if g.penVisualRect(o, owner, q) || !g.penVisualCell(anchor, owner) {
+			t.Fatal("center-only field guard survived")
+		}
+		delete(s.Fields, p.ID())
+		if g.penVisualRect(o, owner, image.Rect(-1, 0, 16, 16)) {
+			t.Fatal("off-world art accepted")
+		}
+		rail := o.Foot.Add(-1, -3)
+		if g.penVisualRect(o, owner, image.Rect(rail.Col*16, rail.Row*16, (rail.Col+1)*16, (rail.Row+1)*16)) {
+			t.Fatal("same-owner rail cell accepted")
+		}
+	}
+	check(s.Objects[owner])
+	// Real feed and dawn production; two visible nests never cap real eggs.
+	if s.FeedPen(owner) != 6 {
+		t.Fatal("feed")
+	}
+	s.Advance(r.Day * 2)
+	if s.PenCollection(owner).ProductOnHand != 4 || riverPenEggNests(s.Objects[owner]) != 2 {
+		t.Fatal("dawn quantity")
+	}
+	before, _ := json.Marshal(s)
+	for range 20 {
+		_ = riverPenEggNests(s.Objects[owner])
+		check(s.Objects[owner])
+	}
+	after, _ := json.Marshal(s)
+	if !bytes.Equal(before, after) {
+		t.Fatal("visual guard/count changed serialized state")
+	}
+	// Move the actual selected pen with all four eggs still on-hand. Queue
+	// only current-world props, and ensure no stale old depth/position remains.
+	g.art = map[string]*e.Image{riverPenTrough: e.NewImage(32, 16), riverPenEggNest: e.NewImage(16, 16)}
+	defer g.art[riverPenTrough].Deallocate()
+	defer g.art[riverPenEggNest].Deallocate()
+	queued := func() []int {
+		var ys []int
+		for i, o := range s.Objects {
+			if o.Kind == r.Coop {
+				g.queueRiverPenProps(i, o, 0, 0, 1, "", func(y int, _ func()) { ys = append(ys, y) })
+			}
+		}
+		return ys
+	}
+	old := s.Objects[owner]
+	oldHerd := append([]r.Animal(nil), old.Herd...)
+	oldQueue := queued()
+	if len(oldQueue) != 3 {
+		t.Fatal("old 2 nests + trough queue", oldQueue)
+	}
+	moved := false
+	for row := 54; row < 76 && !moved; row++ {
+		for col := 77; col < 117; col++ {
+			p := r.At(row, col)
+			if p.Row == old.Foot.Row || old.Covers(p) {
+				continue
+			}
+			o := old
+			o.Foot = p
+			if s.Place(o, owner, false) == "" && s.Place(o, owner, true) == "" {
+				moved = true
+				break
+			}
+		}
+	}
+	if !moved {
+		t.Fatal("no legal relocated pen fixture")
+	}
+	current := s.Objects[owner]
+	check(current)
+	if current.Covers(old.Foot) || s.Index(old.Foot) == owner || s.Index(current.Foot) != owner || !r.GateCell(current, current.Foot) || !s.Fits(current.Foot.Center()) || !reflect.DeepEqual(current.Herd, oldHerd) || current.Feed != old.Feed || s.PenCollection(owner).ProductOnHand != 4 {
+		t.Fatal("ordinary move changed old index/pen gate/herd/eggs", old.Foot, current.Foot)
+	}
+	newQueue := queued()
+	if len(newQueue) != 3 || reflect.DeepEqual(oldQueue, newQueue) {
+		t.Fatal("decor did not move with coop", oldQueue, newQueue)
+	}
+	for _, y := range newQueue {
+		if y != int(current.Anchor().Y)-35 {
+			t.Fatal("old y-sort depth replayed", y)
+		}
+	}
+	// Legal exterior crop must respect the existing one-cell cultivation
+	// clearance around interactive pens. Use actual Hoe on the next ring;
+	// the entirely interior prop buffers must keep all three visuals.
+	adjacent := false
+	for dr := -7; dr <= 2 && !adjacent; dr++ {
+		for dc := -5; dc <= 5; dc++ {
+			p := current.Foot.Add(dr, dc)
+			if current.Covers(p) || !p.Valid() || !(dr == -7 || dr == 2 || dc == -5 || dc == 5) {
+				continue
+			}
+			if s.Use(r.Hoe, p, r.At(1, 0), 0) == 1 {
+				adjacent = true
+				break
+			}
+		}
+	}
+	if !adjacent || !reflect.DeepEqual(newQueue, queued()) {
+		t.Fatal("legal exterior plot fixture or interior queue", adjacent, newQueue, queued())
+	}
+	if got := s.CollectPenYield(owner); got.ProductToBag != 4 || s.BagQty(r.EggItem) != 4 || riverPenEggNests(s.Objects[owner]) != 0 || s.CollectPenYield(owner).Taken() != 0 || len(queued()) != 1 {
+		t.Fatal("actual collected quantity or remaining trough changed", got)
+	}
+	// A whole sprite crossing into a foreign object's tile is rejected.
+	foreign := s.Objects[0].Foot
+	fq := image.Rect(foreign.Col*16-1, foreign.Row*16, (foreign.Col+1)*16, (foreign.Row+1)*16)
+	if g.penVisualRect(s.Objects[owner], owner, fq) {
+		t.Fatal("foreign footprint accepted")
+	}
+}
+
+func TestRiverPenDecorDirtSourceAllCells(t *testing.T) {
+	seen := map[int]bool{}
+	for i := 0; i < r.Size; i++ {
+		p := r.From(i)
+		key, q := penDirtSource(p)
+		switch key {
+		case "path":
+			if q != image.Rect(0, 0, 16, 16) {
+				t.Fatal(q)
+			}
+		case "spots":
+			if q.Dx() != 16 || q.Dy() != 16 || q.Min.Y != 0 || q.Min.X < 0 || q.Max.X > 48 || q.Min.X%16 != 0 {
+				t.Fatal(q)
+			}
+			seen[q.Min.X] = true
+		default:
+			t.Fatal("unexpected dirt art", key)
+		}
+	}
+	if len(seen) != 3 {
+		t.Fatal("missing verified Path_Decoration variation", seen)
+	}
+}
+
+func TestRiverPenDecorExteriorLampGuardActualPlot(t *testing.T) {
+	s := r.New()
+	g := &riverGame{s: s}
+	owner := -1
+	var o r.Object
+	for i, v := range s.Objects {
+		if v.Kind == r.Barn {
+			owner = i
+			o = v
+			break
+		}
+	}
+	if owner < 0 {
+		t.Fatal("starter barn missing")
+	}
+	// Select an actual legal moved barn with clear exterior lamp footprint.
+	var lp penProp
+	for _, p := range riverPenProps(r.Barn) {
+		if p.kind == r.Lamp {
+			lp = p
+		}
+	}
+	var rect image.Rectangle
+	ok := false
+	for row := 54; row < 76 && !ok; row++ {
+		for col := 77; col < 117; col++ {
+			candidate := o
+			candidate.Foot = r.At(row, col)
+			if candidate.Foot == o.Foot || s.Place(candidate, owner, false) != "" {
+				continue
+			}
+			a := candidate.Anchor()
+			q := penSpriteRect(image.Pt(int(a.X)+lp.x, int(a.Y)+lp.y), 16, 48, 48)
+			if !g.penVisualRect(candidate, owner, q) {
+				continue
+			}
+			if s.Place(candidate, owner, true) == "" {
+				o = s.Objects[owner]
+				rect = q
+				ok = true
+				break
+			}
+		}
+	}
+	if !ok || !g.penVisualRect(o, owner, rect) {
+		t.Fatal("no legal exterior prop fixture")
+	}
+	// A genuine cultivated exterior tile at the lamp top edge, not its anchor.
+	anchor := r.At((int(o.Anchor().Y)+lp.y)/16, (int(o.Anchor().X)+lp.x)/16)
+	planted := false
+	var prepared r.Cell
+	for row := rect.Min.Y / 16; row <= (rect.Max.Y-1)/16 && !planted; row++ {
+		for col := rect.Min.X / 16; col <= (rect.Max.X-1)/16; col++ {
+			p := r.At(row, col)
+			if p == anchor || o.Covers(p) {
+				continue
+			}
+			if s.Use(r.Hoe, p, r.At(1, 0), 0) == 1 {
+				planted = true
+				prepared = p
+				break
+			}
+		}
+	}
+	if !planted || !g.penVisualCell(anchor, owner) || g.penVisualRect(o, owner, rect) {
+		t.Fatal("actual nonanchor adjacent crop did not suppress exterior lamp")
+	}
+	if s.Use(r.Clear, prepared, r.At(1, 0), 0) != 1 || !g.penVisualRect(o, owner, rect) {
+		t.Fatal("removing actual plot did not restore optional sprite")
+	}
+	s.Stock[r.Bloom]++ // Disposable fixture stock; ordinary placement still validates all geometry.
+	if why := s.Place(r.Object{Kind: r.Bloom, Foot: prepared}, -1, true); why != "" {
+		t.Fatal("legal adjacent decoration fixture", why)
+	}
+	if s.Index(prepared) < 0 || !g.penVisualCell(anchor, owner) || g.penVisualRect(o, owner, rect) {
+		t.Fatal("actual foreign nonanchor prop did not suppress exterior lamp")
 	}
 }
