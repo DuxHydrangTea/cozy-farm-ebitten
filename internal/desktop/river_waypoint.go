@@ -26,6 +26,7 @@ const (
 	riverMapPointerNone riverMapPointer = iota
 	riverMapPointerTerrain
 	riverMapPointerClose
+	riverMapPointerJPEG
 )
 
 type riverMapPinInput struct {
@@ -96,12 +97,15 @@ func riverMapPointerAt(x, y int) riverMapPointer {
 		return riverMapPointerTerrain
 	case riverMapClose.b.contains(x, y):
 		return riverMapPointerClose
+	case riverMapJPEGBox.contains(x, y):
+		return riverMapPointerJPEG
 	default:
 		return riverMapPointerNone
 	}
 }
 
 func (g *riverGame) closeRiverMap() {
+	g.cancelQueuedFarmJPEG()
 	g.mapOpen, g.hoveredHUD = false, 0
 	g.mapPin.pointer = riverMapPointerNone
 }
@@ -188,6 +192,8 @@ func (g *riverGame) stepRiverMapPin(in riverMapPinInput) {
 		switch from {
 		case riverMapPointerClose:
 			g.closeRiverMap()
+		case riverMapPointerJPEG:
+			g.requestFarmJPEG()
 		case riverMapPointerTerrain:
 			q, _ := riverMapCellAt(in.x, in.y)
 			p.cursor, p.cursorVisible = q, false

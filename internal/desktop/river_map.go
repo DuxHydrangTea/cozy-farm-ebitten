@@ -237,4 +237,5 @@ func (g *riverGame) drawRiverMap(dst *e.Image) {
 	g.ui.fitLabel(dst, sideX+13, sideY+452, 188, "Thời gian tạm dừng", 16, mint)
 	g.ui.fitLabel(dst, sideX+13, sideY+477, 193, "F4 / LT / Esc để trở về", 14, farmAmber)
 	g.drawRiverMapPinMarks(dst)
+	g.drawFarmJPEGButton(dst)
 }

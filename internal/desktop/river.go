@@ -76,6 +76,7 @@ type riverGame struct {
 	buildingReturn                              riverBuildingReturn
 	guideOpen, guidePaid, mapOpen               bool
 	mapTexture                                  *e.Image
+	farmJPEG                                    farmJPEGExport
 	mapPin                                      riverMapPinState
 	mapRain                                     r.RainForecast
 	velocity                                    world.Vec
@@ -374,6 +375,7 @@ func riverControls() riverInput {
 }
 func (g *riverGame) charge() int { return min(g.s.Level, g.held/24) }
 func (g *riverGame) Update() (updateErr error) {
+	g.pollFarmJPEG()
 	focused := e.IsFocused()
 	g.motionFrameSeen = false
 	if !g.help || !focused {

@@ -364,6 +364,7 @@ func penRail(o r.Object, p r.Cell) (int, bool) {
 }
 func absRiver(x int) int { return max(-x, x) }
 func (g *riverGame) Draw(screen *e.Image) {
+	g.drawRequestedFarmJPEG()
 	if t := &g.footBrush; t.n != 0 && (t.owner != g.s || g.s == nil || t.town != g.s.InTown()) {
 		t.n = 0
 	}
@@ -404,23 +405,51 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 	}
 	cam := g.cameraPixels()
 	ox, oy := cam.x/2, cam.y/2
+	tileTrace := g.drawFarmScene(screen, cam, 640, 360, 2, false)
+	if g.cropReview != nil {
+		g.drawCropReview(screen, ox, oy)
+		return
+	}
+	g.drawRiverCollision(screen, cam)
+	visitor := g.riverHUDAimedVisitor()
+	topNotices := g.layoutRiverTopNotice(g.riverHUDText(visitor))
+	reservedGrid := g.drawRiverTileGrid(screen, cam, &tileTrace, topNotices.gridY)
+	g.riverHUD(screen, cam.x, cam.y, visitor, topNotices, reservedGrid)
+	g.drawMiningFeel(screen, cam)
+	g.drawCropPicker(screen)
+	g.drawRiverInventory(screen)
+	g.drawFarmPanel(screen)
+	g.drawResidentOrders(screen)
+	g.drawRiverMap(screen)
+	g.drawRiverWaypointHUD(screen)
+	g.drawFishingHUD(screen)
+	g.drawFishingPanel(screen)
+	g.drawCollectionPanel(screen)
+	g.drawRiverSaveNotice(screen)
+}
+
+// drawFarmScene is the shared actual terrain/soil/actor/building pipeline.
+// Export renders the entire map in one depth queue at native scale; only
+// viewport UI, aim guides, cutaway alpha and transient tool FX are omitted.
+func (g *riverGame) drawFarmScene(screen *e.Image, cam riverCamera, width, height int, scale float64, export bool) riverTileSourceTrace {
+	ox, oy := cam.x/2, cam.y/2
 	base := g.view
 	clouds := g.s.Clouds()
 	var op e.DrawImageOptions
 	op.Filter = e.FilterNearest
-	op.GeoM.Scale(2, 2)
+	op.GeoM.Scale(scale, scale)
 	night := float32(math.Min(1, math.Max(0, math.Cos(g.s.Hour()*math.Pi/12)*2+.25)))
 	lampKey := riverLampArtKey(night)
 	dim := float32(clouds) * .18
 	red, green, blue := riverSceneTint(night, dim)
 	op.ColorScale.Scale(red, green, blue, 1)
-	op.GeoM.Translate(-float64(cam.x%2), -float64(cam.y%2))
+	op.GeoM.Translate(-float64(cam.x%2)*scale/2, -float64(cam.y%2)*scale/2)
 	// Debug source data lives in this Draw only: no off-screen re-resolution,
 	// no cached previous aim, and no tracing work on unselected terrain.
 	var tileTrace riverTileSourceTrace
-	inspectTile := g.riverTileGridVisible() && g.aim.Valid()
-	for row := oy / 16; row <= min(r.Rows-1, (oy+360)/16); row++ {
-		for col := ox / 16; col <= min(r.Cols-1, (ox+640)/16); col++ {
+	inspectTile := !export && g.riverTileGridVisible() && g.aim.Valid()
+	for row := oy / 16; row <= min(r.Rows-1, (oy+height)/16); row++ {
+		for col := ox / 16; col <= min(r.Cols-1, (ox+width)/16); col++ {
 			p := r.At(row, col)
 			var trace *riverTileSourceTrace
 			if inspectTile && p == g.aim {
@@ -440,9 +469,11 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 	if inspectTile {
 		soilTrace = &tileTrace.soil
 	}
-	g.drawRiverPenGround(ox, oy)
-	g.fields(ox, oy, soilTrace)
-	g.drawFishingStand(base, ox, oy)
+	g.drawRiverPenGroundInView(ox, oy, width, height)
+	g.fieldsInView(ox, oy, width, height, soilTrace)
+	if !export {
+		g.drawFishingStand(base, ox, oy)
+	}
 	// All freestanding sprites share one stable depth queue. Low vegetation
 	// and pathways have already been painted below the feet.
 	type layer struct {
@@ -452,8 +483,8 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 	layers := make([]layer, 0, 128)
 	add := func(y int, draw func()) { layers = append(layers, layer{y, draw}) }
 	// Crop feet use the same stable depth queue as the player and props.
-	for row := oy / 16; row <= min(r.Rows-1, (oy+360+64)/16); row++ {
-		for col := max(0, (ox-32)/16); col <= min(r.Cols-1, (ox+640+32)/16); col++ {
+	for row := oy / 16; row <= min(r.Rows-1, (oy+height+64)/16); row++ {
+		for col := max(0, (ox-32)/16); col <= min(r.Cols-1, (ox+width+32)/16); col++ {
 			p := r.At(row, col)
 			f := g.s.Fields[p.ID()]
 			if f.Bare || !f.Planted {
@@ -462,6 +493,9 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 			x, y := float64(col*16-ox+8), float64(row*16-oy+8)
 			add(row*16+12, func() {
 				height, lean := g.cropPose(p)
+				if export {
+					height, lean = 1, 0
+				}
 				brush := g.cropBrush(p, f)
 				treeTip := 0.
 				treePin := 0
@@ -512,7 +546,7 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 	for i, o := range g.s.Objects {
 		v := o.Anchor()
 		x, y := int(v.X)-ox, int(v.Y)-oy
-		if x < -100 || x > 740 || y < -20 || y > 570 {
+		if x < -100 || x > width+100 || y < -20 || y > height+210 {
 			continue
 		}
 		if o.Kind == r.Picnic || o.Kind == r.Path || o.Kind == r.Bloom || o.Kind == r.Weed {
@@ -520,7 +554,7 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 			continue
 		}
 		foot := groundY(o)
-		if o.IsTree() && g.wind.active() {
+		if o.IsTree() && g.wind.active() && !export {
 			tr := o.TreeGround()
 			sp := r.ObjectSpecFor(o.Kind)
 			im := g.art[tr.Key]
@@ -533,7 +567,7 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 			}
 		}
 		alpha := float32(1)
-		if i == g.moving || o.Solid() && math.Abs(v.X-g.s.Player.X) < float64(r.Catalog[o.Kind].Width*8+10) && foot > py && foot-py < g.art[riverSpriteKey(o)].Bounds().Dy() {
+		if !export && (i == g.moving || o.Solid() && math.Abs(v.X-g.s.Player.X) < float64(r.Catalog[o.Kind].Width*8+10) && foot > py && foot-py < g.art[riverSpriteKey(o)].Bounds().Dy()) {
 			alpha = .45
 		}
 		if inspectTile && o.Kind == r.Rock && o.Foot == g.aim && r.Land(o.Foot) < r.Water {
@@ -605,11 +639,13 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 		g.view.Clear()
 		g.playerLayer.Clear()
 		a := g.swing
-		action := a != nil && g.actors.DrawAction(g.playerLayer, 32, 41, face, a.action, a.tick/poseTicks)
-		if !action && !g.drawFishingPose(g.playerLayer, face) {
+		action := !export && a != nil && g.actors.DrawAction(g.playerLayer, 32, 41, face, a.action, a.tick/poseTicks)
+		if !action && (export || !g.drawFishingPose(g.playerLayer, face)) {
 			g.actors.DrawPlayer(g.playerLayer, 32, 41, 1, face, g.walk, g.playerTime())
 		}
-		g.drawFishingLine(g.playerLayer)
+		if !export {
+			g.drawFishingLine(g.playerLayer)
+		}
 		playerOp := op
 		if night > 0 {
 			r, g, b := riverSceneTint(riverPlayerDarkness(night), dim)
@@ -617,8 +653,8 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 			playerOp.ColorScale.Scale(r, g, b, 1)
 		}
 		playerOp.GeoM.Reset()
-		playerOp.GeoM.Scale(2, 2)
-		playerOp.GeoM.Translate(float64(cam.px-cam.x-64), float64(cam.py-cam.y-82))
+		playerOp.GeoM.Scale(scale, scale)
+		playerOp.GeoM.Translate(float64(cam.px-cam.x-64)*scale/2, float64(cam.py-cam.y-82)*scale/2)
 		screen.DrawImage(g.playerLayer, &playerOp)
 		if action {
 			g.cropGesture(px-ox, py-oy, ox, oy, a)
@@ -631,45 +667,55 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 		}
 		add(int(math.Round(drop.Pos.Y)), func() { blitRiver(g.view, g.art["materials"], x-8, y-10-drop.Height(), 1) })
 	}
-	for _, fx := range g.effects {
-		add((fx.cell.Row+1)*16, func() { g.drawEffect(fx, ox, oy) })
+	if !export {
+		for _, fx := range g.effects {
+			add((fx.cell.Row+1)*16, func() { g.drawEffect(fx, ox, oy) })
+		}
 	}
 	sort.SliceStable(layers, func(i, j int) bool { return layers[i].foot < layers[j].foot })
 	for _, z := range layers {
 		z.draw()
 	}
-	for i := 0; i < 6; i++ {
-		blitRiver(g.view, cutRiver(g.art["cloud"], 0, 0, 64, 64), (g.frame/5+i*247)%780-75, i*73%360, float32(clouds*.4))
+	if export {
+		// Same existing cloud sprite/tint, one world-sized deterministic plane.
+		// Camera-local transient leaves are omitted rather than tiled.
+		count := 6 * width * height / (640 * 360)
+		for i := 0; i < count; i++ {
+			seed := uint64(r.Hash(i + 401))
+			x := int((seed+uint64(max(0, g.frame/5)))%uint64(width+128)) - 64
+			y := int((seed/101+uint64(i*73))%uint64(height+64)) - 32
+			blitRiver(g.view, cutRiver(g.art["cloud"], 0, 0, 64, 64), x, y, float32(clouds*.4))
+		}
+	} else {
+		for i := 0; i < 6; i++ {
+			blitRiver(g.view, cutRiver(g.art["cloud"], 0, 0, 64, 64), (g.frame/5+i*247)%780-75, i*73%360, float32(clouds*.4))
+		}
 	}
 	screen.DrawImage(g.view, &op)
 	g.view = base
-	for i := 0; i < int(g.s.Rain()*280); i++ {
-		n := int(r.Hash(i))
-		blitRiver(screen, g.art["rain"], (n+g.frame*2)%1300-16, (n/100+g.frame*8)%740-16, .92)
-	}
-	if g.cropReview != nil {
-		g.drawCropReview(screen, ox, oy)
-		return
+	if export {
+		// Native-scale rain: same art and approximate density per world area.
+		// Use stable world positions and one frozen frame, not camera copies.
+		count := int(g.s.Rain() * 280 * float64(width*height) / float64(640*360))
+		for i := 0; i < count; i++ {
+			n := uint64(r.Hash(i))
+			var rainOp e.DrawImageOptions
+			rainOp.Filter = e.FilterNearest
+			rainOp.ColorScale.ScaleAlpha(.92)
+			rainOp.GeoM.Scale(.5, .5)
+			rainOp.GeoM.Translate(float64(int((n/7+uint64(max(0, g.frame)))%uint64(width+16))-8), float64(int((n/100+uint64(max(0, g.frame*4)))%uint64(height+10))-5))
+			screen.DrawImage(g.art["rain"], &rainOp)
+		}
+	} else {
+		for i := 0; i < int(g.s.Rain()*280); i++ {
+			n := int(r.Hash(i))
+			blitRiver(screen, g.art["rain"], (n+g.frame*2)%1300-16, (n/100+g.frame*8)%740-16, .92)
+		}
 	}
 	if aimedRock != nil && aimedRock.key != "" {
 		tileTrace.rock = riverTileRockTrace{part: *aimedRock}
 	}
-	g.drawRiverCollision(screen, cam)
-	visitor := g.riverHUDAimedVisitor()
-	topNotices := g.layoutRiverTopNotice(g.riverHUDText(visitor))
-	reservedGrid := g.drawRiverTileGrid(screen, cam, &tileTrace, topNotices.gridY)
-	g.riverHUD(screen, cam.x, cam.y, visitor, topNotices, reservedGrid)
-	g.drawMiningFeel(screen, cam)
-	g.drawCropPicker(screen)
-	g.drawRiverInventory(screen)
-	g.drawFarmPanel(screen)
-	g.drawResidentOrders(screen)
-	g.drawRiverMap(screen)
-	g.drawRiverWaypointHUD(screen)
-	g.drawFishingHUD(screen)
-	g.drawFishingPanel(screen)
-	g.drawCollectionPanel(screen)
-	g.drawRiverSaveNotice(screen)
+	return tileTrace
 }
 
 // Keep the transient sprites on the actor's depth layer. The flight ends
