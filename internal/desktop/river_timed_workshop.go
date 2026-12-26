@@ -192,7 +192,7 @@ func processingClock(minute int) string {
 	return fmt.Sprintf("Ngày %d · %02d:%02d", minute/r.Day+1, minute%r.Day/60, minute%60)
 }
 func processingSchedule(j r.ProcessingJob) string {
-	return fmt.Sprintf("Bắt đầu %s → Xong %s", processingClock(j.StartMinute), processingClock(j.ReadyMinute))
+	return fmt.Sprintf("Bắt đầu %s · Xong %s", processingClock(j.StartMinute), processingClock(j.ReadyMinute))
 }
 func (g *riverGame) drawTimedWorkshop(dst *e.Image) {
 	p, s, u := &g.farmPanel, g.s, g.ui
@@ -209,7 +209,7 @@ func (g *riverGame) drawTimedWorkshop(dst *e.Image) {
 		u.fitLabel(dst, 264, 356, 235, input.Item.Name(), 18, bark)
 		u.fitLabel(dst, 264, 378, 240, fmt.Sprintf("Có %d / Cần %d", s.BagQty(input.Item), input.Quantity*batch), 16, farmMuted)
 		g.farmIcon(dst, output.Item, 620, 370)
-		u.fitLabel(dst, 166, 401, 535, fmt.Sprintf("%d %s → %d %s · %d phút game", input.Quantity*batch, input.Item.Name(), output.Quantity*batch, output.Item.Name(), def.DurationMinutes*batch), 17, farmGreen)
+		u.fitLabel(dst, 166, 401, 535, fmt.Sprintf(riverTimedRecipeCopy, input.Quantity*batch, input.Item.Name(), output.Quantity*batch, output.Item.Name(), def.DurationMinutes*batch), 17, farmGreen)
 		ticket := p.timedStart
 		if ticket == nil {
 			ticket, _ = s.PreviewStationStart(p.object, p.timedKind, crop, batch)

@@ -53,6 +53,8 @@ const (
 	invQuick = 60
 )
 
+const riverInvQuickHint = "Ô nhanh · D-pad trái/lên/phải khi không xây"
+
 var invBoxes = map[int]box{
 	invSeeds:      {403, 96, 151, 35},
 	invCollection: {725, 439, 297, 32},
@@ -921,7 +923,7 @@ func (g *riverGame) drawRiverInventory(dst *e.Image) {
 		g.invButton(dst, invExit, "Thoát game", !v.dragging, hover)
 	}
 	fill(dst, 230, 554, 820, 101, invGreen)
-	u.fitLabel(dst, 246, 563, 455, "Ô nhanh · D-pad ← ↑ → ngoài chế độ xây", 21, invLight)
+	u.fitLabel(dst, 246, 563, 455, riverInvQuickHint, 21, invLight)
 	if v.shedTab {
 		u.label(dst, 246, 592, "Lấy đồ về túi trước khi gắn ô nhanh.", 15, invLight)
 	} else {
@@ -953,20 +955,26 @@ func (g *riverGame) drawRiverInventory(dst *e.Image) {
 	}
 }
 
+func riverInvTransferLabels(q r.InventoryQuote) (bagLabel, storedLabel, confirm string) {
+	bag, stored := q.Wood-q.Amount, q.Stored+q.Amount
+	action := "cất"
+	if q.Direction == r.InventoryWithdraw {
+		bag, stored = q.Wood+q.Amount, q.Stored-q.Amount
+		action = "lấy"
+	}
+	return fmt.Sprintf("Túi: %d sang %d", q.Wood, bag),
+		fmt.Sprintf("Kho: %d sang %d", q.Stored, stored),
+		fmt.Sprintf("Xác nhận %s %d", action, q.Amount)
+}
+
 func (g *riverGame) drawInvTransfer(dst *e.Image, hover int) {
 	v, u := &g.inv, g.ui
 	if v.review {
-		q := v.quote
-		bag, stored := q.Wood-q.Amount, q.Stored+q.Amount
-		action := "cất"
-		if q.Direction == r.InventoryWithdraw {
-			bag, stored = q.Wood+q.Amount, q.Stored-q.Amount
-			action = "lấy"
-		}
+		bag, stored, confirm := riverInvTransferLabels(v.quote)
 		u.label(dst, 725, 324, "KIỂM TRA TRƯỚC KHI CHUYỂN", 13, invInk)
-		u.label(dst, 725, 354, fmt.Sprintf("Túi:  %d → %d", q.Wood, bag), 19, bark)
-		u.label(dst, 725, 388, fmt.Sprintf("Kho: %d → %d", q.Stored, stored), 19, bark)
-		g.invButton(dst, invConfirm, fmt.Sprintf("Xác nhận %s %d", action, q.Amount), true, hover)
+		u.fitLabel(dst, 725, 354, 297, bag, 19, bark)
+		u.fitLabel(dst, 725, 388, 297, stored, 19, bark)
+		g.invButton(dst, invConfirm, confirm, true, hover)
 		return
 	}
 	src := g.invSource()

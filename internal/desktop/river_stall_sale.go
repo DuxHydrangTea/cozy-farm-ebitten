@@ -201,7 +201,7 @@ func (g *riverGame) drawStallReview(dst *e.Image) {
 	g.ui.center(dst, 627, 232, "Quầy hàng · Bán vật liệu", 28, bark)
 	if plan.Ready {
 		g.ui.center(dst, 627, 280, fmt.Sprintf("%d vật liệu × %d xu = +%d xu", plan.Quantity, r.StallMaterialPrice, plan.Value), 22, farmGreen)
-		g.ui.center(dst, 627, 313, fmt.Sprintf("Mang theo: %d → %d vật liệu   ·   Sau bán: %d xu", plan.Have, plan.Keep, g.s.Coins+plan.Value), 16, bark)
+		g.ui.center(dst, 627, 313, fmt.Sprintf(riverStallMaterialCopy, plan.Have, plan.Keep, g.s.Coins+plan.Value), 16, bark)
 	} else {
 		g.ui.center(dst, 627, 282, "Không đủ vật liệu cho số lượng này.", 19, bark)
 	}

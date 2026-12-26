@@ -106,9 +106,9 @@ func (g *riverGame) drawTownTrade(dst *e.Image) {
 	g.farmIcon(dst, q.Item, 362, 274)
 	u.fitLabel(dst, 405, 254, 527, fmt.Sprintf("%d × %s", q.Quantity, q.Item.Name()), 27, bark)
 	u.fitLabel(dst, 339, 307, 601, fmt.Sprintf("%d xu / món   ·   Tổng: %d xu", q.Unit, q.Total), 21, accent)
-	u.fitLabel(dst, 339, 354, 601, fmt.Sprintf("Ví: %d → %d xu", q.WalletBefore, q.WalletAfter), 20, bark)
-	u.fitLabel(dst, 339, 390, 601, fmt.Sprintf("Trong túi: %d → %d", q.BagBefore, q.BagAfter), 20, bark)
-	u.fitLabel(dst, 339, 430, 601, "← / → hoặc D-pad: chọn nút   ·   Enter / A: chọn   ·   Esc / B: hủy", 15, farmMuted)
+	u.fitLabel(dst, 339, 354, 601, fmt.Sprintf(riverTownTradeWalletCopy, q.WalletBefore, q.WalletAfter), 20, bark)
+	u.fitLabel(dst, 339, 390, 601, fmt.Sprintf(riverTownTradeBagCopy, q.BagBefore, q.BagAfter), 20, bark)
+	u.fitLabel(dst, 339, 430, 601, riverTownTradeConfirmHint, 15, farmMuted)
 	g.drawTradeButton(dst, ttCancel, "Quay lại", !p.confirmFocus, true, accent)
 	g.drawTradeButton(dst, ttConfirm, "Xác nhận "+verb, p.confirmFocus, true, accent)
 }

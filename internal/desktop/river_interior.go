@@ -590,13 +590,13 @@ func (g *riverGame) interiorPointer(in riverInteriorInput) bool {
 func interiorQuoteSummary(q r.InteriorQuote) string {
 	switch q.Request.Operation {
 	case r.InteriorBuy:
-		return fmt.Sprintf("Mua 1 món · %d xu · kho %d → %d", q.Price, q.StockBefore, q.StockAfter)
+		return fmt.Sprintf("Mua 1 món · %d xu · kho %d sang %d", q.Price, q.StockBefore, q.StockAfter)
 	case r.InteriorPlace:
-		return fmt.Sprintf("Đặt 1 món · kho %d → %d", q.StockBefore, q.StockAfter)
+		return fmt.Sprintf("Đặt 1 món · kho %d sang %d", q.StockBefore, q.StockAfter)
 	case r.InteriorMove:
 		return "Di chuyển đồ · Không trừ xu hay vật liệu"
 	case r.InteriorReclaim:
-		return fmt.Sprintf("Thu hồi về kho · %d → %d", q.StockBefore, q.StockAfter)
+		return fmt.Sprintf("Thu hồi về kho · %d sang %d", q.StockBefore, q.StockAfter)
 	}
 	return ""
 }

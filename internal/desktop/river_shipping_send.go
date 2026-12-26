@@ -278,7 +278,7 @@ func (g *riverGame) drawShippingSend(dst *e.Image) {
 	u.fitLabel(dst, 364, 211, 552, "Gửi hàng · "+p.item.Name(), 28, bark)
 	if p.quantity > 0 {
 		u.fitLabel(dst, 364, 256, 552, fmt.Sprintf("%d × %d xu = %d xu · dự kiến %s", p.quantity, p.shown.unit, p.quantity*p.shown.unit, riverShippingDeparture(g.s)), 22, farmGreen)
-		u.fitLabel(dst, 364, 292, 552, fmt.Sprintf("Trong túi: %d → %d   ·   Trong giỏ: %d → %d",
+		u.fitLabel(dst, 364, 292, 552, fmt.Sprintf(riverShippingQuantityCopy,
 			p.shown.have, p.shown.have-p.quantity, p.shown.queued, p.shown.queued+p.quantity), 18, bark)
 	} else {
 		u.fitLabel(dst, 364, 256, 552, "Không thể gửi thêm món này.", 22, bark)

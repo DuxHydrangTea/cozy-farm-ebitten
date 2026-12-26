@@ -40,7 +40,7 @@ func (g *riverGame) drawGreenhouseSeedDetails(dst *e.Image) {
 	u := g.ui
 	u.fitLabel(dst, 764, 254, 346, p.pick.Name(), 27, bark)
 	u.fitLabel(dst, 764, 295, 350, fmt.Sprintf("Có %d nông sản   ·   Có %d hạt", quote.Have, g.s.BagQty(r.SeedItem(p.pick))), 17, bark)
-	u.fitLabel(dst, 764, 322, 349, fmt.Sprintf("1 nông sản → %d hạt cùng giống · Không phí xu", r.GreenhouseSeedOutput), 15, farmMuted)
+	u.fitLabel(dst, 764, 322, 349, fmt.Sprintf(riverGreenhouseSeedCopy, r.GreenhouseSeedOutput), 15, farmMuted)
 	g.drawLegacyBatchStatus(dst, 466)
 }
 
