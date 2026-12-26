@@ -104,6 +104,8 @@ func (g *riverGame) riverPresentControl(c riverControl) riverControl {
 		c.key = "X"
 	case rhUpgrade:
 		c.key = "View"
+	case rhPenMode:
+		c.key = "X"
 	case rhMove:
 		c.key = "↑"
 	case rhRemove:

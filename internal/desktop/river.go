@@ -74,6 +74,9 @@ type riverGame struct {
 	plantClear                                  riverPlantClear
 	pathReclaim                                 riverPathReclaim
 	buildingReturn                              riverBuildingReturn
+	penInspect                                  r.PenRef
+	penInspectOn                                bool
+	penBuild                                    riverPenBuildUI
 	guideOpen, guidePaid, mapOpen               bool
 	mapTexture                                  *e.Image
 	farmJPEG                                    farmJPEGExport
@@ -378,6 +381,7 @@ func riverControls() riverInput {
 func (g *riverGame) charge() int { return min(g.s.Level, g.held/24) }
 func (g *riverGame) Update() (updateErr error) {
 	g.pollFarmJPEG()
+	defer g.s.PreparePenLayouts()
 	g.detourSeen = false
 	defer func() {
 		if !g.detourSeen {
@@ -388,6 +392,7 @@ func (g *riverGame) Update() (updateErr error) {
 		}
 	}()
 	focused := e.IsFocused()
+	g.validatePenUIContext()
 	g.motionFrameSeen = false
 	if !g.help || !focused {
 		g.motionGate, g.motionCloseGate = riverMotionGate{}, riverMotionGate{}
@@ -777,6 +782,11 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 		g.swing = nil
 	}
 	if in.cancel {
+		if g.penInspectOn && !g.build {
+			g.penInspectOn = false
+			return nil
+		}
+		g.penBuild.armed = false
 		g.velocity = world.Vec{}
 		g.follow.advance(g.s.Player)
 		g.animateStep(g.s.Player)
@@ -811,6 +821,7 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 			g.emptyRiverHand()
 		}
 		g.build = build
+		g.penBuild = riverPenBuildUI{}
 		g.notice = 0
 	}
 	if g.held == 0 && g.moving < 0 && in.cycle != 0 {
@@ -872,6 +883,12 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 		return nil
 	}
 	if g.build {
+		if in.act && g.kind.Pen() && g.moving < 0 {
+			g.penBuild.custom = !g.penBuild.custom
+			g.penBuild.valid = false
+			g.penBuild.armed = false
+			in.use, in.remove, in.buy, in.craft = false, false, false, false
+		}
 		g.construction(in, subR, subC)
 		g.stowUnavailableRiverHand()
 		return nil
@@ -1057,7 +1074,12 @@ func (g *riverGame) construction(in riverInput, sr, sc int) {
 	i := s.Index(g.aim)
 	if g.moving < 0 {
 		if in.remove {
+			k, ok := g.previewPenBuild(r.Object{Kind: g.kind, Foot: g.aim}, true)
+			if !g.penBuildConfirm(k, ok) {
+				return
+			}
 			g.reclaimRiverBuild()
+			g.penBuild.valid = false
 			in.use = false // Never place (or spend) in the same frame as a reclaim.
 		} else if in.buy || in.craft {
 			g.say(s.Acquire(g.kind, in.craft))
@@ -1075,12 +1097,34 @@ func (g *riverGame) construction(in riverInput, sr, sc int) {
 		k = s.Objects[g.moving].Kind
 	}
 	o := r.Object{Kind: k, Foot: g.aim}
+	if g.moving >= 0 {
+		o.Pen = s.Objects[g.moving].Pen
+	}
+	if g.moving < 0 && k.Pen() && g.penBuild.custom {
+		if proposal, ok := s.NewCustomPenObject(k, g.aim); ok {
+			o = proposal
+		}
+	}
 	if k.Decor() {
 		o.SubRow = sr
 		o.SubCol = sc
 	}
 	g.preview = o
-	g.problem = s.Place(o, g.moving, in.use)
+	key, preview := g.previewPenBuild(o, g.armedHUD == rhRemove)
+	if in.use && !g.penBuildConfirm(key, preview) {
+		g.problem = ""
+		return
+	}
+	// Trial placement shares the authoritative geometry; the actual commit
+	// always revalidates instead of trusting the cached hover.
+	if preview && !in.use && g.armedHUD != rhRemove {
+		g.problem = g.penBuild.change.Reason
+	} else {
+		g.problem = s.Place(o, g.moving, in.use)
+	}
+	if in.use {
+		g.penBuild.valid = false
+	}
 	if in.use {
 		if g.problem == "" {
 			g.route = s.VisitorRoute()
