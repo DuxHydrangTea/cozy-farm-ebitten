@@ -78,7 +78,7 @@ func (g *riverGame) prepareAffinityQA(scene string) (bool, error) {
 		return false, nil
 	}
 	switch scene {
-	case "affinity-empty", "affinity-talk", "affinity-diary", "affinity-gift-list", "affinity-preview", "affinity-receipt", "affinity-story", "affinity-remote":
+	case "affinity-empty", "affinity-talk", "affinity-diary", "affinity-gift-list", "affinity-preview", "affinity-receipt", "affinity-story", "affinity-story-long", "affinity-remote":
 	default:
 		return true, fmt.Errorf("unknown affinity scene %s", scene)
 	}
@@ -110,6 +110,14 @@ func (g *riverGame) prepareAffinityQA(scene string) (bool, error) {
 	}
 	if scene == "affinity-diary" {
 		return true, nil
+	}
+	if scene == "affinity-story-long" {
+		// Opt-in disposable layout witness only; the separate earned mốc25
+		// journey below is still the gameplay progression test.
+		rec := g.s.Economy.Affinity.Residents["lien"]
+		rec.Score = 100
+		g.s.Economy.Affinity.Residents["lien"] = rec
+		return true, g.affinityQAClick(affStory + 3)
 	}
 	if err := g.affinityQAClick(affGift); err != nil {
 		return true, err
