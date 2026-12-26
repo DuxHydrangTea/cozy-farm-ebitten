@@ -355,3 +355,142 @@ func TestProductionCapybaraAtomicOptionalAtlas(t *testing.T) {
 		})
 	}
 }
+
+func TestOptionalLandStaticFrogLayerQuietAndMissing(t *testing.T) {
+	l := c.YardLook{ID: "qa-frog", Optional: true, Asset: "Animals/QAFrog/TestFrog.png", Sheet: [2]int{320, 128}, Size: 32, Pivot: [2]int{16, 20}, Radius: 1, Clips: map[string]c.YardClip{"idle": {Row: 0, Count: 2, Ticks: 18}, "croak": {Row: 1, Count: 8, Ticks: 8}, "catch-fly": {Row: 2, Count: 10, Ticks: 6}}}
+	p := r.YardPose{X: 1864, Y: 504, Look: 0, Clip: "catch-fly", Column: 9, LandStatic: true}
+	q := yardVisualPose(p, l, true)
+	if q.Clip != "idle" || q.Column != 0 || q.X != p.X || q.Y != p.Y || q.WaterStatic || !q.LandStatic || yardVisualPose(p, l, false) != p {
+		t.Fatal("land-static quiet", q)
+	}
+	var f r.YardFrame
+	f.Count = 2
+	f.Poses[0] = r.YardPose{X: 1880, Y: 472, WaterStatic: true}
+	f.Poses[1] = p
+	layers := townYardLayers([]townLayer{{y: 504, player: true}}, f)
+	if len(layers) != 2 || !layers[0].yard || layers[0].index != 1 || !layers[1].player {
+		t.Fatal("frog must be ordinary y-sort, capy under water, player wins tie", layers)
+	}
+	if rect := yardDrawBounds(p, l, 0, 0); rect != image.Rect(1848, 484, 1880, 516) {
+		t.Fatal("actual pivot", rect)
+	}
+	for _, kind := range []string{"missing", "wrong-size", "transparent", "valid"} {
+		t.Run(kind, func(t *testing.T) {
+			d := &c.TownAnimals{Looks: append([]c.YardLook{l}, c.Active().TownAnimals.Looks...)}
+			dir := t.TempDir()
+			for _, look := range d.Looks[1:] {
+				yardWriteTestSheet(t, dir, look.Asset, look.Sheet, true)
+				for _, cl := range look.Clips {
+					if cl.Asset != "" {
+						yardWriteTestSheet(t, dir, cl.Asset, *cl.Sheet, true)
+					}
+				}
+			}
+			switch kind {
+			case "wrong-size":
+				yardWriteTestSheet(t, dir, l.Asset, [2]int{288, 128}, true)
+			case "transparent":
+				yardWriteTestSheet(t, dir, l.Asset, l.Sheet, false)
+			case "valid":
+				yardWriteTestSheet(t, dir, l.Asset, l.Sheet, true)
+			}
+			root, e := os.OpenRoot(dir)
+			if e != nil {
+				t.Fatal(e)
+			}
+			defer root.Close()
+			g := &riverGame{}
+			if e = CheckTownYardArtwork(root, d, false); e != nil {
+				t.Fatal("optional startup", e)
+			}
+			if e = g.loadYardAnimals(root, d); e != nil {
+				t.Fatal(e)
+			}
+			defer g.loadYardAnimals(root, nil)
+			for i, look := range d.Looks[1:] {
+				for name, cl := range look.Clips {
+					if len(g.townYards[i+1][name]) != cl.Count {
+						t.Fatal("existing look lost", look.ID, name)
+					}
+				}
+			}
+			if kind != "valid" {
+				if g.townYards[0] != nil {
+					t.Fatal("partial optional frog must not render")
+				}
+				return
+			}
+			for name, cl := range l.Clips {
+				if len(g.townYards[0][name]) != cl.Count {
+					t.Fatal("missing frog clip", name)
+				}
+			}
+		})
+	}
+}
+
+// Test the real registry with synthesized atlas bytes; this includes an
+// older pack with capybara but no frog and keeps all eight prior indices.
+func TestProductionFrogOptionalAtlas(t *testing.T) {
+	d := c.Active().TownAnimals
+	idx := -1
+	for i, l := range d.Looks {
+		if l.ID == "frog" {
+			idx = i
+		}
+	}
+	if idx != 8 || len(d.Looks) != 9 || !d.Looks[idx].Optional {
+		t.Fatal("unexpected production frog index", idx)
+	}
+	for _, kind := range []string{"missing", "wrong-size", "transparent", "truncated", "valid"} {
+		t.Run(kind, func(t *testing.T) {
+			dir := t.TempDir()
+			for _, l := range d.Looks {
+				if l.ID == "frog" && kind == "missing" {
+					continue
+				}
+				sheet := l.Sheet
+				if l.ID == "frog" && kind == "wrong-size" {
+					sheet[0] -= l.Size
+				}
+				yardWriteTestSheet(t, dir, l.Asset, sheet, !(l.ID == "frog" && kind == "transparent"))
+				for _, cl := range l.Clips {
+					if cl.Asset != "" {
+						yardWriteTestSheet(t, dir, cl.Asset, *cl.Sheet, true)
+					}
+				}
+				if l.ID == "frog" && kind == "truncated" {
+					if err := os.Truncate(filepath.Join(dir, filepath.FromSlash(l.Asset)), 40); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			root, err := os.OpenRoot(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer root.Close()
+			if err = CheckTownYardArtwork(root, d, false); err != nil {
+				t.Fatal("optional preflight", err)
+			}
+			g := &riverGame{}
+			if err = g.loadYardAnimals(root, d); err != nil {
+				t.Fatal("optional startup", err)
+			}
+			defer g.loadYardAnimals(root, nil)
+			for i, l := range d.Looks {
+				if i == idx && kind != "valid" {
+					if g.townYards[i] != nil {
+						t.Fatal("partial frog", kind)
+					}
+					continue
+				}
+				for name, cl := range l.Clips {
+					if len(g.townYards[i][name]) != cl.Count {
+						t.Fatal("missing clip", l.ID, name)
+					}
+				}
+			}
+		})
+	}
+}

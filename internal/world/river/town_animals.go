@@ -8,6 +8,7 @@ import c "cozyfarm.local/golang/content/river"
 type YardPose struct {
 	Look         int
 	WaterStatic  bool
+	LandStatic   bool `json:"LandStatic,omitempty"`
 	ID, Clip     string
 	X, Y         float64 // native ground anchor, not sprite top-left
 	Column       int
@@ -40,6 +41,9 @@ func (s *State) TownAnimals(sub int) YardFrame {
 func yardPose(a *c.YardAnimal, l *c.YardLook, tick int) (YardPose, bool) {
 	if a.Mode == "water-static" {
 		return waterYardPose(a, l, tick)
+	}
+	if a.Mode == "land-static" {
+		return landYardPose(a, l, tick)
 	}
 	open, close := a.Visibility()
 	dawn, dusk := open*TownLifeTicksPerMinute, close*TownLifeTicksPerMinute

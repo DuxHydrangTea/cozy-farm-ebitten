@@ -44,6 +44,7 @@ type YardStop struct {
 type YardAnimal struct {
 	Mode           string     `json:"mode,omitempty"`
 	Water          *YardWater `json:"water,omitempty"`
+	Land           *YardLand  `json:"land,omitempty"`
 	VisibleMinutes *[2]int    `json:"visible_minutes,omitempty"`
 	ID             string     `json:"id"`
 	Look           string     `json:"look"`
@@ -123,7 +124,7 @@ func validateAnimals(d *TownAnimals, t *TownSpec) error {
 		looks[l.ID] = i
 	}
 	ids := map[string]bool{}
-	var waterRects []image.Rectangle
+	var waterRects, landRects, landFeet, legacySweeps []image.Rectangle
 	for i := range d.Animals {
 		a := &d.Animals[i]
 		k, ok := looks[a.Look]
@@ -151,7 +152,21 @@ func validateAnimals(d *TownAnimals, t *TownSpec) error {
 			waterRects = append(waterRects, rect)
 			continue
 		}
-		if a.Mode != "" || a.Water != nil || l.Stride == "" || len(a.Stops) < 2 || len(a.Stops) > 16 || a.Travel < 16 || a.Travel > 240 || b[0] < 0 || b[1] < 0 || b[2] < 1 || b[2] > 32 || b[3] < 1 || b[3] > 32 || b[0] > t.Rows-b[2] || b[1] > t.Cols-b[3] {
+		if a.Mode == "land-static" {
+			if err := validateLandAnimal(a, &l, t); err != nil {
+				return err
+			}
+			rect, foot := landActorRect(a.Land, &l), landActorFoot(a.Land, &l)
+			for _, prior := range landRects {
+				if prior.Overlaps(rect) {
+					return fmt.Errorf("%s: overlapping stationary-land actor footprint", a.ID)
+				}
+			}
+			landRects = append(landRects, rect)
+			landFeet = append(landFeet, foot)
+			continue
+		}
+		if a.Mode != "" || a.Water != nil || a.Land != nil || l.Stride == "" || len(a.Stops) < 2 || len(a.Stops) > 16 || a.Travel < 16 || a.Travel > 240 || b[0] < 0 || b[1] < 0 || b[2] < 1 || b[2] > 32 || b[3] < 1 || b[3] > 32 || b[0] > t.Rows-b[2] || b[1] > t.Cols-b[3] {
 			return fmt.Errorf("invalid actor, look, timing or yard for %q", a.ID)
 		}
 		yard := image.Rect(b[1]*16, b[0]*16, (b[1]+b[3])*16, (b[0]+b[2])*16)
@@ -170,6 +185,7 @@ func validateAnimals(d *TownAnimals, t *TownSpec) error {
 			x, y := p.Cell[1]*16+8, p.Cell[0]*16+8
 			nx, ny := n.Cell[1]*16+8, n.Cell[0]*16+8
 			sweep := image.Rect(min(x, nx)-l.Radius, min(y, ny)-2, max(x, nx)+l.Radius+1, max(y, ny)+1)
+			legacySweeps = append(legacySweeps, sweep)
 			if !sweep.In(yard) {
 				return fmt.Errorf("%s: footprint leaves yard", a.ID)
 			}
@@ -200,6 +216,21 @@ func validateAnimals(d *TownAnimals, t *TownSpec) error {
 				if townPoint(gate).In(sweep.Inset(-12)) {
 					return fmt.Errorf("%s: route overlaps portal", a.ID)
 				}
+			}
+		}
+	}
+	// Check after all actor modes have been visited. A land sprite may
+	// overhang water as transparent padding; its actual contact may never
+	// be in the water actor's envelope or another animal's swept route.
+	for _, foot := range landFeet {
+		for _, water := range waterRects {
+			if foot.Overlaps(water) {
+				return fmt.Errorf("stationary-land foot overlaps stationary-water actor")
+			}
+		}
+		for _, sweep := range legacySweeps {
+			if foot.Overlaps(sweep) {
+				return fmt.Errorf("stationary-land foot overlaps legacy yard route")
 			}
 		}
 	}

@@ -368,6 +368,39 @@
       },
       "asset": "Animals/Kapybara/Static/Kapybara_Idle.png",
       "stride": ""
+    },
+    {
+      "id": "frog",
+      "optional": true,
+      "asset": "Animals/Frog/Frog_01.png",
+      "sheet": [
+        320,
+        128
+      ],
+      "frame_px": 32,
+      "pivot": [
+        16,
+        20
+      ],
+      "foot_radius": 1,
+      "clips": {
+        "idle": {
+          "row": 0,
+          "count": 2,
+          "ticks": 18
+        },
+        "croak": {
+          "row": 1,
+          "count": 8,
+          "ticks": 8
+        },
+        "catch-fly": {
+          "row": 2,
+          "count": 10,
+          "ticks": 6
+        }
+      },
+      "stride": ""
     }
   ],
   "animals": [
@@ -661,6 +694,47 @@
       ],
       "ticks_per_cell": 0,
       "id": "capybara-pond"
+    },
+    {
+      "id": "frog-pond-bank",
+      "look": "frog",
+      "mode": "land-static",
+      "visible_minutes": [
+        360,
+        1140
+      ],
+      "land": {
+        "anchor": [
+          31,
+          116
+        ],
+        "sequence": [
+          {
+            "clip": "idle",
+            "repeats": 8
+          },
+          {
+            "clip": "croak",
+            "repeats": 1
+          },
+          {
+            "clip": "idle",
+            "repeats": 3
+          },
+          {
+            "clip": "catch-fly",
+            "repeats": 1
+          }
+        ]
+      },
+      "yard": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "ticks_per_cell": 0,
+      "dawn_delay_ticks": 0
     }
   ]
 }

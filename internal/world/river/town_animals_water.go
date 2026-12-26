@@ -3,7 +3,21 @@ package river
 import c "cozyfarm.local/golang/content/river"
 
 func waterYardPose(a *c.YardAnimal, l *c.YardLook, tick int) (YardPose, bool) {
-	if a.Water == nil || len(a.Water.Sequence) == 0 {
+	if a.Water == nil {
+		return YardPose{}, false
+	}
+	return stationaryYardPose(a, l, tick, a.Water.Anchor, a.Water.Sequence, true)
+}
+
+func landYardPose(a *c.YardAnimal, l *c.YardLook, tick int) (YardPose, bool) {
+	if a.Land == nil {
+		return YardPose{}, false
+	}
+	return stationaryYardPose(a, l, tick, a.Land.Anchor, a.Land.Sequence, false)
+}
+
+func stationaryYardPose(a *c.YardAnimal, l *c.YardLook, tick int, anchor [2]int, sequence []c.YardWaterBeat, water bool) (YardPose, bool) {
+	if len(sequence) == 0 {
 		return YardPose{}, false
 	}
 	open, close := a.Visibility()
@@ -11,9 +25,9 @@ func waterYardPose(a *c.YardAnimal, l *c.YardLook, tick int) (YardPose, bool) {
 	if tick < start || tick >= end {
 		return YardPose{}, false
 	}
-	p := YardPose{ID: a.ID, Look: a.LookIndex(), WaterStatic: true, X: float64(a.Water.Anchor[1]*Tile + 8), Y: float64(a.Water.Anchor[0]*Tile + 8)}
+	p := YardPose{ID: a.ID, Look: a.LookIndex(), WaterStatic: water, LandStatic: !water, X: float64(anchor[1]*Tile + 8), Y: float64(anchor[0]*Tile + 8)}
 	period := 0
-	for _, b := range a.Water.Sequence {
+	for _, b := range sequence {
 		clip := l.Clips[b.Clip]
 		period += b.Repeats * clip.Count * clip.Ticks
 	}
@@ -24,7 +38,7 @@ func waterYardPose(a *c.YardAnimal, l *c.YardLook, tick int) (YardPose, bool) {
 	// truncated dive/emerge sequence at dusk, movement or new saved state.
 	aligned := start + a.Delay
 	elapsed := tick - aligned
-	first := a.Water.Sequence[0].Clip
+	first := sequence[0].Clip
 	if elapsed < 0 || elapsed >= (end-aligned)/period*period {
 		p.Clip = first
 		clip := l.Clips[first]
@@ -32,7 +46,7 @@ func waterYardPose(a *c.YardAnimal, l *c.YardLook, tick int) (YardPose, bool) {
 		return p, true
 	}
 	phase := elapsed % period
-	for _, b := range a.Water.Sequence {
+	for _, b := range sequence {
 		clip := l.Clips[b.Clip]
 		dur := b.Repeats * clip.Count * clip.Ticks
 		if phase >= dur {
