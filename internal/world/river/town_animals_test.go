@@ -20,12 +20,20 @@ func TestTownYardsClockMotionContactAndEconomy(t *testing.T) {
 		t.Fatal(e)
 	}
 	moved, rested := map[string]bool{}, map[string]bool{}
+	legacy := map[string]string{"courtyard-hen": "hen", "courtyard-rooster": "rooster", "yard-duck": "duck", "yard-goose": "goose", "west-ewe": "ewe", "west-pig": "pig", "garden-pollinator": "honeybee"}
 	// Sample every actual simulation tick through dawn, dusk, and midnight;
 	// check continuity, real facing, walk frames vs stationary activity, and
 	// ground/portal restrictions. No hidden clock or private pen state.
 	for i := range d.Animals {
 		a := &d.Animals[i]
 		l := &d.Looks[a.LookIndex()]
+		if a.Mode == "water-static" {
+			continue
+		}
+		if legacy[a.ID] != l.ID {
+			t.Fatalf("unexpected legacy actor/look %s/%s", a.ID, l.ID)
+		}
+		delete(legacy, a.ID)
 		var prev YardPose
 		var visible bool
 		frames := map[int]bool{}
@@ -67,6 +75,9 @@ func TestTownYardsClockMotionContactAndEconomy(t *testing.T) {
 			t.Fatalf("no real walk/rest for %s", a.ID)
 		}
 	}
+	if len(legacy) != 0 {
+		t.Fatal("missing legacy actors", legacy)
+	}
 	s.Minutes = 11 * 60
 	af := s.TownAnimals(46)
 	if af.Count != len(d.Animals) || af != s.TownAnimals(46) {
@@ -90,6 +101,9 @@ func TestTownYardFacingOnActualLegAndAtRest(t *testing.T) {
 	for ai := range d.Animals {
 		a := &d.Animals[ai]
 		l := &d.Looks[a.LookIndex()]
+		if a.Mode == "water-static" {
+			continue
+		}
 		t.Run(l.ID, func(t *testing.T) {
 			if side[l.ID] != l.NativeSide || side[l.ID] == "" {
 				t.Fatal("sheet faces", side[l.ID], "configured", l.NativeSide)
@@ -154,5 +168,9 @@ func TestTownYardFacingOnActualLegAndAtRest(t *testing.T) {
 				}
 			}
 		})
+		delete(side, l.ID)
+	}
+	if len(side) != 0 {
+		t.Fatal("missing legacy look headings", side)
 	}
 }

@@ -295,6 +295,79 @@
       },
       "stride": "fly",
       "native_side": "east"
+    },
+    {
+      "sheet": [
+        288,
+        32
+      ],
+      "pivot": [
+        16,
+        16
+      ],
+      "optional": true,
+      "frame_px": 32,
+      "foot_radius": 1,
+      "id": "capybara",
+      "clips": {
+        "emerge": {
+          "row": 0,
+          "asset": "Animals/Kapybara/Static/Kapybara_Emerge.png",
+          "count": 10,
+          "ticks": 12,
+          "sheet": [
+            320,
+            32
+          ]
+        },
+        "submerged": {
+          "row": 0,
+          "asset": "Animals/Kapybara/Static/Kapybara_LookAround_submerged.png",
+          "count": 9,
+          "ticks": 12,
+          "sheet": [
+            288,
+            32
+          ]
+        },
+        "bubbles": {
+          "row": 0,
+          "asset": "Animals/Kapybara/Static/Kapybara_Bubbles.png",
+          "count": 25,
+          "ticks": 8,
+          "sheet": [
+            800,
+            32
+          ]
+        },
+        "dive": {
+          "row": 0,
+          "asset": "Animals/Kapybara/Static/Kapybara_Dive.png",
+          "count": 9,
+          "ticks": 12,
+          "sheet": [
+            288,
+            32
+          ]
+        },
+        "idle": {
+          "row": 0,
+          "count": 9,
+          "ticks": 12
+        },
+        "look": {
+          "row": 0,
+          "asset": "Animals/Kapybara/Static/Kapybara_LookAround.png",
+          "count": 10,
+          "ticks": 12,
+          "sheet": [
+            320,
+            32
+          ]
+        }
+      },
+      "asset": "Animals/Kapybara/Static/Kapybara_Idle.png",
+      "stride": ""
     }
   ],
   "animals": [
@@ -539,6 +612,55 @@
       ],
       "ticks_per_cell": 52,
       "dawn_delay_ticks": 467
+    },
+    {
+      "look": "capybara",
+      "visible_minutes": [
+        360,
+        1140
+      ],
+      "water": {
+        "anchor": [
+          29,
+          117
+        ],
+        "sequence": [
+          {
+            "clip": "idle",
+            "repeats": 3
+          },
+          {
+            "clip": "look",
+            "repeats": 1
+          },
+          {
+            "clip": "dive",
+            "repeats": 1
+          },
+          {
+            "clip": "bubbles",
+            "repeats": 1
+          },
+          {
+            "clip": "submerged",
+            "repeats": 1
+          },
+          {
+            "clip": "emerge",
+            "repeats": 1
+          }
+        ]
+      },
+      "dawn_delay_ticks": 0,
+      "mode": "water-static",
+      "yard": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "ticks_per_cell": 0,
+      "id": "capybara-pond"
     }
   ]
 }

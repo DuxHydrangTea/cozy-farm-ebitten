@@ -6,6 +6,7 @@ import (
 	"image"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	c "cozyfarm.local/golang/content/river"
@@ -33,6 +34,9 @@ func TestTownWaterStaticProjectionAndFishingProtection(t *testing.T) {
 	if e = json.Unmarshal(p, &d); e != nil {
 		t.Fatal(e)
 	}
+	// The independent synthetic fixture deliberately exercises the production pond.
+	d.Animals = slices.DeleteFunc(d.Animals, func(a c.YardAnimal) bool { return a.ID == "capybara-pond" })
+	d.Looks = slices.DeleteFunc(d.Looks, func(l c.YardLook) bool { return l.ID == "capybara" })
 	l := c.YardLook{ID: "qa-water-look", Optional: true, Asset: "Animals/QAWater/TestIdle.png", Sheet: [2]int{64, 32}, Size: 32, Pivot: [2]int{16, 16}, Radius: 1, Clips: map[string]c.YardClip{
 		"idle":   {Count: 2, Ticks: 10},
 		"dive":   {Count: 3, Ticks: 6, Asset: "Animals/QAWater/TestDive.png", Sheet: &[2]int{96, 32}},
@@ -116,5 +120,110 @@ func TestTownWaterStaticProjectionAndFishingProtection(t *testing.T) {
 	var reload State
 	if e = json.Unmarshal(b, &reload); e != nil || reload.TownAnimals(57) != f {
 		t.Fatal("reload changed ambient pose", e)
+	}
+}
+
+func TestProductionCapybaraClockAndLegacySave(t *testing.T) {
+	reg := c.Active()
+	d := reg.TownAnimals
+	var a *c.YardAnimal
+	for i := range d.Animals {
+		if d.Animals[i].ID == "capybara-pond" {
+			a = &d.Animals[i]
+		}
+	}
+	if a == nil {
+		t.Fatal("missing capybara")
+	}
+	l := &d.Looks[a.LookIndex()]
+	if l.ID != "capybara" || !l.Optional {
+		t.Fatal(l.ID)
+	}
+	type frame struct {
+		clip string
+		col  int
+	}
+	var lap []frame
+	for _, b := range []struct {
+		clip                 string
+		repeat, count, ticks int
+	}{{"idle", 3, 9, 12}, {"look", 1, 10, 12}, {"dive", 1, 9, 12}, {"bubbles", 1, 25, 8}, {"submerged", 1, 9, 12}, {"emerge", 1, 10, 12}} {
+		c := l.Clips[b.clip]
+		if c.Count != b.count || c.Ticks != b.ticks {
+			t.Fatal(b, c)
+		}
+		for k := 0; k < b.repeat; k++ {
+			for col := 0; col < b.count; col++ {
+				for i := 0; i < b.ticks; i++ {
+					lap = append(lap, frame{b.clip, col})
+				}
+			}
+		}
+	}
+	if len(lap) != 980 {
+		t.Fatal(len(lap))
+	}
+	const dawn = 360 * TownLifeTicksPerMinute
+	const dusk = 1140 * TownLifeTicksPerMinute
+	for tick := 0; tick < Day*TownLifeTicksPerMinute; tick++ {
+		p, ok := yardPose(a, l, tick)
+		if ok != (tick >= dawn && tick < dusk) {
+			t.Fatal("visibility", tick)
+		}
+		if !ok {
+			continue
+		}
+		elapsed := tick - dawn
+		want := lap[elapsed%980]
+		if elapsed >= (dusk-dawn)/980*980 {
+			want = frame{"idle", (tick / 12) % 9}
+		}
+		if p.Clip != want.clip || p.Column != want.col || p.X != 1880 || p.Y != 472 || p.Moving || p.Flip || !p.WaterStatic {
+			t.Fatal("exact pose", tick, p, want)
+		}
+	}
+	rect := image.Rect(1864, 456, 1896, 488)
+	for _, spot := range FishingSpots() {
+		if spot.Site != FishingTown {
+			continue
+		}
+		for _, q := range append([]Cell{spot.Stance}, spot.Targets...) {
+			if rect.Overlaps(image.Rect(q.Col*Tile, q.Row*Tile, (q.Col+1)*Tile, (q.Row+1)*Tile)) {
+				t.Fatal("fishing overlap", q)
+			}
+		}
+	}
+	s := lifeTown(t)
+	s.Minutes = 720
+	// Simulate a valid old registry digest without changing geometry or progression.
+	s.TownVisit.Content = "6d8cea02fe3f7db5c4e9e47e5a11799d69ba90fac24facfeb7b39dde5c2e101d"
+	old, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored State
+	if err = json.Unmarshal(old, &restored); err != nil {
+		t.Fatal(err)
+	}
+	// Decode's only expected migration is existing town-content rebind.
+	restored.MigrateFarm()
+	if err = restored.ValidateLoaded(); err != nil {
+		t.Fatal("decode old save", err)
+	}
+	s.TownVisit.Content = reg.Digest()
+	before, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := json.Marshal(&restored)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatal("old-save fields changed", err)
+	}
+	for i := 0; i < 120; i++ {
+		restored.TownAnimals(i)
+	}
+	after, err = json.Marshal(&restored)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatal("ambient query wrote state", err)
 	}
 }
