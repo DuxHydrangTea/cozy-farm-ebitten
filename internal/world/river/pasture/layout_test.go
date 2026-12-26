@@ -323,3 +323,91 @@ func TestAnchorBottleneckIndependentOfArea(t *testing.T) {
 		t.Fatalf("area overrode anchor bottleneck %+v", c)
 	}
 }
+
+func TestLargeIrregularPastureAnchorsCoverBothArms(t *testing.T) {
+	g := newGrid(48, 48)
+	// Two broad lobes joined at the elbow. A row-major packing puts
+	// nearly every animal against the northern edge.
+	var cells []int
+	for y := 4; y <= 32; y++ {
+		for x := 4; x <= 34; x++ {
+			if y <= 14 || x <= 18 {
+				cells = append(cells, g.at(x, y))
+			}
+		}
+	}
+	region := Region{Reason: Ready, Cells: cells}
+	m := allReach(g)
+	c := Evaluate(g, region, g.at(5, 5), m, 6, 3, 4)
+	if c.Actual != 12 || len(c.Anchors) != 12 {
+		t.Fatalf("unexpected large pasture capacity %+v", c)
+	}
+	for _, prefix := range []int{4, 8, 12} {
+		minY, maxY, minX, maxX := 48, -1, 48, -1
+		for _, p := range c.Anchors[:prefix] {
+			minY = min(minY, p/g.Width)
+			maxY = max(maxY, p/g.Width)
+			minX = min(minX, p%g.Width)
+			maxX = max(maxX, p%g.Width)
+		}
+		if maxY-minY < 20 || maxX-minX < 20 {
+			t.Fatalf("%d animals clustered: x=%d..%d y=%d..%d", prefix, minX, maxX, minY, maxY)
+		}
+	}
+	for i, p := range c.Anchors {
+		for _, q := range c.Anchors[:i] {
+			if tileDistanceSquared(p, q, g.Width) < 4 {
+				t.Fatal("spacing violated")
+			}
+		}
+	}
+	reversed := slices.Clone(cells)
+	slices.Reverse(reversed)
+	again := Evaluate(g, Region{Reason: Ready, Cells: reversed}, g.at(5, 5), m, 6, 3, 4)
+	if !slices.Equal(c.Anchors, again.Anchors) {
+		t.Fatal("candidate order changed result")
+	}
+}
+func TestAnchorPackingFallbackDoesNotReduceOldCapacity(t *testing.T) {
+	// Center-first can strand both ends in a short corridor. The former
+	// first-row packing fits two, so the fallback must retain both.
+	candidates := []int{0, 2, 4}
+	if n := len(farthestAnchors(candidates, 8, 9)); n != 1 {
+		t.Fatalf("expected adversarial center packing, got %d", n)
+	}
+	got := distributedAnchors(candidates, 8, 9)
+	if !slices.Equal(got, []int{0, 4}) {
+		t.Fatalf("fallback lost old count: %v", got)
+	}
+}
+func TestDistributedAnchorsNeverWorseThanLegacy(t *testing.T) {
+	g := newGrid(33, 33)
+	// Fixed deterministic stress masks include fragmented allowed anchors.
+	for seed := 1; seed <= 128; seed++ {
+		var candidate []int
+		x := uint32(seed)
+		for p := 0; p < len(g.Tiles); p++ {
+			x = x*1664525 + 1013904223
+			if x%13 == 0 {
+				candidate = append(candidate, p)
+			}
+		}
+		for _, space := range []int{4, 9, 16, 25, 64} {
+			old := rowMajorAnchors(candidate, g.Width, space)
+			got := distributedAnchors(candidate, g.Width, space)
+			if len(got) < len(old) || len(got) > MaxAnimals {
+				t.Fatalf("seed %d spacing %d old=%d new=%d", seed, space, len(old), len(got))
+			}
+			for i, p := range got {
+				if !slices.Contains(candidate, p) {
+					t.Fatal("unverified candidate")
+				}
+				for _, q := range got[:i] {
+					if tileDistanceSquared(p, q, g.Width) < space {
+						t.Fatal("invalid separation")
+					}
+				}
+			}
+		}
+	}
+}

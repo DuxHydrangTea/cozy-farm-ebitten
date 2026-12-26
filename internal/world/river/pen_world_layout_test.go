@@ -444,3 +444,35 @@ func TestCustomRoofProjectionExcludesRoamButNotPlayerCollision(t *testing.T) {
 		t.Fatal("custom barn projection does not match verified source")
 	}
 }
+
+func TestPenRenderStatusNarrowSnapshot(t *testing.T) {
+	s, i, _ := customPastureFixture(t)
+	s.PreparePenLayouts()
+	full, _ := s.PenStatusAt(i)
+	narrow, ok := s.PenRenderStatusAt(i)
+	if !ok || narrow.Ref != full.Ref || narrow.Mode != full.Mode || narrow.Reason != full.Reason || narrow.TroughAnchor != full.TroughAnchor || narrow.HasTrough != full.HasTrough || !slices.Equal(narrow.ServiceLane, full.ServiceLane) || !slices.Equal(narrow.TroughCells, full.TroughCells) {
+		t.Fatal("render projection differs from authoritative status")
+	}
+	narrow.ServiceLane[0] = Cell{999, 999}
+	narrow.TroughCells[0] = Cell{999, 999}
+	recheck, _ := s.PenRenderStatusAt(i)
+	if !slices.Equal(recheck.ServiceLane, full.ServiceLane) || !slices.Equal(recheck.TroughCells, full.TroughCells) {
+		t.Fatal("render projection aliases cached state")
+	}
+	std, ok := s.PenRenderStatusAt(s.Index(At(65, 80)))
+	if !ok || std.Mode != PenStandard || std.Reason != PenReady || std.HasTrough || len(std.ServiceLane) != 0 {
+		t.Fatal("standard render contract changed")
+	}
+}
+
+func BenchmarkPenRenderStatusWarmQA(b *testing.B) {
+	s, i, _ := customPastureFixture(b)
+	s.PreparePenLayouts()
+	b.ResetTimer()
+	b.ReportAllocs()
+	for j := 0; j < b.N; j++ {
+		if v, ok := s.PenRenderStatusAt(i); !ok || !v.HasTrough {
+			b.Fatal("missing render view")
+		}
+	}
+}

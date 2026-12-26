@@ -404,30 +404,22 @@ func Evaluate(g Grid, region Region, seed int, motion []Reach, tilesPerAnimal, l
 			queue = append(queue, q)
 		}
 	}
-	// Sorted cells make deterministic greedy anchor selection.
+	// Stable candidate order is used only for tie-breaking, not for placing
+	// an entire herd in the first row of a large, irregular enclosure.
 	cells := append([]int(nil), region.Cells...)
 	sort.Ints(cells)
+	var candidates []int
 	for _, p := range cells {
 		if !seen[p] || !g.Tiles[p].Usable || g.Tiles[p].Boundary != Open {
 			c.Excluded = append(c.Excluded, p)
 			continue
 		}
 		c.Usable = append(c.Usable, p)
-		if !motion[p].Anchor || len(c.Anchors) >= MaxAnimals {
-			continue
-		}
-		ok := true
-		for _, a := range c.Anchors {
-			dx, dy := p%g.Width-a%g.Width, p/g.Width-a/g.Width
-			if dx*dx+dy*dy < spacingSquared {
-				ok = false
-				break
-			}
-		}
-		if ok {
-			c.Anchors = append(c.Anchors, p)
+		if motion[p].Anchor {
+			candidates = append(candidates, p)
 		}
 	}
+	c.Anchors = distributedAnchors(candidates, g.Width, spacingSquared)
 	c.AreaCapacity = len(c.Usable) / tilesPerAnimal
 	c.AnchorCapacity = len(c.Anchors)
 	c.Actual = min(c.AreaCapacity, c.AnchorCapacity, c.LevelCapacity)
