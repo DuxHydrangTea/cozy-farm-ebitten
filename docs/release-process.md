@@ -64,6 +64,58 @@ bỏ qua lỗi CI; nếu check không chạy hoặc thất bại, sửa hoặc �
    sửa mã, tính lại hash và nghiệm thu ứng viên mới. Không dùng hash của EXE
    khác để phát hành.
 
+### Gate tương thích save
+
+Trước khi nâng cấp, đóng tất cả phiên game và sao chép hồ sơ River
+(`%APPDATA%\CozyFarmGolang\river-v1.json` trên Windows) cùng các bản sao lưu
+hiện có sang thư mục riêng. `river-v1.json.pre-farm-economy.bak` chỉ là bản sao
+từ lần di trú kinh tế cũ, không phải ảnh chụp trước mỗi cập nhật.
+
+Phiên bản lưu phải phản ánh tính năng bền vững cao nhất đang có, không chỉ
+vị trí của nhân vật:
+
+| Version | Điều kiện khi không có tính năng phiên bản cao hơn |
+| --- | --- |
+| 1 | Ở nông trại |
+| 2 | Đang ở phố |
+| 3 | Có dữ liệu nội thất |
+| 4 | Có dữ liệu thiện cảm cư dân |
+| 5 | Có dữ liệu vườn cộng đồng |
+
+V3–V5 không hạ phiên bản khi ra khỏi nội thất, về trại hay lưu lại.
+V1/V2 có thể đổi theo khu vực khi chưa có tính năng bền vững cao hơn,
+nhưng cùng số Version **không** bảo đảm tương thích với EXE cũ:
+vật phẩm, công việc đang chế biến, sổ, giao dịch và trường dữ liệu mới
+có thể không được EXE đó hiểu. Không hỗ trợ downgrade; không sửa Version
+hay dùng EXE cũ để ghi vào hồ sơ đã được bản mới ghi.
+
+Nếu cần quay lại EXE cũ, giữ nguyên hồ sơ hiện tại và bản sao gốc.
+Chỉ thử một bản sao của backup **trước khi nâng cấp**, tương thích
+với đúng EXE cũ, trong hồ sơ thử biệt lập. Nếu không có backup
+tương thích, dùng EXE mới; không thử thay thế/xóa dữ liệu thật.
+Web lưu riêng trong IndexedDB cùng site/profile, không đồng bộ Windows
+và chưa có nhập/xuất save; không xóa dữ liệu trang để thử rollback.
+
+Ghi kết quả từng mục trên SHA ứng viên bằng fixture riêng (không đọc
+hoặc ghi tiến độ người chơi):
+
+- [ ] Bản hiện tại mở các fixture v1–v5 hợp lệ; lưu và đọc lại ở trại/phố/nội thất,
+  giữ vật phẩm, job, thiện cảm, nội thất, vườn, sổ và giao dịch đã có.
+- [ ] Đi lại giữa các khu không làm v3–v5 giảm Version; EXE trước tính năng
+  tương ứng từ chối fixture phiên bản cao hơn trước mọi ghi. So SHA256
+  của fixture trước/sau thử mở để chứng minh không mất dữ liệu.
+- [ ] Hai phiên hợp tác (desktop hoặc hai tab web): phiên cũ nhận xung đột
+  khi bản mới đã lưu, không ghi đè; reload thấy đúng tiến độ mới.
+- [ ] Windows: ghi rõ **PASS / FAIL / CHƯA CHẠY** cho chơi thử tương tác
+  bàn phím/chuột trên đúng EXE đã hash, với pack hợp lệ. CI, headless,
+  screenshot và input scripted không thay thế bước này.
+- [ ] Web: nếu nghiệm thu, dùng profile thử riêng cùng origin/site-path,
+  F5 trong game lưu, Ctrl+R tải lại, kiểm save không mất và manifest
+  đúng revision. Không dùng profile/save thật để thử.
+
+Không đánh dấu các mục chưa chạy là PASS; ghi rõ loại bằng chứng,
+SHA, người nghiệm thu và lý do/gate còn thiếu.
+
 ## 3. Chuẩn bị draft release (chỉ sau khi được duyệt)
 
 - Chọn phiên bản/tag chưa tồn tại, ví dụ `vX.Y.Z`, thống nhất changelog và
