@@ -375,7 +375,7 @@ func TestAutoDetourDoesNotRearmWithoutForwardProgress(t *testing.T) {
 	var v world.Vec
 	dir := world.Vec{X: 1}
 	step := func() (world.Vec, bool) {
-		return s.moveDetour(v, dir, false, true, false, &a, func() world.Vec { return p }, sweep,
+		return s.moveDetour(v, dir, false, true, false, &a, func() world.Vec { return p }, sweep, nil,
 			func(x, y float64) { p = p.Add(world.Vec{X: x, Y: y}) }, func(world.Vec) world.Vec { return world.Vec{} })
 	}
 	v, helped := step()
@@ -402,5 +402,28 @@ func TestAutoDetourPreservesOrdinaryDiagonalSlide(t *testing.T) {
 	ref := b.MoveWithInertia(v, v, false, false)
 	if helped || assist.Active() || got != ref || a.Player != b.Player {
 		t.Fatal("changed normal diagonal wall slide")
+	}
+}
+
+// Reproduce the fishing guide's real town shoreline overshoot exactly,
+// with and without assist. Water is not a prop to steer around.
+func TestAutoDetourPreservesFishingShoreOvershoot(t *testing.T) {
+	a, b := New(), New()
+	enterVillage(t, a)
+	enterVillage(t, b)
+	start := At(35, 119).Center()
+	a.Player, b.Player = start, start
+	var assist DetourAssist
+	var v, bv world.Vec
+	for i := 0; i < 60; i++ {
+		var helped bool
+		v, helped = a.MoveWithDetour(v, world.Vec{Y: -1}, false, false, true, &assist)
+		bv = b.MoveWithInertia(bv, world.Vec{Y: -1}, false, false)
+		if helped || a.Player != b.Player || v != bv || assist.Active() {
+			t.Fatal("shoreline movement changed at tick", i, a.Player, b.Player)
+		}
+	}
+	if Locate(a.Player) != At(31, 119) || a.FishingCanIntroduce(FishingInput{Facing: FishNorth}) {
+		t.Fatal("fishing guide no longer overshoots reliably", a.Player)
 	}
 }

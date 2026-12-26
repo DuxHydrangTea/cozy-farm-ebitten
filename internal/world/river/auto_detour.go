@@ -82,17 +82,49 @@ func detourMagnitude(input world.Vec, run bool) float64 {
 	return speed * min(1., math.Hypot(input.X, input.Y))
 }
 
+// detourDrySweep distinguishes solid props from world boundaries and
+// water. Walking deliberately into a bank (for example to line up a
+// fishing cast) must not make the player drift along the shore. The actual
+// move still uses the fully authoritative object + terrain sweep.
+func (s *State) detourDrySweep(a, b world.Vec) bool {
+	sole := currentSole()
+	l := min(a.X, b.X) + float64(sole.Left)
+	r := max(a.X, b.X) + float64(sole.Right)
+	t := min(a.Y, b.Y) + float64(sole.Top)
+	d := max(a.Y, b.Y) + float64(sole.Bottom)
+	w, h := Cols, Rows
+	if s.InTown() {
+		w, h = TownDimensions()
+	}
+	if !(l >= 0 && t >= 0 && r < float64(w*Tile) && d < float64(h*Tile)) {
+		return false
+	}
+	if s.InTown() {
+		return !townWaterBlocks(l, t, r, d)
+	}
+	for row := int(t) / Tile; row <= int(d)/Tile; row++ {
+		for col := int(l) / Tile; col <= int(r)/Tile; col++ {
+			if waterHitsBounds(At(row, col), l, t, r, d, currentGround) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // moveDetour keeps normal inertia and collision semantics untouched unless
 // a current held direction cannot advance at all. The successful sidestep
 // is executed through the exact same movement function in small increments.
-func (s *State) moveDetour(v, input world.Vec, run, enabled, interior bool, a *DetourAssist, position func() world.Vec, sweep detourSweep, move func(float64, float64), normal func(world.Vec) world.Vec) (world.Vec, bool) {
+func (s *State) moveDetour(v, input world.Vec, run, enabled, interior bool, a *DetourAssist, position func() world.Vec, sweep, dry detourSweep, move func(float64, float64), normal func(world.Vec) world.Vec) (world.Vec, bool) {
 	forward := detourDirection(input)
 	p := position()
 	town := s.InTown()
 	if a == nil {
 		return normal(v), false
 	}
-	if a.attempted && (!enabled || forward != a.direction || a.owner != s || a.interior != interior || a.town != town || p != a.last || (a.Active() && v == (world.Vec{}))) {
+	probe := forward.Scale(min(1., detourMagnitude(input, run)))
+	blockedTerrain := func(at world.Vec) bool { return dry != nil && !dry(at, at.Add(probe)) }
+	if a.attempted && (!enabled || (forward != (world.Vec{}) && blockedTerrain(p)) || forward != a.direction || a.owner != s || a.interior != interior || a.town != town || p != a.last || (a.Active() && v == (world.Vec{}))) {
 		// Existing ordinary coast stays untouched, but a released/reversed
 		// assisted step must not coast farther sideways or resume a route.
 		if a.Active() {
@@ -154,7 +186,7 @@ func (s *State) moveDetour(v, input world.Vec, run, enabled, interior bool, a *D
 	}
 	// Do not steer when the input direction isn't actually blocked.
 	// This also avoids redirecting a stationary/invalid action as a walk.
-	if sweep(q, q.Add(forward.Scale(min(1., detourMagnitude(input, run))))) {
+	if blockedTerrain(q) || sweep(q, q.Add(probe)) {
 		return next, false
 	}
 	side, distance := detourPlan(q, forward, sweep)
@@ -170,7 +202,7 @@ func (s *State) moveDetour(v, input world.Vec, run, enabled, interior bool, a *D
 // original MoveWithInertia remain the only ordinary movement primitives.
 func (s *State) MoveWithDetour(v, input world.Vec, run, aiming, allowed bool, a *DetourAssist) (world.Vec, bool) {
 	return s.moveDetour(v, input, run, allowed && !aiming && !s.InInterior(), false, a,
-		func() world.Vec { return s.Player }, s.activeSweep, s.Move,
+		func() world.Vec { return s.Player }, s.activeSweep, s.detourDrySweep, s.Move,
 		func(v world.Vec) world.Vec { return s.MoveWithInertia(v, input, run, aiming) })
 }
 
@@ -183,7 +215,7 @@ func (s *State) MoveInteriorWithDetour(v, input world.Vec, run, allowed bool, a 
 	}
 	room, p := ActiveInteriorRoom(), s.Interior
 	return s.moveDetour(v, input, run, allowed, true, a, s.InteriorPosition,
-		func(from, to world.Vec) bool { return interiorSweep(room, p.Placements, from, to) },
+		func(from, to world.Vec) bool { return interiorSweep(room, p.Placements, from, to) }, nil,
 		s.MoveInterior, func(v world.Vec) world.Vec {
 			next := motionVelocity(v, input, run, false)
 			before := s.InteriorPosition()
