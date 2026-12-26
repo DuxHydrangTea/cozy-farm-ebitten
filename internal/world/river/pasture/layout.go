@@ -57,8 +57,10 @@ type Region struct {
 type Reach struct {
 	// Safe is a full animal-sole witness for the cell center, not player fits.
 	// Edges includes a bit only for an independently validated animal sweep.
-	Safe  bool
-	Edges uint8
+	Safe bool
+	// Anchor is an additional stationary sprite/sole clearance witness.
+	Anchor bool
+	Edges  uint8
 }
 
 const (
@@ -224,8 +226,13 @@ func Analyze(g Grid, seeds []int) []Region {
 			comps[id-1].openings = append(comps[id-1].openings, p)
 		}
 	}
-	// A straight gate must separate two different regions across the
-	// passage axis. GateAccess is supplied by physical route validation.
+	// A straight gate must separate different regions across the passage
+	// axis and have the physical player-sweep witness. A series of enclosed
+	// regions is not accessible merely because there is a gate between two
+	// of them: prove a graph connection to map exterior through validated gates.
+	type gateArc struct{ cell, a, b int }
+	var arcs []gateArc
+	adj := make([][]int, len(comps))
 	for p, axis := range gates {
 		if axis == 0 || !g.Tiles[p].GateAccess {
 			continue
@@ -237,10 +244,33 @@ func Analyze(g Grid, seeds []int) []Region {
 		if a < 0 || b < 0 || labels[a] <= 0 || labels[b] <= 0 || labels[a] == labels[b] {
 			continue
 		}
-		for _, id := range []int{labels[a], labels[b]} {
-			c := &comps[id-1]
-			c.gates = append(c.gates, p)
+		a, b = labels[a]-1, labels[b]-1
+		arcs = append(arcs, gateArc{p, a, b})
+		adj[a] = append(adj[a], b)
+		adj[b] = append(adj[b], a)
+	}
+	reachable := make([]bool, len(comps))
+	queue = queue[:0]
+	for i, c := range comps {
+		if c.exterior {
+			reachable[i] = true
+			queue = append(queue, i)
 		}
+	}
+	for h := 0; h < len(queue); h++ {
+		for _, j := range adj[queue[h]] {
+			if !reachable[j] {
+				reachable[j] = true
+				queue = append(queue, j)
+			}
+		}
+	}
+	for _, arc := range arcs {
+		if !reachable[arc.a] || !reachable[arc.b] {
+			continue
+		}
+		comps[arc.a].gates = append(comps[arc.a].gates, arc.cell)
+		comps[arc.b].gates = append(comps[arc.b].gates, arc.cell)
 	}
 	for _, seed := range seeds {
 		if seed >= 0 && seed < n && labels[seed] > 0 {
@@ -383,7 +413,7 @@ func Evaluate(g Grid, region Region, seed int, motion []Reach, tilesPerAnimal, l
 			continue
 		}
 		c.Usable = append(c.Usable, p)
-		if len(c.Anchors) >= MaxAnimals {
+		if !motion[p].Anchor || len(c.Anchors) >= MaxAnimals {
 			continue
 		}
 		ok := true

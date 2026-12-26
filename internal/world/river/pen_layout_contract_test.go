@@ -31,3 +31,18 @@ func TestPenMetaDurableFields(t *testing.T) {
 		t.Fatalf("roundtrip %s: %+v %v", b, loaded, err)
 	}
 }
+
+func TestPenLevelCapacityDurableCeiling(t *testing.T) {
+	for _, tc := range []struct {
+		mode        PenMode
+		level, want int
+	}{
+		{PenStandard, 1, 4}, {PenStandard, 2, 0}, {PenStandard, 3, 0},
+		{PenCustom, 1, 4}, {PenCustom, 2, 8}, {PenCustom, 3, 12},
+		{PenCustom, 0, 0}, {PenCustom, 4, 0}, {PenMode(99), 1, 0},
+	} {
+		if got := PenLevelCapacity(tc.mode, tc.level); got != tc.want {
+			t.Fatalf("%+v -> %d", tc, got)
+		}
+	}
+}

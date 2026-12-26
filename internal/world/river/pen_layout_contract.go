@@ -76,3 +76,19 @@ func (p PenStatus) Overcrowded() bool { return p.HerdCount > p.Capacity }
 // PenLayoutValid is intentionally independent of available slots. A full
 // or overcrowded valid pen remains careable and a bad region is not a bad save.
 func (p PenStatus) PenLayoutValid() bool { return p.Reason == PenReady }
+
+// PenLevelCapacity is the durable herd ceiling, independent of land/layout.
+// Save and placement must validate against this (never the actual cap).
+func PenLevelCapacity(mode PenMode, level int) int {
+	switch mode {
+	case PenStandard:
+		if level == 1 {
+			return 4
+		}
+	case PenCustom:
+		if level >= 1 && level <= PenMaxLevel {
+			return 4 * level
+		}
+	}
+	return 0
+}

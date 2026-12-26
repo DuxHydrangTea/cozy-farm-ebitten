@@ -29,7 +29,7 @@ func allReach(g Grid) []Reach {
 	m := make([]Reach, len(g.Tiles))
 	for i, t := range g.Tiles {
 		if t.Boundary == Open {
-			m[i] = Reach{Safe: true, Edges: North | East | South | West}
+			m[i] = Reach{Safe: true, Anchor: true, Edges: North | East | South | West}
 		}
 	}
 	return m
@@ -273,5 +273,53 @@ func TestOpenGapHintBoundedAndNearSeed(t *testing.T) {
 		if dx*dx+dy*dy > 48*48 {
 			t.Fatal("highlighted remote fence")
 		}
+	}
+}
+
+func TestNestedHoleAndGateNetwork(t *testing.T) {
+	g := newGrid(20, 20)
+	rect(g, 2, 2, 15, 15)
+	rect(g, 5, 5, 10, 10)
+	outer, inner := g.at(4, 4), g.at(7, 7)
+	results := Analyze(g, []int{outer, inner})
+	if results[0].Reason != Ready || results[1].Reason != Ready || len(results[0].Cells) != 108 || len(results[1].Cells) != 16 {
+		t.Fatalf("nested region leak or duplicate count: %+v", results)
+	}
+	for _, p := range results[0].Cells {
+		if slices.Contains(results[1].Cells, p) {
+			t.Fatal("double-counted nested hole")
+		}
+	}
+	// A gate between two enclosed regions alone is not public access.
+	set(g, 4, 2, Gate, false)
+	results = Analyze(g, []int{outer, inner})
+	for _, r := range results {
+		if r.Reason != NoGate {
+			t.Fatalf("sealed gate network accepted %+v", r)
+		}
+	}
+	// Restore exterior witness but remove inner gate witness: only outer pen.
+	set(g, 4, 2, Gate, true)
+	set(g, 7, 5, Gate, false)
+	results = Analyze(g, []int{outer, inner})
+	if results[0].Reason != Ready || results[1].Reason != NoGate {
+		t.Fatalf("inaccessible inner gate accepted %+v", results)
+	}
+}
+func TestAnchorBottleneckIndependentOfArea(t *testing.T) {
+	g := newGrid(16, 16)
+	rect(g, 2, 2, 9, 9)
+	seed := g.at(5, 5)
+	r := Analyze(g, []int{seed})[0]
+	m := allReach(g)
+	for i := range m {
+		m[i].Anchor = false
+	}
+	for _, p := range []int{g.at(3, 3), g.at(5, 3), g.at(7, 3)} {
+		m[p].Anchor = true
+	}
+	c := Evaluate(g, r, seed, m, 4, 3, 4)
+	if len(c.Usable) != 36 || c.AreaCapacity != 9 || c.AnchorCapacity != 3 || c.Actual != 3 {
+		t.Fatalf("area overrode anchor bottleneck %+v", c)
 	}
 }
