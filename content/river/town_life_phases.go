@@ -198,7 +198,7 @@ func validatePhases(w *TownWalk, work []TownWork, home [2]int, validateRoute fun
 	for i := range w.Phases {
 		p := &w.Phases[i]
 		bad := func(s string) error { return fmt.Errorf("phase[%d]: %s", i, s) }
-		if !validID(p.Activity) || p.Hours[0] != expected || p.Hours[1] > w.Close || p.Hours[1]-p.Hours[0] < 90 {
+		if !validID(p.Activity) || p.Hours[0] != expected || p.Hours[1] > w.Close || !validTownMinuteWindow(p.Hours[0], p.Hours[1], 90) {
 			return bad("phases must partition the awake shift into contiguous windows of at least 90 minutes")
 		}
 		expected = p.Hours[1]

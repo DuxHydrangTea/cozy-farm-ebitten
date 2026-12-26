@@ -41,6 +41,12 @@ const (
 	TownLifeMaxLeg       = 12
 )
 
+// Bound both untrusted JSON endpoints before subtracting or multiplying.
+// An extreme signed integer pair can otherwise wrap to a small positive window.
+func validTownMinuteWindow(start, end, minDuration int) bool {
+	return start >= 0 && start <= 1440 && end >= 0 && end <= 1440 && end >= start && end-start >= minDuration
+}
+
 func (d *TownLifeDocument) Passive(id string) bool {
 	for _, p := range d.Routines {
 		if p.ResidentID == id {
@@ -152,7 +158,7 @@ func validateTownLife(d *TownLifeDocument, t *TownSpec, sole SoleSpec) error {
 		if group[w.Slot] > 2 {
 			return bad("at most two residents may use one movement slot")
 		}
-		if len(w.Stops) < 1 || len(w.Stops) > 15 || w.Open < 0 || w.Close > 1440 || w.Close-w.Open < 90 {
+		if len(w.Stops) < 1 || len(w.Stops) > 15 || !validTownMinuteWindow(w.Open, w.Close, 90) {
 			return bad("expected 1..15 stops and a daytime shift of at least 90 minutes")
 		}
 		if reserved[person.Cell] {
