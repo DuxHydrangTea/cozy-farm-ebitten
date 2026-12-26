@@ -52,7 +52,7 @@ func TestYardRouteRejectsIntrusionAndUnrealFrames(t *testing.T) {
 		"unknown species":       func(d *TownAnimals, s *TownSpec) { d.Animals[0].Look = "bad" },
 		"bad sheet heading":     func(d *TownAnimals, s *TownSpec) { d.Looks[0].NativeSide = "up" },
 		"missing backward idle": func(d *TownAnimals, s *TownSpec) { d.Looks[0].NorthIdle = "missing" },
-		"bad crop":              func(d *TownAnimals, s *TownSpec) { d.Looks[0].Clips["bad"] = YardClip{999, 2, 1} },
+		"bad crop":              func(d *TownAnimals, s *TownSpec) { d.Looks[0].Clips["bad"] = YardClip{Row: 999, Count: 2, Ticks: 1} },
 		"unsafe source":         func(d *TownAnimals, s *TownSpec) { d.Looks[0].Asset = "../outside.png" },
 	} {
 		t.Run(name, func(t *testing.T) {
