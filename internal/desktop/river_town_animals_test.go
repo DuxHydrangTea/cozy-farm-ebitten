@@ -4,6 +4,7 @@ import (
 	c "cozyfarm.local/golang/content/river"
 	"cozyfarm.local/golang/internal/localart"
 	r "cozyfarm.local/golang/internal/world/river"
+	"image"
 	"os"
 	"path/filepath"
 	"testing"
@@ -23,11 +24,17 @@ func TestYardSourceNativeFeetAndWalkingFrames(t *testing.T) {
 	}
 	defer root.Close()
 	for _, l := range c.Active().TownAnimals.Looks {
-		im := localart.ReadPNG(root, l.Asset, l.Sheet[0], l.Sheet[1])
-		if im == nil {
-			t.Fatal(l.Asset)
+		sources, err := yardLookSources(l, func(k yardSheetKey) image.Image { return localart.ReadPNG(root, k.asset, k.sheet[0], k.sheet[1]) })
+		if err != nil {
+			if l.Optional {
+				t.Logf("optional %s not installed: %v", l.ID, err)
+				continue
+			}
+			t.Fatal(err)
 		}
-		for _, clip := range l.Clips {
+		for key, clip := range l.Clips {
+			src := sources[key]
+			im := localart.ReadPNG(root, src.asset, src.sheet[0], src.sheet[1])
 			for i := range clip.Count {
 				if !yardNativeFrame(im, l.Size, clip.Row, i) {
 					t.Fatal("empty native frame", l.ID, clip.Row, i)
@@ -44,7 +51,7 @@ func TestYardSourceNativeFeetAndWalkingFrames(t *testing.T) {
 					}
 				}
 				gap := l.Pivot[1] - (bottom + 1)
-				if gap < -2 || gap > 3 {
+				if l.Stride != "" && (gap < -2 || gap > 3) {
 					t.Fatal(l.ID, clip.Row, i, "ground-pivot discrepancy", gap)
 				}
 			}

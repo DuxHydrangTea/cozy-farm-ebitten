@@ -316,6 +316,15 @@ func townLayers(t *c.TownSpec, py int) []townLayer {
 	sort.SliceStable(a, func(i, j int) bool { return a[i].y < a[j].y })
 	return a
 }
+
+// Town-only cosmetic mode. Actual clock, positions, interactions and receipt
+// state are never changed. The draw pass uses a fresh deterministic phase.
+func (g *riverGame) townAmbientQuiet() bool {
+	return g.townAmbientQuietAtFocus(e.IsFocused())
+}
+func (g *riverGame) townAmbientQuietAtFocus(focused bool) bool {
+	return (g.ui != nil && g.ui.reduced) || g.debugCollision || g.townModalOpen() || !focused
+}
 func (g *riverGame) drawTownFrame(screen *e.Image) {
 	g.drawTownFrameWithGarden(screen, g.gardenPhaseForDraw())
 }
@@ -331,6 +340,8 @@ func (g *riverGame) drawTownFrameWithGarden(screen *e.Image, phase r.GardenPhase
 	g.drawTownGround(t, ox, oy)
 	g.drawGardenGround(base, soil, ox, oy)
 	t = visual
+	animals := g.s.TownAnimals(g.frame % r.TownLifeTicksPerMinute)
+	g.drawWaterYards(base, animals, ox, oy)
 	g.drawFishingStand(base, ox, oy)
 	night := float32(math.Min(1, math.Max(0, math.Cos(g.s.Hour()*math.Pi/12)*2+.25)))
 	red, green, blue := riverSceneTint(night, float32(g.s.Clouds())*.18)
@@ -340,9 +351,8 @@ func (g *riverGame) drawTownFrameWithGarden(screen *e.Image, phase r.GardenPhase
 	op.GeoM.Scale(2, 2)
 	op.GeoM.Translate(-float64(cam.x%2), -float64(cam.y%2))
 	life := g.s.TownLife(g.frame%r.TownLifeTicksPerMinute, !g.townModalOpen() && !g.debugCollision)
-	animals := g.s.TownAnimals(g.frame % r.TownLifeTicksPerMinute)
 	layerList := townYardLayers(townActorLayers(t, cam.py/2, life), animals)
-	if g.wind.active() {
+	if g.wind.active() && !g.townAmbientQuiet() {
 		for _, f := range t.Fixtures {
 			if g.wind.reg[f.Sprite].leaf == "" {
 				continue
@@ -436,10 +446,10 @@ func (g *riverGame) drawTownFixture(dst *e.Image, f c.TownFixture, ox, oy int, n
 	}
 	v := townPt(f.Cell).Center()
 	wx, wy := int(v.X)+shift.X-im.Bounds().Dx()/2, int(v.Y)+shift.Y+8-im.Bounds().Dy()
-	if dst == g.view && g.wind.active() && g.wind.reg[f.Sprite].class != "" && !townBrushFlower(f.Sprite) && g.wind.drawPlant(dst, im, g.townWindKey(f.Sprite, im), wx-ox, wy-oy, wx, wy, 1) {
+	if dst == g.view && g.wind.active() && !g.townAmbientQuiet() && g.wind.reg[f.Sprite].class != "" && !townBrushFlower(f.Sprite) && g.wind.drawPlant(dst, im, g.townWindKey(f.Sprite, im), wx-ox, wy-oy, wx, wy, 1) {
 		return
 	}
-	if townBrushFlower(f.Sprite) {
+	if townBrushFlower(f.Sprite) && !g.townAmbientQuiet() {
 		g.nativeBrush(dst, im, f.Sprite, wx-ox, wy-oy, wx, wy, true, 1)
 	} else {
 		blitRiver(dst, im, wx-ox, wy-oy, 1)

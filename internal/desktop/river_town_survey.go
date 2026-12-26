@@ -100,6 +100,7 @@ func (g *riverGame) townSurveyWithGarden(t *c.TownSpec, phase r.GardenPhase) *e.
 	t = visual
 	life := g.s.TownLife(g.frame%r.TownLifeTicksPerMinute, false)
 	animals := g.s.TownAnimals(g.frame % r.TownLifeTicksPerMinute)
+	g.drawWaterYards(dst, animals, 0, 0)
 	for _, l := range townYardLayers(townActorLayers(t, int(g.s.Player.Y), life), animals) {
 		if l.yard {
 			g.drawYardAnimal(dst, animals.Poses[l.index], 0, 0)

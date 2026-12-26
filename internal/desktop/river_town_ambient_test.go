@@ -1,0 +1,197 @@
+package desktop
+
+import (
+	c "cozyfarm.local/golang/content/river"
+	r "cozyfarm.local/golang/internal/world/river"
+	"image"
+	"image/color"
+	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func yardWriteTestSheet(t *testing.T, dir, asset string, sz [2]int, opaque bool) {
+	t.Helper()
+	path := filepath.Join(dir, filepath.FromSlash(asset))
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	im := image.NewNRGBA(image.Rect(0, 0, sz[0], sz[1]))
+	if opaque {
+		for y := 0; y < sz[1]; y++ {
+			for x := 0; x < sz[0]; x++ {
+				im.SetNRGBA(x, y, color.NRGBA{R: 90, G: 124, B: 201, A: 255})
+			}
+		}
+	}
+	if err = png.Encode(f, im); err != nil {
+		f.Close()
+		t.Fatal(err)
+	}
+	if err = f.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTownOptionalYardOldPackAndClipAtlas(t *testing.T) {
+	// Uses actual legacy metadata and only synthetic pixels in a disposable root.
+	// No owner artwork or player save.
+	for _, bad := range []string{"old-pack", "missing", "wrong-size", "transparent", "valid", "required-missing"} {
+		t.Run(bad, func(t *testing.T) {
+			dir := t.TempDir()
+			old := c.Active().TownAnimals
+			d := &c.TownAnimals{Looks: append([]c.YardLook(nil), old.Looks...)}
+			if len(d.Looks) != 7 {
+				t.Fatal("update legacy witness before changing count")
+			}
+			for _, l := range d.Looks {
+				yardWriteTestSheet(t, dir, l.Asset, l.Sheet, true)
+			}
+			if bad == "required-missing" {
+				if err := os.Remove(filepath.Join(dir, filepath.FromSlash(d.Looks[0].Asset))); err != nil {
+					t.Fatal(err)
+				}
+			}
+			l := c.YardLook{ID: "qa-water", Optional: true, Asset: "Animals/QA/Idle.png", Sheet: [2]int{64, 32}, Size: 32, Pivot: [2]int{16, 16},
+				Clips: map[string]c.YardClip{"idle": {Count: 2, Ticks: 9}, "dive": {Count: 3, Ticks: 9, Asset: "Animals/QA/Dive.png", Sheet: &[2]int{96, 32}}}}
+			// Insert optional look before legacy ones to catch shifted indices.
+			d.Looks = append([]c.YardLook{l}, d.Looks...)
+			if bad != "old-pack" {
+				yardWriteTestSheet(t, dir, l.Asset, l.Sheet, true)
+			}
+			switch bad {
+			case "wrong-size":
+				yardWriteTestSheet(t, dir, l.Clips["dive"].Asset, [2]int{64, 32}, true)
+			case "transparent":
+				yardWriteTestSheet(t, dir, l.Clips["dive"].Asset, [2]int{96, 32}, false)
+			case "valid":
+				yardWriteTestSheet(t, dir, l.Clips["dive"].Asset, [2]int{96, 32}, true)
+			}
+			root, err := os.OpenRoot(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer root.Close()
+			g := &riverGame{}
+			err = g.loadYardAnimals(root, d)
+			defer g.loadYardAnimals(root, nil)
+			if bad == "required-missing" {
+				if err == nil || !strings.Contains(err.Error(), old.Looks[0].ID) {
+					t.Fatalf("required failure lost: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(g.townYards) != 8 {
+				t.Fatal("authored indices lost")
+			}
+			for i, prior := range d.Looks[1:] {
+				for k, clip := range prior.Clips {
+					if len(g.townYards[i+1][k]) != clip.Count {
+						t.Fatalf("legacy slot %d %s absent", i, k)
+					}
+				}
+			}
+			unique := map[string]bool{}
+			for _, prior := range old.Looks {
+				unique[prior.Asset] = true
+			}
+			want := len(unique)
+			if bad == "valid" {
+				want += 2
+			}
+			if len(g.townFrames) != want {
+				t.Fatalf("duplicate or partial atlas allocation: got %d want %d", len(g.townFrames), want)
+			}
+			if bad != "valid" {
+				if g.townYards[0] != nil {
+					t.Fatal("partial optional look must not render")
+				}
+			} else if len(g.townYards[0]["idle"]) != 2 || len(g.townYards[0]["dive"]) != 3 {
+				t.Fatal("multi-atlas crops unavailable")
+			}
+			if err = g.loadYardAnimals(root, nil); err != nil || len(g.townYards) != 0 || len(g.townFrames) != 0 {
+				t.Fatal("optional cache should clear", err)
+			}
+		})
+	}
+}
+
+func TestTownAmbientWaterLayerAndQuietPose(t *testing.T) {
+	var f r.YardFrame
+	f.Count = 3
+	f.Poses[0] = r.YardPose{X: 1880, Y: 472, Clip: "dive", Column: 2, WaterStatic: true}
+	f.Poses[1] = r.YardPose{Y: 42, Clip: "walk", Column: 3, Flip: true, Moving: true}
+	f.Poses[2] = r.YardPose{Y: 45}
+	ls := townYardLayers([]townLayer{{y: 42, player: true}}, f)
+	if len(ls) != 3 || ls[0].index != 1 || !ls[0].yard || !ls[1].player || ls[2].index != 2 {
+		t.Fatal("water duplicated or land y-sort wrong", ls)
+	}
+	l := c.YardLook{Optional: true, Size: 32, Pivot: [2]int{16, 16}}
+	if q := yardVisualPose(f.Poses[0], l, true); q.Clip != "idle" || q.Column != 0 || q.X != 1880 || q.Y != 472 || !q.WaterStatic {
+		t.Fatal(q)
+	}
+	if q := yardVisualPose(f.Poses[0], l, false); q != f.Poses[0] {
+		t.Fatal("normal animation changed", q)
+	}
+	if q := yardVisualPose(f.Poses[1], l, true); q.Column != 0 || q.Clip != "walk" || !q.Flip || !q.Moving || q.Y != 42 {
+		t.Fatal("land movement altered", q)
+	}
+	l.Optional = false
+	if q := yardVisualPose(f.Poses[1], l, true); q != f.Poses[1] {
+		t.Fatal("legacy animal changed")
+	}
+	if b := yardDrawBounds(f.Poses[0], l, 1864, 456); b != image.Rect(0, 0, 32, 32) {
+		t.Fatal(b)
+	}
+	l.Pivot = [2]int{5, 16}
+	if b := yardDrawBounds(r.YardPose{X: 100, Y: 100, Flip: true}, l, 100, 100); b != image.Rect(-27, -16, 5, 16) {
+		t.Fatal("mirrored culling", b)
+	}
+}
+
+func TestTownAmbientQuietForModalFocusAndReducedMotion(t *testing.T) {
+	g := &riverGame{}
+	if g.townAmbientQuietAtFocus(true) {
+		t.Fatal("focused town should animate")
+	}
+	if !g.townAmbientQuietAtFocus(false) {
+		t.Fatal("unfocused should be quiet")
+	}
+	g.help = true
+	if !g.townAmbientQuietAtFocus(true) {
+		t.Fatal("Help should suppress ambient FX")
+	}
+	g.help = false
+	g.mapOpen = true
+	if !g.townAmbientQuietAtFocus(true) {
+		t.Fatal("F4 should suppress ambient FX")
+	}
+	g.mapOpen = false
+	g.saveExit.open = true
+	if !g.townAmbientQuietAtFocus(true) {
+		t.Fatal("exit should suppress ambient FX")
+	}
+	g.saveExit.open = false
+	g.debugCollision = true
+	if !g.townAmbientQuietAtFocus(true) {
+		t.Fatal("collision overlay should be quiet")
+	}
+	g.debugCollision = false
+	g.ui = &Game{reduced: true}
+	if !g.townAmbientQuietAtFocus(true) {
+		t.Fatal("Reduced Motion should be quiet")
+	}
+	g.ui.reduced = false
+	if g.townAmbientQuietAtFocus(true) {
+		t.Fatal("quiet mode must settle immediately")
+	}
+}
