@@ -1,7 +1,9 @@
 package river
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"testing"
 )
@@ -180,5 +182,40 @@ func TestRiverBuildingReturnRejectsFullStockForeignFarmAndMovedTarget(t *testing
 	}
 	if s.CommitBuildingReturn(q) != BuildingReturnStale || s.Index(otherFoot) != i || s.Stock[Stall] != 0 {
 		t.Fatal("stale quote removed or stocked a moved building")
+	}
+}
+
+func TestRiverBuildingReturnPreservesPaidPenUpgradeAndID(t *testing.T) {
+	for _, level := range []int{2, 3} {
+		t.Run(fmt.Sprint(level), func(t *testing.T) {
+			s := New()
+			p := acquirePlaceForReturn(t, s, Barn)
+			i := s.Index(p)
+			q, status := s.PreviewBuildingReturn(p)
+			if status != BuildingReturnReady {
+				t.Fatal(status)
+			}
+			s.NextPenID = 1
+			s.Version = PenSaveVersion
+			s.Objects[i].Pen = &PenMeta{ID: 1, Schema: PenMetaSchema, Mode: PenCustom, Level: level}
+			before := penActionBytes(t, s)
+			if _, status = s.PreviewBuildingReturn(p); status != BuildingReturnHasPayload {
+				t.Fatal("empty upgraded pen could be returned", status)
+			}
+			if s.BuildingReturnStillTarget(q) || s.CommitBuildingReturn(q) != BuildingReturnHasPayload || !bytes.Equal(before, penActionBytes(t, s)) {
+				t.Fatal("old quote destroyed upgrade, stock or ID")
+			}
+		})
+	}
+	s := New()
+	p := acquirePlaceForReturn(t, s, Coop)
+	i := s.Index(p)
+	s.NextPenID = 17
+	s.Version = PenSaveVersion
+	s.Objects[i].Pen = &PenMeta{ID: 17, Schema: PenMetaSchema, Mode: PenStandard, Level: 1}
+	q, status := s.PreviewBuildingReturn(p)
+	stock := s.Stock[Coop]
+	if status != BuildingReturnReady || s.CommitBuildingReturn(q) != BuildingReturnDone || s.Stock[Coop] != stock+1 || s.NextPenID != 17 || s.Version != PenSaveVersion {
+		t.Fatal("empty tier-one identity was not retired correctly", status)
 	}
 }
