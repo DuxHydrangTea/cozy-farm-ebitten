@@ -135,7 +135,7 @@ func validateAnimals(d *TownAnimals, t *TownSpec) error {
 		a.lookIndex = k
 		l := d.Looks[k]
 		start, end := a.Visibility()
-		if start < 0 || end > 1440 || end-start < 90 {
+		if !validTownMinuteWindow(start, end, 90) {
 			return fmt.Errorf("%s: invalid visibility window", a.ID)
 		}
 		if a.Mode == "water-static" {

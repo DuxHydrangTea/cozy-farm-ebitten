@@ -2,6 +2,7 @@ package rivercontent
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -131,5 +132,49 @@ func TestTownWaterStaticRejectsOverlappingOpaqueActors(t *testing.T) {
 	r.TownAnimals.Animals = append(r.TownAnimals.Animals, a, b)
 	if err = validateAnimals(r.TownAnimals, &r.Town); err == nil || !strings.Contains(err.Error(), "overlapping stationary-water actor footprint") {
 		t.Fatal(err)
+	}
+}
+
+func TestTownVisibilityRejectsIntegerOverflowAndAcceptsBoundaries(t *testing.T) {
+	const maxInt = int(^uint(0) >> 1)
+	const minInt = -maxInt - 1
+	for _, tc := range []struct {
+		window [2]int
+		want   bool
+	}{
+		{[2]int{maxInt, minInt + 90}, false}, // end-start wrapped to +91
+		{[2]int{maxInt, minInt + 89}, false},
+		{[2]int{minInt, maxInt}, false},
+		{[2]int{maxInt, 1440}, false},
+		{[2]int{0, minInt}, false},
+		{[2]int{-1, 420}, false},
+		{[2]int{420, 1441}, false},
+		{[2]int{700, 699}, false},
+		{[2]int{1351, 1440}, false},
+		{[2]int{0, 90}, true},
+		{[2]int{1350, 1440}, true},
+		{[2]int{0, 1440}, true},
+		{[2]int{420, 1080}, true},
+	} {
+		t.Run(fmt.Sprint(tc.window), func(t *testing.T) {
+			r, err := Bundled()
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.TownAnimals.Animals[0].VisibleMinutes = &tc.window
+			dir := t.TempDir()
+			testDocuments(t, dir)
+			raw, err := json.Marshal(r.TownAnimals)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = os.WriteFile(filepath.Join(dir, "town-animals.v1.json"), raw, 0600); err != nil {
+				t.Fatal(err)
+			}
+			_, err = LoadDir(dir)
+			if (err == nil) != tc.want {
+				t.Fatalf("window %v: %v", tc.window, err)
+			}
+		})
 	}
 }

@@ -178,3 +178,25 @@ func TestTownLifePhaseAnalyticWorkWitnessMatchesPerTickSampling(t *testing.T) {
 		t.Fatal(checked)
 	}
 }
+
+func TestTownWalkAndPhaseWindowsRejectSignedOverflow(t *testing.T) {
+	const maxInt = int(^uint(0) >> 1)
+	const minInt = -maxInt - 1
+	for _, tc := range []struct {
+		name   string
+		change func(*TownWalk)
+	}{
+		{"outer-wrap", func(w *TownWalk) { w.Phases = nil; w.Open = maxInt; w.Close = minInt + 90 }},
+		{"phase-wrap", func(w *TownWalk) { w.Phases[0].Hours = [2]int{maxInt, minInt + 90} }},
+		{"phase-below-zero", func(w *TownWalk) { w.Phases[0].Hours = [2]int{minInt, 810} }},
+		{"outer-negative", func(w *TownWalk) { w.Open = minInt; w.Close = maxInt }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, w := phaseTestRoutine(t)
+			tc.change(w)
+			if err := validateTownLife(&r.TownLife, &r.Town, r.Terrain.PlayerSole); err == nil {
+				t.Fatal("invalid time range passed")
+			}
+		})
+	}
+}
