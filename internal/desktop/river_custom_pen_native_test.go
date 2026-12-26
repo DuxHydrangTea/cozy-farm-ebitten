@@ -189,7 +189,7 @@ func TestCustomPenNativeRendererQA(t *testing.T) {
 				}
 			}
 			t.Logf("%s actual per-animal visible pixel differences: %v", v.name, counts)
-			status, ok := v.s.PenStatusAt(v.i)
+			status, ok := v.s.PenRenderStatusAt(v.i)
 			troughRect, troughOK := customPenTroughRect(status)
 			if !ok || !troughOK || len(status.ServiceLane) == 0 {
 				return fmt.Errorf("%s no authoritative trough or path", v.name)
@@ -214,7 +214,7 @@ func TestCustomPenNativeRendererQA(t *testing.T) {
 			oldView := g.view
 			laneImg := e.NewImage(r.Cols*r.Tile, r.Rows*r.Tile)
 			g.view = laneImg
-			g.drawCustomPenGroundInView(map[int]r.PenStatus{v.i: status}, 0, 0, r.Cols*r.Tile, r.Rows*r.Tile)
+			g.drawCustomPenGroundInView(map[int]r.PenRenderStatus{v.i: status}, 0, 0, r.Cols*r.Tile, r.Rows*r.Tile)
 			lanePixels := image.NewRGBA(image.Rect(0, 0, r.Cols*r.Tile, r.Rows*r.Tile))
 			laneImg.ReadPixels(lanePixels.Pix)
 			g.view = oldView

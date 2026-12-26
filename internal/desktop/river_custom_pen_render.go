@@ -87,25 +87,25 @@ func (g *riverGame) queueCustomPenAnimals(index int, o r.Object, ox, oy, width, 
 // Capture one read-model copy per Custom pen for the whole shared render
 // pass. Existing Standard pens never enter this path. No geometry is inferred
 // by the renderer from the old integrated yard sizes.
-func (g *riverGame) customPenRenderStatus() map[int]r.PenStatus {
-	var out map[int]r.PenStatus
+func (g *riverGame) customPenRenderStatus() map[int]r.PenRenderStatus {
+	var out map[int]r.PenRenderStatus
 	for i, o := range g.s.Objects {
 		if !o.IsCustomPen() {
 			continue
 		}
-		status, ok := g.s.PenStatusAt(i)
+		status, ok := g.s.PenRenderStatusAt(i)
 		if !ok {
 			continue
 		}
 		if out == nil {
-			out = make(map[int]r.PenStatus)
+			out = make(map[int]r.PenRenderStatus)
 		}
 		out[i] = status
 	}
 	return out
 }
 
-func (g *riverGame) queueCustomPenEntities(index int, o r.Object, status r.PenStatus, ox, oy, width, height int, add func(int, func())) {
+func (g *riverGame) queueCustomPenEntities(index int, o r.Object, status r.PenRenderStatus, ox, oy, width, height int, add func(int, func())) {
 	g.queueCustomPenTrough(status, ox, oy, width, height, add)
 	g.queueCustomPenAnimals(index, o, ox, oy, width, height, add)
 }

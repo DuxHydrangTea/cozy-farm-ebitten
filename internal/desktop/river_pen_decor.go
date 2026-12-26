@@ -293,13 +293,13 @@ func (g *riverGame) queueRiverPenProps(i int, o r.Object, ox, oy int, alpha floa
 // The service lane is authoritative layout data. Draw only the actual grass
 // portion of that lane (e.g. an existing roadway is never painted over).
 // A valid gate remains the normal independently placed world object.
-func (g *riverGame) drawCustomPenGroundInView(statuses map[int]r.PenStatus, ox, oy, width, height int) {
+func (g *riverGame) drawCustomPenGroundInView(statuses map[int]r.PenRenderStatus, ox, oy, width, height int) {
 	for i, o := range g.s.Objects {
 		if !o.IsCustomPen() {
 			continue
 		}
 		status, ok := statuses[i]
-		if !ok || !status.PenLayoutValid() {
+		if !ok || status.Reason != r.PenReady {
 			continue
 		}
 		lane := make(map[r.Cell]bool, len(status.ServiceLane))
@@ -341,8 +341,8 @@ func (g *riverGame) drawCustomPenGroundInView(statuses map[int]r.PenStatus, ox, 
 // The world reserves both horizontal cells for the real 32x16 trough and
 // supplies its exact foot pivot (16,14). Reject malformed status instead of
 // inventing a position or putting half of the art over an unreserved tile.
-func customPenTroughRect(status r.PenStatus) (image.Rectangle, bool) {
-	if status.Mode != r.PenCustom || !status.PenLayoutValid() || !status.HasTrough || len(status.TroughCells) != 2 {
+func customPenTroughRect(status r.PenRenderStatus) (image.Rectangle, bool) {
+	if status.Mode != r.PenCustom || status.Reason != r.PenReady || !status.HasTrough || len(status.TroughCells) != 2 {
 		return image.Rectangle{}, false
 	}
 	a, b := status.TroughCells[0], status.TroughCells[1]
@@ -361,7 +361,7 @@ func customPenTroughRect(status r.PenStatus) (image.Rectangle, bool) {
 	}
 	return penSpriteRect(at, 32, 16, 14), true
 }
-func (g *riverGame) queueCustomPenTrough(status r.PenStatus, ox, oy, width, height int, add func(int, func())) {
+func (g *riverGame) queueCustomPenTrough(status r.PenRenderStatus, ox, oy, width, height int, add func(int, func())) {
 	dst, ok := customPenTroughRect(status)
 	sprite := g.art[riverPenTrough]
 	if !ok || sprite == nil || !dst.Overlaps(image.Rect(ox, oy, ox+width, oy+height)) {

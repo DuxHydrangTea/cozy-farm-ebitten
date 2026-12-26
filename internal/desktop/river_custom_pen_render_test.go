@@ -166,7 +166,7 @@ func TestCustomPenRenderHouseDepthPreservesStandardConversion(t *testing.T) {
 func TestCustomPenRenderTroughAuthority(t *testing.T) {
 	for _, kind := range []r.Kind{r.Barn, r.Coop} {
 		s, i, _ := customRenderPenFixture(t, kind)
-		status, ok := s.PenStatusAt(i)
+		status, ok := s.PenRenderStatusAt(i)
 		rect, valid := customPenTroughRect(status)
 		if !ok || !valid || rect.Dx() != 32 || rect.Dy() != 16 {
 			t.Fatal("world trough authority rejected", status, rect)
