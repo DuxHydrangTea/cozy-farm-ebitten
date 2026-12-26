@@ -26,7 +26,7 @@ func launch() error {
 	if err := desktop.CheckRiverRenderDefinitions(c); err != nil {
 		return err
 	}
-	if err := checkContentArt(c, browserArtRoot); err != nil {
+	if err := checkLaunchContentArt(c, browserArtRoot); err != nil {
 		return err
 	}
 	if err := r.UseContent(c); err != nil {

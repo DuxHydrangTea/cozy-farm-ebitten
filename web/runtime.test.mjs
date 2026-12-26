@@ -90,3 +90,31 @@ test("interior atlas paths remain in the user-owned read-only Buildings mount", 
     names.forEach((name,i)=>{if(prior[i]===undefined)delete globalThis[name];else globalThis[name]=prior[i]});
   }
 });
+
+test("old cached art omits optional fauna; header-valid wrong sizes reach Go but bad headers fail import", async () => {
+  const previous = validatePack([document()]);
+  assert.equal(previous.length, 1);
+  const oldBytes = previous[0].bytes.slice();
+  const missing = "Animals/QA/OptionalFauna.png";
+  const names = ["fs","path","process"], prior = names.map(name => globalThis[name]);
+  try {
+    mountReadOnlyArt(previous);
+    await assert.rejects(call(globalThis.fs,"open","/cozyfarm-assets/"+missing,0,0),{code:"ENOENT"});
+    // JS cannot know the authored expected atlas dimensions; accept the
+    // well-formed header and leave exact sheet checking to Go's rooted loader.
+    const wrong = {path:missing, bytes:header(), dimensions:[16,32]};
+    assert.equal(validatePack([...previous,wrong]).length,2);
+    mountReadOnlyArt([...previous,wrong]);
+    const fs = globalThis.fs;
+    const fd = await call(fs,"open","/cozyfarm-assets/"+missing,0,0);
+    const bytes = new Uint8Array(33);
+    assert.equal(await call(fs,"read",fd,bytes,0,33,null),33);
+    await call(fs,"close",fd);
+    assert.deepEqual(pngDimensions(bytes),[16,32]);
+    const file = {webkitRelativePath:"assets/"+missing,size:32,arrayBuffer:async()=>header().slice(1).buffer};
+    await assert.rejects(readArtFolder([file]),/Invalid PNG header/);
+    assert.deepEqual(previous[0].bytes,oldBytes);
+  } finally {
+    names.forEach((name,i)=>{if(prior[i]===undefined)delete globalThis[name];else globalThis[name]=prior[i]});
+  }
+});

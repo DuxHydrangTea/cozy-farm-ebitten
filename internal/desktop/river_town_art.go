@@ -331,6 +331,8 @@ func (g *riverGame) drawTownFrameWithGarden(screen *e.Image, phase r.GardenPhase
 	g.drawTownGround(t, ox, oy)
 	g.drawGardenGround(base, soil, ox, oy)
 	t = visual
+	animals := g.s.TownAnimals(g.frame % r.TownLifeTicksPerMinute)
+	g.drawWaterYards(base, animals, ox, oy)
 	g.drawFishingStand(base, ox, oy)
 	night := float32(math.Min(1, math.Max(0, math.Cos(g.s.Hour()*math.Pi/12)*2+.25)))
 	red, green, blue := riverSceneTint(night, float32(g.s.Clouds())*.18)
@@ -340,7 +342,6 @@ func (g *riverGame) drawTownFrameWithGarden(screen *e.Image, phase r.GardenPhase
 	op.GeoM.Scale(2, 2)
 	op.GeoM.Translate(-float64(cam.x%2), -float64(cam.y%2))
 	life := g.s.TownLife(g.frame%r.TownLifeTicksPerMinute, !g.townModalOpen() && !g.debugCollision)
-	animals := g.s.TownAnimals(g.frame % r.TownLifeTicksPerMinute)
 	layerList := townYardLayers(townActorLayers(t, cam.py/2, life), animals)
 	if g.wind.active() {
 		for _, f := range t.Fixtures {
