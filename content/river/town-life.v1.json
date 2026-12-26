@@ -47,7 +47,101 @@
             0
           ]
         ],
-        "retire_at_home": true
+        "retire_at_home": true,
+        "phases": [
+          {
+            "hours": [
+              480,
+              810
+            ],
+            "stops": [
+              [
+                2,
+                0
+              ],
+              [
+                2,
+                -5
+              ],
+              [
+                2,
+                0
+              ]
+            ],
+            "activity": "morning-stroll",
+            "dwell_ticks": [
+              30,
+              30,
+              30
+            ]
+          },
+          {
+            "hours": [
+              810,
+              1140
+            ],
+            "stops": [
+              [
+                0,
+                5
+              ],
+              [
+                -1,
+                5
+              ],
+              [
+                -1,
+                7
+              ],
+              [
+                -2,
+                7
+              ],
+              [
+                -2,
+                6
+              ],
+              [
+                -4,
+                6
+              ],
+              [
+                -2,
+                6
+              ],
+              [
+                -2,
+                7
+              ],
+              [
+                -1,
+                7
+              ],
+              [
+                -1,
+                5
+              ],
+              [
+                0,
+                5
+              ]
+            ],
+            "dwell_ticks": [
+              30,
+              30,
+              30,
+              30,
+              30,
+              420,
+              30,
+              30,
+              30,
+              30,
+              30
+            ],
+            "activity": "courtyard-rest"
+          }
+        ]
       },
       "look": "katy"
     },
@@ -92,6 +186,61 @@
             -2,
             0
           ]
+        ],
+        "phases": [
+          {
+            "hours": [
+              360,
+              810
+            ],
+            "stops": [
+              [
+                -2,
+                0
+              ],
+              [
+                -2,
+                -4
+              ],
+              [
+                -9,
+                -4
+              ],
+              [
+                -9,
+                4
+              ],
+              [
+                -9,
+                -4
+              ],
+              [
+                -2,
+                -4
+              ],
+              [
+                -2,
+                0
+              ]
+            ],
+            "activity": "morning-stroll"
+          },
+          {
+            "hours": [
+              810,
+              1020
+            ],
+            "stops": [
+              [
+                0,
+                -1
+              ]
+            ],
+            "dwell_ticks": [
+              420
+            ],
+            "activity": "quay-rest"
+          }
         ]
       },
       "look": "nam"
@@ -121,6 +270,55 @@
             2,
             0
           ]
+        ],
+        "phases": [
+          {
+            "hours": [
+              420,
+              810
+            ],
+            "stops": [
+              [
+                0,
+                4
+              ],
+              [
+                2,
+                4
+              ],
+              [
+                2,
+                0
+              ]
+            ],
+            "activity": "morning-stroll"
+          },
+          {
+            "hours": [
+              810,
+              1080
+            ],
+            "stops": [
+              [
+                1,
+                0
+              ],
+              [
+                1,
+                5
+              ],
+              [
+                1,
+                0
+              ]
+            ],
+            "dwell_ticks": [
+              30,
+              420,
+              30
+            ],
+            "activity": "herb-garden-visit"
+          }
         ]
       },
       "look": "chloe"
@@ -154,6 +352,59 @@
             0,
             3
           ]
+        ],
+        "phases": [
+          {
+            "hours": [
+              360,
+              810
+            ],
+            "stops": [
+              [
+                0,
+                9
+              ],
+              [
+                6,
+                9
+              ],
+              [
+                6,
+                3
+              ],
+              [
+                0,
+                3
+              ]
+            ],
+            "activity": "morning-stroll"
+          },
+          {
+            "hours": [
+              810,
+              1140
+            ],
+            "stops": [
+              [
+                2,
+                0
+              ],
+              [
+                2,
+                5
+              ],
+              [
+                2,
+                0
+              ]
+            ],
+            "dwell_ticks": [
+              30,
+              420,
+              30
+            ],
+            "activity": "fountain-rest"
+          }
         ]
       },
       "look": "binh"
@@ -188,7 +439,70 @@
             1
           ]
         ],
-        "retire_at_home": true
+        "retire_at_home": true,
+        "phases": [
+          {
+            "hours": [
+              480,
+              810
+            ],
+            "stops": [
+              [
+                0,
+                -2
+              ],
+              [
+                1,
+                -2
+              ],
+              [
+                1,
+                1
+              ],
+              [
+                0,
+                1
+              ]
+            ],
+            "activity": "morning-stroll"
+          },
+          {
+            "hours": [
+              810,
+              1200
+            ],
+            "stops": [
+              [
+                1,
+                0
+              ],
+              [
+                1,
+                8
+              ],
+              [
+                0,
+                8
+              ],
+              [
+                1,
+                8
+              ],
+              [
+                1,
+                0
+              ]
+            ],
+            "dwell_ticks": [
+              30,
+              30,
+              420,
+              30,
+              30
+            ],
+            "activity": "workshop-rest"
+          }
+        ]
       },
       "look": "son"
     },
@@ -443,7 +757,46 @@
             0
           ]
         ],
-        "retire_at_home": true
+        "retire_at_home": true,
+        "phases": [
+          {
+            "hours": [
+              420,
+              810
+            ],
+            "stops": [
+              [
+                1,
+                0
+              ],
+              [
+                1,
+                4
+              ],
+              [
+                1,
+                0
+              ]
+            ],
+            "activity": "morning-stroll"
+          },
+          {
+            "hours": [
+              810,
+              1140
+            ],
+            "stops": [
+              [
+                0,
+                4
+              ]
+            ],
+            "dwell_ticks": [
+              420
+            ],
+            "activity": "hill-bench-rest"
+          }
+        ]
       },
       "look": "mai",
       "district": "garden"
@@ -474,7 +827,46 @@
             0
           ]
         ],
-        "retire_at_home": true
+        "retire_at_home": true,
+        "phases": [
+          {
+            "hours": [
+              450,
+              810
+            ],
+            "stops": [
+              [
+                1,
+                0
+              ],
+              [
+                1,
+                -4
+              ],
+              [
+                1,
+                0
+              ]
+            ],
+            "activity": "morning-stroll"
+          },
+          {
+            "hours": [
+              810,
+              1050
+            ],
+            "stops": [
+              [
+                0,
+                -3
+              ]
+            ],
+            "dwell_ticks": [
+              420
+            ],
+            "activity": "hill-bench-visit"
+          }
+        ]
       },
       "look": "hanh",
       "district": "garden"
@@ -505,7 +897,56 @@
             0
           ]
         ],
-        "retire_at_home": true
+        "retire_at_home": true,
+        "phases": [
+          {
+            "hours": [
+              615,
+              810
+            ],
+            "stops": [
+              [
+                2,
+                0
+              ],
+              [
+                2,
+                -3
+              ],
+              [
+                2,
+                0
+              ]
+            ],
+            "activity": "morning-stroll"
+          },
+          {
+            "hours": [
+              810,
+              1370
+            ],
+            "stops": [
+              [
+                0,
+                -2
+              ],
+              [
+                -1,
+                -2
+              ],
+              [
+                0,
+                -2
+              ]
+            ],
+            "dwell_ticks": [
+              30,
+              420,
+              30
+            ],
+            "activity": "courtyard-bench-visit"
+          }
+        ]
       },
       "look": "loc",
       "district": "garden",
@@ -710,7 +1151,56 @@
             0
           ]
         ],
-        "retire_at_home": true
+        "retire_at_home": true,
+        "phases": [
+          {
+            "hours": [
+              420,
+              810
+            ],
+            "stops": [
+              [
+                1,
+                0
+              ],
+              [
+                1,
+                -3
+              ],
+              [
+                1,
+                0
+              ]
+            ],
+            "activity": "morning-stroll"
+          },
+          {
+            "hours": [
+              810,
+              1140
+            ],
+            "stops": [
+              [
+                0,
+                9
+              ],
+              [
+                0,
+                11
+              ],
+              [
+                0,
+                9
+              ]
+            ],
+            "dwell_ticks": [
+              30,
+              420,
+              30
+            ],
+            "activity": "garden-bench-rest"
+          }
+        ]
       },
       "look": "tam",
       "district": "quay"

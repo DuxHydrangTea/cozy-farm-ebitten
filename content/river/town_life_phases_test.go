@@ -49,12 +49,32 @@ func TestTownLifePhasesContentAndLegacy(t *testing.T) {
 	if err != nil || r.TownLife.Routines[2].Walk.Phases[0].Period() != w.Phases[0].Period() {
 		t.Fatal("phases lost on strict reload", err)
 	}
-	legacy, err := Bundled()
+	// The shipped companion can now contain opted-in phase data. Construct
+	// a genuine old-style, no-phase companion and exercise the same decoder.
+	legacySource, err := Bundled()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(legacy.TownLife.Routines[2].Walk.Phases) != 0 {
-		t.Fatal("legacy gained phantom phase")
+	for i := range legacySource.TownLife.Routines {
+		if walk := legacySource.TownLife.Routines[i].Walk; walk != nil {
+			walk.Phases = nil
+		}
+	}
+	legacyJSON, err := json.Marshal(legacySource.TownLife)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(dir, "town-life.v1.json"), legacyJSON, 0600); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := LoadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, routine := range legacy.TownLife.Routines {
+		if routine.Walk != nil && len(routine.Walk.Phases) != 0 {
+			t.Fatal("legacy gained phantom phase", routine.ResidentID)
+		}
 	}
 	if legacy.Digest() == r.Digest() {
 		t.Fatal("different scheduled content shares digest")
