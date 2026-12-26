@@ -179,6 +179,18 @@ func validateTownCast(d *TownLifeDocument, t *TownSpec) error {
 					}
 				}
 			}
+			if r.Walk != nil && len(r.Walk.Phases) != 0 {
+				stops = false
+				for _, phase := range r.Walk.Phases {
+					if max(phase.Hours[0], w.Hours[0]) >= min(phase.Hours[1], w.Hours[1]) {
+						continue
+					}
+					stops = stops || w.At == home
+					for _, point := range phase.Stops {
+						stops = stops || [2]int{home[0] + point[0], home[1] + point[1]} == w.At
+					}
+				}
+			}
 			if !stops {
 				return fmt.Errorf("resident %s: station not a real dwelling stop", r.ResidentID)
 			}

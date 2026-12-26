@@ -9,9 +9,9 @@ import (
 // This projection belongs to the current world's clock, not the animation loop
 // or an NPC save slot. Sampling twice has no effects on economy, pathing,
 // weather RNG, time, visitors, or real interaction focus.
-const TownLifeTicksPerMinute = 120
-const townLifeWalkCellTicks = 40 // 16 native px in ~0.67s at 60 Hz, never a diagonal shortcut
-const townLifeSpeechTicks = 150  // at most 2.5s in each 30s window; one nearby idle voice
+const TownLifeTicksPerMinute = c.TownLifeTicksPerMinute
+const townLifeWalkCellTicks = c.TownLifeWalkCellTicks // 16 native px in ~0.67s at 60 Hz, never a diagonal shortcut
+const townLifeSpeechTicks = 150                       // at most 2.5s in each 30s window; one nearby idle voice
 type TownLifeActor struct {
 	ID, Name     string
 	Look, Motion string
@@ -43,9 +43,7 @@ func lifeIDOffset(id string) int {
 // residents use the same clock grid even when their shifts begin at different
 // times. A shared bounded window guarantees at most two moving at once.
 func lifeActive(t, slot int) int {
-	const span = c.TownLifeSlotMinutes * TownLifeTicksPerMinute
-	const cycle = c.TownLifeCycleMinutes * TownLifeTicksPerMinute
-	return (t/cycle)*span + min(max(t%cycle-slot*span, 0), span)
+	return c.TownLifeActive(t, slot)
 }
 func routinePose(n c.TownResident, r *c.TownRoutine, minute, subtick int) TownLifeActor {
 	home := townCell(n.Cell).Center()
@@ -66,6 +64,9 @@ func routinePose(n c.TownResident, r *c.TownRoutine, minute, subtick int) TownLi
 	const fade = 36 // doorway only; no snap or fade out in the middle of a route
 	if w.Retire {
 		a.Opacity = float64(min(fade, min(since+1, until))) / fade
+	}
+	if len(w.Phases) != 0 {
+		return townPhasedPose(a, w, minute, t, home)
 	}
 	// The first/last minute is always at the home door.
 	start, end := (w.Open+1)*TownLifeTicksPerMinute, (w.Close-1)*TownLifeTicksPerMinute

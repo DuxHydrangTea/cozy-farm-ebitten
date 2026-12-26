@@ -7,6 +7,7 @@ import c "cozyfarm.local/golang/content/river"
 // to the farm, its save, collisions, counters, clock, food or stock.
 type YardPose struct {
 	Look         int
+	WaterStatic  bool
 	ID, Clip     string
 	X, Y         float64 // native ground anchor, not sprite top-left
 	Column       int
@@ -37,8 +38,11 @@ func (s *State) TownAnimals(sub int) YardFrame {
 	return out
 }
 func yardPose(a *c.YardAnimal, l *c.YardLook, tick int) (YardPose, bool) {
-	const dawn = 6 * 60 * TownLifeTicksPerMinute
-	const dusk = 19 * 60 * TownLifeTicksPerMinute
+	if a.Mode == "water-static" {
+		return waterYardPose(a, l, tick)
+	}
+	open, close := a.Visibility()
+	dawn, dusk := open*TownLifeTicksPerMinute, close*TownLifeTicksPerMinute
 	home := a.Stops[0]
 	p := YardPose{ID: a.ID, Look: a.LookIndex(), X: float64(home.Cell[1]*16 + 8), Y: float64(home.Cell[0]*16 + 8)}
 	atClip := func(id string, t int) (YardPose, bool) {

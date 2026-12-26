@@ -26,11 +26,12 @@ type TownRoutine struct {
 	Walk       *TownWalk        `json:"walk,omitempty"`
 }
 type TownWalk struct {
-	Open   int      `json:"start_minute"`
-	Close  int      `json:"end_minute"`
-	Slot   int      `json:"slot"` // 0,1,2: up to two moving residents in any slot
-	Retire bool     `json:"retire_at_home,omitempty"`
-	Stops  [][2]int `json:"stops"` // offsets from home in cells; home is implicit at both ends
+	Open   int             `json:"start_minute"`
+	Close  int             `json:"end_minute"`
+	Slot   int             `json:"slot"` // 0,1,2: up to two moving residents in any slot
+	Retire bool            `json:"retire_at_home,omitempty"`
+	Stops  [][2]int        `json:"stops"` // offsets from home in cells; home is implicit at both ends
+	Phases []TownWalkPhase `json:"phases,omitempty"`
 }
 
 const (
@@ -64,8 +65,12 @@ func validateTownLife(d *TownLifeDocument, t *TownSpec, sole SoleSpec) error {
 	residents := map[string]TownResident{}
 	services := map[string]string{}
 	reserved := map[[2]int]bool{t.Portal.TownCell: true, t.Portal.TownArrival: true}
+	observations := map[[2]int]bool{}
 	for _, v := range t.Fixtures {
 		services[v.ID] = v.Service
+		if v.ID == "garden-butterfly" {
+			observations[v.Cell] = true
+		}
 		if v.Approach != nil {
 			reserved[*v.Approach] = true
 		}
@@ -153,31 +158,43 @@ func validateTownLife(d *TownLifeDocument, t *TownSpec, sole SoleSpec) error {
 		if reserved[person.Cell] {
 			return bad("home occupies a portal or public counter")
 		}
-		a := person.Cell
-		for leg := 0; leg <= len(w.Stops); leg++ {
-			b := person.Cell
-			if leg < len(w.Stops) {
-				off := w.Stops[leg]
-				if off[0] < -64 || off[0] > 64 || off[1] < -64 || off[1] > 64 {
-					return bad("stop outside map")
+		validateRoute := func(stops [][2]int, maxLeg int, phased bool) error {
+			a := person.Cell
+			for leg := 0; leg <= len(stops); leg++ {
+				b := person.Cell
+				if leg < len(stops) {
+					off := stops[leg]
+					if off[0] < -64 || off[0] > 64 || off[1] < -64 || off[1] > 64 {
+						return bad("stop outside map")
+					}
+					b = [2]int{person.Cell[0] + off[0], person.Cell[1] + off[1]}
 				}
-				b = [2]int{person.Cell[0] + off[0], person.Cell[1] + off[1]}
-			}
-			drow, dcol := b[0]-a[0], b[1]-a[1]
-			distance := max(drow, -drow) + max(dcol, -dcol)
-			if drow != 0 && dcol != 0 || distance < 1 || distance > TownLifeMaxLeg || !townIn(b, t.Rows, t.Cols) {
-				return bad("each walk leg must be axis-aligned and 1..12 native cells")
-			}
-			if !free(a, b) {
-				return bad(fmt.Sprintf("swept feet intersect scenery on leg %v to %v", a, b))
-			}
-			for k := 1; k <= distance; k++ {
-				p := [2]int{a[0] + drow*k/distance, a[1] + dcol*k/distance}
-				if reserved[p] {
-					return bad(fmt.Sprintf("walk crosses public counter or portal at %v", p))
+				drow, dcol := b[0]-a[0], b[1]-a[1]
+				distance := max(drow, -drow) + max(dcol, -dcol)
+				if drow != 0 && dcol != 0 || distance < 1 || distance > maxLeg || !townIn(b, t.Rows, t.Cols) {
+					return bad(fmt.Sprintf("each walk leg must be axis-aligned and 1..%d native cells", maxLeg))
 				}
+				if !free(a, b) {
+					return bad(fmt.Sprintf("swept feet intersect scenery on leg %v to %v", a, b))
+				}
+				for k := 1; k <= distance; k++ {
+					p := [2]int{a[0] + drow*k/distance, a[1] + dcol*k/distance}
+					if reserved[p] {
+						return bad(fmt.Sprintf("walk crosses public counter or portal at %v", p))
+					}
+					if phased && (observations[p] || overlapsTownFishing(image.Rect(p[1]*16, p[0]*16, (p[1]+1)*16, (p[0]+1)*16), t)) {
+						return bad(fmt.Sprintf("phase crosses protected observation or fishing cell at %v", p))
+					}
+				}
+				a = b
 			}
-			a = b
+			return nil
+		}
+		if err := validateRoute(w.Stops, TownLifeMaxLeg, false); err != nil {
+			return err
+		}
+		if err := validatePhases(w, r.Work, person.Cell, validateRoute); err != nil {
+			return bad(err.Error())
 		}
 	}
 	if !staff["seed_shop"] || !staff["produce_market"] {
