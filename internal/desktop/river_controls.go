@@ -189,6 +189,14 @@ func (g *riverGame) routeMouse(in *riverInput, x, y int, press, down, release bo
 		}
 	}
 	over := hit != 0 || g.pressedHUD != 0
+	// A newer selection or catalog-mode edge supersedes a pending numbered
+	// HUD click, even if the button stays held or both edges share a frame.
+	// Keep the drag UI-owned: its later release must never use a world tool.
+	if g.pressedHUD >= 1 && g.pressedHUD <= 5+r.QuickSlotCount &&
+		(in.number != 0 || in.cycle != 0 || in.padDpad != 0 || in.build || in.cancel) {
+		g.pressedHUD, g.slotMouse = 0, riverSlotPress{}
+		g.mouseWorld = false
+	}
 	if g.mouseWorld && hit != 0 {
 		g.held = 0
 		g.mouseWorld = false
@@ -203,11 +211,12 @@ func (g *riverGame) routeMouse(in *riverInput, x, y int, press, down, release bo
 	if hit <= 0 || prev != hit {
 		return over, 0
 	}
-	// The wheel or a keyboard/controller catalog change can arrive on the very
-	// frame of release, before stepRiver applies the new row.
-	if (hit == 2 || hit >= 6 && hit <= 8) && (g.slotMouse.source != g.s || g.slotMouse.id != g.seedHUDItem(hit) || in.number != 0 || in.cycle != 0 || in.padDpad != 0 || in.build || in.cancel) {
+	// A seed/quick slot is bound to the exact item and state at press time.
+	if (hit == 2 || hit >= 6 && hit <= 8) && (g.slotMouse.source != g.s || g.slotMouse.id != g.seedHUDItem(hit)) {
 		return over, 0
 	}
+	// A wheel or keyboard/controller catalog change can arrive on release,
+	// before stepRiver applies the new row.
 	if (hit == rhBuy || hit == rhCraft) && (acquisition.source != g.s ||
 		acquisition.kind != g.kind || in.cycle != 0 || in.number > 0 || in.build || in.cancel) {
 		return over, 0
