@@ -138,3 +138,54 @@ func TestNewCustomPenAllocationIsAtomic(t *testing.T) {
 		t.Fatal("duplicate id accepted")
 	}
 }
+
+func TestPenConversionRetainsPreviouslyAllocatedStandardID(t *testing.T) {
+	s, i := conversionFixture(t, Coop)
+	other := s.Index(At(65, 80))
+	s.Objects[i].Pen = &PenMeta{ID: 9, Schema: 1, Mode: PenStandard, Level: 1}
+	s.Objects[other].Pen = &PenMeta{ID: 8, Schema: 1, Mode: PenStandard, Level: 1}
+	s.NextPenID = 9
+	s.Stock[Fence] = 100
+	s.Stock[Gate] = 10
+	ref, _ := s.PenRefAt(i)
+	plan, reason := s.PreviewPenConversion(ref)
+	if reason != PenReady {
+		t.Fatal(reason)
+	}
+	if !s.CommitPenConversion(plan, PenMeta{ID: 9, Schema: 1, Mode: PenCustom, Level: 1}) {
+		t.Fatal("conversion failed")
+	}
+	j := s.Index(plan.ProposedFoot)
+	if s.NextPenID != 9 || s.Objects[j].Pen.ID != 9 || s.Objects[other].Pen.ID != 8 || s.Objects[other].IsCustomPen() {
+		t.Fatal("existing IDs or separate pen changed")
+	}
+}
+
+func TestConversionTrialChecksNewPreparedPlotClearance(t *testing.T) {
+	s, i := conversionFixture(t, Coop)
+	old := s.Objects[i]
+	// Exercise the trial validator directly with a proposed compact house
+	// shifted outside the original reservation; normal conversion uses H.
+	foot := old.Foot.Add(3, 0)
+	plot := foot.Add(1, 0)
+	if !s.CanCultivate(plot) {
+		t.Fatalf("test plot invalid %v", plot)
+	}
+	s.Fields[plot.ID()] = Plot{Moist: 80}
+	meta := PenMeta{ID: 1, Schema: 1, Mode: PenCustom, Level: 1}
+	o := old
+	o.Foot = foot
+	o.Pen = &meta
+	if o.Covers(plot) || !s.blocksPreparedPlot(o) {
+		t.Fatal("fixture must test adjacency, not overlap")
+	}
+	bounds := penConversionBounds{old.Foot.Row - 7, old.Foot.Row + 6, old.Foot.Col - 5, old.Foot.Col + 5}
+	before, _ := json.Marshal(s)
+	if trial, _, _, _, _ := s.buildPenConversionTrial(i, foot, meta, bounds); trial != nil {
+		t.Fatal("trial blocked a newly prepared neighboring plot")
+	}
+	after, _ := json.Marshal(s)
+	if !slices.Equal(before, after) {
+		t.Fatal("failed trial changed save")
+	}
+}

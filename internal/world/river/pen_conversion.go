@@ -154,6 +154,12 @@ func (s *State) buildPenConversionTrial(index int, foot Cell, meta PenMeta, b pe
 	o := old
 	o.Foot = foot
 	o.Pen = &meta
+	// The same one-tile clearance contract as Place, evaluated on the
+	// original world so legacy already-blocked plots are not overwritten
+	// or incorrectly classified as newly blocked.
+	if s.blocksPreparedPlot(o) {
+		return nil, nil, nil, 0, 0
+	}
 	canPlace := func(p Cell) bool {
 		if !p.Valid() || Land(p) >= Water || farmPortalReserved(p) || c.Index(p) >= 0 {
 			return false

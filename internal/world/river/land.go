@@ -706,7 +706,10 @@ func (s *State) Validate() error { return s.validate(false) }
 
 // ValidateLoaded checks the same world invariants, with a bounded recovery
 // for old saves whose feet now overlap a quarter-tile-offset prop.
-func (s *State) ValidateLoaded() error { return s.validate(true) }
+func (s *State) ValidateLoaded() error {
+	s.resetPenSession()
+	return s.validate(true)
+}
 func (s *State) validate(loading bool) error {
 	s.penLayout.statuses = nil
 	s.penLayout.roams = nil
@@ -795,7 +798,7 @@ func (s *State) validate(loading bool) error {
 		if s.InTown() {
 			s.rebindTownContent()
 		} else {
-			if !s.hasCustomPens() {
+			if !s.customPenContactCollision(s.Player) {
 				s.recoverLegacyContact()
 			}
 		}

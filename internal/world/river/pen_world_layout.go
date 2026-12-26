@@ -1,9 +1,12 @@
 package river
 
 import (
+	"image"
 	"math"
 	"slices"
+	"sync/atomic"
 
+	rivercontent "cozyfarm.local/golang/content/river"
 	"cozyfarm.local/golang/internal/world"
 	"cozyfarm.local/golang/internal/world/river/pasture"
 )
@@ -46,9 +49,21 @@ func (o Object) placementMinRow() int {
 	}
 	return height(o.Kind)
 }
-func (s *State) hasCustomPens() bool {
-	for _, o := range s.Objects {
-		if o.IsCustomPen() {
+
+// A new Custom building never qualifies as historical walkable geometry.
+// Legacy repair elsewhere in the same farm stays eligible.
+func (s *State) customPenContactCollision(v world.Vec) bool {
+	sole := currentSole()
+	for i, o := range s.Objects {
+		if !o.IsCustomPen() {
+			continue
+		}
+		hit := false
+		s.CollisionRects(i, func(q image.Rectangle) bool {
+			hit = surfaceBoundsHits(v.X+float64(sole.Left), v.Y+float64(sole.Top), v.X+float64(sole.Right), v.Y+float64(sole.Bottom), q)
+			return !hit
+		})
+		if hit {
 			return true
 		}
 	}
@@ -56,9 +71,9 @@ func (s *State) hasCustomPens() bool {
 }
 
 type penLayoutCache struct {
-	epoch, revision uint64
-	statuses        map[int]PenStatus
-	roams           map[int][]pasture.Roam
+	epoch, revision, session uint64
+	statuses                 map[int]PenStatus
+	roams                    map[int][]pasture.Roam
 }
 
 // InvalidatePenLayout is also the L2 hook after a successful level/mode change.
@@ -68,7 +83,17 @@ func (s *State) InvalidatePenLayout() {
 	s.penLayout.statuses = nil
 	s.penLayout.roams = nil
 }
+
+var penSessions atomic.Uint64
+
+// Called on every ValidateLoaded even when a restore reuses the same *State.
+func (s *State) resetPenSession() {
+	s.penLayout = penLayoutCache{epoch: s.structureEpoch, session: penSessions.Add(1)}
+}
 func (s *State) syncPenEpoch() {
+	if s.penLayout.session == 0 {
+		s.penLayout.session = penSessions.Add(1)
+	}
 	if s.penLayout.epoch != s.structureEpoch {
 		s.penLayout.epoch = s.structureEpoch
 		s.InvalidatePenLayout()
@@ -84,14 +109,14 @@ func (s *State) PenRefAt(index int) (PenRef, bool) {
 	if o.Pen != nil {
 		id = o.Pen.ID
 	}
-	return PenRef{ID: id, Kind: o.Kind, Foot: o.Foot, LayoutRevision: s.penLayout.revision, owner: s, structure: s.structureEpoch}, true
+	return PenRef{ID: id, Kind: o.Kind, Foot: o.Foot, LayoutRevision: s.penLayout.revision, owner: s, session: s.penLayout.session, structure: s.structureEpoch}, true
 }
 func (s *State) ResolvePenRef(ref PenRef) (int, bool) {
 	if s == nil || ref.owner != s || ref.structure != s.structureEpoch {
 		return -1, false
 	}
 	s.syncPenEpoch()
-	if ref.LayoutRevision != s.penLayout.revision {
+	if ref.session != s.penLayout.session || ref.LayoutRevision != s.penLayout.revision {
 		return -1, false
 	}
 	i := s.Index(ref.Foot)
@@ -108,6 +133,8 @@ func copyPenStatus(v PenStatus) PenStatus {
 	v.Gates = slices.Clone(v.Gates)
 	v.Gaps = slices.Clone(v.Gaps)
 	v.Anchors = slices.Clone(v.Anchors)
+	v.ServiceLane = slices.Clone(v.ServiceLane)
+	v.TroughCells = slices.Clone(v.TroughCells)
 	return v
 }
 func (s *State) PenStatusAt(index int) (PenStatus, bool) {
@@ -228,6 +255,66 @@ func (s *State) penAnimalSweep(kind Kind, a, b Cell) bool {
 	from, to := a.Center(), b.Center()
 	return s.freeBounds(min(from.X, to.X)-half, max(from.X, to.X)+half, min(from.Y, to.Y)+top, max(from.Y, to.Y)+bottom, currentGround)
 }
+
+// Pen visual projection is separate from ground collision. A house's
+// native source dimensions and y-sort registration come from the same object
+// registry the renderer uses; Custom reanchors from A to H=A-64.
+type penOccluder struct {
+	bounds image.Rectangle
+	sortY  float64
+}
+
+func penVisualOccluders(objects []Object) []penOccluder {
+	sizes := make(map[string][2]int)
+	for _, sp := range rivercontent.Active().Objects.Sprites {
+		sizes[sp.ID] = [2]int{sp.Source[2], sp.Source[3]}
+	}
+	var out []penOccluder
+	for _, o := range objects {
+		if !o.Kind.Interactive() {
+			continue
+		}
+		sp := ObjectSpecFor(o.Kind)
+		size, ok := sizes[sp.Sprite]
+		if !ok || size[0] <= 0 || size[1] <= 0 {
+			continue
+		}
+		v := o.Anchor()
+		dy, sortY := sp.DrawShift[1], sp.SortY
+		if o.IsCustomPen() {
+			dy = 0
+			sortY = Tile / 2
+		}
+		left := int(v.X) + sp.DrawShift[0] - size[0]/2
+		bottom := int(v.Y) + Tile/2 + dy
+		out = append(out, penOccluder{image.Rect(left, bottom-size[1], left+size[0], bottom), v.Y + float64(sortY)})
+	}
+	return out
+}
+
+// Conservative full 32x32 animal frame registration from animalart: cow
+// pivot (16,27), chicken (16,24). For a segment drawn behind a house, every
+// possible interpolated frame must miss its projected image. If the feet are
+// in front of the house, y-sort draws the animal on top, so overlap is fine.
+func penAnimalVisible(kind Kind, a, b world.Vec, occluders []penOccluder) bool {
+	footY := 24.
+	if kind == Barn {
+		footY = 27
+	}
+	minY, maxY := min(a.Y, b.Y), max(a.Y, b.Y)
+	for _, h := range occluders {
+		if minY >= h.sortY {
+			continue
+		}
+		left, right := min(a.X, b.X)-16, max(a.X, b.X)+16
+		top, bottom := minY-footY, min(maxY, h.sortY)-footY+32
+		if left < float64(h.bounds.Max.X) && right > float64(h.bounds.Min.X) && top < float64(h.bounds.Max.Y) && bottom > float64(h.bounds.Min.Y) {
+			return false
+		}
+	}
+	return true
+}
+
 func cellList(ids []int) []Cell {
 	c := make([]Cell, 0, len(ids))
 	for _, id := range ids {
@@ -296,10 +383,26 @@ func (s *State) ensurePenLayouts() {
 		g.Tiles[id].GateAccess = access[sides[0].ID()] && access[sides[1].ID()]
 	}
 	regions := pasture.Analyze(g, seeds)
+	occluders := penVisualOccluders(s.Objects)
 	for j, i := range indices {
 		o := s.Objects[i]
 		mode, lvl := o.PenModeLevel()
 		reg := regions[j]
+		// A second Custom house with its seed outside/on the boundary is
+		// not caught by shared-seed counting. Its physical footprint still
+		// belongs to that other pen and cannot be absorbed in this region.
+		if len(reg.Cells) > 0 {
+			for _, id := range reg.Cells {
+				other := s.Index(From(id))
+				if other >= 0 && other != i && s.Objects[other].Kind.Pen() {
+					reg.Reason = pasture.SharedRegion
+					if !s.Objects[other].IsCustomPen() {
+						reg.Reason = pasture.StandardConflict
+					}
+					break
+				}
+			}
+		}
 		status := PenStatus{Mode: mode, Level: lvl, LevelCapacity: o.penLevelCapacity(), Reason: reg.Reason, Region: cellList(reg.Cells), Gates: cellList(reg.Gates), Gaps: cellList(reg.Gaps)}
 		if reg.Reason == pasture.Ready && seeds[j] >= 0 && access[seeds[j]] {
 			// Motion evidence is evaluated only for actual interior tiles.
@@ -307,7 +410,8 @@ func (s *State) ensurePenLayouts() {
 			usable := slices.Clone(g.Tiles)
 			for _, id := range reg.Cells {
 				p := From(id)
-				if !walk[id] || !s.penAnimalSweep(o.Kind, p, p) {
+				if !walk[id] || !s.penAnimalSweep(o.Kind, p, p) || !penAnimalVisible(o.Kind, p.Center(), p.Center(), occluders) {
+					usable[id].Usable = false
 					continue
 				}
 				motion[id] = pasture.Reach{Safe: true, Anchor: g.Tiles[id].Usable}
@@ -319,7 +423,7 @@ func (s *State) ensurePenLayouts() {
 				p := From(id)
 				for k, d := range penDirs {
 					q := p.Add(d.Row, d.Col)
-					if q.Valid() && motion[q.ID()].Safe && s.penAnimalSweep(o.Kind, p, q) {
+					if q.Valid() && motion[q.ID()].Safe && s.penAnimalSweep(o.Kind, p, q) && penAnimalVisible(o.Kind, p.Center(), q.Center(), occluders) {
 						motion[id].Edges |= penBits[k]
 					}
 				}
@@ -332,14 +436,23 @@ func (s *State) ensurePenLayouts() {
 					usable[id].Usable = false
 					motion[id].Anchor = false
 				}
-				// Keep next clear interior tile reserved for the trough.
-				for _, d := range penDirs {
-					q := From(seeds[j]).Add(d.Row, d.Col)
-					if q.Valid() && usable[q.ID()].Usable && motion[q.ID()].Safe {
-						usable[q.ID()].Usable = false
-						motion[q.ID()].Anchor = false
-						break
-					}
+				status.ShelterSeed = From(seeds[j])
+				status.ServiceLane = cellList(lane)
+				// Use the verified 32x16 trough, footY=14. Both occupied
+				// horizontal cells are excluded; the art lane can use the
+				// exact world anchor without inventing an overlay position.
+				trough, anchor, ok := s.penTrough(lane, motion, usable)
+				if !ok {
+					status.Reason = PenNoSafePath
+					s.penLayout.statuses[i] = status
+					continue
+				}
+				status.HasTrough = true
+				status.TroughAnchor = anchor
+				status.TroughCells = cellList(trough[:])
+				for _, id := range trough {
+					usable[id].Usable = false
+					motion[id] = pasture.Reach{}
 				}
 				density := 4
 				if o.Kind == Barn {
@@ -371,7 +484,7 @@ func (s *State) ensurePenLayouts() {
 	}
 }
 func (s *State) penServiceLane(reg pasture.Region, seed int, motion []pasture.Reach, sides map[int][2]Cell) []int {
-	if seed < 0 || !motion[seed].Safe {
+	if seed < 0 || !motion[seed].Safe || !s.contactsFree(From(seed).Center(), From(seed).Center()) {
 
 		return nil
 	}
@@ -400,7 +513,7 @@ func (s *State) penServiceLane(reg pasture.Region, seed int, motion []pasture.Re
 		}
 		for k, d := range penDirs {
 			q := From(id).Add(d.Row, d.Col)
-			if !q.Valid() || motion[id].Edges&penBits[k] == 0 || !motion[q.ID()].Safe {
+			if !q.Valid() || motion[id].Edges&penBits[k] == 0 || !motion[q.ID()].Safe || !s.routeEdge(From(id).Center(), q.Center()) {
 				continue
 			}
 			if _, seen := parent[q.ID()]; seen {
@@ -412,6 +525,32 @@ func (s *State) penServiceLane(reg pasture.Region, seed int, motion []pasture.Re
 	}
 
 	return nil
+}
+
+// penTrough finds a two-tile reserved horizontal sprite footprint beside
+// the actual player-swept service lane, preferring the house end.
+func (s *State) penTrough(lane []int, motion []pasture.Reach, usable []pasture.Tile) ([2]int, world.Vec, bool) {
+	for k := len(lane) - 1; k >= 0; k-- {
+		p := From(lane[k])
+		for _, d := range penDirs {
+			q := p.Add(d.Row, d.Col)
+			if !q.Valid() || !s.routeEdge(p.Center(), q.Center()) {
+				continue
+			}
+			for _, left := range []Cell{q, q.Add(0, -1)} {
+				right := left.Add(0, 1)
+				if !left.Valid() || !right.Valid() {
+					continue
+				}
+				a, b := left.ID(), right.ID()
+				if !usable[a].Usable || !usable[b].Usable || !motion[a].Safe || !motion[b].Safe {
+					continue
+				}
+				return [2]int{a, b}, world.Vec{X: float64(right.Col * Tile), Y: float64(left.Row*Tile + 14)}, true
+			}
+		}
+	}
+	return [2]int{}, world.Vec{}, false
 }
 
 // PenAnimalPose is a presentation-only safe position. False means sheltered;

@@ -1,6 +1,9 @@
 package river
 
-import "cozyfarm.local/golang/internal/world/river/pasture"
+import (
+	"cozyfarm.local/golang/internal/world"
+	"cozyfarm.local/golang/internal/world/river/pasture"
+)
 
 // PenMode is per instance. A nil Object.Pen (once installed by the world
 // adapter) decodes as the historical Standard pen, level 1 and no allocated ID.
@@ -35,6 +38,7 @@ type PenRef struct {
 	Foot           Cell
 	LayoutRevision uint64
 	owner          *State
+	session        uint64
 	structure      uint64
 }
 
@@ -69,6 +73,10 @@ type PenStatus struct {
 	Reason                          PenReason
 	Region, Usable, Excluded, Gates []Cell
 	Gaps, Anchors                   []Cell
+	ServiceLane, TroughCells        []Cell
+	TroughAnchor                    world.Vec
+	ShelterSeed                     Cell
+	HasTrough                       bool
 }
 
 func (p PenStatus) Overcrowded() bool { return p.HerdCount > p.Capacity }

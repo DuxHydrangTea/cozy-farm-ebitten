@@ -52,11 +52,11 @@ func PenRailPresent(o Object, p Cell) bool {
 func objRect(b [4]int) image.Rectangle { return image.Rect(b[0], b[1], b[2], b[3]) }
 
 func (s *State) objectGroundRects(index int, rev groundRevision, yield func(image.Rectangle) bool) {
+	o := s.Objects[index]
 	d := &rivercontent.Active().Objects
-	if rev != currentGround {
+	if rev != currentGround && !o.IsCustomPen() {
 		d = rivercontent.PreRegistryObjects()
 	}
-	o := s.Objects[index]
 	if o.Kind < 0 || int(o.Kind) >= len(d.Objects) {
 		return
 	}
@@ -192,9 +192,14 @@ func (s *State) preRegistryIndex() (*State, bool) {
 			return nil, false
 		}
 		def := old.Objects[o.Kind]
-		left, top := o.Foot.Col-def.Width/2, o.Foot.Row-def.Depth+1
-		for y := top; y < top+def.Depth; y++ {
-			for x := left; x < left+def.Width; x++ {
+		width, depth := def.Width, def.Depth
+		if o.IsCustomPen() {
+			spec := o.FootprintSpec()
+			width, depth = spec.Width, spec.Depth
+		}
+		left, top := o.Foot.Col-width/2, o.Foot.Row-depth+1
+		for y := top; y < top+depth; y++ {
+			for x := left; x < left+width; x++ {
 				p := At(y, x)
 				if !p.Valid() || snapshot.grid[p.ID()] != 0 {
 					return nil, false
