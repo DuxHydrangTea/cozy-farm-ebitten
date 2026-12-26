@@ -139,6 +139,11 @@ func (g *riverGame) stepRiverMapPin(in riverMapPinInput) {
 	}
 	if in.press {
 		p.pointer = riverMapPointerAt(in.x, in.y)
+		// A press that starts while rendering, encoding or in the
+		// post-completion debounce cannot acquire a later ready release.
+		if p.pointer == riverMapPointerJPEG && !g.farmJPEGReady() {
+			p.pointer = riverMapPointerNone
+		}
 	}
 
 	// Give deliberate keyboard/controller actions priority over a release

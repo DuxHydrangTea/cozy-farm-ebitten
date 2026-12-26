@@ -16,15 +16,17 @@ import (
 )
 
 const (
-	farmJPEGWidth   = r.Cols * r.Tile
-	farmJPEGHeight  = r.Rows * r.Tile
-	farmJPEGQuality = 95
+	farmJPEGWidth    = r.Cols * r.Tile
+	farmJPEGHeight   = r.Rows * r.Tile
+	farmJPEGQuality  = 95
+	farmJPEGCooldown = 500 * time.Millisecond
 )
 
 // The request is presentation-only and owns no save/revision. Draw captures
 // one paused frame; encoding/file delivery works on detached CPU pixels.
 type farmJPEGExport struct {
 	phase   farmJPEGPhase
+	readyAt time.Time // monotonic completion debounce; presentation only
 	shown   bool
 	result  chan farmJPEGResult
 	message string
@@ -48,8 +50,13 @@ var riverMapJPEGBox = box{714, 70, 307, 40}
 func (g *riverGame) canFarmJPEG() bool {
 	return g.s != nil && !g.s.InTown() && !g.s.InInterior() && g.mapOpen && g.cropReview == nil
 }
-func (g *riverGame) requestFarmJPEG() {
-	if !g.canFarmJPEG() || g.farmJPEG.phase != farmJPEGIdle {
+func (g *riverGame) farmJPEGReadyAt(now time.Time) bool {
+	return g.canFarmJPEG() && g.farmJPEG.phase == farmJPEGIdle && !now.Before(g.farmJPEG.readyAt)
+}
+func (g *riverGame) farmJPEGReady() bool { return g.farmJPEGReadyAt(time.Now()) }
+func (g *riverGame) requestFarmJPEG()    { g.requestFarmJPEGAt(time.Now()) }
+func (g *riverGame) requestFarmJPEGAt(now time.Time) {
+	if !g.farmJPEGReadyAt(now) {
 		return
 	}
 	g.farmJPEG = farmJPEGExport{phase: farmJPEGQueued, message: "Đang dựng toàn nông trại…"}
@@ -59,14 +66,18 @@ func (g *riverGame) cancelQueuedFarmJPEG() {
 		g.farmJPEG = farmJPEGExport{message: "Đã hủy chụp ảnh."}
 	}
 }
-func (g *riverGame) pollFarmJPEG() {
+func (g *riverGame) pollFarmJPEG() { g.pollFarmJPEGAt(time.Now()) }
+func (g *riverGame) pollFarmJPEGAt(now time.Time) {
 	p := &g.farmJPEG
 	if p.phase != farmJPEGEncoding || p.result == nil {
 		return
 	}
 	select {
 	case out := <-p.result:
-		*p = farmJPEGExport{}
+		// Start cooldown when the completion is observed by the UI, not
+		// when the worker encoded bytes. Browser callbacks may have been
+		// queued during a blocking render/encode. Reject their stale edges.
+		*p = farmJPEGExport{readyAt: now.Add(farmJPEGCooldown)}
 		if out.err != nil {
 			p.failed = true
 			p.message = "Không xuất được JPEG: " + out.err.Error()
@@ -93,7 +104,7 @@ func (g *riverGame) drawRequestedFarmJPEG() {
 	}
 	pixels, err := g.captureFarmJPEGFrame()
 	if err != nil {
-		*p = farmJPEGExport{failed: true, message: "Không chụp được: " + err.Error()}
+		*p = farmJPEGExport{failed: true, readyAt: time.Now().Add(farmJPEGCooldown), message: "Không chụp được: " + err.Error()}
 		return
 	}
 	p.phase = farmJPEGEncoding
@@ -239,7 +250,7 @@ func (g *riverGame) drawFarmJPEGButton(dst *e.Image) {
 	p := &g.farmJPEG
 	b := riverMapJPEGBox
 	bg := paper
-	if p.phase != farmJPEGIdle {
+	if !g.farmJPEGReady() {
 		bg = invField
 	} else if g.mapPin.pointer == riverMapPointerJPEG {
 		bg = honey
@@ -251,6 +262,9 @@ func (g *riverGame) drawFarmJPEGButton(dst *e.Image) {
 	}
 	if p.phase == farmJPEGEncoding {
 		label = "Đang mã hóa JPEG…"
+	}
+	if p.phase == farmJPEGIdle && !g.farmJPEGReady() {
+		label = "Chờ một chút…"
 	}
 	// Both pointer and keyboard/controller actions are visible.
 	g.ui.fitLabel(dst, float64(b.x+12), float64(b.y+7), float64(b.w-24), label+" · J/R3", 17, bark)

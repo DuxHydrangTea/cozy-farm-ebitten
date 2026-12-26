@@ -143,14 +143,41 @@ func TestFarmJPEGInFlightShortcutAndStatusLayout(t *testing.T) {
 		t.Fatal("poll consumed nonexistent completion")
 	}
 	ch <- farmJPEGResult{name: "Đã lưu: cozy-farm-20261226-215744.980314256.jpg"}
-	g.pollFarmJPEG()
-	if g.farmJPEG.phase != farmJPEGIdle || g.farmJPEG.failed {
-		t.Fatal("completion did not enable new capture")
+	now := time.Now()
+	g.pollFarmJPEGAt(now)
+	if g.farmJPEG.phase != farmJPEGIdle || g.farmJPEG.failed || g.farmJPEG.readyAt.Sub(now) != 500*time.Millisecond {
+		t.Fatal("completion did not enter exact monotonic cooldown")
 	}
+	message := g.farmJPEG.message
 	g.stepRiverMapPin(riverMapPinInput{jpeg: true})
-	if g.farmJPEG.phase != farmJPEGQueued {
-		t.Fatal("fresh key after completion not accepted")
+	g.requestFarmJPEGAt(now.Add(499 * time.Millisecond))
+	if g.farmJPEG.phase != farmJPEGIdle || g.farmJPEG.message != message {
+		t.Fatal("queued event fired during cooldown")
 	}
+	// Press begins during cooldown and release occurs after: must not
+	// acquire a valid pointer owner just by waiting.
+	g.stepRiverMapPin(riverMapPinInput{x: x, y: y, press: true})
+	if g.mapPin.pointer != riverMapPointerNone {
+		t.Fatal("cooldown pointer armed")
+	}
+	g.farmJPEG.readyAt = time.Now().Add(-time.Millisecond)
+	g.stepRiverMapPin(riverMapPinInput{x: x, y: y, release: true})
+	if g.farmJPEG.phase != farmJPEGIdle {
+		t.Fatal("deferred input escaped cooldown")
+	}
+	g.farmJPEG.readyAt = now.Add(500 * time.Millisecond)
+	g.requestFarmJPEGAt(now.Add(500 * time.Millisecond))
+	if g.farmJPEG.phase != farmJPEGQueued {
+		t.Fatal("fresh input at cooldown boundary not accepted")
+	}
+	// Closing the F4 map is never blocked by cooldown.
+	g.cancelQueuedFarmJPEG()
+	g.farmJPEG.readyAt = time.Now().Add(time.Second)
+	g.stepRiverMapPin(riverMapPinInput{close: true, jpeg: true})
+	if g.mapOpen {
+		t.Fatal("cooldown swallowed F4 close")
+	}
+
 	face, err := riverDesktopFace()
 	if err != nil {
 		t.Fatal(err)
