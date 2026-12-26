@@ -1,0 +1,277 @@
+package pasture
+
+import (
+	"slices"
+	"testing"
+)
+
+func newGrid(w, h int) Grid {
+	g := Grid{Width: w, Height: h, Tiles: make([]Tile, w*h)}
+	for i := range g.Tiles {
+		g.Tiles[i].Usable = true
+	}
+	return g
+}
+func set(g Grid, x, y int, b Boundary, access bool) {
+	g.Tiles[g.at(x, y)] = Tile{Boundary: b, GateAccess: access}
+}
+func rect(g Grid, x0, y0, x1, y1 int) {
+	for y := y0; y <= y1; y++ {
+		for x := x0; x <= x1; x++ {
+			if x == x0 || x == x1 || y == y0 || y == y1 {
+				set(g, x, y, Fence, false)
+			}
+		}
+	}
+	set(g, x0+2, y0, Gate, true)
+}
+func allReach(g Grid) []Reach {
+	m := make([]Reach, len(g.Tiles))
+	for i, t := range g.Tiles {
+		if t.Boundary == Open {
+			m[i] = Reach{Safe: true, Edges: North | East | South | West}
+		}
+	}
+	return m
+}
+func TestRectangleExactCapacity(t *testing.T) {
+	g := newGrid(16, 16)
+	rect(g, 2, 2, 9, 9) // 36 inner cells
+	seed := g.at(5, 5)
+	r := Analyze(g, []int{seed})[0]
+	if r.Reason != Ready || len(r.Cells) != 36 || len(r.Gates) != 1 {
+		t.Fatalf("region %+v", r)
+	}
+	for _, tc := range []struct{ density, level, want int }{{4, 1, 4}, {4, 2, 8}, {4, 3, 9}, {6, 1, 4}, {6, 2, 6}, {6, 3, 6}} {
+		c := Evaluate(g, r, seed, allReach(g), tc.density, tc.level, 4)
+		if c.Reason != Ready || len(c.Usable) != 36 || c.Actual != tc.want {
+			t.Fatalf("tc %+v => %+v", tc, c)
+		}
+		for i, p := range c.Anchors {
+			for _, a := range c.Anchors[:i] {
+				dx, dy := p%g.Width-a%g.Width, p/g.Width-a/g.Width
+				if dx*dx+dy*dy < 4 {
+					t.Fatal("overlapping anchors")
+				}
+			}
+		}
+	}
+}
+func TestInvalidTopology(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		modify func(Grid)
+		seeds  int
+		want   Reason
+	}{
+		{"gap", func(g Grid) { set(g, 2, 5, Open, false) }, 1, OpenBoundary},
+		{"diagonal only gap", func(g Grid) { set(g, 2, 2, Open, false) }, 1, DiagonalGap},
+		{"gate not accessible", func(g Grid) { set(g, 4, 2, Gate, false) }, 1, NoGate},
+		{"gate unsupported", func(g Grid) { set(g, 3, 2, Open, false) }, 1, OpenBoundary},
+		{"gate at corner", func(g Grid) { set(g, 4, 2, Fence, false); set(g, 2, 2, Gate, true) }, 1, DiagonalGap},
+		{"adjacent gates", func(g Grid) { set(g, 5, 2, Gate, true) }, 1, OpenBoundary},
+		{"same component", func(g Grid) {}, 2, SharedRegion},
+		{"standard footprint", func(g Grid) { g.Tiles[g.at(8, 8)].StandardFootprint = true }, 1, StandardConflict},
+		{"protected tile", func(g Grid) { g.Tiles[g.at(8, 8)].Protected = true }, 1, ProtectedConflict},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newGrid(16, 16)
+			rect(g, 2, 2, 9, 9)
+			tc.modify(g)
+			seeds := []int{g.at(5, 5)}
+			if tc.seeds == 2 {
+				seeds = append(seeds, g.at(6, 6))
+			}
+			for _, r := range Analyze(g, seeds) {
+				if r.Reason != tc.want {
+					t.Fatalf("want %v, got %+v", tc.want, r)
+				}
+				if r.Reason == OpenBoundary && len(r.Cells) != 0 {
+					t.Fatal("unbounded invalid preview")
+				}
+			}
+		})
+	}
+}
+func TestDistinctPensAndSeedOrder(t *testing.T) {
+	g := newGrid(24, 16)
+	rect(g, 2, 2, 9, 9)
+	rect(g, 13, 2, 20, 9)
+	a, b := g.at(5, 5), g.at(16, 5)
+	r := Analyze(g, []int{a, b})
+	swapped := Analyze(g, []int{b, a})
+	if !slices.Equal(r[0].Cells, swapped[1].Cells) || !slices.Equal(r[1].Cells, swapped[0].Cells) {
+		t.Fatal("seed-order dependent output")
+	}
+	for _, p := range r[0].Cells {
+		if slices.Contains(r[1].Cells, p) {
+			t.Fatal("double counted area")
+		}
+	}
+	for _, v := range r {
+		if v.Reason != Ready || len(v.Cells) != 36 {
+			t.Fatalf("invalid pen %+v", v)
+		}
+	}
+}
+func TestObstaclesNotWallsAndExcludedLane(t *testing.T) {
+	g := newGrid(16, 16)
+	rect(g, 2, 2, 9, 9)
+	seed := g.at(5, 5)
+	m := allReach(g)
+	for y := 3; y <= 8; y++ {
+		p := g.at(6, y)
+		g.Tiles[p].Usable = false
+		m[p] = Reach{}
+	}
+	// A service lane is reachable but excluded.
+	g.Tiles[seed].Usable = false
+	r := Analyze(g, []int{seed})[0]
+	if r.Reason != Ready || len(r.Cells) != 36 {
+		t.Fatal("obstacle unexpectedly became topology wall")
+	}
+	c := Evaluate(g, r, seed, m, 4, 3, 4)
+	if len(c.Usable) != 17 || len(c.Excluded) != 19 || c.Actual != 4 {
+		t.Fatalf("bad reachable count %+v", c)
+	}
+	// Removing a real fence cannot be disguised by filling the opening with scenery.
+	g.Tiles[g.at(2, 5)] = Tile{Usable: false}
+	m[g.at(2, 5)] = Reach{}
+	if got := Analyze(g, []int{seed})[0].Reason; got != OpenBoundary {
+		t.Fatalf("scenery sealed opening: %v", got)
+	}
+}
+func TestSweptEdgesMustBeBidirectional(t *testing.T) {
+	g := newGrid(12, 12)
+	rect(g, 2, 2, 9, 9)
+	r := Analyze(g, []int{g.at(5, 5)})[0]
+	m := allReach(g)
+	seed := g.at(5, 5)
+	m[seed].Edges = East
+	m[g.at(6, 5)].Edges &^= West
+	c := Evaluate(g, r, seed, m, 4, 3, 4)
+	if len(c.Usable) != 1 || c.Actual != 0 {
+		t.Fatalf("accepted one-way sweep %+v", c)
+	}
+	m[seed].Safe = false
+	if got := Evaluate(g, r, seed, m, 4, 3, 4); got.Reason != NoSafePath || got.Actual != 0 {
+		t.Fatalf("unsafe seed %+v", got)
+	}
+}
+func TestConcaveAndPartition(t *testing.T) {
+	g := newGrid(20, 20)
+	// L-shape outer boundary (2,2)..(12,12) minus its lower-right quadrant.
+	for x := 2; x <= 12; x++ {
+		set(g, x, 2, Fence, false)
+	}
+	for y := 2; y <= 12; y++ {
+		set(g, 2, y, Fence, false)
+	}
+	for y := 2; y <= 7; y++ {
+		set(g, 12, y, Fence, false)
+	}
+	for x := 7; x <= 12; x++ {
+		set(g, x, 7, Fence, false)
+	}
+	for y := 7; y <= 12; y++ {
+		set(g, 7, y, Fence, false)
+	}
+	for x := 2; x <= 7; x++ {
+		set(g, x, 12, Fence, false)
+	}
+	set(g, 4, 2, Gate, true)
+	r := Analyze(g, []int{g.at(4, 5)})[0]
+	if r.Reason != Ready || len(r.Cells) != 56 {
+		t.Fatalf("L shape incorrect %+v", r)
+	}
+	if slices.Contains(r.Cells, g.at(10, 10)) {
+		t.Fatal("counted outside bounding box")
+	}
+	// Partition at x=5 (straight contiguous fence). The left region has access
+	// via the original gate; right region must independently have its own gate.
+	for y := 3; y <= 11; y++ {
+		set(g, 5, y, Fence, false)
+	}
+	a, b := Analyze(g, []int{g.at(4, 5), g.at(6, 5)})[0], Analyze(g, []int{g.at(4, 5), g.at(6, 5)})[1]
+	// Gate at x4 is still supported along horizontal wall; x5 T below
+	// support is not adjacent to gate itself.
+	if a.Reason != Ready || b.Reason != NoGate {
+		t.Fatalf("partition results %v %v", a.Reason, b.Reason)
+	}
+}
+func TestOversizeAndBadInput(t *testing.T) {
+	g := newGrid(200, 128)
+	rect(g, 5, 5, 70, 40)
+	r := Analyze(g, []int{g.at(10, 10)})[0]
+	if r.Reason != TooLarge || len(r.Cells) != 0 {
+		t.Fatalf("oversize %+v", r)
+	}
+	bad := Grid{Width: 200, Height: 128, Tiles: []Tile{}}
+	if got := Analyze(bad, []int{0})[0]; got.Reason != BadInput {
+		t.Fatalf("invalid grid %+v", got)
+	}
+	if got := Analyze(g, []int{-1, g.at(5, 5), MaxCells}); got[0].Reason != BadInput || got[1].Reason != SeedBlocked || got[2].Reason != BadInput {
+		t.Fatalf("invalid seeds %+v", got)
+	}
+}
+func TestReadOnlyAndAnchorCap(t *testing.T) {
+	g := newGrid(22, 22)
+	rect(g, 2, 2, 19, 19)
+	before := slices.Clone(g.Tiles)
+	seed := g.at(5, 5)
+	m := allReach(g)
+	original := slices.Clone(m)
+	for i := 0; i < 2; i++ {
+		r := Analyze(g, []int{seed})[0]
+		c := Evaluate(g, r, seed, m, 4, 3, 4)
+		if c.Actual != 12 || len(c.Anchors) != 12 || len(c.Usable) != 256 {
+			t.Fatalf("bad cap %+v", c)
+		}
+	}
+	if !slices.Equal(g.Tiles, before) || !slices.Equal(m, original) {
+		t.Fatal("preview mutated input")
+	}
+}
+func BenchmarkTwelveRegions(b *testing.B) {
+	g := newGrid(200, 128)
+	var seeds []int
+	for y := 0; y < 3; y++ {
+		for x := 0; x < 4; x++ {
+			left, top := 4+x*30, 4+y*30
+			rect(g, left, top, left+12, top+12)
+			seeds = append(seeds, g.at(left+4, top+4))
+		}
+	}
+	m := allReach(g)
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		for j, r := range Analyze(g, seeds) {
+			if c := Evaluate(g, r, seeds[j], m, 6, 3, 4); c.Actual != 12 {
+				b.Fatal(c.Actual)
+			}
+		}
+	}
+}
+
+func TestOpenGapHintBoundedAndNearSeed(t *testing.T) {
+	g := newGrid(200, 128)
+	rect(g, 2, 2, 9, 9)
+	set(g, 2, 5, Open, false)
+	seed := g.at(5, 5)
+	for y := 70; y < 110; y += 4 {
+		for x := 100; x < 190; x += 4 {
+			set(g, x-1, y, Fence, false)
+			set(g, x+1, y, Fence, false)
+		}
+	}
+	r := Analyze(g, []int{seed})[0]
+	if r.Reason != OpenBoundary || len(r.Cells) != 0 || len(r.Gaps) > 16 || !slices.Contains(r.Gaps, g.at(2, 5)) {
+		t.Fatalf("wrong bounded gap hint %+v", r)
+	}
+	for _, p := range r.Gaps {
+		dx, dy := p%g.Width-5, p/g.Width-5
+		if dx*dx+dy*dy > 48*48 {
+			t.Fatal("highlighted remote fence")
+		}
+	}
+}
