@@ -137,6 +137,35 @@ func copyPenStatus(v PenStatus) PenStatus {
 	v.TroughCells = slices.Clone(v.TroughCells)
 	return v
 }
+
+// PenRenderStatusAt returns only the layout cells used to paint a pen.
+// Update must warm PreparePenLayouts after mutations. The accessor does not
+// expose the internal projection and never copies field/anchor/overlay lists.
+func (s *State) PenRenderStatusAt(index int) (PenRenderStatus, bool) {
+	ref, ok := s.PenRefAt(index)
+	if !ok {
+		return PenRenderStatus{}, false
+	}
+	o := s.Objects[index]
+	mode, _ := o.PenModeLevel()
+	out := PenRenderStatus{Ref: ref, Mode: mode, Reason: PenReady}
+	if !o.IsCustomPen() {
+		return out, true
+	}
+	s.ensurePenLayouts()
+	v, ok := s.penLayout.statuses[index]
+	if !ok {
+		out.Reason = PenBadInput
+		return out, true
+	}
+	out.Reason = v.Reason
+	out.ServiceLane = slices.Clone(v.ServiceLane)
+	out.TroughCells = slices.Clone(v.TroughCells)
+	out.TroughAnchor = v.TroughAnchor
+	out.HasTrough = v.HasTrough
+	return out, true
+}
+
 func (s *State) PenStatusAt(index int) (PenStatus, bool) {
 	ref, ok := s.PenRefAt(index)
 	if !ok {

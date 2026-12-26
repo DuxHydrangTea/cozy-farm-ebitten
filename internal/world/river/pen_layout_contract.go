@@ -100,3 +100,15 @@ func PenLevelCapacity(mode PenMode, level int) int {
 	}
 	return 0
 }
+
+// PenRenderStatus is the small, snapshot-only view needed by world art.
+// Full Region/Usable/Excluded/Gaps/Anchors belong to inspection UI, not
+// each Draw or JPEG export. Never return mutable aliases into the cache.
+type PenRenderStatus struct {
+	Ref                      PenRef
+	Mode                     PenMode
+	Reason                   PenReason
+	ServiceLane, TroughCells []Cell
+	TroughAnchor             world.Vec
+	HasTrough                bool
+}
