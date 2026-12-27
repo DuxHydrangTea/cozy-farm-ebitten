@@ -4,7 +4,10 @@
 package town
 
 import (
+	"crypto/rand"
+	"encoding/binary"
 	"fmt"
+	"io"
 	"math"
 	"sort"
 	"sync"
@@ -67,14 +70,42 @@ type Service struct {
 	mu               sync.Mutex
 	nav              Navigator
 	tick, generation uint64
+	generationReady  bool
 	rooms            []*room
 	actors           map[string]*actor
 	sessions         map[string]string
 }
 
+// NewService retains the standalone room API. Entropy failure creates an
+// unavailable, empty service, never a deterministic generation.
 func NewService(nav Navigator) *Service {
-	return &Service{nav: nav, rooms: []*room{newRoom()}, actors: make(map[string]*actor), sessions: make(map[string]string)}
+	s, err := NewServiceChecked(nav)
+	if err != nil {
+		return &Service{nav: nav, rooms: []*room{newRoom()}, actors: make(map[string]*actor), sessions: make(map[string]string)}
+	}
+	return s
 }
+
+// NewServiceChecked is the authoritative boot constructor.
+func NewServiceChecked(nav Navigator) (*Service, error) {
+	return newServiceWithGeneration(nav, rand.Reader)
+}
+func newServiceWithGeneration(nav Navigator, entropy io.Reader) (*Service, error) {
+	var seed [8]byte
+	if entropy == nil {
+		return nil, protocol.ErrorFor(protocol.CodeUnavailable)
+	}
+	if _, err := io.ReadFull(entropy, seed[:]); err != nil {
+		return nil, protocol.ErrorFor(protocol.CodeUnavailable)
+	}
+	start := binary.BigEndian.Uint64(seed[:]) >> 1
+	if start == 0 {
+		return nil, protocol.ErrorFor(protocol.CodeUnavailable)
+	}
+	return &Service{nav: nav, generation: start, generationReady: true, rooms: []*room{newRoom()}, actors: make(map[string]*actor), sessions: make(map[string]string)}, nil
+}
+func (s *Service) Ready() bool { return s != nil && s.generationReady }
+
 func newRoom() *room             { return &room{members: make(map[string]*actor)} }
 func channelID(index int) string { return fmt.Sprintf("town-%03d", index+1) }
 func validID(id Identity) bool {
@@ -86,7 +117,9 @@ func finite(v world.Vec) bool {
 }
 
 // Reserve headroom for deadlines; never wrap the monotonic tick counter.
-func (s *Service) exhaustedClock() bool { return s.tick >= math.MaxUint64-ConnectionTimeoutTicks }
+func (s *Service) exhaustedClock() bool {
+	return !s.generationReady || s.tick >= math.MaxUint64-ConnectionTimeoutTicks
+}
 
 func (s *Service) authActor(id Identity) (*actor, error) {
 	if !validID(id) {
@@ -166,6 +199,43 @@ func (s *Service) chooseRoom(request string, current int) (int, error) {
 		return len(s.rooms), nil
 	}
 	return -1, protocol.ErrorFor(protocol.CodeNotFound)
+}
+
+// Membership reports only whether an account occupies a room and whether
+// that membership belongs to the authenticated session. The transport uses
+// it under its shared account admission gate; no identity is sent on wire.
+func (s *Service) Membership(account, session string) (present, sameSession bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a := s.actors[account]
+	return a != nil, a != nil && a.id.SessionID == session
+}
+
+// CanJoin checks allocation before a farm socket commits its portal exit.
+// Join must still recheck under its room lock; another account may take the
+// last slot between preflight and the durable farm checkpoint.
+func (s *Service) CanJoin(id Identity, request string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !validID(id) {
+		return protocol.ErrorFor(protocol.CodeUnauthenticated)
+	}
+	if s.nav == nil || s.exhaustedClock() {
+		return protocol.ErrorFor(protocol.CodeUnavailable)
+	}
+	a := s.actors[id.AccountID]
+	if owner := s.sessions[id.SessionID]; owner != "" && owner != id.AccountID {
+		return protocol.ErrorFor(protocol.CodeForbidden)
+	}
+	current := -1
+	if a != nil {
+		if a.id.SessionID != id.SessionID {
+			return protocol.ErrorFor(protocol.CodeForbidden)
+		}
+		current = a.room
+	}
+	_, err := s.chooseRoom(request, current)
+	return err
 }
 
 // Join installs a bounded 15-second reservation. Repeating a join for the
@@ -298,6 +368,55 @@ func (s *Service) Leave(id Identity) error {
 	return nil
 }
 
+// CommandPose captures only the current connected lease's authoritative
+// position/facing under the room lock. It never exposes private identity or
+// derives authority from a public snapshot. Caller releases this lock before IO.
+func (s *Service) CommandPose(l Lease) (world.Vec, protocol.Direction, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, err := s.leaseActor(l)
+	if err != nil {
+		return world.Vec{}, protocol.DirectionStop, err
+	}
+	if s.tick-a.lastTouch >= ConnectionTimeoutTicks || !finite(a.pos) || s.nav == nil || !s.nav.Fits(a.pos) {
+		return world.Vec{}, protocol.DirectionStop, protocol.ErrorFor(protocol.CodeUnauthenticated)
+	}
+	return a.pos, a.facing, nil
+}
+
+// portalActor requires the current connected generation and exact shipped
+// portal reach. Caller holds the room lock.
+func (s *Service) portalActor(l Lease) (*actor, error) {
+	a, err := s.leaseActor(l)
+	if err != nil {
+		return nil, err
+	}
+	nav, ok := s.nav.(interface{ NearExit(world.Vec) bool })
+	if !ok || !nav.NearExit(a.pos) {
+		return nil, protocol.ErrorFor(protocol.CodeInvalidAction)
+	}
+	return a, nil
+}
+
+// CanLeaveAtPortal is a read-only preflight. LeaveAtPortal rechecks after
+// durable farm validation; a concurrent move cannot smuggle a stale pose.
+func (s *Service) CanLeaveAtPortal(l Lease) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.portalActor(l)
+	return err
+}
+func (s *Service) LeaveAtPortal(l Lease) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, err := s.portalActor(l)
+	if err != nil {
+		return err
+	}
+	s.remove(a)
+	return nil
+}
+
 // RevokeSession is intended for a trusted authentication/logout edge, not
 // an unauthenticated wire action. It releases the slot immediately.
 func (s *Service) RevokeSession(account, session string) {
@@ -320,6 +439,12 @@ func (s *Service) Touch(l Lease) error {
 // ApplyInput retains only the latest valid direction, not a queue. No number
 // of requests can earn more than one fixed movement step per server tick.
 func (s *Service) ApplyInput(l Lease, req protocol.MoveRequest) error {
+	return s.ApplyInputBeforeMotion(l, req, nil)
+}
+
+// ApplyInputBeforeMotion invokes only a local cancellation callback before
+// accepting a fresh non-stop direction; no IO or room lock may be taken by it.
+func (s *Service) ApplyInputBeforeMotion(l Lease, req protocol.MoveRequest, before func()) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a, err := s.leaseActor(l)
@@ -336,6 +461,9 @@ func (s *Service) ApplyInput(l Lease, req protocol.MoveRequest) error {
 	}
 	if req.Seq <= a.lastSeq {
 		return protocol.ErrorFor(protocol.CodeRequestConflict)
+	}
+	if req.Direction != protocol.DirectionStop && before != nil {
+		before()
 	}
 	a.lastSeq = req.Seq
 	a.lastInput = s.tick
