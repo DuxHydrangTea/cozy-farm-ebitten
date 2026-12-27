@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"cozyfarm.local/golang/internal/mmo/domain"
 	"cozyfarm.local/golang/internal/mmo/protocol"
 )
 
@@ -161,5 +162,62 @@ func TestLegacyMixedCaseUsernameIdentity(t *testing.T) {
 	kept, _, e := Fetch(context.Background(), h, got)
 	if !errors.Is(e, ErrIdentity) || kept.AccessToken != "" {
 		t.Fatal("profile silently changed display identity")
+	}
+}
+
+func TestStrictRawSnapshotAndCommandResponse(t *testing.T) {
+	f := fixtureFarm()
+	for _, raw := range []string{
+		`{"nested":{"value":0,"value":1}}`,
+		`{"nested":"\uD800"}`,
+		`[]`,
+		`null`,
+	} {
+		f.Snapshot = json.RawMessage(raw)
+		b, err := json.Marshal(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got Farm
+		if err = decodeResponse(b, &got); !errors.Is(err, ErrResponse) || got.FarmID != "" {
+			t.Fatalf("invalid snapshot adopted: %s", raw)
+		}
+	}
+	for _, tc := range []struct {
+		raw   string
+		valid bool
+	}{
+		{`{"revision":0,"server_time":"2026-12-27T14:00:00Z","result":{}}`, true},
+		{`{"server_time":"2026-12-27T14:00:00Z","result":{}}`, false},
+		{`{"revision":null,"server_time":"2026-12-27T14:00:00Z","result":{}}`, false},
+		{`{"revision":0,"server_time":"2026-12-27T14:00:00+01:00","result":{}}`, false},
+		{`{"revision":0,"server_time":"2026-12-27T14:00:00Z","result":{"x":1,"x":2}}`, false},
+	} {
+		var got protocol.CommandResponse
+		if err := decodeResponse([]byte(tc.raw), &got); (err == nil) != tc.valid {
+			t.Fatalf("%s: %v", tc.raw, err)
+		}
+	}
+}
+
+// Use the actual River V12 snapshot encoder rather than a JSON stub to
+// ensure the response depth and duplicate checks admit real farm saves.
+func TestStrictResponseRealV12Snapshot(t *testing.T) {
+	now := time.Date(2026, 12, 27, 14, 0, 0, 0, time.UTC)
+	farm, err := domain.NewFarm(context.Background(), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire := Farm{FarmID: "farm", SchemaVersion: farm.SchemaVersion, Revision: 0, ServerTime: now, LastSimulatedAt: farm.LastSimulatedAt, Snapshot: farm.Data}
+	b, err := json.Marshal(wire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out Farm
+	if err = decodeResponse(b, &out); err != nil {
+		t.Fatalf("real V12 snapshot rejected: %v", err)
+	}
+	if _, err = domain.Decode(domain.Farm{SchemaVersion: out.SchemaVersion, LastSimulatedAt: out.LastSimulatedAt, Data: out.Snapshot}); err != nil {
+		t.Fatal(err)
 	}
 }
