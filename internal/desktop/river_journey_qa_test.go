@@ -76,7 +76,7 @@ func TestRiverSeedWarehouseRecoveryUsesStockWithoutChangingAdviceState(t *testin
 		t.Fatal(err)
 	}
 	if hint := riverSeedRecoveryHint(s); !strings.Contains(hint, "Kho: lấy 1 vật liệu") ||
-		!strings.Contains(hint, "2 xu") || !strings.Contains(hint, "1 hạt lúa mì") || strings.Contains(hint, "Dọn cây") {
+		!strings.Contains(hint, "E → Gỗ") || !strings.Contains(hint, "2 xu") || !strings.Contains(hint, "1 hạt lúa mì") || strings.Contains(hint, "Dọn cây") {
 		t.Fatal("missing immediate honest recovery route", hint)
 	}
 	after, err := json.Marshal(s)
@@ -151,5 +151,23 @@ func TestRiverSeedWarehouseRecoveryLegacyBackupAndActualUIFlow(t *testing.T) {
 	}
 	if text := riverSeedRecoveryHint(s); text != "" {
 		t.Fatal("once one seed is owned, the recovery hint should disappear", text)
+	}
+}
+
+func TestRiverSeedRecoveryUsesOwnedSharedSeedsReadOnly(t *testing.T) {
+	s := r.New()
+	s.Coins = 0
+	clear(s.Economy.Bag)
+	s.Warehouse = &r.WarehouseState{Goods: map[r.FarmItem]int{r.SeedItem(r.CropWheat): 1}}
+	before, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hint := riverSeedRecoveryHint(s); !strings.Contains(hint, "Kho chung có hạt giống") || !strings.Contains(hint, "chọn Rút") {
+		t.Fatal(hint)
+	}
+	after, err := json.Marshal(s)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatal("hint mutated old or shared seed stock", err)
 	}
 }
