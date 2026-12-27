@@ -1245,7 +1245,11 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 		case farmOrders:
 			msg = "Chọn Giao đơn khi đủ đồ trong túi. Có thể để dành đơn cho ngày khác."
 		case farmWorkshop:
-			msg = "Chọn cỡ mẻ rồi bấm công thức. Không đủ nguyên liệu/chỗ thì không trừ đồ."
+			if p.timedFleetOpen {
+				msg = "Chỉ xem công suất · Đến cửa máy để nạp hoặc nhận mẻ."
+			} else {
+				msg = "Chọn cỡ mẻ rồi bấm công thức. Không đủ nguyên liệu/chỗ thì không trừ đồ."
+			}
 		case farmPen:
 			msg = "Nạp 06:00 chỉ bù phần thiếu. Nạp tối đa để dự trữ thêm."
 		}
