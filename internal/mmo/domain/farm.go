@@ -12,6 +12,7 @@ import (
 	"math"
 	"time"
 
+	"cozyfarm.local/golang/internal/mmo/perf"
 	"cozyfarm.local/golang/internal/realtime"
 	r "cozyfarm.local/golang/internal/world/river"
 )
@@ -78,35 +79,51 @@ func NewFarm(ctx context.Context, observed time.Time) (Farm, error) {
 
 // Decode is only for a trusted repository read. The player must never be able
 // to replace this snapshot. Validate both persisted schema and UTC cursor.
-func Decode(f Farm) (*r.State, error) {
+func Decode(f Farm) (*r.State, error) { return DecodeContext(context.Background(), f) }
+
+// DecodeContext preserves Decode semantics while permitting opt-in timings.
+func DecodeContext(ctx context.Context, f Farm) (*r.State, error) {
+	defer perf.Start(ctx, perf.DomainDecode)()
 	if f.SchemaVersion != SchemaVersion || len(f.Data) == 0 || len(f.Data) > MaxSnapshotBytes || f.LastSimulatedAt.IsZero() {
 		return nil, ErrSnapshot
 	}
 	var s r.State
-	if err := json.Unmarshal(f.Data, &s); err != nil {
+	finish := perf.Start(ctx, perf.DomainJSONDecode)
+	err := json.Unmarshal(f.Data, &s)
+	finish()
+	if err != nil {
 		return nil, fmt.Errorf("%w: JSON", ErrSnapshot)
 	}
 	if s.Version != SchemaVersion || !s.UnitEconomyActive() || s.Realtime == nil ||
 		!f.LastSimulatedAt.Equal(time.Unix(s.Realtime.AppliedUnix, 0).UTC()) {
 		return nil, fmt.Errorf("%w: version/cursor", ErrSnapshot)
 	}
-	if err := s.ValidateLoaded(); err != nil {
+	finish = perf.Start(ctx, perf.DomainValidateLoaded)
+	err = s.ValidateLoaded()
+	finish()
+	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrSnapshot, err)
 	}
 	return &s, nil
 }
 
 func encode(ctx context.Context, s *r.State) (Farm, error) {
+	defer perf.Start(ctx, perf.DomainEncode)()
 	if err := ctx.Err(); err != nil {
 		return Farm{}, err
 	}
 	if s == nil || s.Version != SchemaVersion || s.Realtime == nil || !s.UnitEconomyActive() {
 		return Farm{}, ErrSnapshot
 	}
-	if err := s.Validate(); err != nil {
+	finish := perf.Start(ctx, perf.DomainValidate)
+	err := s.Validate()
+	finish()
+	if err != nil {
 		return Farm{}, fmt.Errorf("%w: %v", ErrSnapshot, err)
 	}
+	finish = perf.Start(ctx, perf.DomainJSONEncode)
 	data, err := json.Marshal(s)
+	finish()
 	if err != nil || len(data) > MaxSnapshotBytes {
 		return Farm{}, ErrSnapshot
 	}
@@ -121,7 +138,7 @@ func Sync(ctx context.Context, f Farm, observed time.Time) (SyncResult, error) {
 	if err := ctx.Err(); err != nil {
 		return SyncResult{}, err
 	}
-	s, err := Decode(f)
+	s, err := DecodeContext(ctx, f)
 	if err != nil {
 		return SyncResult{}, err
 	}
@@ -137,7 +154,9 @@ func Sync(ctx context.Context, f Farm, observed time.Time) (SyncResult, error) {
 		f.Data = bytes.Clone(f.Data)
 		return SyncResult{Farm: f}, nil
 	}
+	finish := perf.Start(ctx, perf.DomainCatchup)
 	candidate, err := s.StageRealtimeChunk(plan)
+	finish()
 	if err != nil {
 		return SyncResult{}, err
 	}
@@ -159,7 +178,7 @@ func Execute(ctx context.Context, f Farm, observed time.Time, cmd Command) (Farm
 	if err != nil {
 		return Farm{}, Result{}, err
 	}
-	s, err := Decode(f)
+	s, err := DecodeContext(ctx, f)
 	if err != nil {
 		return Farm{}, Result{}, err
 	}
@@ -176,7 +195,9 @@ func Execute(ctx context.Context, f Farm, observed time.Time, cmd Command) (Farm
 	if plan.After != plan.Before {
 		// State is newly decoded and owned exclusively by this transaction.
 		// StageRealtimeChunk preserves the exact offline production semantics.
+		finish := perf.Start(ctx, perf.DomainCatchup)
 		s, err = s.StageRealtimeChunk(plan)
+		finish()
 		if err != nil {
 			return Farm{}, Result{}, err
 		}

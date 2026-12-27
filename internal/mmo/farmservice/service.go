@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"cozyfarm.local/golang/internal/mmo/domain"
+	"cozyfarm.local/golang/internal/mmo/perf"
 	"cozyfarm.local/golang/internal/mmo/storage"
 	"cozyfarm.local/golang/internal/realtime"
 )
@@ -24,15 +25,16 @@ const (
 )
 
 type Service struct {
-	repo  storage.FarmRepository
-	clock realtime.ClockSource
+	repo        storage.FarmRepository
+	clock       realtime.ClockSource
+	readCursors *readCursorMemo
 }
 
 func New(repo storage.FarmRepository, clock realtime.ClockSource) (*Service, error) {
 	if repo == nil || clock == nil {
 		return nil, storage.ErrInvalid
 	}
-	return &Service{repo: repo, clock: clock}, nil
+	return &Service{repo: repo, clock: clock, readCursors: newReadCursorMemo(readCursorCapacity)}, nil
 }
 
 func fromSnapshot(s storage.Snapshot) domain.Farm {
@@ -71,6 +73,7 @@ type ReadResult struct {
 // Merely re-reading within an already-settled minute does not create a
 // database write/revision bump. Durable commands persist exact subminutes.
 func (s *Service) Read(ctx context.Context, ownerID, farmID string) (ReadResult, error) {
+	defer perf.Start(ctx, perf.FarmRead)()
 	observed := s.clock.Now().UTC()
 	result := ReadResult{ServerTime: observed}
 	for i := 0; i <= maxReadSyncSteps; i++ {
@@ -81,11 +84,13 @@ func (s *Service) Read(ctx context.Context, ownerID, farmID string) (ReadResult,
 		if snap.OwnerID != ownerID || snap.FarmID != farmID {
 			return ReadResult{}, storage.ErrForbidden
 		}
-		state, err := domain.Decode(fromSnapshot(snap))
+		cursor, err := s.validatedReadCursor(ctx, snap)
 		if err != nil {
 			return ReadResult{}, err
 		}
-		plan, err := state.Realtime.Plan(observed, domain.MaxSyncMinutes)
+		finish := perf.Start(ctx, perf.FarmPlan)
+		plan, err := cursor.Plan(observed, domain.MaxSyncMinutes)
+		finish()
 		if err != nil {
 			return ReadResult{}, err
 		}

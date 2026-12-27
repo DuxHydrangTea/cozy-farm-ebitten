@@ -9,30 +9,41 @@ import (
 	"math"
 	"strings"
 	"unicode/utf8"
+
+	"cozyfarm.local/golang/internal/mmo/perf"
 )
 
 const farmColumns = "farm_id::text, owner_id::text, schema_version, revision, last_simulated_at, snapshot"
 
 type scanner interface{ Scan(...any) error }
 
-func scanSnapshot(row scanner) (Snapshot, error) {
+func scanSnapshot(ctx context.Context, row scanner) (Snapshot, error) {
 	var v Snapshot
 	err := row.Scan(&v.FarmID, &v.OwnerID, &v.SchemaVersion, &v.Revision, &v.LastSimulatedAt, &v.Data)
 	if err != nil {
 		return Snapshot{}, dbError(err)
 	}
 	v.LastSimulatedAt = v.LastSimulatedAt.UTC()
-	if err = validateSnapshot(v); err != nil {
+	finish := perf.Start(ctx, perf.StorageSnapshotValidate)
+	err = validateSnapshot(v)
+	finish()
+	if err != nil {
 		return Snapshot{}, ErrUnavailable
 	}
+	finish = perf.Start(ctx, perf.StorageSnapshotCopy)
 	v.Data = bytes.Clone(v.Data)
+	finish()
 	return v, nil
 }
 func (p *Postgres) GetFarm(ctx context.Context, ownerID, farmID string) (Snapshot, error) {
 	if p == nil || p.db == nil || !validUUID(ownerID) || !validUUID(farmID) {
 		return Snapshot{}, ErrInvalid
 	}
-	v, err := scanSnapshot(p.db.QueryRowContext(ctx, "SELECT "+farmColumns+" FROM farms WHERE farm_id=$1 AND owner_id=$2", farmID, ownerID))
+	defer perf.Start(ctx, perf.StorageGetFarm)()
+	defer perf.SamplePool(ctx, p.db)
+	finish := perf.Start(ctx, perf.StorageGetFarmLookup)
+	v, err := scanSnapshot(ctx, p.db.QueryRowContext(ctx, "SELECT "+farmColumns+" FROM farms WHERE farm_id=$1 AND owner_id=$2", farmID, ownerID))
+	finish()
 	if errors.Is(err, ErrNotFound) {
 		return Snapshot{}, ErrForbidden
 	}
@@ -42,7 +53,7 @@ func (p *Postgres) FarmByOwner(ctx context.Context, ownerID string) (Snapshot, e
 	if p == nil || p.db == nil || !validUUID(ownerID) {
 		return Snapshot{}, ErrInvalid
 	}
-	return scanSnapshot(p.db.QueryRowContext(ctx, "SELECT "+farmColumns+" FROM farms WHERE owner_id=$1", ownerID))
+	return scanSnapshot(ctx, p.db.QueryRowContext(ctx, "SELECT "+farmColumns+" FROM farms WHERE owner_id=$1", ownerID))
 }
 
 // FarmIDByOwner is the metadata-only ownership lookup for authentication.
@@ -74,12 +85,18 @@ func (p *Postgres) Apply(ctx context.Context, ownerID, farmID, requestID string,
 	if p == nil || p.db == nil || !validUUID(ownerID) || !validUUID(farmID) || !validRequest(requestID) || expectedRevision < 0 || mutate == nil {
 		return Receipt{}, ErrInvalid
 	}
+	defer perf.Start(ctx, perf.StorageApply)()
+	defer perf.SamplePool(ctx, p.db)
+	finish := perf.Start(ctx, perf.StorageBegin)
 	tx, err := p.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	finish()
 	if err != nil {
 		return Receipt{}, dbError(err)
 	}
 	defer tx.Rollback()
-	current, err := scanSnapshot(tx.QueryRowContext(ctx, "SELECT "+farmColumns+" FROM farms WHERE farm_id=$1 AND owner_id=$2 FOR UPDATE", farmID, ownerID))
+	finish = perf.Start(ctx, perf.StorageRowLock)
+	current, err := scanSnapshot(ctx, tx.QueryRowContext(ctx, "SELECT "+farmColumns+" FROM farms WHERE farm_id=$1 AND owner_id=$2 FOR UPDATE", farmID, ownerID))
+	finish()
 	if errors.Is(err, ErrNotFound) {
 		return Receipt{}, ErrForbidden
 	}
@@ -88,7 +105,9 @@ func (p *Postgres) Apply(ctx context.Context, ownerID, farmID, requestID string,
 	}
 	var prior Receipt
 	var hash []byte
+	finish = perf.Start(ctx, perf.StorageReceiptLookup)
 	err = tx.QueryRowContext(ctx, "SELECT request_id,request_hash,base_revision,result_revision,response FROM farm_command_receipts WHERE farm_id=$1 AND request_id=$2", farmID, requestID).Scan(&prior.RequestID, &hash, &prior.BaseRevision, &prior.Revision, &prior.Response)
+	finish()
 	if err == nil {
 		if len(hash) != len(requestHash) || subtle.ConstantTimeCompare(hash, requestHash[:]) != 1 || prior.BaseRevision != expectedRevision {
 			return Receipt{}, ErrRequestConflict
@@ -97,7 +116,10 @@ func (p *Postgres) Apply(ctx context.Context, ownerID, farmID, requestID string,
 			return Receipt{}, ErrUnavailable
 		}
 		// No writes needed for a replay; commit closes row lock cleanly.
-		if err = tx.Commit(); err != nil {
+		finish = perf.Start(ctx, perf.StorageCommit)
+		err = tx.Commit()
+		finish()
+		if err != nil {
 			return Receipt{}, dbError(err)
 		}
 		prior.Response = bytes.Clone(prior.Response)
@@ -114,8 +136,12 @@ func (p *Postgres) Apply(ctx context.Context, ownerID, farmID, requestID string,
 		return Receipt{}, ErrConflict
 	}
 	working := current
+	finish = perf.Start(ctx, perf.StorageSnapshotCopy)
 	working.Data = bytes.Clone(current.Data)
+	finish()
+	finish = perf.Start(ctx, perf.StorageMutate)
 	next, response, err := mutate(working)
+	finish()
 	if err != nil {
 		return Receipt{}, err
 	}
@@ -127,11 +153,18 @@ func (p *Postgres) Apply(ctx context.Context, ownerID, farmID, requestID string,
 	}
 	next.Revision = current.Revision + 1
 	next.LastSimulatedAt = next.LastSimulatedAt.UTC()
-	if err = validateSnapshot(next); err != nil {
+	finish = perf.Start(ctx, perf.StorageSnapshotValidate)
+	err = validateSnapshot(next)
+	finish()
+	if err != nil {
 		return Receipt{}, err
 	}
+	finish = perf.Start(ctx, perf.StorageSnapshotCopy)
 	data, reply := bytes.Clone(next.Data), bytes.Clone(response)
+	finish()
+	finish = perf.Start(ctx, perf.StorageSnapshotUpdate)
 	result, err := tx.ExecContext(ctx, "UPDATE farms SET schema_version=$1,revision=$2,last_simulated_at=$3,snapshot=$4 WHERE farm_id=$5 AND owner_id=$6 AND revision=$7", next.SchemaVersion, next.Revision, next.LastSimulatedAt, data, farmID, ownerID, current.Revision)
+	finish()
 	if err != nil {
 		return Receipt{}, dbError(err)
 	}
@@ -142,11 +175,16 @@ func (p *Postgres) Apply(ctx context.Context, ownerID, farmID, requestID string,
 	if n != 1 {
 		return Receipt{}, ErrStaleRevision
 	}
+	finish = perf.Start(ctx, perf.StorageReceiptInsert)
 	_, err = tx.ExecContext(ctx, "INSERT INTO farm_command_receipts(farm_id,request_id,request_hash,base_revision,result_revision,response) VALUES($1,$2,$3,$4,$5,$6)", farmID, requestID, requestHash[:], current.Revision, next.Revision, reply)
+	finish()
 	if err != nil {
 		return Receipt{}, dbError(err)
 	}
-	if err = tx.Commit(); err != nil {
+	finish = perf.Start(ctx, perf.StorageCommit)
+	err = tx.Commit()
+	finish()
+	if err != nil {
 		return Receipt{}, dbError(err)
 	}
 	return Receipt{RequestID: requestID, BaseRevision: current.Revision, Revision: next.Revision, Response: bytes.Clone(reply)}, nil
