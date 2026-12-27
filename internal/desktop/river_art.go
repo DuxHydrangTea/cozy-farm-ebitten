@@ -113,6 +113,7 @@ func riverRenderSources(reg *rivercontent.Registry) ([]artSource, error) {
 }
 
 func (g *riverGame) loadRiver(path string) error {
+	g.penPathCache = riverPenPathCache{}
 	g.wind.init(rivercontent.Active())
 	sources, err := riverRenderSources(rivercontent.Active())
 	if err != nil {
@@ -128,6 +129,7 @@ func (g *riverGame) loadRiver(path string) error {
 		return err
 	}
 	g.artSourcePaths = map[string]string{}
+	var penRimSources riverPenRimSources
 	for _, a := range sources {
 		sourcePath := a.name
 		f, err := root.Open(sourcePath)
@@ -174,6 +176,7 @@ func (g *riverGame) loadRiver(path string) error {
 		src := e.NewImageFromImage(im)
 		g.art[a.key] = src.SubImage(image.Rect(a.x, a.y, a.x+a.w, a.y+a.h)).(*e.Image)
 		g.artSourcePaths[a.key] = sourcePath
+		penRimSources.remember(a.key, im, image.Rect(a.x, a.y, a.x+a.w, a.y+a.h))
 		if a.key == "dock" {
 			dock := rivercontent.Active().Terrain.Dock
 			if len(dock.Trim) > 0 {
@@ -184,11 +187,12 @@ func (g *riverGame) loadRiver(path string) error {
 				}
 			}
 		}
-		if a.key == r.ObjectSpecFor(r.Lamp).Sprite && a.name == "Outdoor decoration/Lanter_Posts.png" && a.x == 0 && a.y == 0 && a.w == 16 && a.h == 48 && cfg.Width >= 48 && cfg.Height >= 48 {
+		if a.key == r.ObjectSpecFor(r.Lamp).Sprite && a.name == "Outdoor decoration/Lanter_Posts.png" && a.x == 0 && a.y == 0 && a.w == 16 && a.h == 48 && cfg.Width >= 48 && cfg.Height >= 48 && riverLampFramesValid(im) {
 			g.art["lampDusk"] = cutRiver(src, 16, 0, 16, 48)
 			g.art["lampNight"] = cutRiver(src, 32, 0, 16, 48)
 		}
 	}
+	g.loadRiverPenRimAtlas(penRimSources)
 	if !g.hiveBeeAtlas.bind(g.art["hive.bees"]) {
 		return fmt.Errorf("sai kích thước hình ong: cần 64×32 hive.bees")
 	}
@@ -319,20 +323,15 @@ func (g *riverGame) riverObjectWithLamp(o r.Object, ox, oy int, alpha float32, l
 		hinge := g.s.GateGroundAt(o.Foot)
 		// Use only native pixels inside this gate cell: a shifted end cap
 		// cannot paint a fictitious beam into a neighboring empty tile.
-		cell := image.Rect(0, 0, r.Tile, r.Tile)
-		target := cell.Intersect(cell.Add(hinge.DrawShift))
-		src := target.Sub(hinge.DrawShift)
+		src, target := riverGateArtPlan(hinge)
 		atlas := a[rivercontent.Active().Objects.Gate.Sprite]
 		cols := atlas.Bounds().Dx() / r.Tile
 		img := cutRiver(atlas, hinge.Tile%cols*r.Tile+src.Min.X, hinge.Tile/cols*r.Tile+src.Min.Y, src.Dx(), src.Dy())
 		blitRiver(g.view, img, x-r.Tile/2+target.Min.X, y-r.Tile+target.Min.Y, alpha)
 		return
 	case shape == "fence":
-		mask := riverRailMask(o.Foot, func(p r.Cell) bool {
-			i := g.s.Index(p)
-			return i >= 0 && r.JoinsRail(g.s.Objects[i].Kind)
-		})
-		im = g.railArt(r.FenceTile(mask))
+		g.drawRiverFence(o.Foot, x-r.Tile/2, y-r.Tile, alpha)
+		return
 	case o.Kind == r.Bloom:
 		im = cutRiver(im, int(r.Hash(o.Foot.ID())%4)*16, 32, 16, 16)
 	}
@@ -483,10 +482,14 @@ func (g *riverGame) drawFarmScene(screen *e.Image, cam riverCamera, width, heigh
 	red, green, blue := riverSceneTint(night, dim)
 	op.ColorScale.Scale(red, green, blue, 1)
 	op.GeoM.Translate(-float64(cam.x%2)*scale/2, -float64(cam.y%2)*scale/2)
+	lampLighting := riverLampLighting{screen: screen, scene: op, night: night, dim: dim}
 	// Debug source data lives in this Draw only: no off-screen re-resolution,
 	// no cached previous aim, and no tracing work on unselected terrain.
 	var tileTrace riverTileSourceTrace
 	inspectTile := !export && g.riverTileGridVisible() && g.aim.Valid()
+	customPenStatus := g.customPenRenderStatus()
+	penPathPlans := g.penPathPlans(customPenStatus)
+	penRoadJoins := g.penRoadJoins(customPenStatus, penPathPlans)
 	for row := oy / 16; row <= min(r.Rows-1, (oy+height)/16); row++ {
 		for col := ox / 16; col <= min(r.Cols-1, (ox+width)/16); col++ {
 			p := r.At(row, col)
@@ -494,7 +497,7 @@ func (g *riverGame) drawFarmScene(screen *e.Image, cam riverCamera, width, heigh
 			if inspectTile && p == g.aim {
 				trace = &tileTrace
 			}
-			g.ground(p, col*16-ox, row*16-oy, trace)
+			g.ground(p, col*16-ox, row*16-oy, trace, penRoadJoins)
 		}
 	}
 	// The lower wood overhang crosses into water cells. All animated water and
@@ -508,9 +511,8 @@ func (g *riverGame) drawFarmScene(screen *e.Image, cam riverCamera, width, heigh
 	if inspectTile {
 		soilTrace = &tileTrace.soil
 	}
-	g.drawRiverPenGroundInView(ox, oy, width, height)
-	customPenStatus := g.customPenRenderStatus()
-	g.drawCustomPenGroundInView(customPenStatus, ox, oy, width, height)
+	g.drawRiverPenGroundInView(ox, oy, width, height, penPathPlans)
+	g.drawCustomPenGroundInView(customPenStatus, ox, oy, width, height, penPathPlans)
 	g.fieldsInView(ox, oy, width, height, soilTrace)
 	if !export {
 		g.drawFishingStand(base, ox, oy)
@@ -624,7 +626,7 @@ func (g *riverGame) drawFarmScene(screen *e.Image, cam riverCamera, width, heigh
 			aimedRock = part
 			add(foot, func() { g.riverObjectWithLamp(o, ox, oy, alpha, lampKey, part) })
 		} else {
-			add(foot, func() { g.riverObjectWithLamp(o, ox, oy, alpha, lampKey, nil) })
+			add(foot, func() { g.drawLitFarmObject(o, ox, oy, alpha, lampKey, lampLighting) })
 		}
 		if !o.Kind.Pen() {
 			continue
@@ -636,7 +638,7 @@ func (g *riverGame) drawFarmScene(screen *e.Image, cam riverCamera, width, heigh
 			// participate in the shared world depth queue.
 			continue
 		}
-		g.queueRiverPenProps(i, o, ox, oy, alpha, lampKey, add)
+		g.queueRiverPenProps(i, o, ox, oy, alpha, lampKey, lampLighting, add)
 		species := farm.Cow
 		if o.Kind == r.Coop {
 			species = farm.Chicken
@@ -672,9 +674,9 @@ func (g *riverGame) drawFarmScene(screen *e.Image, cam riverCamera, width, heigh
 	for _, leaf := range g.wind.leaves[:g.wind.n] {
 		add(leaf.depth, func() { g.drawWindLeaf(g.view, leaf, ox, oy) })
 	}
-	if visitor, facing, walking, present := g.riverVisitorPose(); present {
-		add(int(visitor.Y), func() {
-			g.actors.DrawNPC(g.view, 0, visitor.X-float64(ox), visitor.Y-float64(oy), 1, facing, walking, g.frame/12%6)
+	if visitor, present := g.riverVisitorAnimation(); present {
+		add(int(visitor.Position.Y), func() {
+			g.actors.DrawNPC(g.view, 0, visitor.Position.X-float64(ox), visitor.Position.Y-float64(oy), 1, visitor.Facing, visitor.Walking, visitor.Column)
 		})
 	}
 	add(py, func() {

@@ -29,6 +29,8 @@ type toolSwing struct {
 }
 
 type riverGame struct {
+	penRimAtlas                                 riverPenRimAtlas
+	penPathCache                                riverPenPathCache
 	treeFX                                      riverTreeFX
 	treeRenderExport                            bool
 	siloPanel                                   riverSiloPanel

@@ -64,7 +64,7 @@ func riverPenDirt(kind r.Kind, dr, dc int) bool {
 		return dc == 0 && dr >= -3 && dr <= 1 ||
 			dr == -3 && dc >= -2 && dc <= 0
 	case r.Coop:
-		return dc == 0 && dr >= -2 && dr <= 1 ||
+		return dc == 0 && dr >= -3 && dr <= 1 ||
 			dr == -2 && dc >= 0 && dc <= 2 ||
 			dr == -1 && dc == 2
 	}
@@ -117,11 +117,16 @@ func penDirtSource(p r.Cell) (string, image.Rectangle) {
 	return "path", image.Rect(0, 0, r.Tile, r.Tile)
 }
 
-// The native edge atlas uses four 8px topology quarters. Clip each to the
-// exterior four pixels of the 16px tile: even a narrow one-cell path always
-// retains its complete 8x8 soil core and every joined-side midpoint. Non-grass
-// or unavailable neighbors are treated as closed for art, never painted over.
-const penRimWidth = 4
+// Grass_Tiles_3's native shoulder is six grass pixels deep; its painted
+// brown/dark contour starts after that shoulder. A one-cell lane has no room
+// for two full shoulders. Crop away those outer six pixels on exposed axes,
+// then stamp native, unscaled strips. An exposed two-axis corner uses the
+// inset authored quadrant, so a dead end rounds off instead of stopping flat.
+// Keep the opposite joined midpoint and never overpaint an unavailable cell.
+const (
+	penRimWidth = 4
+	penRimInset = 6
+)
 
 type penDirtRimPart struct{ Source, Dest image.Rectangle }
 
@@ -141,34 +146,155 @@ func penDirtRim(joined, grass func(dc, dr int) bool) ([8]penDirtRimPart, int) {
 			top += 8 - penRimWidth
 		}
 		xside, yside := exposed(dx, 0), exposed(0, dy)
-		add := func(dst image.Rectangle) {
-			out[n] = penDirtRimPart{Source: dst.Sub(image.Pt(qx, qy)).Add(src), Dest: dst}
+		add := func(dst image.Rectangle, inset image.Point) {
+			out[n] = penDirtRimPart{Source: dst.Sub(image.Pt(qx, qy)).Add(src.Add(inset)), Dest: dst}
 			n++
 		}
-		if yside {
-			add(image.Rect(qx, top, qx+8, top+penRimWidth))
-		}
-		if xside {
-			y0, y1 := qy, qy+8
-			if yside {
-				if dy < 0 {
-					y0 += penRimWidth
-				} else {
-					y1 -= penRimWidth
-				}
-			}
-			add(image.Rect(left, y0, left+penRimWidth, y1))
+		switch {
+		case xside && yside:
+			add(image.Rect(qx, qy, qx+8, qy+8), image.Pt(-dx*penRimInset, -dy*penRimInset))
+		case yside:
+			add(image.Rect(qx, top, qx+8, top+penRimWidth), image.Pt(0, -dy*penRimInset))
+		case xside:
+			add(image.Rect(left, qy, left+penRimWidth, qy+8), image.Pt(-dx*penRimInset, 0))
 		}
 		// A true diagonal grass hole receives only the corresponding native
 		// inside corner; don't erode a road or rail neighbor or a joined edge.
 		if !xside && !yside && joined(dx, 0) && joined(0, dy) && exposed(dx, dy) {
-			add(image.Rect(left, top, left+penRimWidth, top+penRimWidth))
+			add(image.Rect(left, top, left+penRimWidth, top+penRimWidth), image.Point{})
 		}
 	}
 	return out, n
 }
 
-func (g *riverGame) drawRiverPenGroundInView(ox, oy, width, height int) {
+func (g *riverGame) standardPenPathCell(o r.Object, owner int, p r.Cell) bool {
+	return riverPenDirt(o.Kind, p.Row-o.Foot.Row, p.Col-o.Foot.Col) &&
+		!r.PenRailPresent(o, p) && g.penVisualCell(p, owner)
+}
+
+func (g *riverGame) customPenPathCell(status r.PenRenderStatus, owner int, p r.Cell) bool {
+	if !g.penVisualCell(p, owner) || g.s.Index(p) >= 0 {
+		return false
+	}
+	for _, trough := range status.TroughCells {
+		if p == trough {
+			return false
+		}
+	}
+	return true
+}
+
+func penRoadCell(p r.Cell) bool {
+	return p.Valid() && r.Land(p) == r.Road
+}
+
+// The base road also needs to see a legal lane that meets it. Otherwise the
+// road keeps its grass shoulder at that junction and leaves a visual gap.
+func (g *riverGame) penRoadJoins(statuses map[int]r.PenRenderStatus, plans ...map[int]penPathPlan) map[r.Cell]bool {
+	var joins map[r.Cell]bool
+	add := func(p r.Cell) {
+		if !penRoadCell(p.Add(-1, 0)) && !penRoadCell(p.Add(1, 0)) &&
+			!penRoadCell(p.Add(0, -1)) && !penRoadCell(p.Add(0, 1)) {
+			return
+		}
+		if joins == nil {
+			joins = make(map[r.Cell]bool)
+		}
+		joins[p] = true
+	}
+	var network map[int]penPathPlan
+	if len(plans) > 0 {
+		network = plans[0]
+	} else {
+		network = g.penPathPlans(statuses)
+	}
+	for _, plan := range network {
+		for _, p := range plan.order {
+			add(p)
+		}
+	}
+	return joins
+}
+
+// Exposed soil edges depend on the *underlying* grass, not on another
+// tile's placement eligibility. In particular the legal lane ends before
+// a trough, fence, gate, flower pot, or plot; the occupied neighbor must
+// never be painted, but the last lane tile still needs a native rim.
+// Only the actual north contact of the doorway lane stays flush. Standard house art is shifted four native tiles north of Foot;
+// Custom house art uses Foot itself. No adjoining side or diagonal rim
+// is suppressed just because it is inside the building reservation.
+func penHouseThreshold(o r.Object) r.Cell {
+	if o.IsCustomPen() {
+		return o.Door()
+	}
+	return o.Door().Add(r.ObjectSpecFor(o.Kind).DrawShift[1]/r.Tile, 0)
+}
+
+func (g *riverGame) penPathGrassRim(o r.Object, owner int, lane, q r.Cell, dirt ...func(r.Cell) bool) bool {
+	if !q.Valid() || r.Land(q) != r.Grass {
+		return false
+	}
+	threshold := penHouseThreshold(o)
+	if lane == threshold && q == lane.Add(-1, 0) && g.s.Index(q) == owner {
+		return false
+	}
+	// The actual widened doorstep touches the same pen building across
+	// its immediate north row. Suppress native north concave grass
+	// chips only where the real building's solid footprint is present.
+	// This is a ground-side contact, not a newly painted house cell.
+	paired := len(dirt) > 0 && dirt[0] != nil && lane.Row == threshold.Row &&
+		(lane.Col == threshold.Col || lane.Col == threshold.Col-1 || lane.Col == threshold.Col+1) &&
+		dirt[0](lane) && dirt[0](threshold)
+	north := q.Row == lane.Row-1 &&
+		(q.Col == lane.Col || q.Col == lane.Col-1 || q.Col == lane.Col+1)
+	if paired && north && g.s.Index(q) == owner && !g.s.Fits(q.Center()) {
+		return false
+	}
+	return true
+}
+
+func (g *riverGame) drawPenDirtCell(p r.Cell, x, y int, dirt, grass func(r.Cell) bool) {
+	g.drawPenDirtCellMode(p, x, y, dirt, grass, false)
+}
+
+func (g *riverGame) drawPenDirtCellMode(p r.Cell, x, y int, dirt, grass func(r.Cell) bool, wide bool, narrowAt ...func(r.Cell) bool) {
+	key, src := penDirtSource(p)
+	joined := func(dc, dr int) bool {
+		q := p.Add(dr, dc)
+		return dirt(q) || penRoadCell(q)
+	}
+	meadow := func(dc, dr int) bool { return grass(p.Add(dr, dc)) }
+	var narrow func(dc, dr int) bool
+	if wide && len(narrowAt) > 0 && narrowAt[0] != nil {
+		narrow = func(dc, dr int) bool { return narrowAt[0](p.Add(dr, dc)) }
+	}
+	if g.penRimAtlas.grass != nil {
+		variant := 0
+		if key == "spots" {
+			variant = 1 + src.Min.X/r.Tile
+		}
+		if !wide && len(narrowAt) > 0 && narrowAt[0] != nil && narrowAt[0](p) {
+			g.drawRiverPenPortShade(p, x, y, joined, meadow)
+		}
+		g.drawComposedPenDirtCell(p, x, y, riverPenRimMask(joined, meadow, narrow, wide), variant, wide)
+		return
+	}
+	if tile := g.art[key]; tile != nil {
+		blitRiver(g.view, cutRiver(tile, src.Min.X, src.Min.Y, src.Dx(), src.Dy()), x, y, 1)
+		if edge := g.art["edge"]; edge != nil {
+			parts := riverPenRimParts(joined, meadow, narrow, wide)
+			for _, part := range parts {
+				if part.Dest.Empty() {
+					continue
+				}
+				src, dst := part.Source, part.Dest
+				blitRiver(g.view, cutRiver(edge, src.Min.X, src.Min.Y, src.Dx(), src.Dy()), x+dst.Min.X, y+dst.Min.Y, 1)
+			}
+		}
+	}
+}
+
+func (g *riverGame) drawRiverPenGroundInView(ox, oy, width, height int, plans ...map[int]penPathPlan) {
 	for i, o := range g.s.Objects {
 		if !o.Kind.Pen() || o.IsCustomPen() {
 			// Custom paths require the authoritative service lane from L1.
@@ -178,32 +304,17 @@ func (g *riverGame) drawRiverPenGroundInView(ox, oy, width, height int) {
 		if x, y := int(v.X)-ox, int(v.Y)-oy; x < -90 || x > width+90 || y < -48 || y > height+120 {
 			continue
 		}
-		dirt := func(p r.Cell) bool {
-			return riverPenDirt(o.Kind, p.Row-o.Foot.Row, p.Col-o.Foot.Col) &&
-				!r.PenRailPresent(o, p) && g.penVisualCell(p, i)
+		var plan penPathPlan
+		if len(plans) > 0 {
+			plan = plans[0][i]
+		} else {
+			plan = g.makePenPathPlan(o, i, r.PenRenderStatus{})
 		}
-		for dr := -3; dr <= 1; dr++ {
-			for dc := -2; dc <= 2; dc++ {
-				p := o.Foot.Add(dr, dc)
-				if !dirt(p) {
-					continue
-				}
-				x, y := p.Col*r.Tile-ox, p.Row*r.Tile-oy
-				key, src := penDirtSource(p)
-				if tile := g.art[key]; tile != nil {
-					blitRiver(g.view, cutRiver(tile, src.Min.X, src.Min.Y, src.Dx(), src.Dy()), x, y, 1)
-					if edge := g.art["edge"]; edge != nil {
-						parts, n := penDirtRim(func(dc, dr int) bool { return dirt(p.Add(dr, dc)) }, func(dc, dr int) bool {
-							q := p.Add(dr, dc)
-							return g.penVisualCell(q, i) && !r.PenRailPresent(o, q)
-						})
-						for _, part := range parts[:n] {
-							src, dst := part.Source, part.Dest
-							blitRiver(g.view, cutRiver(edge, src.Min.X, src.Min.Y, src.Dx(), src.Dy()), x+dst.Min.X, y+dst.Min.Y, 1)
-						}
-					}
-				}
-			}
+		dirt := plan.dirt
+		for _, p := range plan.order {
+			g.drawPenDirtCellMode(p, p.Col*r.Tile-ox, p.Row*r.Tile-oy, dirt, func(q r.Cell) bool {
+				return g.penPathGrassRim(o, i, p, q, plan.dirt)
+			}, plan.wide[p], plan.narrow)
 		}
 
 		// Low plants are ground detail just like the farm's existing meadow.
@@ -240,7 +351,7 @@ func (g *riverGame) loadRiverPenDecor(root *os.Root) {
 	}
 }
 
-func (g *riverGame) queueRiverPenProps(i int, o r.Object, ox, oy int, alpha float32, lampKey string, add func(int, func())) {
+func (g *riverGame) queueRiverPenProps(i int, o r.Object, ox, oy int, alpha float32, lampKey string, lampLighting riverLampLighting, add func(int, func())) {
 	if o.IsCustomPen() {
 		// Never infer Custom prop sites from Standard offsets.
 		return
@@ -261,7 +372,11 @@ func (g *riverGame) queueRiverPenProps(i int, o r.Object, ox, oy int, alpha floa
 			continue
 		}
 		add(y, func() {
-			blitRiver(g.view, sprite, dst.Min.X-ox, dst.Min.Y-oy, alpha)
+			if p.kind == r.Lamp && lampKey != "lamp" && g.art[lampKey] != nil {
+				lampLighting.draw(g.view, sprite, dst.Min.X-ox, dst.Min.Y-oy, alpha, true)
+			} else {
+				blitRiver(g.view, sprite, dst.Min.X-ox, dst.Min.Y-oy, alpha)
+			}
 		})
 	}
 	if sprite := g.art[riverPenEggNest]; sprite != nil {
@@ -293,7 +408,7 @@ func (g *riverGame) queueRiverPenProps(i int, o r.Object, ox, oy int, alpha floa
 // The service lane is authoritative layout data. Draw only the actual grass
 // portion of that lane (e.g. an existing roadway is never painted over).
 // A valid gate remains the normal independently placed world object.
-func (g *riverGame) drawCustomPenGroundInView(statuses map[int]r.PenRenderStatus, ox, oy, width, height int) {
+func (g *riverGame) drawCustomPenGroundInView(statuses map[int]r.PenRenderStatus, ox, oy, width, height int, plans ...map[int]penPathPlan) {
 	for i, o := range g.s.Objects {
 		if !o.IsCustomPen() {
 			continue
@@ -302,39 +417,22 @@ func (g *riverGame) drawCustomPenGroundInView(statuses map[int]r.PenRenderStatus
 		if !ok || status.Reason != r.PenReady {
 			continue
 		}
-		lane := make(map[r.Cell]bool, len(status.ServiceLane))
-		trough := make(map[r.Cell]bool, len(status.TroughCells))
-		for _, p := range status.TroughCells {
-			trough[p] = true
+		var plan penPathPlan
+		if len(plans) > 0 {
+			plan = plans[0][i]
+		} else {
+			plan = g.makePenPathPlan(o, i, status)
 		}
-		grass := func(p r.Cell) bool {
-			return p.Valid() && r.Land(p) == r.Grass && g.s.Index(p) < 0 && g.penVisualCell(p, i) && !trough[p]
-		}
-		for _, p := range status.ServiceLane {
-			if grass(p) {
-				lane[p] = true
-			}
-		}
-		for _, p := range status.ServiceLane {
-			if !lane[p] {
-				continue
-			}
+		for _, p := range plan.order {
 			x, y := p.Col*r.Tile-ox, p.Row*r.Tile-oy
 			if x+r.Tile <= 0 || x >= width || y+r.Tile <= 0 || y >= height {
 				continue
 			}
-			key, src := penDirtSource(p)
-			if tile := g.art[key]; tile != nil {
-				blitRiver(g.view, cutRiver(tile, src.Min.X, src.Min.Y, src.Dx(), src.Dy()), x, y, 1)
-				if edge := g.art["edge"]; edge != nil {
-					parts, n := penDirtRim(func(dc, dr int) bool { return lane[p.Add(dr, dc)] }, func(dc, dr int) bool { return grass(p.Add(dr, dc)) })
-					for _, part := range parts[:n] {
-						src, dst := part.Source, part.Dest
-						blitRiver(g.view, cutRiver(edge, src.Min.X, src.Min.Y, src.Dx(), src.Dy()), x+dst.Min.X, y+dst.Min.Y, 1)
-					}
-				}
-			}
+			g.drawPenDirtCellMode(p, x, y, plan.dirt, func(q r.Cell) bool {
+				return !plan.gateContact(p, q) && g.penPathGrassRim(o, i, p, q, plan.dirt)
+			}, plan.wide[p], plan.narrow)
 		}
+
 	}
 }
 
