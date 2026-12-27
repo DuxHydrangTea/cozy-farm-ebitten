@@ -62,6 +62,8 @@ type riverFarmPanel struct {
 	penRef                       r.PenRef
 	penBound                     bool
 	penTicket                    *r.PenActionTicket
+	life                         riverLifeReview
+	lifePressedID                int
 	penQuotes                    [3]riverPenQuoteCache
 	stall                        riverStallReview
 	send                         riverShippingSendReview
@@ -260,6 +262,9 @@ func (g *riverGame) farmTabVisible(view farmView) bool {
 
 func (g *riverGame) farmButtons() []farmButton {
 	p, s := g.farmPanel, g.s
+	if p.life.open {
+		return g.lifeDetailButtons()
+	}
 	a := []farmButton{{fClose, box{1048, 91, 81, 36}, "Đóng", true}}
 	tab := 0
 	for i, name := range farmTabs {
@@ -361,6 +366,9 @@ func (g *riverGame) farmButtons() []farmButton {
 			collect := s.PenCollection(i)
 			feed := s.PlanPenFeed(i)
 			maxLabel, dawnLabel := "Nạp tối đa", "Nạp 06:00"
+			if g.riverRealClockActive() {
+				dawnLabel = "Nạp mẻ tới"
+			}
 			if feed.ToMax > 0 {
 				maxLabel = fmt.Sprintf("%s · %d", maxLabel, feed.ToMax)
 			}
@@ -375,6 +383,13 @@ func (g *riverGame) farmButtons() []farmButton {
 			add(5, "Xem sân", true)
 			if g.farmPageCount() > 1 {
 				a = append(a, farmButton{fPrev, box{159, 492, 128, 30}, "‹ Trước", p.page > 0}, farmButton{fNext, box{582, 492, 128, 30}, "Tiếp ›", p.page+1 < g.farmPageCount()})
+			}
+			if g.livestockPanelActive() && p.penTicket == nil {
+				cols, size := g.penPanelCols(), g.penPanelPageSize()
+				start := min(p.page, g.farmPageCount()-1) * size
+				for slot := 0; slot < size && start+slot < v.HerdCount; slot++ {
+					a = append(a, farmButton{fLifeCard + slot, penPagedCardBox(slot, cols), "", true})
+				}
 			}
 			if p.penTicket != nil {
 				action := p.penTicket.Quote().Action
@@ -402,6 +417,9 @@ func (g *riverGame) farmHit(mx, my int) int {
 		if !b.enabled && (b.id == fLegacyStart || b.id == fLegacySell || p.mode == farmWorkshop && b.id == fAct+3) {
 			continue
 		}
+		if !b.enabled && (p.life.open || b.id >= fLifeCard) {
+			continue
+		}
 		if !b.enabled && ((p.mode == farmPen && b.id >= fAct && b.id < fAct+6) || (p.mode == farmShipping && farmShippingGoodsAction(b.id))) {
 			continue
 		}
@@ -420,7 +438,9 @@ func (g *riverGame) farmNavigate(dx, dy int) {
 	defer func() {
 		if p.focus != previous {
 			p.cancelTimedPreview()
-			p.cancelPenTicket()
+			if !p.life.open {
+				p.cancelPenTicket()
+			}
 			p.disarmPointer()
 		}
 	}()
@@ -508,6 +528,9 @@ func (g *riverGame) farmChoose(i int) {
 }
 func (g *riverGame) farmPage(delta int) {
 	p := &g.farmPanel
+	if p.life.open {
+		return
+	}
 	if p.mode == farmWorkshop && p.timedFleetOpen {
 		g.timedFleetChangePage(delta)
 		return
@@ -534,6 +557,14 @@ func (g *riverGame) farmActivate(id int) {
 		return
 	}
 	if id == 0 {
+		return
+	}
+	if p.life.open {
+		g.activateLifeDetail(id)
+		return
+	}
+	if p.mode == farmPen && id >= fLifeCard && id < fLifeCard+r.PenMaxAnimals {
+		g.openLifeDetail(id)
 		return
 	}
 	if p.mode == farmPen && id >= fAct && id < fAct+6 {
@@ -901,7 +932,7 @@ func (g *riverGame) farmPanelInput() {
 // A mouse release may only complete its original gesture. Real keyboard or
 // pad navigation/activation disarms the click before it can act on new context.
 func (p *riverFarmPanel) disarmPointer() {
-	p.pressed, p.shipPressedItem = 0, -1
+	p.pressed, p.shipPressedItem, p.lifePressedID = 0, -1, 0
 }
 
 // Save-exit owns input while it is open. Cancel the underlying gesture and
@@ -913,7 +944,7 @@ func (g *riverGame) interruptFarmPanelInput() {
 	if !p.open {
 		return
 	}
-	timed, legacy, pen := p.timedStart != nil || p.timedCollect != nil, p.legacyStartArmed, p.penTicket != nil
+	timed, legacy, pen := p.timedStart != nil || p.timedCollect != nil, p.legacyStartArmed, p.penTicket != nil || p.life.open
 	p.disarmPointer()
 	p.cancelPenTicket()
 	p.send.down, p.stall.down = 0, 0
@@ -960,12 +991,15 @@ func (g *riverGame) farmPointer(x, y int, pressed, released bool) {
 			p.confirm = false
 		}
 		p.pressed = h
+		if p.mode == farmPen && !p.life.open {
+			p.lifePressedID = g.lifeCardID(h)
+		}
 		if p.mode == farmShipping && farmShippingGoodsAction(h) {
 			p.shipPressedItem = p.item
 		}
 	}
 	if released {
-		prev, item := p.pressed, p.shipPressedItem
+		prev, item, lifeID := p.pressed, p.shipPressedItem, p.lifePressedID
 		p.disarmPointer()
 		if p.timedOpen && prev != h {
 			p.cancelTimedPreview()
@@ -974,6 +1008,9 @@ func (g *riverGame) farmPointer(x, y int, pressed, released bool) {
 			p.legacyStartArmed = false
 		}
 		if prev != 0 && prev == h {
+			if h >= fLifeCard && h < fLifeCard+r.PenMaxAnimals && (lifeID == 0 || lifeID != g.lifeCardID(h)) {
+				return
+			}
 			if p.mode == farmShipping && farmShippingGoodsAction(h) && item != p.item {
 				return
 			}
@@ -1065,6 +1102,10 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 	if !p.open {
 		return
 	}
+	if p.life.open {
+		g.drawLifeDetail(dst)
+		return
+	}
 	if p.send.open {
 		g.drawShippingSend(dst)
 		return
@@ -1150,6 +1191,12 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 	crops := r.Crops()
 	for _, c := range g.farmButtons() {
 		b := c.b
+		if c.id >= fLifeCard && c.id < fLifeCard+r.PenMaxAnimals {
+			if p.focus == c.id || b.contains(mx, my) {
+				border(dst, float64(b.x+1), float64(b.y+1), float64(b.w-2), float64(b.h-2), 2, farmGreen)
+			}
+			continue
+		}
 		if p.mode == farmWorkshop && c.id >= fWorkshopBatch && c.id < fWorkshopBatch+len(farmWorkshopSizes) {
 			g.drawWorkshopBatchButton(dst, c, p.focus == c.id, b.contains(mx, my))
 			continue
@@ -1252,6 +1299,11 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 			}
 		case farmPen:
 			msg = "Nạp 06:00 chỉ bù phần thiếu. Nạp tối đa để dự trữ thêm."
+			if g.livestockPanelActive() {
+				msg = "Chọn con vật để xem tuổi, mẻ tới hoặc cho nghỉ. Nạp mẻ tới chỉ bù phần thiếu."
+			} else if g.riverRealClockActive() {
+				msg = "Nạp mẻ tới chỉ bù phần thiếu. Nạp tối đa để dự trữ thêm."
+			}
 		}
 	}
 	fill(dst, 146, 545, 985, 40, invGreen)

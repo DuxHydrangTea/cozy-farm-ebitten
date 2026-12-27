@@ -1,5 +1,7 @@
 # REALTIME V1 A2/B — production V10 migration and QA
 
+Historical V10 baseline: native desktop upgrades to V11 for [livestock lifecycle](livestock-lifecycle-v1.md). This document records the V10 timing contract and remains relevant to pre-upgrade reconciliation.
+
 The A1 clock contract originated at `fc37c4e`. Normal desktop play now enables V10 with the current default production rules. Before gameplay input (and before the player presses F5), an old primary is migrated and persisted under the observed CAS writer, then elapsed time is reconciled. Pure reading, validation, and legacy debug/check fixtures do not migrate or write the real profile; preview has no persistent profile. Balance values below describe the current default snapshot, not a new tuning proposal.
 
 ## Clock and persistence

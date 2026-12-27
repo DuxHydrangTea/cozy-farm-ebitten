@@ -74,6 +74,7 @@ func penActionReason(q r.PenActionQuote, vi bool) string {
 }
 func (g *riverGame) penVI() bool { return true } // River is currently Vietnamese; English labels are ready for a shared locale switch.
 func (p *riverFarmPanel) cancelPenTicket() {
+	p.cancelLifeReview()
 	if p.penTicket != nil {
 		p.penTicket.Cancel()
 		p.penTicket = nil
@@ -181,6 +182,9 @@ func (g *riverGame) penActionButton(id int, status r.PenStatus) farmButton {
 	act := penActionFor(id, status.Mode)
 	q := g.displayPenQuote(status, act)
 	label := penText(vi, "Mua con", "Buy animal")
+	if act == r.PenBuyAnimal && g.livestockPanelActive() {
+		label = "Mua con non"
+	}
 	if act == r.PenConvertCustom {
 		label = penText(vi, "Sân tự do", "Custom pasture")
 	}
@@ -233,6 +237,9 @@ func (g *riverGame) activatePenAction(id int) {
 		switch q.Action {
 		case r.PenBuyAnimal:
 			p.message = penText(vi, "Đã đón thêm vật nuôi.", "New animal arrived.")
+			if g.livestockPanelActive() {
+				p.message = "Đã đón con non · Nạp cám để lớn; chưa có sản phẩm."
+			}
 		case r.PenUpgrade:
 			p.message = fmt.Sprintf("%s %d · %d -> %d", penText(vi, "Đã nâng cấp", "Upgraded"), q.NewLevel, q.Capacity, q.NewCapacity)
 		case r.PenConvertCustom:
@@ -256,6 +263,9 @@ func (g *riverGame) activatePenAction(id int) {
 	}
 	p.penTicket, p.confirm, p.focus = t, true, id
 	p.message = fmt.Sprintf("%s · %s · %d -> %d", penText(vi, "Xác nhận chi", "Confirm"), penPriceText(t.Quote(), vi), q.Capacity, q.NewCapacity)
+	if action == r.PenBuyAnimal && g.livestockPanelActive() {
+		p.message = "Xác nhận " + penPriceText(t.Quote(), vi) + " · " + livestockPurchaseText(g.s.PenLifecycleRules(g.s.Objects[i].Kind))
+	}
 }
 func (g *riverGame) penPanelCols() int {
 	w := int(uint32(g.motionViewport.Load() >> 32))
@@ -331,6 +341,25 @@ func (g *riverGame) drawPenPanel(dst *e.Image) {
 			detail = fmt.Sprintf("Trần cấp: %d · %s · %d/%d %s", v.LevelCapacity, cycle, forecast.Producing, forecast.Due, good)
 		}
 	}
+	life := g.livestockPanelActive()
+	var views []r.AnimalLifecycleView
+	if life {
+		views = s.PenAnimalLifecycle(i)
+		var counts [4]int
+		nearExpiry := 0
+		for _, a := range views {
+			if a.NearExpiry {
+				nearExpiry++
+			}
+			if int(a.Stage) < len(counts) {
+				counts[a.Stage]++
+			}
+		}
+		detail = fmt.Sprintf("Non %d · Lớn %d · Hết %d · Sắp hết %d", counts[r.AnimalJuvenile], counts[r.AnimalAdult], counts[r.AnimalRetired], nearExpiry)
+		if forecast.Minute > 0 {
+			detail += " · Mẻ/sự kiện sau " + realtimeDuration(forecast.Minute-s.Minutes)
+		}
+	}
 	u.fitLabel(dst, 159, 275, 550, detail, 16, farmMuted)
 	cols, size := g.penPanelCols(), g.penPanelPageSize()
 	start := min(p.page, g.farmPageCount()-1) * size
@@ -344,6 +373,33 @@ func (g *riverGame) drawPenPanel(dst *e.Image) {
 			continue
 		}
 		a := o.Herd[j]
+		if life && j < len(views) {
+			vv := views[j]
+			textWidth := float64(b.w - 14)
+			if g.animals != nil {
+				textWidth = float64(b.w - 42)
+				g.animals.Draw(dst, sprite, x+float64(b.w)-21, y+29, 1, 0, a.ID, true, 0, false)
+			}
+			u.fitLabel(dst, x+7, y+4, textWidth, fmt.Sprintf("#%d · %s", a.ID, livestockStageName(vv.Stage)), 15, farmGreen)
+			row := fmt.Sprintf("%d/3 %s", a.Goods, good)
+			if vv.Stage == r.AnimalJuvenile {
+				row = fmt.Sprintf("Lớn: %d/%d bữa", vv.GrowthMeals, vv.GrowthRequired)
+			}
+			u.fitLabel(dst, x+7, y+23, textWidth, row, 14, bark)
+			status, tint := livestockForecastText(vv, forecast.Status[j]), invField
+			if vv.Stage == r.AnimalAdult && vv.Goods >= 3 {
+				status = "Đầy · Thu để tiếp tục"
+			}
+			if vv.Stage == r.AnimalRetired || vv.NearExpiry {
+				tint = farmAmber
+			}
+			if vv.NearExpiry {
+				status = "Hết tuổi: " + realtimeDuration(vv.MinutesToRetire)
+			}
+			fill(dst, x+4, y+float64(b.h)-24, float64(b.w)-8, 20, tint)
+			u.fitLabel(dst, x+8, y+float64(b.h)-23, float64(b.w)-16, status, 12, bark)
+			continue
+		}
 		u.fitLabel(dst, x+7, y+4, float64(b.w-42), fmt.Sprintf("%s #%d", species, a.ID), 15, farmGreen)
 		u.fitLabel(dst, x+7, y+23, float64(b.w-42), fmt.Sprintf("%d / 3 %s", a.Goods, good), 14, bark)
 		if g.animals != nil {
@@ -399,8 +455,11 @@ func (g *riverGame) drawPenPanel(dst *e.Image) {
 		}
 	}
 	u.fitLabel(dst, 763, 305, 352, warning, 16, bark)
-	if v.Mode == r.PenCustom && v.Reason == r.PenReady && !v.Overcrowded() && p.penTicket == nil {
+	if v.Mode == r.PenCustom && v.Reason == r.PenReady && !v.Overcrowded() && p.penTicket == nil && !life {
 		u.fitLabel(dst, 763, 327, 351, fmt.Sprintf("%s %d · %s %d", penText(vi, "Theo đất", "By area"), v.AreaCapacity, penText(vi, "Neo", "Anchors"), v.AnchorCapacity), 15, farmMuted)
+	}
+	if life && p.penTicket == nil {
+		u.fitLabel(dst, 763, 327, 351, fmt.Sprintf("Sự kiện tới: %d lớn · %d sản phẩm · %d hết tuổi", forecast.Growing, forecast.Producing, forecast.Retiring), 15, farmMuted)
 	}
 	u.fitLabel(dst, 763, 511, 352, farmPenCollectHint(s.PenCollection(i)), 14, farmMuted)
 }
