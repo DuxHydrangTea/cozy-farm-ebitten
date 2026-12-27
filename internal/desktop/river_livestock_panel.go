@@ -31,7 +31,7 @@ func (p *riverFarmPanel) cancelLifeReview() {
 }
 
 func (g *riverGame) livestockPanelActive() bool {
-	return g.s != nil && g.s.Version == r.LivestockSaveVersion && g.s.LivestockLifecycle
+	return g.s != nil && (g.s.Version == r.LivestockSaveVersion || g.s.UnitEconomyActive()) && g.s.LivestockLifecycle
 }
 
 func (g *riverGame) lifeCardID(id int) int {
