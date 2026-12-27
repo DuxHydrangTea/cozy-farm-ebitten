@@ -133,6 +133,10 @@ type farmWireHarness struct {
 }
 
 func farmWireStart(t *testing.T, portal bool) *farmWireHarness {
+	return farmWireStartPrincipals(t, portal, Principal{"account-a", "session-a", "farmer-a", "farm-a"}, Principal{"account-b", "session-b", "farmer-b", "farm-b"})
+}
+
+func farmWireStartPrincipals(t *testing.T, portal bool, a, b Principal) *farmWireHarness {
 	t.Helper()
 	repo := &farmWireRepo{farms: map[string]storage.Snapshot{}, receipts: map[string]farmWireReceipt{}}
 	clock := realtime.NewFakeClock(time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC))
@@ -140,7 +144,6 @@ func farmWireStart(t *testing.T, portal bool) *farmWireHarness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, b := Principal{"account-a", "session-a", "farmer-a", "farm-a"}, Principal{"account-b", "session-b", "farmer-b", "farm-b"}
 	for _, p := range []Principal{a, b} {
 		snap, err := service.Starter(context.Background(), p.AccountID, p.FarmID)
 		if err != nil {
@@ -525,11 +528,13 @@ func TestFarmModeEntryStaleAndBoundedAdmission(t *testing.T) {
 	q := farmWireStart(t, true)
 	// One active HTTP/farm mutation gate: concurrent same account commands
 	// and reads return unavailable, not wait behind a slow SQL operation.
-	gate := q.h.sessionGate(q.p.AccountID)
-	gate.Lock()
+	release, acquired := q.h.accountGates.tryAcquire(q.p.AccountID)
+	if !acquired {
+		t.Fatal("test gate unavailable")
+	}
 	q.call(t, "GET", protocol.RouteFarm, q.token, "", 503)
 	q.call(t, "POST", protocol.RouteFarmCommands, q.alt, farmCmd("12345678-1234-4abc-8def-123456789ab1", 0), 503)
-	gate.Unlock()
+	release()
 	c := q.dial(t, protocol.RouteFarmWS, q.token, "", 101)
 	_ = farmReadPose(t, c, func(farmservice.FarmPose) bool { return true })
 	q.repo.mu.Lock()

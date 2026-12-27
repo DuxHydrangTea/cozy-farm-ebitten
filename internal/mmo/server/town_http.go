@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"hash/fnv"
 	"net/http"
 	"sync"
 	"time"
@@ -92,7 +91,7 @@ type TownHTTP struct {
 	slots                            chan struct{}
 	authSlots                        chan struct{}
 	wg                               sync.WaitGroup
-	sessionGates                     [1024]sync.Mutex
+	accountGates                     *accountGateRegistry
 	farmMovement                     *farmMovementHTTP
 	fishing                          *fishingHTTP
 	indoor                           *indoorHTTP
@@ -118,6 +117,7 @@ func NewTownHTTP(parent context.Context, base *Handler, service *town.Service) *
 		sockets:      make(map[string]*townSocket),
 		slots:        make(chan struct{}, townMaxConnections),
 		authSlots:    make(chan struct{}, townMaxAuthInFlight),
+		accountGates: newAccountGateRegistry(maxAccountGates, maxCleanupWaiters),
 	}
 	if base != nil {
 		copy := *base
@@ -314,13 +314,14 @@ func (h *TownHTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		token, _ := bearer(r)
-		gate := h.sessionGate(id.AccountID)
-		if !gate.TryLock() {
+		release, acquired := h.accountGates.tryAcquire(id.AccountID)
+		if !acquired {
 			writeError(w, protocol.CodeUnavailable)
 			return
 		}
+		defer release()
 		if err := h.revalidateMutation(r.Context(), p, token); err != nil {
-			gate.Unlock()
+			release()
 			writeBackendError(w, err)
 			return
 		}
@@ -330,7 +331,7 @@ func (h *TownHTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		} else {
 			res, err = h.service.Join(id, req.ChannelID)
 		}
-		gate.Unlock()
+		release()
 		writeResult(w, http.StatusOK, res, err)
 	case protocol.RouteTownLeave:
 		if _, err := protocol.DecodeLogout(r.Body); err != nil {
@@ -338,16 +339,17 @@ func (h *TownHTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		token, _ := bearer(r)
-		gate := h.sessionGate(p.AccountID)
-		if !gate.TryLock() {
+		release, acquired := h.accountGates.tryAcquire(p.AccountID)
+		if !acquired {
 			writeError(w, protocol.CodeUnavailable)
 			return
 		}
+		defer release()
 		err := h.revalidateMutation(r.Context(), p, token)
 		if err == nil {
 			err = h.leaveTownForFarm(r.Context(), p)
 		}
-		gate.Unlock()
+		release()
 		if err != nil {
 			writeBackendError(w, err)
 			return
@@ -367,14 +369,6 @@ func (h *TownHTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// Fixed-size stripes serialize mutation authorization with the successful logout
-// hook. Rechecking under the stripe prevents a pre-logout authentication result
-// from re-creating a reservation after the hook has released it.
-func (h *TownHTTP) sessionGate(account string) *sync.Mutex {
-	hash := fnv.New32a()
-	_, _ = hash.Write([]byte(account))
-	return &h.sessionGates[hash.Sum32()%uint32(len(h.sessionGates))]
-}
 func (h *TownHTTP) authenticateMutation(ctx context.Context, token string) (Principal, error) {
 	if h.ctx.Err() != nil {
 		return Principal{}, protocol.ErrorFor(protocol.CodeUnavailable)
@@ -420,11 +414,11 @@ func (h *TownHTTP) logoutAuthorized(ctx context.Context, token string) error {
 	if err != nil {
 		return err
 	}
-	gate := h.sessionGate(p.AccountID)
-	if !gate.TryLock() {
+	release, acquired := h.accountGates.tryAcquire(p.AccountID)
+	if !acquired {
 		return protocol.ErrorFor(protocol.CodeUnavailable)
 	}
-	defer gate.Unlock()
+	defer release()
 	if err = h.revalidateMutation(ctx, p, token); err != nil {
 		return err
 	}
@@ -453,9 +447,11 @@ func (h *TownHTTP) logout(revoked RevokedSession) {
 	if revoked.AccountID == "" || revoked.SessionID == "" {
 		return
 	}
-	gate := h.sessionGate(revoked.AccountID)
-	gate.Lock()
-	defer gate.Unlock()
+	release, ok := h.accountGates.acquireCleanup(h.ctx, revoked.AccountID)
+	if !ok {
+		return
+	}
+	defer release()
 	h.logoutLocked(revoked)
 }
 
@@ -499,10 +495,12 @@ func (h *TownHTTP) replaceSocket(id town.Identity, next *townSocket) (town.Lease
 }
 func (h *TownHTTP) releaseSocket(id town.Identity, s *townSocket, l town.Lease) {
 	if h.fishing != nil {
-		gate := h.sessionGate(id.AccountID)
-		gate.Lock()
-		defer gate.Unlock()
-		h.cancelFishingSocketHeld(id.AccountID, id.SessionID, nil, s)
+		if release, ok := h.accountGates.acquireCleanup(h.ctx, id.AccountID); ok {
+			defer release()
+			if h.ctx.Err() == nil {
+				h.cancelFishingSocketHeld(id.AccountID, id.SessionID, nil, s)
+			}
+		}
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -531,10 +529,15 @@ func (h *TownHTTP) serveTownSocket(w http.ResponseWriter, r *http.Request, p Pri
 	ctx, cancel := context.WithCancel(h.ctx)
 	defer cancel()
 	next := &townSocket{ctx: ctx, cancel: cancel, sessionID: id.SessionID, p: p, token: token}
-	gate := h.sessionGate(id.AccountID)
-	if !gate.TryLock() {
+	release, acquired := h.accountGates.tryAcquire(id.AccountID)
+	if !acquired {
 		return
 	}
+	defer func() {
+		if release != nil {
+			release()
+		}
+	}()
 	err = h.revalidateMutation(ctx, p, token)
 	if present, _ := h.indoorMembership(p); present && err == nil {
 		err = protocol.ErrorFor(protocol.CodeForbidden)
@@ -543,7 +546,8 @@ func (h *TownHTTP) serveTownSocket(w http.ResponseWriter, r *http.Request, p Pri
 	if err == nil {
 		lease, err = h.replaceSocket(id, next)
 	}
-	gate.Unlock()
+	release()
+	release = nil
 	if err != nil {
 		return
 	}
@@ -593,14 +597,18 @@ func (h *TownHTTP) readTownInputs(ctx context.Context, conn *websocket.Conn, lea
 			return
 		}
 		if h.fishing != nil {
-			gate := h.sessionGate(sock.p.AccountID)
-			gate.Lock()
-			if sock.ctx.Err() != nil {
-				gate.Unlock()
+			release, ok := h.accountGates.acquireInput(sock.ctx, sock.p.AccountID)
+			if !ok {
 				return
 			}
-			err = h.service.ApplyInputBeforeMotion(lease, req, func() { h.cancelFishingSocketHeld(sock.p.AccountID, sock.sessionID, nil, sock) })
-			gate.Unlock()
+			if sock.ctx.Err() != nil || ctx.Err() != nil || h.ctx.Err() != nil {
+				release()
+				return
+			}
+			func() {
+				defer release()
+				err = h.service.ApplyInputBeforeMotion(lease, req, func() { h.cancelFishingSocketHeld(sock.p.AccountID, sock.sessionID, nil, sock) })
+			}()
 		} else {
 			err = h.service.ApplyInput(lease, req)
 		}

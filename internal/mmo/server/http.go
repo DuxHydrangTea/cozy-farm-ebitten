@@ -159,6 +159,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeBackendError(w, err)
 			return
 		}
+		defer func() {
+			if done != nil {
+				done()
+			}
+		}()
 		var res protocol.FarmResponse
 		if h.farmReadMode != nil {
 			res, err = h.farmReadMode(ctx, p)
@@ -166,6 +171,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			res, err = h.farm.Read(ctx, p)
 		}
 		done()
+		done = nil
 		if err == nil {
 			if res.FarmID != p.FarmID || res.Revision < 0 {
 				writeError(w, protocol.CodeInternal)
@@ -194,11 +200,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeBackendError(w, err)
 			return
 		}
+		defer func() {
+			if done != nil {
+				done()
+			}
+		}()
 		var res []byte
 		if h.farmCommandMode != nil {
 			gen, headerErr := generationHeader(r, protocol.IndoorGenerationHeader)
 			if headerErr != nil {
 				done()
+				done = nil
 				writeBackendError(w, headerErr)
 				return
 			}
@@ -207,6 +219,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			res, err = h.farm.Command(ctx, p, req)
 		}
 		done()
+		done = nil
 		if err != nil {
 			writeBackendError(w, err)
 			return

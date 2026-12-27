@@ -173,16 +173,22 @@ func (h *TownHTTP) admitFarmHTTP(ctx context.Context, p Principal, token string,
 	if !rate.allow(p.AccountID, time.Now()) {
 		return nil, protocol.ErrorFor(protocol.CodeRateLimited)
 	}
-	gate := h.sessionGate(p.AccountID)
+	release, acquired := h.accountGates.tryAcquire(p.AccountID)
 	// Do not queue HTTP requests behind any ongoing farm DB/mode transaction.
-	if !gate.TryLock() {
+	if !acquired {
 		return nil, protocol.ErrorFor(protocol.CodeUnavailable)
 	}
+	handoff := false
+	defer func() {
+		if !handoff {
+			release()
+		}
+	}()
 	if err := h.revalidateMutation(ctx, p, token); err != nil {
-		gate.Unlock()
 		return nil, err
 	}
-	return gate.Unlock, nil
+	handoff = true
+	return release, nil
 }
 
 // Account gate is held through command completion. Do not test membership
@@ -359,30 +365,35 @@ func (h *TownHTTP) cancelFarmSession(revoked RevokedSession) {
 }
 
 func (h *TownHTTP) serveFarmSocket(w http.ResponseWriter, r *http.Request, p Principal, token string) {
-	gate := h.sessionGate(p.AccountID)
-	if !gate.TryLock() {
+	release, acquired := h.accountGates.tryAcquire(p.AccountID)
+	if !acquired {
 		writeError(w, protocol.CodeUnavailable)
 		return
 	}
+	defer func() {
+		if release != nil {
+			release()
+		}
+	}()
 	if err := h.revalidateMutation(r.Context(), p, token); err != nil {
-		gate.Unlock()
+		release()
 		writeBackendError(w, err)
 		return
 	}
 	if present, _ := h.indoorMembership(p); present {
-		gate.Unlock()
+		release()
 		writeError(w, protocol.CodeForbidden)
 		return
 	}
 	if present, _ := h.service.Membership(p.AccountID, p.SessionID); present {
-		gate.Unlock()
+		release()
 		writeError(w, protocol.CodeForbidden)
 		return
 	}
 	w.Header().Del("Content-Type")
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
 	if err != nil {
-		gate.Unlock()
+		release()
 		return
 	}
 	defer conn.CloseNow()
@@ -394,7 +405,7 @@ func (h *TownHTTP) serveFarmSocket(w http.ResponseWriter, r *http.Request, p Pri
 	lease, initial, err := fm.service.OpenMovement(op, p.AccountID, p.FarmID, p.SessionID)
 	stop()
 	if err != nil {
-		gate.Unlock()
+		release()
 		return
 	}
 	next := &farmSocket{p: p, token: token, ctx: ctx, lease: lease, generation: initial.Generation, cancel: cancel, frames: make(chan farmservice.FarmPose, 1)}
@@ -408,7 +419,8 @@ func (h *TownHTTP) serveFarmSocket(w http.ResponseWriter, r *http.Request, p Pri
 	fm.byAccount[p.AccountID] = next
 	fm.byFarm[p.FarmID] = next
 	fm.mu.Unlock()
-	gate.Unlock()
+	release()
+	release = nil
 	defer h.releaseFarmSocket(next)
 	conn.SetReadLimit(protocol.MaxMoveMessageBytes)
 	done := make(chan struct{})
@@ -419,10 +431,12 @@ func (h *TownHTTP) serveFarmSocket(w http.ResponseWriter, r *http.Request, p Pri
 
 func (h *TownHTTP) releaseFarmSocket(s *farmSocket) {
 	if h.fishing != nil {
-		gate := h.sessionGate(s.p.AccountID)
-		gate.Lock()
-		defer gate.Unlock()
-		h.cancelFishingSocketHeld(s.p.AccountID, s.p.SessionID, s, nil)
+		if release, ok := h.accountGates.acquireCleanup(h.ctx, s.p.AccountID); ok {
+			defer release()
+			if h.ctx.Err() == nil {
+				h.cancelFishingSocketHeld(s.p.AccountID, s.p.SessionID, s, nil)
+			}
+		}
 	}
 	fm := h.farmMovement
 	// Never hold the routing map lock during disk IO. When fishing is wired,
@@ -460,14 +474,18 @@ func (h *TownHTTP) readFarmInputs(ctx context.Context, conn *websocket.Conn, lea
 			return
 		}
 		if h.fishing != nil {
-			gate := h.sessionGate(sock.p.AccountID)
-			gate.Lock()
-			if sock.ctx.Err() != nil {
-				gate.Unlock()
+			release, ok := h.accountGates.acquireInput(sock.ctx, sock.p.AccountID)
+			if !ok {
 				return
 			}
-			err = h.farmMovement.service.MoveInputBeforeMotion(lease, req.Seq, req.Direction, func() { h.cancelFishingSocketHeld(sock.p.AccountID, sock.p.SessionID, sock, nil) })
-			gate.Unlock()
+			if sock.ctx.Err() != nil || ctx.Err() != nil || h.ctx.Err() != nil {
+				release()
+				return
+			}
+			func() {
+				defer release()
+				err = h.farmMovement.service.MoveInputBeforeMotion(lease, req.Seq, req.Direction, func() { h.cancelFishingSocketHeld(sock.p.AccountID, sock.p.SessionID, sock, nil) })
+			}()
 		} else {
 			err = h.farmMovement.service.MoveInput(lease, req.Seq, req.Direction)
 		}

@@ -249,14 +249,14 @@ func (h *TownHTTP) cancelIndoorSession(r RevokedSession) {
 	}
 }
 func (h *TownHTTP) serveIndoorSocket(w http.ResponseWriter, r *http.Request, p Principal, token string) {
-	gate := h.sessionGate(p.AccountID)
-	if !gate.TryLock() {
+	release, acquired := h.accountGates.tryAcquire(p.AccountID)
+	if !acquired {
 		writeError(w, protocol.CodeUnavailable)
 		return
 	}
 	defer func() {
-		if gate != nil {
-			gate.Unlock()
+		if release != nil {
+			release()
 		}
 	}()
 	if err := h.revalidateMutation(r.Context(), p, token); err != nil {
@@ -321,8 +321,8 @@ func (h *TownHTTP) serveIndoorSocket(w http.ResponseWriter, r *http.Request, p P
 	}
 	h.indoor.sockets[p.FarmID] = next
 	h.indoor.mu.Unlock()
-	gate.Unlock()
-	gate = nil
+	release()
+	release = nil
 	defer func() {
 		h.indoor.service.Disconnect(lease)
 		h.indoor.mu.Lock()

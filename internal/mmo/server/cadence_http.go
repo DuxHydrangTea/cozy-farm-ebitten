@@ -91,11 +91,11 @@ func (h *TownHTTP) impactGate(ctx context.Context, owner, farm, session string, 
 	if h.ctx.Err() != nil || ctx.Err() != nil || run == nil {
 		return storage.ErrUnavailable
 	}
-	gate := h.sessionGate(owner)
-	if !gate.TryLock() {
+	release, acquired := h.accountGates.tryAcquire(owner)
+	if !acquired {
 		return storage.ErrUnavailable
 	}
-	defer gate.Unlock()
+	defer release()
 	if h.fishingActiveHeld(owner, farm) {
 		return storage.ErrForbidden
 	}

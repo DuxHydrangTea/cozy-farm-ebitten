@@ -206,11 +206,11 @@ func (h *TownHTTP) fishingGate(ctx context.Context, id fs.Identity, run func(fs.
 	if h.ctx.Err() != nil || ctx.Err() != nil {
 		return storage.ErrUnavailable
 	}
-	gate := h.sessionGate(id.Owner)
-	if !gate.TryLock() {
+	release, acquired := h.accountGates.tryAcquire(id.Owner)
+	if !acquired {
 		return storage.ErrUnavailable
 	}
-	defer gate.Unlock()
+	defer release()
 	f := h.fishing
 	meta, external := ctx.Value(fishingMetaKey{}).(fishingMeta)
 	slot := f.get(id.Farm)
