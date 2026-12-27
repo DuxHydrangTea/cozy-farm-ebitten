@@ -374,3 +374,36 @@ func (a *riverHiveBeeAtlas) draw(dst *e.Image, p riverHiveBeePose, ox, oy int) {
 	op.GeoM.Translate(math.Round(p.x)-float64(ox), math.Round(p.y)-float64(oy))
 	dst.DrawImage(im, &op)
 }
+
+// Runtime adapter: derive sources from committed farm objects only.
+// Draw and JPEG never advance these transient clocks.
+func (g *riverGame) settleHiveBeeState(focused bool) {
+	if !focused || g.s == nil || g.s.InTown() || g.s.InInterior() || g.hiveBees.owner != nil && g.hiveBees.owner != g.s {
+		g.hiveBees.settle()
+	}
+}
+func (g *riverGame) updateHiveBeeState() {
+	if g.s == nil || g.s.InTown() || g.s.InInterior() {
+		g.hiveBees.settle()
+		return
+	}
+	g.hiveBeeSources = g.hiveBeeSources[:0]
+	if g.s.Hives != nil {
+		for _, o := range g.s.Objects {
+			if o.Kind != r.Hive || o.Hive == nil {
+				continue
+			}
+			g.hiveBeeSources = append(g.hiveBeeSources, riverHiveBeeSource{id: o.Hive.ID, anchor: o.Anchor(), door: o.Door().Center(), count: r.HiveBees(o.Hive.Level)})
+		}
+	}
+	g.hiveBees.update(g.s, g.frame, g.hiveBeeSources, g.treeReduced())
+}
+
+// The second nest cell indicates honey ready, not just a filled capacity.
+// Unplaced preview ghosts have no Hive payload and use the empty sprite.
+func riverHiveSpriteKey(o r.Object) string {
+	if o.Kind == r.Hive && o.Hive != nil && o.Hive.Honey > 0 {
+		return "hive.full"
+	}
+	return "hive"
+}

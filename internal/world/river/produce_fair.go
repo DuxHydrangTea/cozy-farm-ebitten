@@ -61,7 +61,7 @@ func FairPhaseAt(calendarDay, minute int) FairPhase {
 func FairSpecialOrder() []ItemAmount { return []ItemAmount{{ProduceItem(CropWheat), 2}, {EggItem, 1}} }
 func FairEntryCategory(item FarmItem) (ItemCategory, bool) {
 	i, ok := FarmItemInfo(item)
-	if !ok || !i.Sellable {
+	if item == HoneyItem || !ok || !i.Sellable {
 		return "", false
 	}
 	switch i.Category {

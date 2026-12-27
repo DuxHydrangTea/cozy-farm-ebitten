@@ -102,6 +102,7 @@ const (
 	Sign
 	Picnic
 	Silo
+	Hive
 	Count
 )
 
@@ -121,6 +122,7 @@ func (k Kind) Natural() bool     { return ObjectSpecFor(k).Has("natural") }
 
 type Animal struct{ ID, Goods int }
 type Object struct {
+	Hive           *HiveMeta        `json:"hive,omitempty"`
 	PlantedTree    *PlantedTreeMeta `json:"plantedTree,omitempty"`
 	WarehouseID    uint64           `json:"warehouseId,omitempty"`
 	WarehouseLevel int              `json:"warehouseLevel,omitempty"`
@@ -162,6 +164,7 @@ func (o Object) Solid() bool {
 }
 
 type State struct {
+	Hives                                        *HiveState      `json:"hives,omitempty"`
 	Forestry                                     *ForestryState  `json:"forestry,omitempty"`
 	Warehouse                                    *WarehouseState `json:"warehouse,omitempty"`
 	Silo                                         *SiloReserve    `json:"silo,omitempty"`
@@ -517,6 +520,9 @@ func (s *State) farmRoutes(player world.Vec, verifyPortal bool) string {
 
 // Place temporarily changes only the spatial index and restores it for previews or failures.
 func (s *State) Place(o Object, moving int, commit bool) string {
+	if o.Kind == Hive || o.Hive != nil || moving >= 0 && moving < len(s.Objects) && s.Objects[moving].Kind == Hive {
+		return "Dùng thao tác tổ ong"
+	}
 	return s.place(o, moving, commit, false)
 }
 
@@ -767,6 +773,9 @@ func (s *State) validate(loading bool) error {
 	}
 	if !s.ToolUpgrades.Valid() {
 		return bad
+	}
+	if err := s.ValidateHives(); err != nil {
+		return err
 	}
 	if err := s.ValidateForestry(); err != nil {
 		return err

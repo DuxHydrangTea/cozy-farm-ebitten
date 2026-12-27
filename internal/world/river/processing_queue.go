@@ -125,6 +125,13 @@ func (t *ProcessingStartTicket) Cancel() {
 	}
 }
 func (q *ProcessingQueue) PreviewStart(s *State, r RecipeDefinition, batch int) (*ProcessingStartTicket, error) {
+	for _, parts := range [][]ItemAmount{r.Inputs, r.Outputs} {
+		for _, p := range parts {
+			if p.Item == HoneyItem {
+				return nil, ErrProcessingRecipe
+			}
+		}
+	}
 	if q == nil || !q.Valid() || s == nil || !q.processingContextOK(s) || s.Minutes < 0 || q.NextID == ^uint64(0) {
 		return nil, ErrProcessingStale
 	}

@@ -158,7 +158,7 @@ func (s *State) MeetResidentAtCounter() (id string, first bool) {
 // requirement. New locked products use explicit unlock predicates later.
 func residentOrderItemUnlocked(i FarmItem) bool {
 	v, ok := FarmItemInfo(i)
-	return ok && v.Sellable && (v.Category == CategoryProduce || v.Category == CategoryAnimal || v.Category == CategoryProcessed)
+	return i != HoneyItem && ok && v.Sellable && (v.Category == CategoryProduce || v.Category == CategoryAnimal || v.Category == CategoryProcessed)
 }
 func residentOrderBasePrice(i FarmItem) int {
 	v, ok := FarmItemInfo(i)

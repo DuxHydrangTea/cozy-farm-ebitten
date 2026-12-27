@@ -55,6 +55,10 @@ func (g *riverGame) controlsHUD() []riverControl {
 			{rhCancel, box{786, 651, 175, 43}, "Hủy", "Esc"},
 			{rhBuild, box{967, 651, 177, 43}, "Đóng kho", "B"},
 		}
+		if g.hiveBuildActive() {
+			a[0].label = "Mua 96 xu"
+			a[1].label = "Không chế tạo"
+		}
 		label := "Cây gỗ"
 		if g.forestryBuild.active {
 			label = "Kho xây dựng"
@@ -288,6 +292,7 @@ func (g *riverGame) routeMouse(in *riverInput, x, y int, press, down, release bo
 			if g.forestryBuild.active {
 				g.selectForestryRow(hit - rhRow)
 			} else {
+				g.cancelHiveBuild()
 				g.kind = r.Buildable[g.catalogStart()+hit-rhRow]
 			}
 			g.quickActive = 0
@@ -405,6 +410,10 @@ func (g *riverGame) riverDock(dst *e.Image) {
 		if g.forestryBuild.active {
 			name = g.forestSpecies().Name
 			text = g.forestryDockText()
+		}
+		if g.hiveBuildActive() {
+			name = "Tổ ong"
+			text = g.hiveDockText()
 		}
 		fill(dst, 135, 613, 1009, 32, deep)
 		g.ui.fitLabel(dst, 150, 617, 978, name+"   •   "+text, 17, paper)

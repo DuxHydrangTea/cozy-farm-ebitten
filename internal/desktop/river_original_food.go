@@ -21,6 +21,7 @@ var originalFoodItems = [...]struct {
 	{r.CookedFishItem, "cooked_fish_dish", originalFoodPrefix + "cooked_fish_dish"},
 	{r.FruitTartItem, "fruit_tart", originalFoodPrefix + "fruit_tart"},
 	{r.FlourItem, "flour_sack", "processed.flour"},
+	{r.HoneyItem, "honey_jar", "animal.honey"},
 }
 
 func validateOriginalFood() error {

@@ -53,6 +53,8 @@ func FarmItemInfo(i FarmItem) (ItemInfo, bool) {
 			v.Category, v.IconKey = CategoryAnimal, "animal.egg"
 		case MilkItem:
 			v.Category, v.IconKey = CategoryAnimal, "animal.milk"
+		case HoneyItem:
+			v.Category, v.IconKey = CategoryAnimal, "animal.honey"
 		case FlourItem:
 			v.Category, v.IconKey = CategoryProcessed, "processed.flour"
 		case CheeseItem:

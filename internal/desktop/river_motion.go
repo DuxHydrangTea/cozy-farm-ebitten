@@ -99,6 +99,7 @@ func (g *riverGame) applyRiverMotion(p *riverMotionPreference) {
 	g.miningFeel.impact = riverMiningImpact{}
 	g.effects = nil // renderer-only field effects, never a gameplay impact
 	g.treeFX.settle()
+	g.hiveBees.settle()
 	g.originalFX.discoveryLife = 0
 	g.originalFX.discoveryScope = ""
 	g.originalFX.steamAge = 0

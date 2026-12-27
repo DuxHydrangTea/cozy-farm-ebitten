@@ -26,6 +26,7 @@ const (
 	SaladItem      // 79
 	CookedFishItem // 80
 	FruitTartItem  // 81
+	HoneyItem      // 82
 	FarmItemCount
 )
 const BagSlots = 36
@@ -56,7 +57,7 @@ func (i FarmItem) Name() string {
 	case i < RationItem:
 		return Crop(i - produceBase).Name()
 	}
-	return [...]string{"Khẩu phần", "Trứng", "Sữa", "Bột mì", "Phô mai", "Sản phẩm cũ", "Đá", "Quặng", "Mứt quả mọng", "Nước ép trái cây", "Cá thường", "Cá sông", "Cá hiếm", "Trứng chiên", "Bánh mì", "Salad", "Cá áp chảo", "Tart trái cây"}[i-RationItem]
+	return [...]string{"Khẩu phần", "Trứng", "Sữa", "Bột mì", "Phô mai", "Sản phẩm cũ", "Đá", "Quặng", "Mứt quả mọng", "Nước ép trái cây", "Cá thường", "Cá sông", "Cá hiếm", "Trứng chiên", "Bánh mì", "Salad", "Cá áp chảo", "Tart trái cây", "Mật ong"}[i-RationItem]
 }
 func (i FarmItem) Price() int {
 	if !i.valid() {
@@ -94,6 +95,8 @@ func (i FarmItem) Price() int {
 		return 16
 	case FruitTartItem:
 		return 28
+	case HoneyItem:
+		return 4
 	}
 	return 0
 }
