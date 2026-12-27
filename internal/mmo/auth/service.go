@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"cozyfarm.local/golang/internal/mmo/perf"
 	"cozyfarm.local/golang/internal/mmo/storage"
 )
 
@@ -205,7 +206,9 @@ func (s *Service) acquireKDF(ctx context.Context) bool {
 func (s *Service) releaseKDF() { <-s.kdfSlots }
 
 func (s *Service) profile(ctx context.Context, account storage.Account) (Profile, error) {
+	finish := perf.Start(ctx, perf.AuthFarmIdentity)
 	farmID, err := s.repo.FarmIDByOwner(ctx, account.ID)
+	finish()
 	if err != nil || farmID == "" {
 		return Profile{}, ErrUnavailable
 	}
@@ -215,7 +218,10 @@ func (s *Service) profile(ctx context.Context, account storage.Account) (Profile
 // Profile fetches no credential material into the returned value. The
 // caller must authenticate the account ID before using this read method.
 func (s *Service) Profile(ctx context.Context, accountID string) (Profile, error) {
+	defer perf.Start(ctx, perf.AuthProfile)()
+	finish := perf.Start(ctx, perf.AuthAccountLookup)
 	a, err := s.repo.AccountByID(ctx, accountID)
+	finish()
 	if err != nil || a.ID != accountID {
 		return Profile{}, ErrUnavailable
 	}
@@ -460,7 +466,9 @@ func (s *Service) authenticateLocked(ctx context.Context, digest [sha256.Size]by
 		delete(s.grants, digest)
 		return Identity{}, ErrUnauthenticated
 	}
+	finish := perf.Start(ctx, perf.AuthSessionLookup)
 	v, err := s.repo.SessionByID(ctx, g.identity.SessionID)
+	finish()
 	if err != nil {
 		if errors.Is(err, storage.ErrNotFound) || errors.Is(err, storage.ErrUnauthenticated) {
 			s.removeSessionGrants(g.identity.SessionID)
@@ -477,11 +485,14 @@ func (s *Service) authenticateLocked(ctx context.Context, digest [sha256.Size]by
 }
 
 func (s *Service) Authenticate(ctx context.Context, token string) (Identity, error) {
+	defer perf.Start(ctx, perf.AuthAuthenticate)()
 	digest, err := DigestToken(token)
 	if err != nil {
 		return Identity{}, ErrUnauthenticated
 	}
+	finish := perf.Start(ctx, perf.AuthSessionLock)
 	s.sessionMu.Lock()
+	finish()
 	defer s.sessionMu.Unlock()
 	return s.authenticateLocked(ctx, digest)
 }
