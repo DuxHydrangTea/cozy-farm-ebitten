@@ -121,6 +121,16 @@ func TestPostgresIntegrationAccountFarmReceipts(t *testing.T) {
 	if got, err := p.FarmByOwner(ctx, integrationOwner); err != nil || got.FarmID != integrationFarm || !bytes.Equal(got.Data, raw) {
 		t.Fatal("FarmByOwner:", got, err)
 	}
+	var lookup FarmIdentityRepository = p
+	if id, err := lookup.FarmIDByOwner(ctx, integrationOwner); err != nil || id != integrationFarm {
+		t.Fatal("FarmIDByOwner:", id, err)
+	}
+	if id, err := lookup.FarmIDByOwner(ctx, integrationID(999)); id != "" || !errors.Is(err, ErrNotFound) {
+		t.Fatal("unknown owner metadata:", id, err)
+	}
+	if id, err := lookup.FarmIDByOwner(ctx, "invalid"); id != "" || !errors.Is(err, ErrInvalid) {
+		t.Fatal("invalid owner metadata:", id, err)
+	}
 	if a, err := p.AccountByUsername(ctx, "qa_owner"); err != nil || a.ID != integrationOwner || a.PasswordHash == "" || a.UsernameNorm != "qa_owner" {
 		t.Fatal("AccountByUsername:", a.ID, err)
 	}
