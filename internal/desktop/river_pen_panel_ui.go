@@ -380,7 +380,14 @@ func (g *riverGame) drawPenPanel(dst *e.Image) {
 				textWidth = float64(b.w - 42)
 				g.animals.Draw(dst, sprite, x+float64(b.w)-21, y+29, 1, 0, a.ID, true, 0, false)
 			}
-			u.fitLabel(dst, x+7, y+4, textWidth, fmt.Sprintf("#%d · %s", a.ID, livestockStageName(vv.Stage)), 15, farmGreen)
+			stageLabel := "Lớn"
+			switch vv.Stage {
+			case r.AnimalJuvenile:
+				stageLabel = "Non"
+			case r.AnimalRetired:
+				stageLabel = "Nghỉ"
+			}
+			u.fitLabel(dst, x+7, y+4, textWidth, fmt.Sprintf("#%d · %s", a.ID, stageLabel), 15, farmGreen)
 			row := fmt.Sprintf("%d/3 %s", a.Goods, good)
 			if vv.Stage == r.AnimalJuvenile {
 				row = fmt.Sprintf("Lớn: %d/%d bữa", vv.GrowthMeals, vv.GrowthRequired)
@@ -439,7 +446,11 @@ func (g *riverGame) drawPenPanel(dst *e.Image) {
 		q := p.penTicket.Quote()
 		warning = penPriceText(q, vi)
 		fill(dst, 754, 297, 366, 51, farmAmber)
-		u.fitLabel(dst, 763, 325, 351, fmt.Sprintf("Xác nhận · %d -> %d con · Cấp %d -> %d", q.Capacity, q.NewCapacity, q.Level, q.NewLevel), 15, bark)
+		if life && q.Action == r.PenBuyAnimal {
+			u.fitLabel(dst, 763, 325, 351, "Xác nhận mua · Thêm 1 con non", 15, bark)
+		} else {
+			u.fitLabel(dst, 763, 325, 351, fmt.Sprintf("Xác nhận · %d -> %d con · Cấp %d -> %d", q.Capacity, q.NewCapacity, q.Level, q.NewLevel), 15, bark)
+		}
 	} else {
 		mx, my := e.CursorPosition()
 		for _, id := range []int{fAct + 2, fAct + 4} {
