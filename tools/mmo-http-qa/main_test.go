@@ -222,3 +222,125 @@ func TestMockConcurrentNegativeControl(t *testing.T) {
 	}
 	t.Log("MOCK negative control detected broken concurrent identical receipt")
 }
+
+func TestSetup429DefaultDoesNotRetry(t *testing.T) {
+	var mu sync.Mutex
+	attempts := 0
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		attempts++
+		mu.Unlock()
+		w.Header().Set("Retry-After", "0")
+		apiError(w, http.StatusTooManyRequests, "RATE_LIMITED")
+	}))
+	defer s.Close()
+	c := mockConfig(s, 2, false)
+	r, e := run(context.Background(), c)
+	if e == nil || r.SetupWorkers != 2 || r.SetupErrors != 4 || r.SetupRateLimited != 4 || r.SetupRetried != 0 || r.Requests != 0 || r.Errors != 0 || len(r.SetupFailures) != 4 || attempts != 4 {
+		t.Fatalf("setup rate limiting unexpectedly masked: %+v attempts=%d err=%v", r, attempts, e)
+	}
+	t.Log("MOCK 429 default: all four provisioning attempts fail; zero retries/gameplay requests; setup errors separate")
+}
+
+func TestSetup429HonorsRetryAfterAndDoesNotDuplicate(t *testing.T) {
+	peer := mockPeer(false)
+	var mu sync.Mutex
+	calls := map[string]int{}
+	first429 := time.Time{}
+	retriedAt := time.Time{}
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/auth/register" || r.URL.Path == "/api/v1/auth/login" {
+			raw, e := io.ReadAll(r.Body)
+			if e != nil {
+				t.Error(e)
+				return
+			}
+			r.Body.Close()
+			r.Body = io.NopCloser(strings.NewReader(string(raw)))
+			var b struct{ Username string }
+			if json.Unmarshal(raw, &b) != nil {
+				t.Error("bad auth body")
+				return
+			}
+			key := r.URL.Path + ":" + b.Username
+			mu.Lock()
+			calls[key]++
+			// Gate each register and login exactly once, without forwarding that
+			// unsuccessful attempt to the peer that can mutate account storage.
+			count := calls[key]
+			header := "0"
+			if first429.IsZero() && count == 1 {
+				first429 = time.Now()
+				header = "1"
+				calls["delayed-key-marker"] = 1
+				calls["delayed-"+key] = 1
+			}
+			if count == 2 && calls["delayed-"+key] == 1 {
+				retriedAt = time.Now()
+			}
+			mu.Unlock()
+			if count == 1 {
+				w.Header().Set("Retry-After", header)
+				apiError(w, http.StatusTooManyRequests, "RATE_LIMITED")
+				return
+			}
+		}
+		peer.ServeHTTP(w, r)
+	})
+	s := httptest.NewServer(h)
+	defer s.Close()
+	c := mockConfig(s, 2, false)
+	c.SetupRetries = 1
+	r, e := run(context.Background(), c)
+	if e != nil || r.SetupErrors != 0 || r.SetupRateLimited != 8 || r.SetupRetried != 8 || r.Requests != 4 || r.SetupAccounts != 4 {
+		t.Fatalf("retry accounting %+v %v", r, e)
+	}
+	if retriedAt.Sub(first429) < 950*time.Millisecond {
+		t.Fatalf("Retry-After violated: %v", retriedAt.Sub(first429))
+	}
+	if len(peer.Users) != 4 {
+		t.Fatal("duplicate mutation", len(peer.Users))
+	}
+	for k, n := range calls {
+		if strings.HasPrefix(k, "/api/v1/") && n != 2 {
+			t.Fatal("unexpected retry count", n)
+		}
+	}
+	t.Logf("MOCK setup retry: %d rate limited, %d retried; one server delay respected (%v); %d actual fresh accounts, %d gameplay GETs", r.SetupRateLimited, r.SetupRetried, retriedAt.Sub(first429), len(peer.Users), r.Requests)
+}
+
+func TestSetupRetryDelayParsingAndCommandNoRetry(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	for _, row := range []struct {
+		header string
+		want   time.Duration
+		bad    bool
+	}{
+		{"", 250 * time.Millisecond, false}, {"0", 0, false}, {"2", 2 * time.Second, false}, {now.Add(time.Second).Format(http.TimeFormat), time.Second, false}, {now.Add(-time.Second).Format(http.TimeFormat), 0, false},
+		{"31", 0, true}, {"garbage", 0, true}, {"-1", 0, true},
+	} {
+		d, e := setupRateLimitDelay(row.header, now, 250*time.Millisecond, 30*time.Second)
+		if (e != nil) != row.bad || (!row.bad && d != row.want) {
+			t.Fatal(row, d, e)
+		}
+	}
+	var calls int
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.Header().Set("Retry-After", "0")
+		apiError(w, 429, "RATE_LIMITED")
+	}))
+	defer s.Close()
+	cfg := mockConfig(s, 2, true)
+	cfg.SetupRetries = 5
+	c, e := newClient(cfg)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer c.http.CloseIdleConnections()
+	res, e := c.post(context.Background(), Account{Token: "synthetic"}, commandBody(reqID(), 1, cfg.CommandType, cfg.Payload))
+	if e != nil || res.Status != 429 || calls != 1 || c.setup429.Load() != 0 || c.setupRetry.Load() != 0 {
+		t.Fatal("command incorrectly retried", calls, res.Status, e)
+	}
+	t.Log("MOCK setup Retry-After valid/expired/date/delta and malformed/over-budget fail closed; rate-limited gameplay write sends exactly once")
+}

@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -31,8 +32,8 @@ type Config struct {
 	CommandType, IdempotencyCode, StaleCode, OwnershipCode                             string
 	Payload, ConflictPayload                                                           json.RawMessage
 	IdempotencyStatus, StaleStatus, AuthStatus                                         int
-	Clients, Rounds                                                                    int
-	Timeout, Interval                                                                  time.Duration
+	Clients, Rounds, SetupWorkers, SetupRetries                                        int
+	Timeout, Interval, SetupRetryDelay, SetupRetryMaxWait                              time.Duration
 	CheckRefresh                                                                       bool
 }
 
@@ -42,20 +43,22 @@ func defaults() Config {
 		RegisterMethod: "POST", LoginMethod: "POST", CommandMethod: "POST",
 		IdentityField: "username", PasswordField: "password", TokenPath: "access_token", MeIDPath: "account.id", FarmOwnerPath: "farm_id", FarmRevisionPath: "revision", FarmSnapshotPath: "snapshot", CommandRevisionPath: "revision",
 		ErrorPath: "error", ErrorCodePath: "code", ErrorMessagePath: "message", IdempotencyStatus: 409, StaleStatus: 409, AuthStatus: 401, IdempotencyCode: "REQUEST_CONFLICT", StaleCode: "STALE_REVISION",
-		Clients: 50, Rounds: 1, Timeout: 30 * time.Second, Interval: time.Second,
+		Clients: 50, Rounds: 1, Timeout: 30 * time.Second, Interval: time.Second, SetupWorkers: 2, SetupRetries: 0, SetupRetryDelay: time.Second, SetupRetryMaxWait: 30 * time.Second,
 	}
 }
 
 type Client struct {
-	cfg    Config
-	http   *http.Client
-	origin string
+	cfg                  Config
+	http                 *http.Client
+	origin               string
+	setup429, setupRetry atomic.Int64
 }
 type Response struct {
-	Status int
-	Node   any
-	Raw    []byte
-	Dur    time.Duration
+	Status     int
+	Node       any
+	Raw        []byte
+	Dur        time.Duration
+	RetryAfter string
 }
 type Account struct{ Name, Password, Token, ID, FarmID, Refresh string }
 type Farm struct {
@@ -108,6 +111,9 @@ func newClient(c Config) (*Client, error) {
 	}
 	if c.CommandType == "" && (len(c.Payload) > 0 || len(c.ConflictPayload) > 0) {
 		return nil, errors.New("payloads require explicit command type")
+	}
+	if c.SetupWorkers < 1 || c.SetupWorkers > 8 || c.SetupRetries < 0 || c.SetupRetries > 5 || c.SetupRetryDelay <= 0 || c.SetupRetryMaxWait < c.SetupRetryDelay || c.SetupRetryMaxWait > time.Minute {
+		return nil, errors.New("setup workers 1..8, retries 0..5, positive fallback delay <= max wait <=1m required")
 	}
 	if c.Clients < 2 || c.Clients > 100 || c.Rounds < 1 || c.Rounds > 20 || c.Timeout <= 0 || c.Interval < 0 {
 		return nil, errors.New("clients 2..100, rounds 1..20, positive timeout required")
@@ -257,7 +263,7 @@ func (c *Client) request(ctx context.Context, method, path, token string, b []by
 	if e != nil {
 		return Response{Status: res.StatusCode, Dur: dur}, fmt.Errorf("%s %s HTTP %d expected JSON", method, path, res.StatusCode)
 	}
-	return Response{Status: res.StatusCode, Node: n, Raw: raw, Dur: dur}, nil
+	return Response{Status: res.StatusCode, Node: n, Raw: raw, Dur: dur, RetryAfter: res.Header.Get("Retry-After")}, nil
 }
 func success(r Response) bool { return r.Status >= 200 && r.Status < 300 }
 func (c *Client) expectError(r Response, status int, code string) error {
@@ -280,10 +286,70 @@ func (c *Client) expectError(r Response, status int, code string) error {
 	}
 	return nil
 }
+
+// setupRateLimitDelay accepts standard delta-seconds or HTTP-date. Never shorten
+// a server-specified wait to fit our local budget; fail the setup instead.
+func setupRateLimitDelay(value string, now time.Time, fallback, maxWait time.Duration) (time.Duration, error) {
+	if value == "" {
+		return fallback, nil
+	}
+	if n, e := strconv.ParseInt(strings.TrimSpace(value), 10, 64); e == nil && n >= 0 {
+		if n > int64(maxWait/time.Second) {
+			return 0, errors.New("Retry-After exceeds setup wait budget")
+		}
+		d := time.Duration(n) * time.Second
+		if d > maxWait {
+			return 0, errors.New("Retry-After exceeds setup wait budget")
+		}
+		return d, nil
+	}
+	if when, e := http.ParseTime(value); e == nil {
+		d := when.Sub(now)
+		if d < 0 {
+			d = 0
+		}
+		if d > maxWait {
+			return 0, errors.New("Retry-After exceeds setup wait budget")
+		}
+		return d, nil
+	}
+	return 0, errors.New("invalid Retry-After on provisioning rate limit")
+}
+
+// Only login/register provisioning may be retried and only explicit HTTP 429.
+// Never retry transport ambiguity, unsuccessful JSON parsing, or a successful mutation.
+func (c *Client) setupRequest(ctx context.Context, method, path string, b []byte) (Response, error) {
+	for attempt := 0; ; attempt++ {
+		r, e := c.request(ctx, method, path, "", b)
+		if e != nil {
+			return r, e
+		}
+		if r.Status != http.StatusTooManyRequests {
+			return r, nil
+		}
+		c.setup429.Add(1)
+		if attempt >= c.cfg.SetupRetries {
+			return r, nil
+		}
+		wait, e := setupRateLimitDelay(r.RetryAfter, time.Now(), c.cfg.SetupRetryDelay, c.cfg.SetupRetryMaxWait)
+		if e != nil {
+			return r, e
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return r, ctx.Err()
+		case <-timer.C:
+		}
+		c.setupRetry.Add(1)
+	}
+}
+
 func (c *Client) registerLogin(ctx context.Context, prefix string, i int) (Account, error) {
 	a := Account{Name: fmt.Sprintf("qa_%s_%d", prefix, i), Password: "Q@" + rng() + "s9"}
 	b, _ := json.Marshal(map[string]string{c.cfg.IdentityField: a.Name, c.cfg.PasswordField: a.Password})
-	r, e := c.request(ctx, c.cfg.RegisterMethod, c.cfg.RegisterPath, "", b)
+	r, e := c.setupRequest(ctx, c.cfg.RegisterMethod, c.cfg.RegisterPath, b)
 	if e != nil {
 		return a, e
 	}
@@ -291,7 +357,7 @@ func (c *Client) registerLogin(ctx context.Context, prefix string, i int) (Accou
 		return a, fmt.Errorf("register HTTP %d", r.Status)
 	}
 	// Register success alone is not authentication. Independently login using generated credentials.
-	r, e = c.request(ctx, c.cfg.LoginMethod, c.cfg.LoginPath, "", b)
+	r, e = c.setupRequest(ctx, c.cfg.LoginMethod, c.cfg.LoginPath, b)
 	if e != nil {
 		return a, e
 	}
@@ -664,6 +730,9 @@ type Report struct {
 	Mode                                                                                         string
 	Clients, Rounds, Requests, Errors                                                            int
 	SetupSeconds, LoadSeconds, RequestsPerSecond, SuccessfulRequestsPerSecond, CommandsPerSecond float64
+	SetupWorkers, SetupAccounts, SetupErrors                                                     int
+	SetupRateLimited, SetupRetried                                                               int64
+	SetupFailures                                                                                []string
 	ContractPassed, WriteContractPassed, RefreshReplayChecked, ConcurrentContractPassed          bool
 	CommandP95TargetMS                                                                           float64
 	CommandP95TargetMet                                                                          *bool
@@ -789,7 +858,7 @@ func run(ctx context.Context, cfg Config) (Report, error) {
 	jobs := make(chan int, len(accounts))
 	errs := make(chan error, len(accounts))
 	var wg sync.WaitGroup
-	for worker := 0; worker < min(4, cfg.Clients); worker++ {
+	for worker := 0; worker < min(cfg.SetupWorkers, len(accounts)); worker++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -812,9 +881,14 @@ func run(ctx context.Context, cfg Config) (Report, error) {
 	setupSeconds := time.Since(start).Seconds()
 	report := Report{Mode: "actual loopback server", Clients: cfg.Clients, Rounds: cfg.Rounds, SetupSeconds: setupSeconds}
 	for e := range errs {
-		report.Failures = append(report.Failures, e.Error())
+		report.SetupFailures = append(report.SetupFailures, e.Error())
 	}
-	if len(report.Failures) > 0 {
+	report.SetupWorkers = cfg.SetupWorkers
+	report.SetupAccounts = len(accounts)
+	report.SetupErrors = len(report.SetupFailures)
+	report.SetupRateLimited = c.setup429.Load()
+	report.SetupRetried = c.setupRetry.Load()
+	if report.SetupErrors > 0 {
 		return report, errors.New("generated account setup failed")
 	}
 	seen := map[string]bool{}
@@ -840,6 +914,10 @@ func run(ctx context.Context, cfg Config) (Report, error) {
 	}
 	report, e = c.load(ctx, accounts[contractClients:])
 	report.SetupSeconds = setupSeconds
+	report.SetupWorkers = cfg.SetupWorkers
+	report.SetupAccounts = len(accounts)
+	report.SetupRateLimited = c.setup429.Load()
+	report.SetupRetried = c.setupRetry.Load()
 	report.ContractPassed = true
 	report.WriteContractPassed = cfg.CommandType != ""
 	report.RefreshReplayChecked = cfg.CommandType != "" && cfg.CheckRefresh
@@ -853,6 +931,10 @@ func main() {
 	flag.BoolVar(&c.CheckRefresh, "refresh-replay", false, "refresh access token before identical command retry (opt-in)")
 	flag.BoolVar(&optIn, "allow-local-dev", false, "explicitly permit creation of disposable QA accounts on loopback dev server")
 	flag.StringVar(&c.Base, "base", "", "local dev origin (explicit port; no public host)")
+	flag.IntVar(&c.SetupWorkers, "setup-workers", c.SetupWorkers, "account provisioning workers; default 2 matches KDF concurrency")
+	flag.IntVar(&c.SetupRetries, "setup-retries", c.SetupRetries, "optional per-register/login 429 retries, default 0, max 5")
+	flag.DurationVar(&c.SetupRetryDelay, "setup-retry-delay", c.SetupRetryDelay, "fallback delay only if 429 lacks Retry-After")
+	flag.DurationVar(&c.SetupRetryMaxWait, "setup-retry-max-wait", c.SetupRetryMaxWait, "max allowed wait; fail rather than truncate Retry-After")
 	flag.IntVar(&c.Clients, "clients", 50, "distinct generated accounts 2..100")
 	flag.IntVar(&c.Rounds, "rounds", 1, "commands per account 1..20")
 	flag.DurationVar(&c.Timeout, "timeout", 30*time.Second, "per-request timeout")

@@ -87,3 +87,26 @@ Use exact integrated server SHA and record those alongside CLI JSON result.
 Mock tests include 50/100 distinct clients, parallel write race checks,
 refresh retry and a negative control deliberately violating idempotency.
 Their timings are **not** a target-server result.
+
+## Account provisioning and auth throttling
+
+Account creation/login uses -setup-workers 2 by default (1..8 supported).
+That matches the default server KDF concurrency, rather than bypassing
+authentication or password hashing. Setup is separate from gameplay load.
+A 429 causes setup to fail by default; inspect SetupErrors, SetupFailures,
+SetupRateLimited and SetupRetried in JSON, not the gameplay Errors field.
+On a disposable dev server, set its fixture-specific IP quota deliberately
+if needed; never alter production rate limits.
+
+Optional bounded provisioning-only backoff:
+
+    go run . -allow-local-dev -base http://127.0.0.1:8080 -clients 50 -setup-workers 2 -setup-retries 2
+
+Retries default 0 and max 5 per register/login request. Retry only explicit
+JSON HTTP 429 responses, reusing the same provisioning body. Standard
+Retry-After delta-seconds/HTTP-date is respected; missing header uses
+-setup-retry-delay (1s default). Invalid headers or delays greater than
+-setup-retry-max-wait (30s default, up to 1m) stop rather than shorten a
+server delay. Transport errors and ambiguous responses are not retried.
+No gameplay or successful registration retry. See mock-harness-auth429-test.log
+for the controlled backoff/negative tests, not backend performance.
