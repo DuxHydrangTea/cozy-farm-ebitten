@@ -112,6 +112,12 @@ func (m *mmoMovementUI) visualAt(now time.Time) world.Vec {
 	t := math.Max(0, math.Min(1, float64(now.Sub(m.at))/float64(100*time.Millisecond)))
 	return world.Vec{X: m.from.X + (m.to.X-m.from.X)*t, Y: m.from.Y + (m.to.Y-m.from.Y)*t}
 }
+func mmoMovementInputDown() bool {
+	return e.IsKeyPressed(e.KeyW) || e.IsKeyPressed(e.KeyS) ||
+		e.IsKeyPressed(e.KeyA) || e.IsKeyPressed(e.KeyD) ||
+		e.IsKeyPressed(e.KeyArrowUp) || e.IsKeyPressed(e.KeyArrowDown) ||
+		e.IsKeyPressed(e.KeyArrowLeft) || e.IsKeyPressed(e.KeyArrowRight)
+}
 func (g *mmoShell) farmInputDirection() protocol.Direction {
 	if g.inputFocusBlocked || g.shipping.open || g.cadencePending() || g.cadenceVisualActive() || g.commands.busy || g.preview == nil || g.preview.s.InTown() || g.preview.s.InInterior() || !e.IsFocused() {
 		return protocol.DirectionStop

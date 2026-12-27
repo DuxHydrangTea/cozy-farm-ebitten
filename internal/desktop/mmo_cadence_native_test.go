@@ -231,7 +231,7 @@ func TestMMOCadenceFocusLossDiscardsReleaseAndRequiresFreshPress(t *testing.T) {
 	g.newFarmCommand(r.At(59, 94))
 	g.advanceCadence(true, false)
 	g.shipping.armed = true
-	if g.mmoFocusInput(false, true) || g.shipping.armed {
+	if g.mmoFocusInput(false, true, false) || g.shipping.armed {
 		t.Fatal("background focus gate")
 	}
 	pollCommandQA(t, g)
@@ -240,14 +240,14 @@ func TestMMOCadenceFocusLossDiscardsReleaseAndRequiresFreshPress(t *testing.T) {
 		t.Fatal("focus loss sent release or failed cancel")
 	}
 	g.newFarmCommand(r.At(59, 94))
-	if g.pending != nil || g.mmoFocusInput(true, true) || g.mmoFocusInput(true, false) {
+	if g.pending != nil || g.mmoFocusInput(true, true, false) || g.mmoFocusInput(true, false, false) {
 		t.Fatal("held/released input reused on regaining focus")
 	}
 	after, _ := json.Marshal(g.preview.s)
 	if !bytes.Equal(original, after) || len(m.requests) != 0 {
 		t.Fatal("lost focus mutated farm")
 	}
-	if !g.mmoFocusInput(true, false) {
+	if !g.mmoFocusInput(true, false, false) {
 		t.Fatal("fresh input not enabled")
 	}
 	g.newFarmCommand(r.At(59, 94))
@@ -261,16 +261,37 @@ func TestMMOFocusLossBlocksF2(t *testing.T) {
 	g, m, _ := makeCadenceDesktopQA(t)
 	g.openMMOShipping()
 	g.shipping.armed = true
-	g.mmoFocusInput(false, false)
+	g.mmoFocusInput(false, false, false)
 	g.updateMMOShipping(mmoShipConfirm.x+1, mmoShipConfirm.y+1, true, false)
 	g.confirmMMOShipment()
 	if g.pending != nil || len(m.requests) != 0 || g.shipping.armed {
 		t.Fatal("background shipping action permitted")
 	}
-	if g.mmoFocusInput(true, false) {
+	if g.mmoFocusInput(true, false, false) {
 		t.Fatal("regain frame accepted")
 	}
-	if !g.mmoFocusInput(true, false) {
+	if !g.mmoFocusInput(true, false, false) {
 		t.Fatal("fresh frame blocked")
+	}
+}
+
+func TestMMOFocusLossRequiresReleasedMovement(t *testing.T) {
+	g, _, _ := makeCadenceDesktopQA(t)
+	if g.mmoFocusInput(false, false, true) || !g.inputFocusBlocked {
+		t.Fatal("missing focus gate")
+	}
+	for i := 0; i < 3; i++ {
+		if g.mmoFocusInput(true, false, true) || !g.inputFocusBlocked || g.farmInputDirection() != protocol.DirectionStop {
+			t.Fatal("held WASD resumed movement")
+		}
+	}
+	if g.mmoFocusInput(true, true, false) || !g.inputFocusBlocked {
+		t.Fatal("mouse still held")
+	}
+	if g.mmoFocusInput(true, false, false) || g.inputFocusBlocked {
+		t.Fatal("release frame should be suppressed")
+	}
+	if !g.mmoFocusInput(true, false, true) {
+		t.Fatal("fresh key press suppressed")
 	}
 }

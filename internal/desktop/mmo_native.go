@@ -412,7 +412,7 @@ func backMMOText(s string) string {
 
 // Suppress background input and discard any held gesture on focus regain.
 // Cancel before polling an ARM reply, since poll may dispatch a queued release.
-func (g *mmoShell) mmoFocusInput(focused, mouseDown bool) bool {
+func (g *mmoShell) mmoFocusInput(focused, mouseDown, movementDown bool) bool {
 	if !focused {
 		if !g.inputFocusBlocked {
 			g.inputFocusBlocked = true
@@ -429,7 +429,7 @@ func (g *mmoShell) mmoFocusInput(focused, mouseDown bool) bool {
 		return false
 	}
 	if g.inputFocusBlocked {
-		if !mouseDown {
+		if !mouseDown && !movementDown {
 			g.inputFocusBlocked = false
 		}
 		return false // even the regaining/releasing frame is not an input edge
@@ -438,7 +438,7 @@ func (g *mmoShell) mmoFocusInput(focused, mouseDown bool) bool {
 }
 func (g *mmoShell) Update() error {
 	g.frame++
-	inputReady := g.mmoFocusInput(e.IsFocused(), e.IsMouseButtonPressed(e.MouseButtonLeft))
+	inputReady := g.mmoFocusInput(e.IsFocused(), e.IsMouseButtonPressed(e.MouseButtonLeft), mmoMovementInputDown())
 	g.poll()
 	if e.IsWindowBeingClosed() {
 		g.cancel()
