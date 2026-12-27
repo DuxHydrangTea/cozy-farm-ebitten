@@ -247,7 +247,7 @@ func TestRiverPenDecorFullFootprintAndRealEggLifecycle(t *testing.T) {
 		var ys []int
 		for i, o := range s.Objects {
 			if o.Kind == r.Coop {
-				g.queueRiverPenProps(i, o, 0, 0, 1, "", func(y int, _ func()) { ys = append(ys, y) })
+				g.queueRiverPenProps(i, o, 0, 0, 1, "", riverLampLighting{}, func(y int, _ func()) { ys = append(ys, y) })
 			}
 		}
 		return ys

@@ -15,3 +15,16 @@ func TestRiverLampKeepsDayArtAndUsesExistingDuskNightFrames(t *testing.T) {
 		}
 	}
 }
+
+func TestRiverLampIntensityAndHalo(t *testing.T) {
+	for _, night := range []float32{0, .17, .18, .4, .67, 1} {
+		got := riverLampIntensity(night)
+		if night <= .18 && got != 0 || night > .18 && (got <= 0 || got > 1) {
+			t.Fatalf("night %v intensity %v", night, got)
+		}
+		c := riverLampHaloColor(56, got)
+		if c.R > c.A || c.G > c.A || c.B > c.A || c.A > 56 {
+			t.Fatalf("invalid premultiplied halo: %+v", c)
+		}
+	}
+}

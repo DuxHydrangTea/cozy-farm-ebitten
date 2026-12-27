@@ -240,7 +240,7 @@ func (g *riverGame) loadRiverPenDecor(root *os.Root) {
 	}
 }
 
-func (g *riverGame) queueRiverPenProps(i int, o r.Object, ox, oy int, alpha float32, lampKey string, add func(int, func())) {
+func (g *riverGame) queueRiverPenProps(i int, o r.Object, ox, oy int, alpha float32, lampKey string, lampLighting riverLampLighting, add func(int, func())) {
 	if o.IsCustomPen() {
 		// Never infer Custom prop sites from Standard offsets.
 		return
@@ -261,7 +261,11 @@ func (g *riverGame) queueRiverPenProps(i int, o r.Object, ox, oy int, alpha floa
 			continue
 		}
 		add(y, func() {
-			blitRiver(g.view, sprite, dst.Min.X-ox, dst.Min.Y-oy, alpha)
+			if p.kind == r.Lamp && lampKey != "lamp" && g.art[lampKey] != nil {
+				lampLighting.draw(g.view, sprite, dst.Min.X-ox, dst.Min.Y-oy, alpha, true)
+			} else {
+				blitRiver(g.view, sprite, dst.Min.X-ox, dst.Min.Y-oy, alpha)
+			}
 		})
 	}
 	if sprite := g.art[riverPenEggNest]; sprite != nil {
