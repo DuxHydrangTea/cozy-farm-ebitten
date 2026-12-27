@@ -9,10 +9,12 @@ import (
 )
 
 type Plot struct {
-	Moist, Growth float64
-	Planted       bool
-	Crop          Crop `json:"crop,omitempty"`
-	Bare          bool // Missing in older saves, whose plots are already tilled.
+	OrchardPicked             bool `json:"orchardPicked,omitempty"`
+	FirstRealtimeGrowthMinute int  `json:"firstRealtimeGrowthMinute,omitempty"`
+	Moist, Growth             float64
+	Planted                   bool
+	Crop                      Crop `json:"crop,omitempty"`
+	Bare                      bool // Missing in older saves, whose plots are already tilled.
 }
 
 // CanUproot is the shared Clear check for annual crops, never orchard trees.
@@ -31,6 +33,9 @@ func (s *State) Rain() float64     { return s.weather().rain() }
 func (s *State) Clouds() float64   { return s.weather().clouds() }
 func GrowthRate(m float64) float64 { return .25 + .75*min(1, max(0, m/60)) }
 func (s *State) Advance(minutes int) {
+	if s.RealtimeRules != nil {
+		minutes = min(minutes, max(0, s.RealtimeRules.MaxLogicalMinute()-s.Minutes))
+	}
 	if minutes > 0 && s.Hives != nil {
 		// Portable absolute timer limit. Stop only at the last representable
 		// active-hive minute, rather than wrapping a future due time on WASM.
@@ -56,9 +61,9 @@ func (s *State) Advance(minutes int) {
 			if p.Bare {
 				continue
 			}
-			if p.Planted && p.Growth < 1 {
+			if p.Planted && p.Growth < 1 && s.realtimeGrowthAllowed(&p) {
 				for range max(1, min(120, s.DebugGrowth)) {
-					p.growMinute()
+					s.GrowCropMinute(&p)
 					if p.Growth >= 1 {
 						break
 					}
@@ -68,6 +73,10 @@ func (s *State) Advance(minutes int) {
 			s.Fields[id] = p
 		}
 		s.Minutes++
+		if s.RealtimeRules != nil {
+			s.settleRealtimePensMinute()
+			s.settleRealtimeLegacyWork()
+		}
 		w.advance()
 		s.Phase, s.Remaining, s.Seed = w.phase, w.remaining, w.seed
 		if s.Minutes%Day == 360 {
@@ -106,9 +115,9 @@ func (s *State) advanceDenseFields(minutes int) {
 		rain := w.rain()
 		for i := range dense {
 			p := &dense[i].p
-			if p.Planted && p.Growth < 1 {
+			if p.Planted && p.Growth < 1 && s.realtimeGrowthAllowed(p) {
 				for range growth {
-					p.growMinute()
+					s.GrowCropMinute(p)
 					if p.Growth >= 1 {
 						break
 					}
@@ -117,6 +126,10 @@ func (s *State) advanceDenseFields(minutes int) {
 			p.Moist = min(100, max(0, p.Moist+rain*.8-loss))
 		}
 		s.Minutes++
+		if s.RealtimeRules != nil {
+			s.settleRealtimePensMinute()
+			s.settleRealtimeLegacyWork()
+		}
 		w.advance()
 		s.Phase, s.Remaining, s.Seed = w.phase, w.remaining, w.seed
 		if s.Minutes%Day == 360 {
@@ -133,6 +146,9 @@ func (s *State) advanceDenseFields(minutes int) {
 }
 
 func (s *State) advanceWorkshopHour() {
+	if s.RealtimeRules != nil {
+		return
+	}
 	for i := range s.Objects {
 		o := &s.Objects[i]
 		if o.Work > 0 {
@@ -300,6 +316,8 @@ func (s *State) Use(t Tool, p, dir Cell, level int) int {
 		case Clear:
 			if f.CanUproot() {
 				f.Planted, f.Crop, f.Growth = false, CropWheat, 0
+				f.OrchardPicked = false
+				f.FirstRealtimeGrowthMinute = 0
 				s.Fields[id] = f // Preserve moisture and the prepared soil for a new seed.
 				continue
 			}
@@ -333,6 +351,10 @@ func (s *State) Use(t Tool, p, dir Cell, level int) int {
 				continue
 			}
 			f.Planted, f.Crop, f.Growth = true, s.SelectedCrop, 0
+			f.OrchardPicked = false
+			if s.RealtimeRules != nil {
+				f.FirstRealtimeGrowthMinute = s.Minutes + 2
+			}
 		case Pour:
 			f.Moist = 100
 			s.Can--
@@ -345,8 +367,14 @@ func (s *State) Use(t Tool, p, dir Cell, level int) int {
 			}
 			if f.Crop.Orchard() {
 				f.Growth = orchardFruitingStart
+				if s.RealtimeRules != nil {
+					f.OrchardPicked = true
+					f.FirstRealtimeGrowthMinute = s.Minutes + 2
+				}
 			} else {
 				f.Planted, f.Crop, f.Growth = false, CropWheat, 0
+				f.OrchardPicked = false
+				f.FirstRealtimeGrowthMinute = 0
 			}
 			s.Harvest++
 			if s.Harvest == 3 {

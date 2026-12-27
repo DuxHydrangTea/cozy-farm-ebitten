@@ -48,6 +48,9 @@ func (s *State) PlanLegacyBatch(i int) LegacyBatchPlan {
 		// Work counts clock-hour crossings, not hours elapsed since pressing
 		// Start. One tick after 05:59 is already 06:00.
 		p.MinutesLeft = min(o.Work, maxInt/60)*60 - s.Minutes%60
+		if s.RealtimeRules != nil {
+			p.MinutesLeft = max(0, o.RealtimeWorkDueMinute-s.Minutes)
+		}
 		clock := s.Minutes%Day + p.MinutesLeft%Day
 		p.FinishDaysAhead = p.MinutesLeft/Day + clock/Day
 		p.FinishMinute = clock % Day
@@ -71,6 +74,9 @@ func (s *State) StartLegacyBatch(i int) bool {
 	}
 	s.Wood -= p.Cost
 	s.Objects[i].Work = legacyBatchTicks
+	if s.RealtimeRules != nil {
+		s.Objects[i].RealtimeWorkDueMinute = s.Minutes + legacyBatchTicks*60 + 1
+	}
 	return true
 }
 
@@ -83,4 +89,16 @@ func (s *State) SellLegacyBatch(i int) int {
 	s.Coins += p.Value
 	s.Objects[i].Stored = 0
 	return p.Value
+}
+
+// In V10 the due minute is persisted independently of wall-clock hour cuts.
+func (s *State) settleRealtimeLegacyWork() {
+	for i := range s.Objects {
+		o := &s.Objects[i]
+		if o.Work > 0 && o.RealtimeWorkDueMinute > 0 && s.Minutes >= o.RealtimeWorkDueMinute {
+			o.Work = 0
+			o.RealtimeWorkDueMinute = 0
+			o.Stored += legacyBatchOutput
+		}
+	}
 }

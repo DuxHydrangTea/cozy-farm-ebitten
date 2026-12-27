@@ -13,6 +13,7 @@ const (
 	PenNeedsFeed PenDawnStatus = iota
 	PenWillProduce
 	PenStorageFull
+	PenNotDue
 )
 
 // PenDawnForecast follows the herd's stable ordering; a full stall is
@@ -20,10 +21,15 @@ const (
 type PenDawnForecast struct {
 	Status                     [MaxPenHerd]PenDawnStatus
 	Producing, NeedsFeed, Full int
+	Minute, Due                int // realtime only; zero for legacy
 }
 
 func (s *State) NextPenDawn(i int) PenDawnForecast {
 	if o := s.pen(i); o != nil {
+		if s.RealtimeRules != nil {
+			f, _ := s.realtimePenForecast(i)
+			return f
+		}
 		next := *o
 		if s.Silo != nil && s.Silo.Auto && s.Silo.Rations > 0 {
 			next.Feed += s.PenSiloForecast(i).Delivery

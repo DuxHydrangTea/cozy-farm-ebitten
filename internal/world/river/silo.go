@@ -90,6 +90,7 @@ func (o Object) validSiloPayload() bool {
 type PenSiloForecast struct {
 	Covered, Auto         bool
 	Need, Delivery, Unmet int
+	Minute                int // absolute next due; zero in legacy
 }
 
 type siloDawnEntry struct {
@@ -200,6 +201,10 @@ func (s *State) PenSiloForecast(i int) PenSiloForecast {
 	if s == nil || i < 0 || i >= len(s.Objects) || s.Objects[i].Kind == Silo || !s.Objects[i].Kind.Pen() {
 		return PenSiloForecast{}
 	}
+	if s.RealtimeRules != nil {
+		_, f := s.realtimePenForecast(i)
+		return f
+	}
 	day := s.NextDawnDay()
 	need := planPenDawn(s.Objects[i], day).NeedsFeed
 	out := PenSiloForecast{Need: need, Unmet: need, Auto: s.Silo != nil && s.Silo.Auto}
@@ -239,6 +244,7 @@ type SiloView struct {
 	Placed, Reserve, Capacity, Bag, DepositMax, WithdrawMax    int
 	Auto, Near                                                 bool
 	CoveredPens, CoveredHerd, CoveredNeed, NextDelivery, Unmet int
+	Minute                                                     int // earliest due among covered pens; zero in legacy
 }
 
 // Manual transfers and toggle use an actual placed silo's farm door. Auto
@@ -263,6 +269,27 @@ func (s *State) SiloView(i int) SiloView {
 	if s.Economy != nil && s.Economy.Bag != nil {
 		room := farmStackRoom(v.Bag, max(0, BagSlots-usedSlots(s.Economy.Bag)))
 		v.WithdrawMax = max(0, min(room, v.Reserve))
+	}
+	if s.RealtimeRules != nil {
+		for i, o := range s.Objects {
+			if !o.Kind.Pen() || !s.realtimePenCovered(o) {
+				continue
+			}
+			v.CoveredPens++
+			v.CoveredHerd += len(o.Herd)
+			due := s.NextPenProductionMinute(i)
+			if due > 0 && (v.Minute == 0 || due < v.Minute) {
+				v.Minute = due
+			}
+		}
+		for _, e := range s.realtimePenProjection(v.Minute) {
+			if e.covered {
+				v.CoveredNeed += len(e.missing)
+				v.NextDelivery += e.delivered
+			}
+		}
+		v.Unmet = v.CoveredNeed - v.NextDelivery
+		return v
 	}
 	for _, e := range s.siloDawnPlan(s.NextDawnDay()) {
 		v.CoveredPens++

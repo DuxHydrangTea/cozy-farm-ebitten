@@ -92,7 +92,7 @@ func (s *State) HiveAtDoor(id uint64) bool {
 	return ok && s.hiveNear(s.Index(v.Cell))
 }
 
-// One absolute 24-hour timer per placed hive. A full hive still advances
+// One absolute configured logical-minute timer per placed hive. A full hive still advances
 // its cycle; capacity truncates the current yield and never banks overflow.
 func (s *State) advanceHives() {
 	if s == nil || s.Hives == nil {
@@ -107,8 +107,9 @@ func (s *State) advanceHives() {
 		if h.NextReadyMinute > s.Minutes {
 			continue
 		}
-		cycles := (int64(s.Minutes)-int64(h.NextReadyMinute))/int64(Day) + 1
-		next := int64(h.NextReadyMinute) + cycles*int64(Day)
+		cycle := int64(s.HiveCycleMinutes())
+		cycles := (int64(s.Minutes)-int64(h.NextReadyMinute))/cycle + 1
+		next := int64(h.NextReadyMinute) + cycles*cycle
 		room := HiveCapacity(h.Level) - h.Honey
 		h.Honey += int(min(int64(max(0, room)), cycles*int64(HiveBees(h.Level))))
 		h.NextReadyMinute = int(min(next, int64(math.MaxInt32)))
@@ -182,7 +183,7 @@ func (s *State) hiveNextID() uint64 {
 	return s.Hives.NextHiveID
 }
 func (s *State) newHive(p Cell) Object {
-	return Object{Kind: Hive, Foot: p, Hive: &HiveMeta{ID: s.hiveNextID() + 1, Level: 1, NextReadyMinute: s.Minutes + Day}}
+	return Object{Kind: Hive, Foot: p, Hive: &HiveMeta{ID: s.hiveNextID() + 1, Level: 1, NextReadyMinute: s.Minutes + s.hiveFirstCycleMinutes()}}
 }
 func (s *State) QuoteHiveAction(req HiveActionRequest) (HiveQuote, error) {
 	q := HiveQuote{Request: req}
@@ -221,7 +222,7 @@ func (s *State) QuoteHiveAction(req HiveActionRequest) (HiveQuote, error) {
 		q.CoinsAfter -= q.Price
 		q.StockAfter++
 	case HivePlace:
-		if req.Quantity != 0 || req.HiveID != 0 || s.Hives == nil || q.StockBefore < 1 || s.hiveNextID() == math.MaxUint64 || s.Minutes > math.MaxInt32-Day {
+		if req.Quantity != 0 || req.HiveID != 0 || s.Hives == nil || q.StockBefore < 1 || s.hiveNextID() == math.MaxUint64 || s.Minutes > math.MaxInt32-s.hiveFirstCycleMinutes() {
 			return fail("Không thể đặt tổ ong")
 		}
 		o := s.newHive(req.ToCell)

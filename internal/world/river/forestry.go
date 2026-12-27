@@ -60,9 +60,19 @@ const (
 	TreeMature
 )
 
-func (s *State) plantedStage(o Object) TreeStage {
+// TreeStage is the canonical stage projection for domain, UI and ghost art.
+func (s *State) TreeStage(o Object) TreeStage {
 	if o.PlantedTree == nil {
 		return 0
+	}
+	if s.RealtimeRules != nil && o.PlantedTree.MidMinute > 0 {
+		if s.Minutes >= o.PlantedTree.MatureMinute {
+			return TreeMature
+		}
+		if s.Minutes >= o.PlantedTree.MidMinute {
+			return TreeMid
+		}
+		return TreeYoung
 	}
 	day := careDay(s.Minutes)
 	if day >= o.PlantedTree.MatureDawn {
@@ -74,7 +84,10 @@ func (s *State) plantedStage(o Object) TreeStage {
 	return TreeYoung
 }
 
+func (s *State) plantedStage(o Object) TreeStage { return s.TreeStage(o) }
+
 type TreeView struct {
+	MidMinute, MatureMinute                                              int
 	ID                                                                   uint64
 	Species                                                              string
 	Cell                                                                 Cell
@@ -98,7 +111,7 @@ func (s *State) treeView(o Object) (TreeView, bool) {
 	if stage == TreeMature {
 		yield = row.WoodYield
 	}
-	return TreeView{ID: p.ID, Species: o.TypeID, Cell: o.Foot, Stage: stage, PlantedMinute: p.PlantedMinute, MidDawn: p.MidDawn, MatureDawn: p.MatureDawn, Damage: o.ChopDamage, HitsRemaining: s.TreeStrikesRemaining(o), WoodYield: yield, CanReturn: careDay(s.Minutes) == careDay(p.PlantedMinute) && o.ChopDamage == 0 && s.TreeStock(o.TypeID) < MaxTreeStock, Root: o.TreeGround().Root}, true
+	return TreeView{ID: p.ID, Species: o.TypeID, Cell: o.Foot, Stage: stage, PlantedMinute: p.PlantedMinute, MidDawn: p.MidDawn, MatureDawn: p.MatureDawn, MidMinute: p.MidMinute, MatureMinute: p.MatureMinute, Damage: o.ChopDamage, HitsRemaining: s.TreeStrikesRemaining(o), WoodYield: yield, CanReturn: careDay(s.Minutes) == careDay(p.PlantedMinute) && o.ChopDamage == 0 && s.TreeStock(o.TypeID) < MaxTreeStock, Root: o.TreeGround().Root}, true
 }
 func (s *State) TreeView(id uint64) (TreeView, bool) {
 	if s != nil && id != 0 {
@@ -236,7 +249,7 @@ func (s *State) QuoteTreeAction(req TreeActionRequest) (TreeQuote, error) {
 		q.CoinsAfter -= q.Total
 		q.StockAfter += req.Quantity
 	case TreePlace:
-		if s.InTown() || s.InInterior() || req.Quantity != 0 || req.TreeID != 0 || q.StockBefore < 1 || s.treeNextID() == math.MaxUint64 || q.Day > careDay(math.MaxInt32)-sp.GrowDays {
+		if s.InTown() || s.InInterior() || req.Quantity != 0 || req.TreeID != 0 || q.StockBefore < 1 || s.treeNextID() == math.MaxUint64 || !s.canPlantTreeTimer(sp) {
 			return fail("Không thể trồng cây này")
 		}
 		o := s.newPlantedTree(sp, req.ToCell)
@@ -269,7 +282,13 @@ func (s *State) QuoteTreeAction(req TreeActionRequest) (TreeQuote, error) {
 }
 func (s *State) newPlantedTree(sp TreeSpecies, p Cell) Object {
 	day := careDay(s.Minutes)
-	return Object{Kind: sp.Kind, Foot: p, TypeID: sp.ID, PlantedTree: &PlantedTreeMeta{ID: s.treeNextID() + 1, PlantedMinute: s.Minutes, MidDawn: day + (sp.GrowDays+1)/2, MatureDawn: day + sp.GrowDays}}
+	meta := &PlantedTreeMeta{ID: s.treeNextID() + 1, PlantedMinute: s.Minutes, MidDawn: day + (sp.GrowDays+1)/2, MatureDawn: day + sp.GrowDays}
+	if s.RealtimeRules != nil {
+		total := s.TreeGrowMinutes(sp.ID)
+		meta.MidMinute = s.Minutes + (total+1)/2 + 1
+		meta.MatureMinute = s.Minutes + total + 1
+	}
+	return Object{Kind: sp.Kind, Foot: p, TypeID: sp.ID, PlantedTree: meta}
 }
 
 func (s *State) BeginTreeAction(req TreeActionRequest) (*TreeTicket, error) {
@@ -294,6 +313,7 @@ func (s *State) CommitTreeAction(t *TreeTicket) (TreeActionResult, error) {
 	// within the same day must not expire a quote or change its agreed dawns.
 	if q.Request.Action == TreePlace {
 		q.Tree.PlantedMinute = i.quote.Tree.PlantedMinute
+		q.Tree.MidMinute, q.Tree.MatureMinute = i.quote.Tree.MidMinute, i.quote.Tree.MatureMinute
 	}
 	if err != nil || q != i.quote {
 		return TreeActionResult{}, ErrTreeStale

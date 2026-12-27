@@ -172,7 +172,7 @@ func (s *State) ValidateHives() error {
 		// including when the hive is full. Never bank overdue production.
 		// Widen before subtraction to make malicious int values harmless.
 		if s.Minutes < 0 || h.NextReadyMinute <= s.Minutes || h.NextReadyMinute > math.MaxInt32 ||
-			int64(h.NextReadyMinute)-int64(s.Minutes) > int64(Day) {
+			int64(h.NextReadyMinute)-int64(s.Minutes) > int64(s.hiveFirstCycleMinutes()) {
 			return fmt.Errorf("%w: mốc mật tại %v", bad, o.Foot)
 		}
 		if o.Pen != nil || o.Processing != nil || o.PlantedTree != nil || o.WarehouseID != 0 ||
