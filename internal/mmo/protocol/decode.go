@@ -8,6 +8,7 @@ import (
 	"math"
 	"reflect"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -19,6 +20,26 @@ const maxJSONDepth = 32
 // wrong-case fields, missing/null required fields, and trailing values. The
 // destination is only changed after decoding and validation succeed.
 func DecodeJSON(r io.Reader, maxBytes int, dst any) error {
+	return decodeJSON(r, maxBytes, dst, false)
+}
+
+// DecodeResponseJSON is exclusively for server-to-client DTOs. It permits the
+// exact built-in time.Time scalar and json.RawMessage fields; no user-defined
+// codecs, dynamic maps or interfaces. Raw values are duplicate/surrogate/depth
+// checked along with the entire envelope. The caller must validate their
+// action-specific meaning. Never use this entry point for requests.
+func DecodeResponseJSON(r io.Reader, maxBytes int, dst any) error {
+	return decodeJSON(r, maxBytes, dst, true)
+}
+
+// ValidResponseObject validates an independently bounded raw response object,
+// for example a snapshot separated from its small metadata envelope.
+func ValidResponseObject(b []byte, maxBytes int) bool {
+	return maxBytes > 0 && maxBytes <= MaxSnapshotBytes && len(b) <= maxBytes &&
+		utf8.Valid(b) && validEscapedSurrogates(b) && oneObject(b)
+}
+
+func decodeJSON(r io.Reader, maxBytes int, dst any, response bool) error {
 	if r == nil || maxBytes <= 0 || maxBytes > MaxSnapshotBytes {
 		return ErrorFor(CodeInvalidRequest)
 	}
@@ -28,7 +49,7 @@ func DecodeJSON(r io.Reader, maxBytes int, dst any) error {
 	}
 	// Only the closed typed request shape is supported. CommandRequest.Payload
 	// is the sole opaque exception, independently validated by its registry.
-	if !validDTOSchema(v.Elem().Type(), true, map[reflect.Type]bool{}) {
+	if !validDTOSchema(v.Elem().Type(), true, response, map[reflect.Type]bool{}) {
 		return ErrorFor(CodeInvalidRequest)
 	}
 	b, err := io.ReadAll(io.LimitReader(r, int64(maxBytes)+1))
@@ -41,7 +62,7 @@ func DecodeJSON(r io.Reader, maxBytes int, dst any) error {
 	if !utf8.Valid(b) || !validEscapedSurrogates(b) || !oneObject(b) {
 		return ErrorFor(CodeInvalidJSON)
 	}
-	if err = checkFields(b, v.Elem().Type()); err != nil {
+	if err = checkFields(b, v.Elem().Type(), response); err != nil {
 		return err
 	}
 	target := reflect.New(v.Elem().Type())
@@ -184,7 +205,7 @@ func scanContainer(dec *json.Decoder, opener json.Delim, depth int) bool {
 // fields in future command DTOs. Required tags distinguish
 // valid numeric zero from missing and JSON null. RawMessage is intentionally
 // opaque here; command payload gets its own strict typed pass.
-func checkFields(b []byte, t reflect.Type) error {
+func checkFields(b []byte, t reflect.Type, response bool) error {
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(b, &obj); err != nil || obj == nil {
 		return ErrorFor(CodeInvalidJSON)
@@ -217,7 +238,7 @@ func checkFields(b []byte, t reflect.Type) error {
 		// remains a different semantic value. Collection elements are never
 		// nullable, and null scalar/slice/array fields are rejected.
 		nullable := f.Tag.Get("required") != "true" && f.Type.Kind() == reflect.Pointer
-		if err := checkChildFields(raw, f.Type, nullable); err != nil {
+		if err := checkChildFields(raw, f.Type, nullable, response); err != nil {
 			return err
 		}
 	}
@@ -232,6 +253,7 @@ func checkFields(b []byte, t reflect.Type) error {
 }
 
 var (
+	timeType            = reflect.TypeFor[time.Time]()
 	rawMessageType      = reflect.TypeFor[json.RawMessage]()
 	commandRequestType  = reflect.TypeFor[CommandRequest]()
 	jsonUnmarshalerType = reflect.TypeFor[json.Unmarshaler]()
@@ -245,7 +267,12 @@ var (
 // flattening, custom JSON/text codecs, and implicit base64 byte slices. The
 // only raw field is CommandRequest.Payload at the root: its required tag and
 // validate() independently invoke the command's strict typed registry.
-func validDTOSchema(t reflect.Type, root bool, visiting map[reflect.Type]bool) bool {
+func validDTOSchema(t reflect.Type, root, response bool, visiting map[reflect.Type]bool) bool {
+	// These two exact built-in field types are the only response codecs.
+	// Root DTOs must still be ordinary structs.
+	if response && !root && (t == timeType || t == rawMessageType) {
+		return true
+	}
 	if visiting[t] || len(visiting) >= maxJSONDepth {
 		return false
 	}
@@ -262,10 +289,10 @@ func validDTOSchema(t reflect.Type, root bool, visiting map[reflect.Type]bool) b
 		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Float32, reflect.Float64:
 		return true
 	case reflect.Pointer, reflect.Array:
-		return validDTOSchema(t.Elem(), false, visiting)
+		return validDTOSchema(t.Elem(), false, response, visiting)
 	case reflect.Slice:
 		// encoding/json treats byte slices as opaque base64, not arrays.
-		return t.Elem().Kind() != reflect.Uint8 && validDTOSchema(t.Elem(), false, visiting)
+		return t.Elem().Kind() != reflect.Uint8 && validDTOSchema(t.Elem(), false, response, visiting)
 	case reflect.Struct:
 		names := map[string]bool{}
 		for i := 0; i < t.NumField(); i++ {
@@ -295,7 +322,7 @@ func validDTOSchema(t reflect.Type, root bool, visiting map[reflect.Type]bool) b
 			if root && t == commandRequestType && f.Name == "Payload" && f.Type == rawMessageType {
 				continue
 			}
-			if !validDTOSchema(f.Type, false, visiting) {
+			if !validDTOSchema(f.Type, false, response, visiting) {
 				return false
 			}
 		}
@@ -308,7 +335,7 @@ func validDTOSchema(t reflect.Type, root bool, visiting map[reflect.Type]bool) b
 // checkChildFields enforces exact array lengths and per-element null rules
 // before encoding/json can silently discard excess values, fill missing array
 // entries with zero, or turn a null primitive into its zero value.
-func checkChildFields(raw json.RawMessage, t reflect.Type, nullable bool) error {
+func checkChildFields(raw json.RawMessage, t reflect.Type, nullable, response bool) error {
 	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 		if nullable && t.Kind() == reflect.Pointer {
 			return nil
@@ -322,9 +349,17 @@ func checkChildFields(raw json.RawMessage, t reflect.Type, nullable bool) error 
 	if t == rawMessageType {
 		return nil
 	}
+	if response && t == timeType {
+		trim := bytes.TrimSpace(raw)
+		if len(trim) == 0 || trim[0] != '"' {
+			return ErrorFor(CodeInvalidJSON)
+		}
+		// time.Time.UnmarshalJSON verifies the RFC3339 timestamp.
+		return nil
+	}
 	switch t.Kind() {
 	case reflect.Struct:
-		return checkFields(raw, t)
+		return checkFields(raw, t, response)
 	case reflect.Array, reflect.Slice:
 		var rows []json.RawMessage
 		if err := json.Unmarshal(raw, &rows); err != nil {
@@ -334,7 +369,7 @@ func checkChildFields(raw json.RawMessage, t reflect.Type, nullable bool) error 
 			return ErrorFor(CodeInvalidRequest)
 		}
 		for _, row := range rows {
-			if err := checkChildFields(row, t.Elem(), false); err != nil {
+			if err := checkChildFields(row, t.Elem(), false, response); err != nil {
 				return err
 			}
 		}

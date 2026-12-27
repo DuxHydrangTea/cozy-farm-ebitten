@@ -178,6 +178,10 @@ func Execute(ctx context.Context, f Farm, observed time.Time, cmd Command) (Farm
 // The request has already been strictly decoded and normalized; retries never
 // re-read an untrusted RawMessage.
 func executePrepared(ctx context.Context, f Farm, observed time.Time, prepared compiledCommand) (Farm, Result, error) {
+	return executePreparedWithTown(ctx, f, observed, prepared, nil)
+}
+
+func executePreparedWithTown(ctx context.Context, f Farm, observed time.Time, prepared compiledCommand, town *TownCommandPose) (Farm, Result, error) {
 	if err := ctx.Err(); err != nil {
 		return Farm{}, Result{}, err
 	}
@@ -205,10 +209,24 @@ func executePrepared(ctx context.Context, f Farm, observed time.Time, prepared c
 		}
 	}
 	s.ObserveRealtimeUnix(s.Realtime.AppliedUnix)
+	var restore func() error
+	if town != nil {
+		restore, err = projectTown(s, *town)
+		if err != nil {
+			return Farm{}, Result{}, err
+		}
+	}
+
 	result, err := prepared.apply(s)
 	if err != nil {
 		return Farm{}, Result{}, err
 	}
+	if restore != nil {
+		if err = restore(); err != nil {
+			return Farm{}, Result{}, err
+		}
+	}
+
 	next, err := encode(ctx, s)
 	if err != nil {
 		return Farm{}, Result{}, err

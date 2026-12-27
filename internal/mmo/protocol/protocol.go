@@ -111,7 +111,7 @@ type CommandRequest struct {
 }
 
 type CommandResponse struct {
-	Revision   int64           `json:"revision"`
+	Revision   int64           `json:"revision" required:"true"`
 	ServerTime time.Time       `json:"server_time"`
 	Result     json.RawMessage `json:"result"`
 }
