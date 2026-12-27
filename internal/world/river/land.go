@@ -173,6 +173,7 @@ func (o Object) Solid() bool {
 }
 
 type State struct {
+	UnitEconomy                bool                     `json:"unitEconomy,omitempty"`
 	LivestockLifecycle         bool                     `json:"livestockLifecycle,omitempty"`
 	RealtimeFirstPartialMinute bool                     `json:"realtimeFirstPartialMinute,omitempty"`
 	Realtime                   *realtime.Cursor         `json:"realtime,omitempty"`
