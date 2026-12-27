@@ -149,10 +149,19 @@ func Sync(ctx context.Context, f Farm, observed time.Time) (SyncResult, error) {
 	if plan.ClockBackwards {
 		return SyncResult{}, ErrClockBackwards
 	}
+	return syncDecodedPlan(ctx, f, s, plan)
+}
+
+// syncDecodedPlan is internal: its State and plan must originate from this
+// request's validated DecodeContext and Cursor.Plan, never caller fields.
+func syncDecodedPlan(ctx context.Context, f Farm, s *r.State, plan realtime.Chunk) (SyncResult, error) {
 	if plan.After == plan.Before {
 		// Defensive copy: caller cannot mutate the repository's input buffer.
 		f.Data = bytes.Clone(f.Data)
 		return SyncResult{Farm: f}, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return SyncResult{}, err
 	}
 	finish := perf.Start(ctx, perf.DomainCatchup)
 	candidate, err := s.StageRealtimeChunk(plan)

@@ -4,6 +4,7 @@
 package farmservice
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	rc "cozyfarm.local/golang/content/river"
 	"cozyfarm.local/golang/internal/mmo/domain"
 	"cozyfarm.local/golang/internal/mmo/perf"
 	"cozyfarm.local/golang/internal/mmo/storage"
@@ -83,21 +85,16 @@ func (s *Service) Read(ctx context.Context, ownerID, farmID string) (ReadResult,
 		if snap.OwnerID != ownerID || snap.FarmID != farmID {
 			return ReadResult{}, storage.ErrForbidden
 		}
-		state, err := domain.DecodeContext(ctx, fromSnapshot(snap))
+		// The repository read is detached; the immutable content snapshot is
+		// startup-only, but guard against future activation during preparation.
+		registry := rc.Active()
+		prepared, err := domain.PrepareReadSync(ctx, fromSnapshot(snap), observed, i < maxReadSyncSteps)
 		if err != nil {
 			return ReadResult{}, err
-		}
-		finish := perf.Start(ctx, perf.FarmPlan)
-		plan, err := state.Realtime.Plan(observed, domain.MaxSyncMinutes)
-		finish()
-		if err != nil {
-			return ReadResult{}, err
-		}
-		if plan.ClockBackwards {
-			return ReadResult{}, domain.ErrClockBackwards
 		}
 		result.Snapshot = snap
-		result.RemainingMinutes = plan.Minutes + plan.RemainingMinutes
+		result.RemainingMinutes = prepared.PendingMinutes
+
 		if result.RemainingMinutes == 0 {
 			return result, nil
 		}
@@ -114,14 +111,24 @@ func (s *Service) Read(ctx context.Context, ownerID, farmID string) (ReadResult,
 			if before.OwnerID != ownerID || before.FarmID != farmID {
 				return storage.Snapshot{}, nil, storage.ErrForbidden
 			}
-			sync, err := domain.Sync(ctx, fromSnapshot(before), observed)
-			if err != nil {
-				return storage.Snapshot{}, nil, err
-			}
-			if !sync.Changed {
+			// Called only after storage's ownership, replay and CAS checks.
+			// Never use a stale candidate on a different same-revision row.
+			finish := perf.Start(ctx, perf.FarmSyncCompare)
+			exact := sameReadSnapshot(snap, before) && rc.Active() == registry
+			finish()
+			if !exact {
 				return storage.Snapshot{}, nil, storage.ErrStaleRevision
 			}
-			return withFarm(before, sync.Farm), []byte(`{"synced":true}`), nil
+			if err := ctx.Err(); err != nil {
+				return storage.Snapshot{}, nil, err
+			}
+			if prepared.StageError != nil {
+				return storage.Snapshot{}, nil, prepared.StageError
+			}
+			if !prepared.Candidate.Changed {
+				return storage.Snapshot{}, nil, storage.ErrStaleRevision
+			}
+			return withFarm(before, prepared.Candidate.Farm), []byte(`{"synced":true}`), nil
 		})
 		if err != nil {
 			// Another verified transaction won CAS. Read its committed snapshot
@@ -133,6 +140,12 @@ func (s *Service) Read(ctx context.Context, ownerID, farmID string) (ReadResult,
 		}
 	}
 	return result, domain.ErrCatchupRequired
+}
+
+// Same committed input, not merely same revision. Repository returns detached
+// bytes; time.Equal compares the exact instant including subsecond precision.
+func sameReadSnapshot(a, b storage.Snapshot) bool {
+	return a.OwnerID == b.OwnerID && a.FarmID == b.FarmID && a.SchemaVersion == b.SchemaVersion && a.Revision == b.Revision && a.LastSimulatedAt.Equal(b.LastSimulatedAt) && bytes.Equal(a.Data, b.Data)
 }
 
 // CommandResponse is the stable transport success object stored atomically
