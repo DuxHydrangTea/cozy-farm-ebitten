@@ -38,14 +38,15 @@ type FarmBackend interface {
 }
 
 type Handler struct {
-	auth              AuthBackend
-	farm              FarmBackend
-	onLogout          func(RevokedSession)
-	logoutWithGate    func(context.Context, string) error
-	farmAdmission     func(context.Context, Principal, string, bool) (func(), error)
-	farmAuthAdmission func(*http.Request) (func(), error)
-	farmCommandMode   func(context.Context, Principal, protocol.CommandRequest, uint64) ([]byte, error)
-	farmReadMode      func(context.Context, Principal) (protocol.FarmResponse, error)
+	auth                    AuthBackend
+	farm                    FarmBackend
+	onLogout                func(RevokedSession)
+	logoutWithGate          func(context.Context, string) error
+	farmAdmission           func(context.Context, Principal, string, bool) (func(), error)
+	farmAuthAdmission       func(*http.Request) (func(), error)
+	farmCommandMode         func(context.Context, Principal, protocol.CommandRequest, uint64) ([]byte, error)
+	farmReadMode            func(context.Context, Principal) (protocol.FarmResponse, error)
+	farmReadConditionalMode func(context.Context, Principal, string) (conditionalFarmResult, error)
 }
 
 func NewHandler(auth AuthBackend, farm FarmBackend) *Handler {
@@ -157,6 +158,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		done, err := h.admitFarm(ctx, r, p, false)
 		if err != nil {
 			writeBackendError(w, err)
+			return
+		}
+		token, valid := farmViewRequest(r)
+		if !valid {
+			done()
+			writeError(w, protocol.CodeInvalidRequest)
+			return
+		}
+		if token != "" && h.serveConditionalFarm(ctx, w, p, token, done) {
 			return
 		}
 		var res protocol.FarmResponse

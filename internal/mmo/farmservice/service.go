@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	rc "cozyfarm.local/golang/content/river"
 	"cozyfarm.local/golang/internal/mmo/domain"
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	"cozyfarm.local/golang/internal/mmo/storage"
@@ -29,13 +30,14 @@ type Service struct {
 	clock    realtime.ClockSource
 	movement *movementRegistry
 	cadence  *cadenceRuntime
+	views    *viewMemo
 }
 
 func New(repo storage.FarmRepository, clock realtime.ClockSource) (*Service, error) {
 	if repo == nil || clock == nil {
 		return nil, storage.ErrInvalid
 	}
-	return &Service{repo: repo, clock: clock, movement: newMovementRegistry()}, nil
+	return &Service{repo: repo, clock: clock, movement: newMovementRegistry(), views: newViewMemo(viewCapacity)}, nil
 }
 
 func fromSnapshot(s storage.Snapshot) domain.Farm {
@@ -67,6 +69,9 @@ type ReadResult struct {
 	// RemainingMinutes is zero for a usable snapshot. Nonzero with
 	// ErrCatchupRequired means successful bounded commits were made; retry GET.
 	RemainingMinutes int
+	Unchanged        bool
+	ViewToken        string
+	proof            *viewProof
 }
 
 // Read reconciles a farm against a pinned server observation, in separate
@@ -89,7 +94,10 @@ func (s *Service) ReadBeforeSync(ctx context.Context, ownerID, farmID string, be
 }
 
 func (s *Service) readLocked(ctx context.Context, ownerID, farmID string, e *movementEntry, beforeSync ...func()) (ReadResult, error) {
-	observed := s.clock.Now().UTC()
+	return s.readLockedAt(ctx, ownerID, farmID, e, s.clock.Now().UTC(), 0, nil, beforeSync...)
+}
+
+func (s *Service) readLockedAt(ctx context.Context, ownerID, farmID string, e *movementEntry, observed time.Time, projection uint32, known *viewKey, beforeSync ...func()) (ReadResult, error) {
 	result := ReadResult{ServerTime: observed}
 	for i := 0; i <= maxReadSyncSteps; i++ {
 		snap, err := s.repo.GetFarm(ctx, ownerID, farmID)
@@ -111,6 +119,10 @@ func (s *Service) readLocked(ctx context.Context, ownerID, farmID string, e *mov
 			// Matching committed revision verifies that a previous
 			// ambiguous write did not publish new geometry.
 		}
+		var registry *rc.Registry
+		if projection != 0 {
+			registry = rc.Active()
+		}
 		state, err := domain.Decode(fromSnapshot(snap))
 		if err != nil {
 			if e.actor != nil {
@@ -118,6 +130,7 @@ func (s *Service) readLocked(ctx context.Context, ownerID, farmID string, e *mov
 			}
 			return ReadResult{}, err
 		}
+		invalidateActorOnKnownDrift(e, snap, known)
 		if e.actor != nil {
 			e.actor.suspended = false
 		}
@@ -131,6 +144,9 @@ func (s *Service) readLocked(ctx context.Context, ownerID, farmID string, e *mov
 		result.Snapshot = snap
 		result.RemainingMinutes = plan.Minutes + plan.RemainingMinutes
 		if result.RemainingMinutes == 0 {
+			if registry != nil && rc.Active() == registry {
+				result.proof = proofForRead(snap, *state.Realtime, registry.Digest(), projection)
+			}
 			return result, nil
 		}
 		if i == maxReadSyncSteps {
@@ -147,9 +163,9 @@ func (s *Service) readLocked(ctx context.Context, ownerID, farmID string, e *mov
 			if before.OwnerID != ownerID || before.FarmID != farmID {
 				return storage.Snapshot{}, nil, storage.ErrForbidden
 			}
-			if len(beforeSync) > 0 && beforeSync[0] != nil {
-				beforeSync[0]()
-			}
+			// Known same-revision drift is checked again while the owned
+			// row is locked, before using any authoritative RAM pose.
+			invalidateActorOnKnownDrift(e, before, known)
 			var sync domain.SyncResult
 			var err error
 			if e.actor != nil && e.actor.rev == before.Revision {
@@ -162,6 +178,14 @@ func (s *Service) readLocked(ctx context.Context, ownerID, farmID string, e *mov
 			}
 			if !sync.Changed {
 				return storage.Snapshot{}, nil, storage.ErrStaleRevision
+			}
+			// Cancel a live fishing attempt only for a newly admitted,
+			// successfully staged catch-up. Replay, CAS failure, no-op,
+			// failed validation and unchanged conditional reads never
+			// invoke this hook. The caller holds the account-mode gate.
+			// A later SQL/commit failure cancels conservatively.
+			if len(beforeSync) > 0 && beforeSync[0] != nil {
+				beforeSync[0]()
 			}
 			candidate = withFarm(before, sync.Farm)
 			return candidate, []byte(`{"synced":true}`), nil

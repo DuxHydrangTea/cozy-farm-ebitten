@@ -63,6 +63,7 @@ func NewFarmTownHTTP(parent context.Context, base *Handler, rooms *town.Service)
 	h.base.farmAuthAdmission = h.admitFarmAuth
 	h.base.farmCommandMode = h.commandInMode
 	h.base.farmReadMode = h.readInMode
+	h.base.farmReadConditionalMode = h.readConditionalInMode
 	const checkpointWorkers = 4
 	h.wg.Add(2 + checkpointWorkers)
 	go h.runIndoorTicks()
