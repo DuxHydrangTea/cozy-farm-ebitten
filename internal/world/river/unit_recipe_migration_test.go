@@ -130,3 +130,24 @@ func TestUnitRecipeEscrowAndResidentGardenMigration(t *testing.T) {
 		t.Fatal("forged reward")
 	}
 }
+
+func TestUnitLocalOrderWalletLimitNoLoss(t *testing.T) {
+	s := unitRecipeFixture(New())
+	offer := s.LocalOrder()
+	for _, ln := range offer.Lines {
+		s.Economy.Bag[ln.Item] = ln.Quantity
+	}
+	s.Coins = s.CoinBalanceLimit() - offer.Reward + 1
+	before, _ := json.Marshal(s.Economy.Bag)
+	if s.CanFulfillLocalOrder(offer.Sequence) || s.FulfillLocalOrder(offer.Sequence) {
+		t.Fatal("overflow accepted")
+	}
+	after, _ := json.Marshal(s.Economy.Bag)
+	if !bytes.Equal(before, after) || s.Economy.LocalOrders != nil || s.Coins != s.CoinBalanceLimit()-offer.Reward+1 {
+		t.Fatal("overflow lost items or changed state")
+	}
+	s.Coins--
+	if !s.FulfillLocalOrder(offer.Sequence) || s.Coins != s.CoinBalanceLimit() {
+		t.Fatal("exact fit rejected")
+	}
+}

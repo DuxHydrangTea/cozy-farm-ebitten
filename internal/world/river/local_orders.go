@@ -73,8 +73,8 @@ func (s *State) CanFulfillLocalOrder(sequence int) bool {
 }
 
 func (s *State) canFulfillLocalOrder(offer LocalOrderOffer, sequence int) bool {
-	const maxInt = int(^uint(0) >> 1)
-	if !offer.Available || offer.Sequence != sequence || offer.Reward <= 0 || len(offer.Lines) == 0 || s.Coins > maxInt-offer.Reward {
+	limit := s.CoinBalanceLimit()
+	if !offer.Available || offer.Sequence != sequence || offer.Reward <= 0 || len(offer.Lines) == 0 || s.Coins > limit-offer.Reward {
 		return false
 	}
 	var seen [FarmItemCount]bool
