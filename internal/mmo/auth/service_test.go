@@ -231,8 +231,12 @@ func TestServiceRegisterLoginRefreshLogout(t *testing.T) {
 	if _, err = s.Authenticate(ctx, c.AccessToken); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.Logout(ctx, c.AccessToken); err != nil {
-		t.Fatal(err)
+	if wrong, e := s.LogoutIdentity(ctx, a.AccessToken); !errors.Is(e, ErrUnauthenticated) || wrong != (Identity{}) {
+		t.Fatal("stale access disclosed/revoked an identity", e)
+	}
+	revoked, err := s.LogoutIdentity(ctx, c.AccessToken)
+	if err != nil || revoked.AccountID != c.AccountID || revoked.SessionID != c.SessionID {
+		t.Fatal("logout identity did not match the atomically revoked session", err)
 	}
 	if _, err = s.Authenticate(ctx, c.AccessToken); !errors.Is(err, ErrUnauthenticated) {
 		t.Fatal(err)

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"cozyfarm.local/golang/internal/mmo/domain"
 	"cozyfarm.local/golang/internal/mmo/protocol"
 )
 
@@ -19,12 +20,15 @@ type Principal struct {
 	AccountID, SessionID, Username, FarmID string
 }
 
+// RevokedSession is returned only after an authenticated, durable logout.
+type RevokedSession struct{ AccountID, SessionID string }
+
 type AuthBackend interface {
 	Register(context.Context, string, protocol.RegisterRequest) (protocol.AuthResponse, error)
 	Login(context.Context, string, protocol.LoginRequest) (protocol.AuthResponse, error)
 	Refresh(context.Context, string, protocol.RefreshRequest) (protocol.AuthResponse, error)
 	Authenticate(context.Context, string) (Principal, error)
-	Logout(context.Context, string) error
+	Logout(context.Context, string) (RevokedSession, error)
 }
 
 type FarmBackend interface {
@@ -35,8 +39,16 @@ type FarmBackend interface {
 }
 
 type Handler struct {
-	auth AuthBackend
-	farm FarmBackend
+	auth                    AuthBackend
+	farm                    FarmBackend
+	onLogout                func(RevokedSession)
+	logoutWithGate          func(context.Context, string) error
+	farmAdmission           func(context.Context, Principal, string, bool) (func(), error)
+	farmAuthAdmission       func(*http.Request) (func(), error)
+	farmCommandMode         func(context.Context, Principal, protocol.CommandRequest, uint64) ([]byte, error)
+	farmReadMode            func(context.Context, Principal) (protocol.FarmResponse, error)
+	farmReadConditionalMode func(context.Context, Principal, string) (conditionalFarmResult, error)
+	nature                  domain.NatureReadiness
 }
 
 func NewHandler(auth AuthBackend, farm FarmBackend) *Handler {
@@ -119,7 +131,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeError(w, protocol.CodeUnauthenticated)
 			return
 		}
-		if err := h.auth.Logout(ctx, token); err != nil {
+		var err error
+		if h.logoutWithGate != nil {
+			err = h.logoutWithGate(ctx, token)
+		} else {
+			var revoked RevokedSession
+			revoked, err = h.auth.Logout(ctx, token)
+			if err == nil && h.onLogout != nil {
+				h.onLogout(revoked)
+			}
+		}
+		if err != nil {
 			writeBackendError(w, err)
 			return
 		}
@@ -135,10 +157,47 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
-		res, err := h.farm.Read(ctx, p)
-		if err == nil && (res.FarmID != p.FarmID || res.Revision < 0 || !validObject(res.Snapshot, protocol.MaxSnapshotBytes)) {
-			writeError(w, protocol.CodeInternal)
+		done, err := h.admitFarm(ctx, r, p, false)
+		if err != nil {
+			writeBackendError(w, err)
 			return
+		}
+		defer func() {
+			if done != nil {
+				done()
+			}
+		}()
+		token, valid := farmViewRequest(r)
+		if !valid {
+			done()
+			done = nil
+			writeError(w, protocol.CodeInvalidRequest)
+			return
+		}
+		if token != "" && h.serveConditionalFarm(ctx, w, p, token, done) {
+			done = nil
+			return
+		}
+		var res protocol.FarmResponse
+		if h.farmReadMode != nil {
+			res, err = h.farmReadMode(ctx, p)
+		} else {
+			res, err = h.farm.Read(ctx, p)
+		}
+		done()
+		done = nil
+		if err == nil {
+			if res.FarmID != p.FarmID || res.Revision < 0 {
+				writeError(w, protocol.CodeInternal)
+				return
+			}
+			projected, ok := projectFarmSnapshot(res.Snapshot)
+			if !ok {
+				writeError(w, protocol.CodeInternal)
+				return
+			}
+			res.Snapshot = projected
+			res.NatureReady = h.nature.Ready()
 		}
 		writeResult(w, http.StatusOK, res, err)
 	case protocol.RouteFarmCommands:
@@ -151,7 +210,37 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeBackendError(w, err)
 			return
 		}
-		res, err := h.farm.Command(ctx, p, req)
+		done, err := h.admitFarm(ctx, r, p, true)
+		if err != nil {
+			writeBackendError(w, err)
+			return
+		}
+		defer func() {
+			if done != nil {
+				done()
+			}
+		}()
+		var res []byte
+		if h.farmCommandMode != nil {
+			header := protocol.IndoorGenerationHeader
+			if req.Type == protocol.CommandCollectionObserve {
+				header = protocol.TownGenerationHeader
+				token, _ := bearer(r)
+				ctx = context.WithValue(ctx, natureBearerKey{}, token)
+			}
+			gen, headerErr := generationHeader(r, header)
+			if headerErr != nil {
+				done()
+				done = nil
+				writeBackendError(w, headerErr)
+				return
+			}
+			res, err = h.farmCommandMode(ctx, p, req, gen)
+		} else {
+			res, err = h.farm.Command(ctx, p, req)
+		}
+		done()
+		done = nil
 		if err != nil {
 			writeBackendError(w, err)
 			return
@@ -163,6 +252,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(res)
 	}
+}
+
+func (h *Handler) admitFarm(ctx context.Context, r *http.Request, p Principal, command bool) (func(), error) {
+	if h.farmAdmission == nil {
+		return func() {}, nil
+	}
+	token, _ := bearer(r)
+	return h.farmAdmission(ctx, p, token, command)
 }
 
 func validObject(b []byte, max int) bool {
@@ -222,6 +319,14 @@ func (h *Handler) principal(w http.ResponseWriter, r *http.Request) (Principal, 
 		writeError(w, protocol.CodeUnauthenticated)
 		return Principal{}, false
 	}
+	if h.farmAuthAdmission != nil && (r.URL.Path == protocol.RouteFarm || r.URL.Path == protocol.RouteFarmCommands) {
+		done, err := h.farmAuthAdmission(r)
+		if err != nil {
+			writeBackendError(w, err)
+			return Principal{}, false
+		}
+		defer done()
+	}
 	p, err := h.auth.Authenticate(r.Context(), tok)
 	if err != nil {
 		writeBackendError(w, err)
@@ -255,7 +360,7 @@ func writeError(w http.ResponseWriter, code protocol.ErrorCode) {
 		w.Header().Set("WWW-Authenticate", "Bearer")
 	case protocol.CodeForbidden:
 		status = http.StatusForbidden
-	case protocol.CodeStaleRevision, protocol.CodeRequestConflict, protocol.CodeUsernameTaken, protocol.CodeBagFull, protocol.CodeChannelFull:
+	case protocol.CodeStaleRevision, protocol.CodeRequestConflict, protocol.CodeUsernameTaken, protocol.CodeBagFull, protocol.CodeChannelFull, protocol.CodeActionBusy, protocol.CodeActionCooldown, protocol.CodeActionLeaseExhausted, protocol.CodeCadenceRequired:
 		status = http.StatusConflict
 	case protocol.CodeInvalidRequest, protocol.CodeInvalidJSON, protocol.CodeInvalidAction:
 		status = http.StatusBadRequest

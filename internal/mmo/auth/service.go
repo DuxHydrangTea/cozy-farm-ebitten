@@ -487,23 +487,30 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Identity, err
 }
 
 func (s *Service) Logout(ctx context.Context, token string) error {
+	_, err := s.LogoutIdentity(ctx, token)
+	return err
+}
+
+// LogoutIdentity returns only the identity whose session was successfully revoked.
+// Authentication and revocation use the same session lock.
+func (s *Service) LogoutIdentity(ctx context.Context, token string) (Identity, error) {
 	digest, err := DigestToken(token)
 	if err != nil {
-		return ErrUnauthenticated
+		return Identity{}, ErrUnauthenticated
 	}
 	s.sessionMu.Lock()
 	defer s.sessionMu.Unlock()
 	id, err := s.authenticateLocked(ctx, digest)
 	if err != nil {
-		return err
+		return Identity{}, err
 	}
 	if err = s.repo.RevokeSession(ctx, id.AccountID, id.SessionID, s.now()); err != nil {
 		if errors.Is(err, storage.ErrNotFound) || errors.Is(err, storage.ErrUnauthenticated) || errors.Is(err, storage.ErrForbidden) {
 			s.removeSessionGrants(id.SessionID)
-			return ErrUnauthenticated
+			return Identity{}, ErrUnauthenticated
 		}
-		return ErrUnavailable
+		return Identity{}, ErrUnavailable
 	}
 	s.removeSessionGrants(id.SessionID)
-	return nil
+	return id, nil
 }

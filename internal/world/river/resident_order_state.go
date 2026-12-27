@@ -388,12 +388,22 @@ func (s *State) QuoteResidentDelivery(id string) (ResidentOrderQuote, string) {
 	return s.residentDeliveryQuote(id, &residentOrderEconomyWallet{s: s})
 }
 func (s *State) BeginResidentDelivery(id string) *ResidentOrderDelivery {
+	ticket, _ := s.BeginResidentDeliveryChecked(id)
+	return ticket
+}
+
+// BeginResidentDeliveryChecked exposes the same state-owned ticket with typed
+// errors for the server adapter; no localized UI copy is used as a status.
+func (s *State) BeginResidentDeliveryChecked(id string) (*ResidentOrderDelivery, error) {
 	w := &residentOrderEconomyWallet{s: s, capture: true}
 	q, _ := s.residentDeliveryQuote(id, w)
 	if !q.Ready || w.ticket == nil {
-		return nil
+		if w.err != nil {
+			return nil, w.err
+		}
+		return nil, ErrResidentOrderStale
 	}
-	return &ResidentOrderDelivery{owner: s, progress: s.Economy.ResidentOrders, quote: q, ticket: w.ticket}
+	return &ResidentOrderDelivery{owner: s, progress: s.Economy.ResidentOrders, quote: q, ticket: w.ticket}, nil
 }
 
 // After the B0 commit, Fulfill marks the durable offer in the same synchronous
