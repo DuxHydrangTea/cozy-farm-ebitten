@@ -1,0 +1,550 @@
+// The farm movement runtime owns trusted RAM poses, with one serialized
+// mutation lane per farm. Transport supplies authenticated IDs and only
+// direction/sequence inputs; there is no client coordinate API.
+package farmservice
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"math"
+	"sync"
+	"sync/atomic"
+
+	"cozyfarm.local/golang/internal/mmo/domain"
+	"cozyfarm.local/golang/internal/mmo/protocol"
+	"cozyfarm.local/golang/internal/mmo/storage"
+	"cozyfarm.local/golang/internal/world"
+	r "cozyfarm.local/golang/internal/world/river"
+)
+
+const (
+	MovementTickHz          = 20
+	MovementSnapshotHz      = 10
+	MovementStepPixels      = 105.0 / MovementTickHz
+	MovementInputTimeout    = 2 * MovementTickHz
+	MovementLeaseTimeout    = 30 * MovementTickHz
+	MovementCheckpointTicks = 30 * MovementTickHz
+	MaxMovementFarms        = 1024
+	internalPosePrefix      = "__server_pose:"
+)
+
+// MovementLease is an opaque server-side connection capability, not a
+// client-provided identity or generation. Keep it in the WS handler.
+type MovementLease struct {
+	owner, farm, session string
+	generation           uint64
+}
+type FarmPose struct {
+	Type       string             `json:"type"`
+	Generation uint64             `json:"generation"`
+	AckSeq     uint64             `json:"ack_seq"`
+	Revision   int64              `json:"revision"`
+	ServerTick uint64             `json:"server_tick"`
+	X          float64            `json:"x"`
+	Y          float64            `json:"y"`
+	Facing     protocol.Direction `json:"facing"`
+	Moving     bool               `json:"moving"`
+}
+
+// The farm ID is routing metadata, not serialized into the WS farm_pose.
+type MovementEvent struct {
+	FarmID string
+	Pose   FarmPose
+}
+type movementActor struct {
+	lease                                 MovementLease
+	view                                  *r.State // decoded, validated and exclusively owned collision view
+	pos                                   world.Vec
+	rev                                   int64
+	direction, facing                     protocol.Direction
+	seq, lastInput, lastTouch, dirtySince uint64
+	moving, expired, suspended            bool
+}
+
+func (a *movementActor) pose(tick uint64) FarmPose {
+	return FarmPose{"farm_pose", a.lease.generation, a.seq, a.rev, tick, a.pos.X, a.pos.Y, a.facing, a.moving}
+}
+func (a *movementActor) stop() { a.direction = protocol.DirectionStop; a.moving = false }
+
+// An ambiguous storage failure may have committed geometry despite the
+// returned error. Stop movement until a verified read or commit reconciles.
+func (a *movementActor) suspend()    { a.stop(); a.suspended = true }
+func (a *movementActor) dirty() bool { return a.pos != a.view.Player }
+
+type movementEntry struct {
+	mu    sync.Mutex
+	actor *movementActor
+	// registry fields only accessed under registry.mu. keep mirrors actor!=nil
+	// on the last release, so unsuccessful TryLock can retire an idle entry.
+	refs int
+	keep bool
+}
+type movementRegistry struct {
+	tickMu           sync.Mutex
+	mu               sync.Mutex
+	entries          map[string]*movementEntry
+	tick, generation atomic.Uint64
+}
+
+func newMovementRegistry() *movementRegistry {
+	return &movementRegistry{entries: make(map[string]*movementEntry)}
+}
+func (m *movementRegistry) acquire(id string, create, try bool) (*movementEntry, error) {
+	if id == "" {
+		return nil, storage.ErrInvalid
+	}
+	m.mu.Lock()
+	e := m.entries[id]
+	if e == nil {
+		if !create {
+			m.mu.Unlock()
+			return nil, storage.ErrNotFound
+		}
+		if len(m.entries) >= MaxMovementFarms {
+			m.mu.Unlock()
+			return nil, storage.ErrUnavailable
+		}
+		e = &movementEntry{}
+		m.entries[id] = e
+	}
+	e.refs++
+	m.mu.Unlock()
+	if try {
+		if !e.mu.TryLock() {
+			m.mu.Lock()
+			e.refs--
+			if e.refs == 0 && !e.keep {
+				delete(m.entries, id)
+			}
+			m.mu.Unlock()
+			return nil, storage.ErrUnavailable
+		}
+	} else {
+		e.mu.Lock()
+	}
+	return e, nil
+}
+func (m *movementRegistry) release(id string, e *movementEntry) {
+	m.mu.Lock()
+	e.keep = e.actor != nil
+	e.refs--
+	if e.refs == 0 && !e.keep {
+		delete(m.entries, id)
+	}
+	m.mu.Unlock()
+	e.mu.Unlock()
+}
+func (m *movementRegistry) ids() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ids := make([]string, 0, len(m.entries))
+	for id := range m.entries {
+		ids = append(ids, id)
+	}
+	return ids
+}
+func nextCounter(c *atomic.Uint64) (uint64, bool) {
+	for {
+		n := c.Load()
+		if n >= math.MaxUint64-MovementLeaseTimeout {
+			return n, false
+		}
+		if c.CompareAndSwap(n, n+1) {
+			return n + 1, true
+		}
+	}
+}
+func validDirection(d protocol.Direction) bool {
+	switch d {
+	case protocol.DirectionStop, protocol.DirectionUp, protocol.DirectionDown, protocol.DirectionLeft, protocol.DirectionRight:
+		return true
+	default:
+		return false
+	}
+}
+func (a *movementActor) step(tick uint64) {
+	if tick-a.lastTouch >= MovementLeaseTimeout {
+		a.expired = true
+		a.stop()
+		return
+	}
+	if a.suspended || tick-a.lastInput >= MovementInputTimeout {
+		a.stop()
+	}
+	q := a.pos
+	switch a.direction {
+	case protocol.DirectionUp:
+		q.Y -= MovementStepPixels
+	case protocol.DirectionDown:
+		q.Y += MovementStepPixels
+	case protocol.DirectionLeft:
+		q.X -= MovementStepPixels
+	case protocol.DirectionRight:
+		q.X += MovementStepPixels
+	}
+	a.moving = false
+	if q != a.pos {
+		a.facing = a.direction
+		if a.view.FarmSweepClear(a.pos, q) {
+			a.pos = q
+			a.moving = true
+			if a.dirtySince == 0 {
+				a.dirtySince = tick
+			}
+		}
+	}
+	if !a.dirty() {
+		a.dirtySince = 0
+	}
+}
+func (e *movementEntry) matches(l MovementLease, tick uint64) bool {
+	if e.actor == nil || l.generation == 0 || e.actor.lease != l {
+		return false
+	}
+	if tick-e.actor.lastTouch >= MovementLeaseTimeout {
+		e.actor.expired = true
+		e.actor.stop()
+	}
+	return !e.actor.expired
+}
+
+// Reconcile the projection only from a known committed transaction. Never
+// publish the candidate after an error or replay. Decode failure revokes
+// movement rather than continuing with stale geometry.
+func (e *movementEntry) publish(snap storage.Snapshot, rev int64) {
+	if e.actor == nil {
+		return
+	}
+	a := e.actor
+	if a.lease.owner != snap.OwnerID || a.lease.farm != snap.FarmID {
+		e.actor = nil
+		return
+	}
+	v, err := domain.Decode(fromSnapshot(snap))
+	if err != nil || v.InTown() || v.InInterior() || !v.FarmSweepClear(v.Player, v.Player) {
+		e.actor = nil
+		return
+	}
+	a.view = v
+	a.pos = v.Player
+	a.rev = rev
+	a.dirtySince = 0
+	a.moving = false
+	a.suspended = false
+}
+
+// OpenMovement loads the committed owned farm and replaces any prior lease.
+// If handing off an existing live pose, checkpoint it before replacing the
+// connection. Failure leaves the current lease intact (except stale CAS,
+// which invalidates the unsafe projection). A cached farm must never spawn
+// at a client-selected coordinate.
+func (s *Service) OpenMovement(ctx context.Context, owner, farm, session string) (MovementLease, FarmPose, error) {
+	if owner == "" || session == "" {
+		return MovementLease{}, FarmPose{}, storage.ErrUnauthenticated
+	}
+	e, err := s.movement.acquire(farm, true, false)
+	if err != nil {
+		return MovementLease{}, FarmPose{}, err
+	}
+	defer s.movement.release(farm, e)
+	// Check ownership before a previous actor can be touched.
+	snap, err := s.repo.GetFarm(ctx, owner, farm)
+	if err != nil {
+		return MovementLease{}, FarmPose{}, err
+	}
+	if snap.OwnerID != owner || snap.FarmID != farm {
+		return MovementLease{}, FarmPose{}, storage.ErrForbidden
+	}
+	if e.actor != nil {
+		if e.actor.lease.owner != owner {
+			return MovementLease{}, FarmPose{}, storage.ErrForbidden
+		}
+		if e.actor.rev != snap.Revision {
+			e.actor = nil
+		} else if e.actor.dirty() {
+			if err = s.checkpointLocked(ctx, e); err != nil {
+				return MovementLease{}, FarmPose{}, err
+			}
+		}
+	}
+	read, err := s.readLocked(ctx, owner, farm, e)
+	if err != nil {
+		return MovementLease{}, FarmPose{}, err
+	}
+	v, err := domain.Decode(fromSnapshot(read.Snapshot))
+	if err != nil {
+		return MovementLease{}, FarmPose{}, err
+	}
+	if v.InTown() || v.InInterior() || !v.FarmSweepClear(v.Player, v.Player) {
+		return MovementLease{}, FarmPose{}, domain.ErrInvalidAction
+	}
+	generation, ok := nextCounter(&s.movement.generation)
+	if !ok {
+		return MovementLease{}, FarmPose{}, storage.ErrUnavailable
+	}
+	tick := s.movement.tick.Load()
+	l := MovementLease{owner, farm, session, generation}
+	e.actor = &movementActor{lease: l, view: v, pos: v.Player, rev: read.Snapshot.Revision, direction: protocol.DirectionStop, facing: protocol.DirectionDown, lastTouch: tick, lastInput: tick}
+	return l, e.actor.pose(tick), nil
+}
+
+// MoveInput authenticates the exact current lease; network packet rate does
+// not determine speed. New direction replaces the previous input, never
+// accrues displacement. Repeated/out-of-order sequence does not refresh it.
+func (s *Service) MoveInput(l MovementLease, seq uint64, d protocol.Direction) error {
+	if seq == 0 || !validDirection(d) {
+		return storage.ErrInvalid
+	}
+	e, err := s.movement.acquire(l.farm, false, false)
+	if err != nil {
+		return storage.ErrUnauthenticated
+	}
+	defer s.movement.release(l.farm, e)
+	if !e.matches(l, s.movement.tick.Load()) {
+		return storage.ErrUnauthenticated
+	}
+	a := e.actor
+	if a.suspended {
+		return storage.ErrUnavailable
+	}
+	if seq <= a.seq {
+		return nil
+	}
+	a.seq = seq
+	a.direction = d
+	tick := s.movement.tick.Load()
+	a.lastTouch = tick
+	a.lastInput = tick
+	if d == protocol.DirectionStop {
+		a.stop()
+	}
+	return nil
+}
+
+// TouchMovement is for authenticated transport ping/pong, not client
+// movement. It cannot extend the direction input timeout.
+func (s *Service) TouchMovement(l MovementLease) error {
+	e, err := s.movement.acquire(l.farm, false, false)
+	if err != nil {
+		return storage.ErrUnauthenticated
+	}
+	defer s.movement.release(l.farm, e)
+	if !e.matches(l, s.movement.tick.Load()) {
+		return storage.ErrUnauthenticated
+	}
+	e.actor.lastTouch = s.movement.tick.Load()
+	return nil
+}
+
+// TickMovement is called by a single server-owned 20 Hz ticker. TryLock
+// prevents slow SQL or a blocked farm from stalling every other actor. A
+// missed tick is never replayed as a displacement burst. No DB I/O here.
+func (s *Service) TickMovement() []MovementEvent {
+	// Only one tick may execute. A competing scheduler call is discarded
+	// rather than accumulating movement time or replaying old ticks.
+	if !s.movement.tickMu.TryLock() {
+		return nil
+	}
+	defer s.movement.tickMu.Unlock()
+	tick, ok := nextCounter(&s.movement.tick)
+	if !ok {
+		return nil
+	}
+	var events []MovementEvent
+	for _, farm := range s.movement.ids() {
+		e, err := s.movement.acquire(farm, false, true)
+		if err != nil {
+			continue
+		}
+		if a := e.actor; a != nil && !a.expired {
+			a.step(tick)
+			if !a.expired && tick%(MovementTickHz/MovementSnapshotHz) == 0 {
+				events = append(events, MovementEvent{farm, a.pose(tick)})
+			}
+		}
+		s.movement.release(farm, e)
+	}
+	return events
+}
+
+// checkpointLocked commits the actual server pose under current revision.
+// Idempotency namespace is internal. A stale projection is revoked; an
+// uncertain commit never publishes an uncommitted pose. The next verified
+// read/reconnect will reconcile against the database.
+func (s *Service) checkpointLocked(ctx context.Context, e *movementEntry) error {
+	a := e.actor
+	if a == nil || !a.dirty() {
+		return nil
+	}
+	if a.rev == math.MaxInt64 {
+		e.actor = nil
+		return storage.ErrInvalid
+	}
+	tick := s.movement.tick.Load()
+	id := fmt.Sprintf("%s%d:%d:%d", internalPosePrefix, a.rev, a.lease.generation, tick)
+	hash := sha256.Sum256([]byte(fmt.Sprintf("%s:%x:%x", id, math.Float64bits(a.pos.X), math.Float64bits(a.pos.Y))))
+	var candidate storage.Snapshot
+	rec, err := s.repo.Apply(ctx, a.lease.owner, a.lease.farm, id, a.rev, hash, func(before storage.Snapshot) (storage.Snapshot, []byte, error) {
+		if before.OwnerID != a.lease.owner || before.FarmID != a.lease.farm {
+			return storage.Snapshot{}, nil, storage.ErrForbidden
+		}
+		f, err := domain.CheckpointPose(ctx, fromSnapshot(before), a.pos)
+		if err != nil {
+			return storage.Snapshot{}, nil, err
+		}
+		candidate = withFarm(before, f)
+		return candidate, []byte(`{"checkpointed":true}`), nil
+	})
+	if err != nil {
+		if errors.Is(err, storage.ErrStaleRevision) || errors.Is(err, storage.ErrRequestConflict) {
+			e.actor = nil
+		} else {
+			a.suspend()
+		}
+		return err
+	}
+	if rec.Replayed {
+		e.actor = nil
+		return storage.ErrStaleRevision
+	}
+	e.publish(candidate, rec.Revision)
+	return nil
+}
+
+// CheckpointMovement is called by a separate bounded periodic server worker,
+// not from TickMovement. Dirty poses checkpoint at 30s; expired actors are
+// retired only after any dirty pose commits. Errors can be retried by caller.
+func (s *Service) CheckpointMovement(ctx context.Context) (int, error) {
+	var joined error
+	count := 0
+	for _, farm := range s.movement.ids() {
+		if err := ctx.Err(); err != nil {
+			return count, errors.Join(joined, err)
+		}
+		e, err := s.movement.acquire(farm, false, true)
+		if err != nil {
+			continue
+		}
+		if a := e.actor; a != nil {
+			tick := s.movement.tick.Load()
+			if a.dirty() && (a.expired || a.dirtySince != 0 && tick-a.dirtySince >= MovementCheckpointTicks) {
+				if err = s.checkpointLocked(ctx, e); err != nil {
+					joined = errors.Join(joined, err)
+				} else {
+					count++
+				}
+			}
+			if e.actor != nil && e.actor.expired && !e.actor.dirty() {
+				e.actor = nil
+			}
+		}
+		s.movement.release(farm, e)
+	}
+	return count, joined
+}
+
+// CloseMovement checkpoints and revokes only the matching lease. A replaced
+// socket cannot close its successor. Failed commits leave no active input;
+// retry/checkpoint worker can finish its dirty pose.
+func (s *Service) CloseMovement(ctx context.Context, l MovementLease) error {
+	e, err := s.movement.acquire(l.farm, false, false)
+	if err != nil {
+		return storage.ErrUnauthenticated
+	}
+	defer s.movement.release(l.farm, e)
+	if !e.matches(l, s.movement.tick.Load()) {
+		return storage.ErrUnauthenticated
+	}
+	e.actor.stop()
+	e.actor.expired = true
+	if err = s.checkpointLocked(ctx, e); err != nil {
+		return err
+	}
+	e.actor = nil
+	return nil
+}
+
+// CancelMovementSession is invoked on authenticated logout/revocation, or
+// an authorized mode transition. It cannot evict a newer session. SQL
+// failure leaves expired dirty state for the checkpoint worker.
+func (s *Service) CancelMovementSession(ctx context.Context, owner, farm, session string) error {
+	e, err := s.movement.acquire(farm, false, false)
+	if errors.Is(err, storage.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer s.movement.release(farm, e)
+	if e.actor == nil || e.actor.lease.owner != owner || e.actor.lease.session != session {
+		return nil
+	}
+	e.actor.stop()
+	e.actor.expired = true
+	if err = s.checkpointLocked(ctx, e); err != nil {
+		return err
+	}
+	e.actor = nil
+	return nil
+}
+
+// MovementPose is a current server-owned pose for the exact live lease.
+func (s *Service) MovementPose(l MovementLease) (FarmPose, error) {
+	e, err := s.movement.acquire(l.farm, false, false)
+	if err != nil {
+		return FarmPose{}, storage.ErrUnauthenticated
+	}
+	defer s.movement.release(l.farm, e)
+	if !e.matches(l, s.movement.tick.Load()) {
+		return FarmPose{}, storage.ErrUnauthenticated
+	}
+	return e.actor.pose(s.movement.tick.Load()), nil
+}
+
+// ExitFarmAtPortal verifies the current authoritative pose with River's
+// actual portal reach/route rules, checkpoints and revokes the lease under
+// the same farm lock. The transport must additionally serialize farm/town
+// mode admission across account sessions; this method does not join a room.
+func (s *Service) ExitFarmAtPortal(ctx context.Context, l MovementLease) error {
+	e, err := s.movement.acquire(l.farm, false, false)
+	if err != nil {
+		return storage.ErrUnauthenticated
+	}
+	defer s.movement.release(l.farm, e)
+	if !e.matches(l, s.movement.tick.Load()) {
+		return storage.ErrUnauthenticated
+	}
+	// NearTravel is pure. A local value projection avoids mutating cached
+	// geometry or allowing the old checkpoint pose to substitute for RAM.
+	preview := *e.actor.view
+	preview.Player = e.actor.pos
+	if !preview.NearTravel() {
+		return domain.ErrInvalidAction
+	}
+	// With a clean pose there would otherwise be no CAS checkpoint.
+	// Verify the current owned revision before releasing the lease.
+	if !e.actor.dirty() {
+		snap, err := s.repo.GetFarm(ctx, l.owner, l.farm)
+		if err != nil {
+			return err
+		}
+		if snap.OwnerID != l.owner || snap.FarmID != l.farm {
+			return storage.ErrForbidden
+		}
+		if snap.Revision != e.actor.rev {
+			e.actor = nil
+			return storage.ErrStaleRevision
+		}
+	}
+	e.actor.stop()
+	if err = s.checkpointLocked(ctx, e); err != nil {
+		return err
+	}
+	if e.actor == nil || !e.actor.view.NearTravel() {
+		return domain.ErrInvalidAction
+	}
+	e.actor = nil
+	return nil
+}

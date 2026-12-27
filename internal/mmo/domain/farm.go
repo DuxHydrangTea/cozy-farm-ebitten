@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"cozyfarm.local/golang/internal/realtime"
+	"cozyfarm.local/golang/internal/world"
 	r "cozyfarm.local/golang/internal/world/river"
 )
 
@@ -118,6 +119,16 @@ func encode(ctx context.Context, s *r.State) (Farm, error) {
 // previous committed snapshot, not the candidate. observed is a server-owned
 // UTC observation captured once per transaction, never a payload field.
 func Sync(ctx context.Context, f Farm, observed time.Time) (SyncResult, error) {
+	return syncAt(ctx, f, observed, nil)
+}
+
+// SyncAt installs only a server-swept pose inside the durable transaction,
+// before settling time, so dawn respawns see the authoritative player.
+func SyncAt(ctx context.Context, f Farm, observed time.Time, pose world.Vec) (SyncResult, error) {
+	return syncAt(ctx, f, observed, &pose)
+}
+
+func syncAt(ctx context.Context, f Farm, observed time.Time, pose *world.Vec) (SyncResult, error) {
 	if err := ctx.Err(); err != nil {
 		return SyncResult{}, err
 	}
@@ -132,14 +143,20 @@ func Sync(ctx context.Context, f Farm, observed time.Time) (SyncResult, error) {
 	if plan.ClockBackwards {
 		return SyncResult{}, ErrClockBackwards
 	}
-	if plan.After == plan.Before {
+	if plan.After == plan.Before && pose == nil {
 		// Defensive copy: caller cannot mutate the repository's input buffer.
 		f.Data = bytes.Clone(f.Data)
 		return SyncResult{Farm: f}, nil
 	}
-	candidate, err := s.StageRealtimeChunk(plan)
-	if err != nil {
-		return SyncResult{}, err
+	if pose != nil && !s.CommitFarmPose(*pose) {
+		return SyncResult{}, ErrInvalidAction
+	}
+	candidate := s
+	if plan.After != plan.Before {
+		candidate, err = s.StageRealtimeChunk(plan)
+		if err != nil {
+			return SyncResult{}, err
+		}
 	}
 	next, err := encode(ctx, candidate)
 	if err != nil {
@@ -152,6 +169,10 @@ func Sync(ctx context.Context, f Farm, observed time.Time) (SyncResult, error) {
 // committed together with the immutable request receipt. All failures return
 // no candidate, including invalid gameplay after a tentative catch-up.
 func Execute(ctx context.Context, f Farm, observed time.Time, cmd Command) (Farm, Result, error) {
+	return executeAt(ctx, f, observed, cmd, nil)
+}
+
+func executeAt(ctx context.Context, f Farm, observed time.Time, cmd Command, pose *world.Vec) (Farm, Result, error) {
 	if err := ctx.Err(); err != nil {
 		return Farm{}, Result{}, err
 	}
@@ -172,6 +193,9 @@ func Execute(ctx context.Context, f Farm, observed time.Time, cmd Command) (Farm
 	}
 	if plan.RemainingMinutes != 0 {
 		return Farm{}, Result{}, ErrCatchupRequired
+	}
+	if pose != nil && !s.CommitFarmPose(*pose) {
+		return Farm{}, Result{}, ErrInvalidAction
 	}
 	if plan.After != plan.Before {
 		// State is newly decoded and owned exclusively by this transaction.
