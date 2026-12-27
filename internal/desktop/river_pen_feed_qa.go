@@ -21,6 +21,7 @@ func (g *riverGame) prepareRiverPenFeed(scene string) error {
 		return fmt.Errorf("river-debug: starter pens unavailable")
 	}
 	coins := s.Coins
+	s.Player = s.Objects[coop].Door().Center()
 	g.openFarmPanel(farmPen, coop)
 	if p := s.PlanPenFeed(coop); p.ForDawn != 2 || p.ToMax != 3 || g.farmPanel.focus != fAct+3 {
 		return fmt.Errorf("river-debug: safe coop refill must quote 2 of 3 rations: %+v", p)
@@ -32,6 +33,7 @@ func (g *riverGame) prepareRiverPenFeed(scene string) error {
 	if s.BagQty(r.RationItem) != 1 || s.Objects[coop].Feed != 2 {
 		return fmt.Errorf("river-debug: safe coop refill reserved the cow's ration")
 	}
+	s.Player = s.Objects[barn].Door().Center()
 	g.openFarmPanel(farmPen, barn)
 	if g.farmPanel.focus != fAct+3 {
 		return fmt.Errorf("river-debug: barn did not prefer closest required refill")
@@ -41,8 +43,10 @@ func (g *riverGame) prepareRiverPenFeed(scene string) error {
 		return fmt.Errorf("river-debug: cow did not receive last ration")
 	}
 	s.Advance(r.Day)
+	s.Player = s.Objects[coop].Door().Center()
 	g.openFarmPanel(farmPen, coop)
 	g.farmActivate(fAct + 1)
+	s.Player = s.Objects[barn].Door().Center()
 	g.openFarmPanel(farmPen, barn)
 	g.farmActivate(fAct + 1)
 	if s.BagQty(r.EggItem) != 2 || s.BagQty(r.MilkItem) != 1 || s.Coins != coins || s.ShipmentValue() != 0 {

@@ -27,6 +27,7 @@ type BuildingReturnQuote struct {
 	target, foot                 Cell
 	kind                         Kind
 	index, subRow, subCol, stock int
+	penID                        uint64
 }
 
 func (q BuildingReturnQuote) Kind() Kind { return q.kind }
@@ -43,8 +44,23 @@ func optionalReturnBuilding(k Kind) bool {
 // metadata later, the zero check rejects instead of silently destroying it.
 // An allocated but empty herd carries no animals.
 func optionalBuildingHasKnownPayload(o Object) bool {
-	return len(o.Herd) != 0 || o.Feed != 0 || o.LegacyGoods != 0 ||
+	return !returnablePenIdentity(o) || len(o.Herd) != 0 || o.Feed != 0 || o.LegacyGoods != 0 ||
 		o.Stored != 0 || o.Work != 0 || o.Level != 0 || o.Processing != nil && len(o.Processing.Jobs) > 0
+}
+
+// A valid, empty tier-one pen may be returned; its ID is retired and the
+// high-water mark remains in State. A paid upgrade must never become a
+// generic tier-one stock item, even if the player has emptied its payload.
+func returnablePenIdentity(o Object) bool {
+	return o.Pen == nil || o.Kind.Pen() && o.Pen.ID != 0 && o.Pen.Schema == PenMetaSchema &&
+		o.Pen.Level == 1 && PenLevelCapacity(o.Pen.Mode, o.Pen.Level) == 4
+}
+
+func returnPenID(o Object) uint64 {
+	if o.Pen != nil {
+		return o.Pen.ID
+	}
+	return 0
 }
 
 func emptyOptionalBuilding(o Object) bool {
@@ -57,6 +73,7 @@ func emptyOptionalBuilding(o Object) bool {
 		}
 		o.Processing = nil // idle identity may be retired; global counter never rewinds
 	}
+	o.Pen = nil // only validated, empty tier-one identities reach this point
 	o.Kind, o.Foot, o.SubRow, o.SubCol = 0, Cell{}, 0, 0
 	if len(o.Herd) == 0 {
 		o.Herd = nil
@@ -88,7 +105,7 @@ func (s *State) PreviewBuildingReturn(p Cell) (BuildingReturnQuote, BuildingRetu
 	}
 	return BuildingReturnQuote{
 		farm: s, epoch: s.structureEpoch, player: s.Player, target: p, foot: o.Foot,
-		kind: o.Kind, index: i, subRow: o.SubRow, subCol: o.SubCol, stock: stock,
+		kind: o.Kind, index: i, subRow: o.SubRow, subCol: o.SubCol, stock: stock, penID: returnPenID(o),
 	}, BuildingReturnReady
 }
 
@@ -102,7 +119,7 @@ func (s *State) BuildingReturnStillTarget(q BuildingReturnQuote) bool {
 	}
 	o := s.Objects[q.index]
 	return o.Kind == q.kind && o.Foot == q.foot && o.SubRow == q.subRow && o.SubCol == q.subCol &&
-		s.Stock[q.kind] == q.stock && !optionalBuildingHasKnownPayload(o)
+		s.Stock[q.kind] == q.stock && returnPenID(o) == q.penID && !optionalBuildingHasKnownPayload(o)
 }
 
 func (s *State) CommitBuildingReturn(quote BuildingReturnQuote) BuildingReturnStatus {

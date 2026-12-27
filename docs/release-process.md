@@ -81,13 +81,19 @@ vị trí của nhân vật:
 | 3 | Có dữ liệu nội thất |
 | 4 | Có dữ liệu thiện cảm cư dân |
 | 5 | Có dữ liệu vườn cộng đồng |
+| 6 | Có dữ liệu chuồng bền vững (ID, chế độ, cấp hoặc bộ đếm ID chuồng) |
 
-V3–V5 không hạ phiên bản khi ra khỏi nội thất, về trại hay lưu lại.
+V3–V6 không hạ phiên bản khi ra khỏi nội thất, về trại hay lưu lại.
 V1/V2 có thể đổi theo khu vực khi chưa có tính năng bền vững cao hơn,
 nhưng cùng số Version **không** bảo đảm tương thích với EXE cũ:
 vật phẩm, công việc đang chế biến, sổ, giao dịch và trường dữ liệu mới
 có thể không được EXE đó hiểu. Không hỗ trợ downgrade; không sửa Version
 hay dùng EXE cũ để ghi vào hồ sơ đã được bản mới ghi.
+V6 được thiết lập khi thao tác thành công tạo dữ liệu chuồng bền vững,
+bao gồm mua một con trong chuồng Standard cũ, xây Custom, chuyển đổi
+hoặc nâng cấp. Mở, xem trước, hủy và thao tác thất bại không nâng phiên bản.
+Khi lần đầu lưu V6, game không tự tạo một bản backup V5 riêng; giữ bản sao
+trước nâng cấp và giữ bản dựng V6 để sửa tiến nếu cần.
 
 Nếu cần quay lại EXE cũ, giữ nguyên hồ sơ hiện tại và bản sao gốc.
 Chỉ thử một bản sao của backup **trước khi nâng cấp**, tương thích
@@ -99,11 +105,18 @@ và chưa có nhập/xuất save; không xóa dữ liệu trang để thử roll
 Ghi kết quả từng mục trên SHA ứng viên bằng fixture riêng (không đọc
 hoặc ghi tiến độ người chơi):
 
-- [ ] Bản hiện tại mở các fixture v1–v5 hợp lệ; lưu và đọc lại ở trại/phố/nội thất,
-  giữ vật phẩm, job, thiện cảm, nội thất, vườn, sổ và giao dịch đã có.
-- [ ] Đi lại giữa các khu không làm v3–v5 giảm Version; EXE trước tính năng
+- [ ] Bản hiện tại mở các fixture v1–v6 hợp lệ; lưu và đọc lại ở trại/phố/nội thất,
+  giữ vật phẩm, job, thiện cảm, nội thất, vườn, sổ, giao dịch và dữ liệu chuồng đã có.
+- [ ] Đi lại giữa các khu không làm v3–v6 giảm Version; EXE trước tính năng
   tương ứng từ chối fixture phiên bản cao hơn trước mọi ghi. So SHA256
   của fixture trước/sau thử mở để chứng minh không mất dữ liệu.
+- [ ] Fixture V5 riêng có vườn cộng đồng và chuồng Standard chưa có ID: mở,
+  xem trước/hủy và mua thất bại giữ nguyên Version và dữ liệu; mua thành công
+  một con rồi F5 tạo V6. Mở lại trên bản mới giữ đúng đàn, xu, ID chuồng,
+  vườn và tiến độ đã có. Thử EXE cuối hỗ trợ V5 trên **bản sao V6**, xác nhận
+  từ chối trước khi ghi, so SHA256 file chính/các backup trước và sau; không
+  đổi tên Version hoặc thay hồ sơ thực. Trên web dùng profile QA cách ly,
+  không xóa dữ liệu site; kiểm tra xung đột giữa tab cũ và tab mới.
 - [ ] Hai phiên hợp tác (desktop hoặc hai tab web): phiên cũ nhận xung đột
   khi bản mới đã lưu, không ghi đè; reload thấy đúng tiến độ mới.
 - [ ] Windows: ghi rõ **PASS / FAIL / CHƯA CHẠY** cho chơi thử tương tác

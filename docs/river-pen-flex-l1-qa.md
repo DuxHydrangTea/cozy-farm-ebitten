@@ -1,0 +1,18 @@
+# Flexible pasture L1 QA handoff
+
+QA baseline only: dc0458f + PR #41 exact 0d9a751 + #42 exact 980c95b, tree c90d25c5795cc9b1f8405579e6546167773de269. Do not merge this QA branch directly into main. L2 owns save version/economy/return, L3 owns UI/renderer. This branch is not a finished playable feature or a release build.
+
+## API
+
+- Object.Pen is optional; nil Standard remains level 1, cap 4, unchanged older geometry. Custom Foot is the house anchor H=old A minus 64 px; 7×2 cow house / 3×2 coop, ground boxes translated from the authored profile, no old rail. Object.FootprintSpec returns per-instance dimensions. The Custom renderer uses zero vertical draw shift and ground-sort H+8.
+- State.NewCustomPenObject returns a level-one proposal with next ID, no side effects. Place consumes stock and allocates that ID only on successful commit, not preview. Moving preserves ID/metadata/payload.
+- PenRefAt/ResolvePenRef use owner, session token, structural epoch and layout revision; ValidateLoaded resets session even on same pointer. PenStatusAt supplies common enum/cap and separately copied region, usable, excluded, gap hints, gates, anchors, ServiceLane, ShelterSeed, TroughCells, TroughAnchor, HasTrough.
+- PreparePenLayouts is the Update-side warmup after successful mutation and before Draw/J. No topology work on a warm cache. UI should cache trial preview by layout revision and selected candidate; After.Ref is from a separate trial State and must never authorize a live transaction. Fetch live ref after commit.
+- PreviewPenConversion independently checks fresh reference, exact compact placement and existing prepared-plot clearance, stock, reachable gate and service lane, required stock. CommitPenConversion revalidates exact spatial quote and uses candidate meta ID; atomically consumes Fence/Gate and advances NextPenID only if conversion succeeds; no coin/wood fee. L2 must not deduct stock or increment counter twice. State.InvalidatePenLayout after upgrade. L2's requiredZoneVersion must protect any durable Pen metadata or counter; not implemented in this lane.
+- PenAnimalPose returns safe, non-overlapping swept roaming positions; false means sheltered/not rendered. Gates physically crossable by player remain animal boundary. Lane uses both actual player and animal sweep. Two 16px cells reserve verified native trough 32×16, pivot (16,14). No path/anchor through it. Animal anchors/segments conservatively reject overlapping full native frames behind the registry-derived house projection, but never enlarge player collision.
+
+## Review tests
+
+Exact QA tests check Standard→Custom conversion for full four cattle/chickens, old allocated ID preservation, insufficient/stale/tampered quote no-op, exact stock/ID/payload, field occupancy cache invalidation, foreign house whose seed is blocked, private trial preview, old contact recovery with unrelated Custom pen, no recovery inside new house, same-pointer reload ref invalidation, real chicken-passable/player-blocked edge in an isolated valid taller-sole content fixture, real service lane and two-cell trough, prepared plot clearance, actual 12-pose mixed phases, and registry-derived roof projection without changing player collision.
+
+Consulted project-pinned gamedev skills 47ad654288b1dfa9056d8109af64e0e337e9e4d9: level-design (real reachability), ebitengine-game architecture/testing, gameplay-systems, assets-and-animation (actual sprite frame/pivot and collision separate), playtest-diagnostics (capture state + actual result). Native and WASM compile checks are not hands-on play. Actual pixel-count/animation verification remains L3, full save migration/14-day soak remain integration gates.

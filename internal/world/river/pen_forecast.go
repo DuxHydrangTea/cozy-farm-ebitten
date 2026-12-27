@@ -1,5 +1,10 @@
 package river
 
+// MaxPenHerd is the absolute herd limit (tier 3). An enclosure can be
+// temporarily smaller than its existing herd; dawn care and collection must
+// continue for every owned animal, independently of the current purchase cap.
+const MaxPenHerd = PenMaxAnimals
+
 // PenDawnStatus describes what will happen to an animal at the next 06:00
 // settlement if its pen has the same feed and stored products.
 type PenDawnStatus uint8
@@ -13,7 +18,7 @@ const (
 // PenDawnForecast follows the herd's stable ordering; a full stall is
 // excluded from feeding, so a ration can be used by another animal.
 type PenDawnForecast struct {
-	Status                     [4]PenDawnStatus
+	Status                     [MaxPenHerd]PenDawnStatus
 	Producing, NeedsFeed, Full int
 }
 
