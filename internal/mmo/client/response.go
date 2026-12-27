@@ -188,7 +188,7 @@ func responseErrorCode(b []byte) string {
 		return "HTTP_ERROR"
 	}
 	switch body.Code {
-	case protocol.CodeUnauthenticated, protocol.CodeForbidden, protocol.CodeStaleRevision, protocol.CodeRequestConflict, protocol.CodeInvalidAction, protocol.CodeBagFull, protocol.CodeChannelFull, protocol.CodeInvalidCredentials, protocol.CodeUsernameTaken, protocol.CodeInvalidRequest, protocol.CodeInvalidJSON, protocol.CodeRequestTooLarge, protocol.CodeUnavailable, protocol.CodeRateLimited, protocol.CodeNotFound, protocol.CodeInternal:
+	case protocol.CodeUnauthenticated, protocol.CodeForbidden, protocol.CodeStaleRevision, protocol.CodeRequestConflict, protocol.CodeInvalidAction, protocol.CodeBagFull, protocol.CodeChannelFull, protocol.CodeInvalidCredentials, protocol.CodeUsernameTaken, protocol.CodeInvalidRequest, protocol.CodeInvalidJSON, protocol.CodeRequestTooLarge, protocol.CodeUnavailable, protocol.CodeRateLimited, protocol.CodeNotFound, protocol.CodeInternal, protocol.CodeCadenceRequired, protocol.CodeActionBusy, protocol.CodeActionLeaseExhausted:
 		return string(body.Code)
 	default:
 		return "HTTP_ERROR"
