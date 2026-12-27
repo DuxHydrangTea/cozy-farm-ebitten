@@ -55,10 +55,10 @@ func TestPenForecastMatchesDawn(t *testing.T) {
 					t.Fatal("forecast changed the state")
 				}
 				wantFeed := tc.feed
-				want := [4]PenDawnStatus{}
+				want := [MaxPenHerd]PenDawnStatus{}
 				wantReady, wantFull, wantHungry := 0, 0, 0
-				for j := range want {
-					k := (day + j) % len(want)
+				for j := range tc.goods {
+					k := (day + j) % len(tc.goods)
 					if tc.goods[k] >= 3 {
 						want[k] = PenStorageFull
 						wantFull++

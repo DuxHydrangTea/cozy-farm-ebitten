@@ -21,6 +21,7 @@ func TestRiverPenCollectPartialMovesExactCapacityAndRehomesFocus(t *testing.T) {
 	o := &g.s.Objects[index]
 	o.Herd[0].Goods, o.Herd[1].Goods = 3, 3
 	g.s.Economy.Bag = map[r.FarmItem]int{r.SeedItem(r.CropWheat): (r.BagSlots - 1) * r.StackLimit, r.EggItem: r.StackLimit - 2}
+	g.s.Player = o.Door().Center()
 	g.openFarmPanel(farmPen, index)
 	if g.farmPanel.focus != fAct+1 {
 		t.Fatal("available partial collect should receive the initial action focus")

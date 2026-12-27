@@ -275,13 +275,19 @@ func (s *State) Use(t Tool, p, dir Cell, level int) int {
 		}
 	}
 	n := 0
+	fieldTopologyChanged := false
+	defer func() {
+		if fieldTopologyChanged {
+			s.InvalidatePenLayout()
+		}
+	}()
 	for _, q := range s.Targets(t, p, dir, level) {
 		if q.Status != Ready {
 			continue
 		}
 		n++
 		id := q.ID()
-		f := s.Fields[id]
+		f, hadField := s.Fields[id]
 		switch t {
 		case Clear:
 			if f.CanUproot() {
@@ -303,9 +309,15 @@ func (s *State) Use(t Tool, p, dir Cell, level int) int {
 				}
 			}
 			delete(s.Fields, id)
+			if hadField {
+				fieldTopologyChanged = true
+			}
 			s.Remove(idx)
 			continue
 		case Hoe:
+			if !hadField {
+				fieldTopologyChanged = true
+			}
 			f.Bare = false
 		case Sow:
 			if !s.exchange(SeedItem(s.SelectedCrop), 1, 0, 0) {

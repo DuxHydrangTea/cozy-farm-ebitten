@@ -278,6 +278,10 @@ func (g *riverGame) riverObjectWithLamp(o r.Object, ox, oy int, alpha float32, l
 	}
 	v := o.Anchor()
 	x, y := int(v.X)-ox+spec.DrawShift[0], int(v.Y)-oy+r.Tile/2+spec.DrawShift[1]
+	if o.IsCustomPen() {
+		// Custom Foot is already the house anchor (old Standard A-64px).
+		x, y = int(v.X)-ox, int(v.Y)-oy+r.Tile/2
+	}
 	if o.IsTree() {
 		profile := o.TreeGround()
 		im = a[profile.Key]
@@ -307,7 +311,7 @@ func (g *riverGame) riverObjectWithLamp(o r.Object, ox, oy int, alpha float32, l
 	case o.Kind == r.Bloom:
 		im = cutRiver(im, int(r.Hash(o.Foot.ID())%4)*16, 32, 16, 16)
 	}
-	if o.Kind.Pen() && g.view == g.ghost {
+	if o.Kind.Pen() && !o.IsCustomPen() && g.view == g.ghost {
 		for p := range o.Cells {
 			if id, ok := penRail(o, p); ok {
 				blitRiver(g.view, g.railArt(id), p.Col*16-ox, p.Row*16-oy, alpha)
@@ -344,7 +348,12 @@ func riverSpriteKey(o r.Object) string {
 }
 
 // Sort by contact with the ground, not the lower edge of the shadow.
-func groundY(o r.Object) int { return int(o.Anchor().Y) + r.ObjectSpecFor(o.Kind).SortY }
+func groundY(o r.Object) int {
+	if o.IsCustomPen() {
+		return int(o.Anchor().Y) + r.Tile/2
+	}
+	return int(o.Anchor().Y) + r.ObjectSpecFor(o.Kind).SortY
+}
 
 func (g *riverGame) railArt(tile int) *e.Image {
 	sheet := g.art[rivercontent.Active().Objects.Fence.Sprite]
@@ -470,6 +479,8 @@ func (g *riverGame) drawFarmScene(screen *e.Image, cam riverCamera, width, heigh
 		soilTrace = &tileTrace.soil
 	}
 	g.drawRiverPenGroundInView(ox, oy, width, height)
+	customPenStatus := g.customPenRenderStatus()
+	g.drawCustomPenGroundInView(customPenStatus, ox, oy, width, height)
 	g.fieldsInView(ox, oy, width, height, soilTrace)
 	if !export {
 		g.drawFishingStand(base, ox, oy)
@@ -547,6 +558,11 @@ func (g *riverGame) drawFarmScene(screen *e.Image, cam riverCamera, width, heigh
 		v := o.Anchor()
 		x, y := int(v.X)-ox, int(v.Y)-oy
 		if x < -100 || x > width+100 || y < -20 || y > height+210 {
+			// A Custom pasture may extend far beyond its house. Do not
+			// clip its inhabitants just because the house is offscreen.
+			if o.IsCustomPen() {
+				g.queueCustomPenEntities(i, o, customPenStatus[i], ox, oy, width, height, add)
+			}
 			continue
 		}
 		if o.Kind == r.Picnic || o.Kind == r.Path || o.Kind == r.Bloom || o.Kind == r.Weed {
@@ -567,7 +583,7 @@ func (g *riverGame) drawFarmScene(screen *e.Image, cam riverCamera, width, heigh
 			}
 		}
 		alpha := float32(1)
-		if !export && (i == g.moving || o.Solid() && math.Abs(v.X-g.s.Player.X) < float64(r.Catalog[o.Kind].Width*8+10) && foot > py && foot-py < g.art[riverSpriteKey(o)].Bounds().Dy()) {
+		if !export && (i == g.moving || o.Solid() && math.Abs(v.X-g.s.Player.X) < float64(o.FootprintSpec().Width*8+10) && foot > py && foot-py < g.art[riverSpriteKey(o)].Bounds().Dy()) {
 			alpha = .45
 		}
 		if inspectTile && o.Kind == r.Rock && o.Foot == g.aim && r.Land(o.Foot) < r.Water {
@@ -580,6 +596,13 @@ func (g *riverGame) drawFarmScene(screen *e.Image, cam riverCamera, width, heigh
 			add(foot, func() { g.riverObjectWithLamp(o, ox, oy, alpha, lampKey, nil) })
 		}
 		if !o.Kind.Pen() {
+			continue
+		}
+		if o.IsCustomPen() {
+			g.queueCustomPenEntities(i, o, customPenStatus[i], ox, oy, width, height, add)
+			// Integrated rail art and old pen-relative decorative props
+			// belong to Standard only. Standalone fences/gates already
+			// participate in the shared world depth queue.
 			continue
 		}
 		g.queueRiverPenProps(i, o, ox, oy, alpha, lampKey, add)

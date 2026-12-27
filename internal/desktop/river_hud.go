@@ -82,6 +82,7 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int, visitor bool, top riverTo
 		border(dst, x, y, 32, 32, 2, c)
 		return x, y
 	}
+	g.drawPenBuildOverlay(dst, ox, oy)
 	if g.riverBuildingReturnPending() {
 		tile(g.buildingReturn.aim, gold)
 	} else if g.build {
@@ -231,7 +232,9 @@ func (g *riverGame) riverHUDText(visitor bool) string {
 			msg += fmt.Sprintf("   •   Rìu: còn %d nhát", s.TreeStrikesRemaining(o))
 		}
 		if o.Kind.Pen() {
-			msg += fmt.Sprintf("    •    %d/4 con", len(o.Herd))
+			if v, ok := s.PenStatusAt(i); ok {
+				msg += "    •    " + penHudLabel(v, g.penVI())
+			}
 		}
 		if o.Kind == r.Shed {
 			msg += fmt.Sprintf("    •    %d vật liệu", o.Stored)

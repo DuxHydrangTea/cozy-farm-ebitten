@@ -371,28 +371,26 @@ func (s *State) FeedPenForDawn(i int) int {
 
 func (s *State) feedPen(i, n int) int {
 	o := s.pen(i)
-	if o == nil || n <= 0 || !s.exchange(RationItem, n, 0, 0) {
+	if o == nil || n <= 0 || len(o.Herd) > MaxPenHerd || n > 3*len(o.Herd)-o.Feed || !s.exchange(RationItem, n, 0, 0) {
 		return 0
 	}
 	o.Feed += n
 	return n
 }
 func (s *State) BuyAnimal(i int) bool {
-	o := s.pen(i)
-	if o == nil || len(o.Herd) >= 4 {
+	if s.pen(i) == nil {
 		return false
 	}
-	cost := 36
-	if o.Kind == Barn {
-		cost = 84
-	}
-	if s.Coins < cost {
+	ref, ok := s.PenRefAt(i)
+	if !ok {
 		return false
 	}
-	s.Coins -= cost
-	s.NextAnimal++
-	o.Herd = append(o.Herd, Animal{ID: s.NextAnimal})
-	return true
+	ticket, err := s.BeginPenAction(ref, PenBuyAnimal)
+	if err != nil {
+		return false
+	}
+	_, err = s.CommitPenAction(ticket)
+	return err == nil
 }
 func (s *State) CollectPen(i int) bool { return s.CollectPenYield(i).Taken() > 0 }
 func (s *State) settleFarm() {
@@ -424,6 +422,9 @@ func (s *State) ValidateEconomy() error {
 	if e == nil || e.Version != 1 || e.Bag == nil || e.Shipping == nil || e.LastPaidDay > careDay(s.Minutes) || e.LastPaidDay < -1 || e.LastForageDay > careDay(s.Minutes) || e.LastForageDay < -2 || e.LastPayment < 0 || !e.LatestReceipt.valid(e.LastPaidDay) || !e.LocalOrders.valid(careDay(s.Minutes)) {
 		return bad
 	}
+	if err := s.validatePenDurable(); err != nil {
+		return err
+	}
 	if err := e.ResidentOrders.validate(careDay(s.Minutes)); err != nil {
 		return fmt.Errorf("dữ liệu đơn cư dân không hợp lệ: %w", err)
 	}
@@ -453,7 +454,7 @@ func (s *State) ValidateEconomy() error {
 		}
 	}
 	for _, o := range s.Objects {
-		if o.Feed < 0 || o.Feed > 12 || o.LegacyGoods < 0 || o.LegacyGoods > ledgerLimit || !o.Kind.Pen() && (o.Feed > 0 || o.LegacyGoods > 0) {
+		if o.Feed < 0 || o.Feed > 3*MaxPenHerd || o.LegacyGoods < 0 || o.LegacyGoods > ledgerLimit || !o.Kind.Pen() && (o.Feed > 0 || o.LegacyGoods > 0) {
 			return bad
 		}
 		for _, a := range o.Herd {
