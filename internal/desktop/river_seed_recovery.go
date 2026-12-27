@@ -82,7 +82,7 @@ func riverSeedRecoveryHint(s *r.State) string {
 	if s.BagQty(r.RationItem) > 0 {
 		return "Tới chuồng, bấm E để nạp cám; thu sản phẩm sau 06:00 rồi giao bán."
 	}
-	return "Chế biến → Cắt cỏ lấy cám (1 lần/ngày), cho đàn ăn rồi giao sản phẩm."
+	return "Chế biến > Cắt cỏ lấy cám (1 lần/ngày), cho đàn ăn rồi giao sản phẩm."
 }
 
 func riverSeedMaterialsAtStall(s *r.State) string {
@@ -114,7 +114,7 @@ func riverSeedMaterialsAtStall(s *r.State) string {
 			continue
 		}
 		if ref, ok := s.InventoryShedRef(i); ok && s.CanWithdrawAtInventoryDoor(ref, missing) {
-			return fmt.Sprintf("Kho: lấy %d vật liệu (E → Gỗ) → Quầy hàng: bán %d lấy %d xu → mua 1 hạt lúa mì.",
+			return fmt.Sprintf("Kho: lấy %d vật liệu (E > Gỗ) > Quầy hàng: bán %d lấy %d xu > mua 1 hạt lúa mì.",
 				missing, need, need*r.StallMaterialPrice)
 		}
 	}

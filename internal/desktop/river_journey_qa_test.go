@@ -41,6 +41,9 @@ func TestRiverSeedRecoveryHintStaysContextualAndReadOnly(t *testing.T) {
 	}
 	check("Cắt cỏ lấy cám")
 	check("1 lần/ngày")
+	if strings.ContainsRune(riverSeedRecoveryHint(s), '\u2192') {
+		t.Fatal("unsupported arrow in recovery hint")
+	}
 	if s.BagQty(r.RationItem) != 0 || s.Coins != 0 || s.ShipmentValue() != 0 {
 		t.Fatal("hint gave resources")
 	}
@@ -76,7 +79,7 @@ func TestRiverSeedWarehouseRecoveryUsesStockWithoutChangingAdviceState(t *testin
 		t.Fatal(err)
 	}
 	if hint := riverSeedRecoveryHint(s); !strings.Contains(hint, "Kho: lấy 1 vật liệu") ||
-		!strings.Contains(hint, "E → Gỗ") || !strings.Contains(hint, "2 xu") || !strings.Contains(hint, "1 hạt lúa mì") || strings.Contains(hint, "Dọn cây") {
+		!strings.Contains(hint, "E > Gỗ") || strings.ContainsRune(hint, '\u2192') || !strings.Contains(hint, "2 xu") || !strings.Contains(hint, "1 hạt lúa mì") || strings.Contains(hint, "Dọn cây") {
 		t.Fatal("missing immediate honest recovery route", hint)
 	}
 	after, err := json.Marshal(s)
@@ -169,5 +172,34 @@ func TestRiverSeedRecoveryUsesOwnedSharedSeedsReadOnly(t *testing.T) {
 	after, err := json.Marshal(s)
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatal("hint mutated old or shared seed stock", err)
+	}
+}
+
+func TestRiverEmptySeedPickerPrioritizesActualRecoveryHint(t *testing.T) {
+	g := farmCheckGame()
+	if _, err := g.prepareRiverSeedWarehouseQA(filepath.Join(t.TempDir(), "legacy.json"), false); err != nil {
+		t.Fatal(err)
+	}
+	g.farmActivate(fClose)
+	before, err := json.Marshal(g.s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !g.tryOpenCropPicker(true) {
+		t.Fatal("G did not open seed picker")
+	}
+	for i, crop := range r.Crops() {
+		if crop == r.CropWheat {
+			g.confirmRiverCrop(i)
+			break
+		}
+	}
+	msg := g.farmPanel.message
+	if !g.farmPanel.open || g.cropPicker || g.farmPanel.pick != r.CropWheat || !strings.Contains(msg, "E > Gỗ") || strings.ContainsRune(msg, '\u2192') || strings.Contains(msg, "Xem đường đến tiệm giống") {
+		t.Fatal("empty seed picker did not show actual recovery:", msg)
+	}
+	after, err := json.Marshal(g.s)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatal("shortcut mutated farm", err)
 	}
 }
