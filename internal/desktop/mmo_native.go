@@ -133,6 +133,9 @@ func (g *mmoShell) cancel() {
 		// if the worker completed just after the UI discarded its result.
 		go func() {
 			result := <-p.done
+			if result.fishing != nil && result.fishing.handle != nil {
+				_ = result.fishing.closeReturnedHandle()
+			}
 			if result.indoor != nil {
 				result.indoor.close()
 			}

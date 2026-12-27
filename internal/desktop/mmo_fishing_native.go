@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"sync/atomic"
 	"time"
 
@@ -83,24 +84,27 @@ type mmoFishingRuntime struct {
 	cancelFresh     *atomic.Bool
 }
 type mmoFishingResult struct {
-	kind      string
-	owner     mmoCommandOwner
-	original  client.Auth
-	scope     mmoFishingScope
-	receipt   *client.FishingReceipt
-	handle    *protocol.FishingHandleRequest
-	status    client.FishingStatusResult
-	statusKey mmoFishingStatusKey
-	down      bool
-	accepted  bool
-	err       error
-	noPost    bool
-	replay    bool
-	read      bool
-	auth      client.Auth
-	loaded    client.Loaded
-	state     *r.State
-	readErr   error
+	kind           string
+	owner          mmoCommandOwner
+	original       client.Auth
+	origin         client.API // original transport only; never send old credentials to a replacement endpoint
+	scope          mmoFishingScope
+	receipt        *client.FishingReceipt
+	handle         *protocol.FishingHandleRequest
+	status         client.FishingStatusResult
+	statusKey      mmoFishingStatusKey
+	down           bool
+	accepted       bool
+	err            error
+	noPost         bool
+	replay         bool
+	read           bool
+	auth           client.Auth
+	loaded         client.Loaded
+	state          *r.State
+	readErr        error
+	startDiscarded bool
+	startCloseErr  error
 }
 
 func mmoFishingFacing(d protocol.Direction) r.FishingFacing {
@@ -305,6 +309,197 @@ func fishReadResult(ctx context.Context, res *mmoFishingResult, api client.API, 
 	res.read = true
 	res.auth, res.loaded, res.state, res.readErr = read.auth, read.loaded, read.state, read.err
 }
+
+const (
+	fishStartReadAttempts = 3
+	fishStartReadWindow   = 650 * time.Millisecond
+	fishStartReadDelay    = 100 * time.Millisecond
+)
+
+// Original auth only: a live Start handle cannot be rebound to a newly
+// refreshed token/session after its acknowledged receipt. Validate the
+// separately owned GET and canonical snapshot before presenting anything.
+func fishReadExactOwned(ctx context.Context, api client.API, a client.Auth, res *mmoFishingResult) {
+	res.read = true
+	res.auth = a
+	res.loaded = client.Loaded{}
+	res.state = nil
+	res.readErr = nil
+	me, err := api.Me(ctx, a.AccessToken)
+	if err == nil && (me.Account != a.Account || me.FarmID != a.FarmID || me.AppearanceID != protocol.DefaultAppearanceKey) {
+		err = client.ErrIdentity
+	}
+	if err != nil {
+		res.readErr = err
+		if client.IsUnauthenticated(err) || errors.Is(err, client.ErrIdentity) {
+			res.auth = client.Auth{}
+		}
+		return
+	}
+	f, err := api.Farm(ctx, a.AccessToken)
+	if err == nil && f.FarmID != a.FarmID {
+		err = client.ErrIdentity
+	}
+	if err != nil {
+		res.readErr = err
+		if client.IsUnauthenticated(err) || errors.Is(err, client.ErrIdentity) {
+			res.auth = client.Auth{}
+		}
+		return
+	}
+	res.loaded = client.Loaded{Profile: me, Farm: f}
+	if !f.ModeCommandsBound {
+		res.readErr = client.ErrModeNotReady
+		return
+	}
+	if res.receipt != nil && f.Revision < res.receipt.Revision {
+		res.readErr = client.ErrResponse
+		return
+	}
+	res.state, res.readErr = decodeMMOFarm(f)
+}
+
+// Worker-side proof for the exact original live socket and owner. This
+// does not read or mutate mmoShell from a worker, and intentionally does
+// not use a refreshed token or a replacement connection.
+func fishAckScopeLive(api client.API, a client.Auth, q mmoFishingScope) bool {
+	if q.account != a || q.owner != (mmoCommandOwner{account: a.Account.ID, farm: a.FarmID}) {
+		return false
+	}
+	if q.farm != nil && q.town == nil && q.lease.TownGeneration == 0 && q.lease.FarmGeneration != 0 {
+		p, ok := q.farm.LatestPose()
+		l, live := q.farm.CadenceLease()
+		return ok && live && l.AccountID == a.Account.ID && l.FarmID == a.FarmID && l.Generation == q.lease.FarmGeneration && p.Generation == l.Generation && !p.Moving && p.X == q.x && p.Y == q.y && p.Facing == q.facing
+	}
+	if q.town != nil && q.farm == nil && q.lease.FarmGeneration == 0 && q.lease.TownGeneration != 0 {
+		h, ok := api.(*client.HTTP)
+		if !ok {
+			return false
+		}
+		p, l, live := h.FishingTownWitness(a, q.town)
+		return live && l == q.lease && p.X == q.x && p.Y == q.y && p.Facing == q.facing
+	}
+	return false
+}
+
+// Only an exact successful fresh Start ACK may retain a live attempt while
+// retrying a transient owned GET. No Start/preflight/input/action is replayed.
+func fishStartAckMatches(res *mmoFishingResult, request *protocol.FishingStartRequest) bool {
+	return request != nil && request.RequestID != "" && request.ExpectedRevision >= 0 && request.ExpectedRevision < 1<<63-1 && !res.replay && res.err == nil && res.receipt != nil && res.receipt.Revision == request.ExpectedRevision+1 && res.handle != nil && res.handle.StartRequestID == request.RequestID && res.handle.Generation > 0 && res.handle.Generation <= 1<<63-1 && res.scope.owner == res.owner && res.scope.account == res.original && (res.scope.lease.FarmGeneration != 0) != (res.scope.lease.TownGeneration != 0)
+}
+func fishStartAckCanceled(ctx context.Context, api client.API, a client.Auth, res *mmoFishingResult, cancelFresh *atomic.Bool) bool {
+	return ctx.Err() != nil || cancelFresh == nil || cancelFresh.Load() || !fishAckScopeLive(api, a, res.scope)
+}
+
+// Bound three owned read attempts including the first one. On cancellation
+// or loss of original authority, stop live-handle reconciliation immediately.
+// A newer valid read is authoritative but cannot prove the original attempt
+// is still live (e.g. catch-up retired it), so do not rearm that handle.
+func fishReadStartAck(ctx context.Context, res *mmoFishingResult, api client.API, a client.Auth, cancelFresh *atomic.Bool) (keep, canceled bool) {
+	op, stop := context.WithTimeout(ctx, fishStartReadWindow)
+	defer stop()
+	for attempt := 0; attempt < fishStartReadAttempts; attempt++ {
+		if fishStartAckCanceled(ctx, api, a, res, cancelFresh) {
+			return false, true
+		}
+		if op.Err() != nil {
+			if !res.read {
+				res.read = true
+				res.auth = a
+				res.readErr = client.ErrTransport
+			}
+			return false, false
+		}
+		fishReadExactOwned(op, api, a, res)
+		if fishStartAckCanceled(ctx, api, a, res, cancelFresh) {
+			return false, true
+		}
+		if op.Err() != nil {
+			return false, false
+		}
+		if res.readErr == nil {
+			return res.loaded.Farm.Revision == res.receipt.Revision, false
+		}
+		if res.auth != a || !fishingStatusTransient(res.readErr) || attempt+1 >= fishStartReadAttempts {
+			return false, false
+		}
+		timer := time.NewTimer(fishStartReadDelay)
+		select {
+		case <-op.Done():
+			timer.Stop()
+			return false, false
+		case <-timer.C:
+		}
+	}
+	return false, false
+}
+
+const (
+	fishCloseAttempts = 3
+	fishCloseWindow   = 650 * time.Millisecond
+	fishCloseDelay    = 100 * time.Millisecond
+)
+
+// Close only the exact old handle with its captured original transport,
+// auth and lease. A recognized admission rejection (503/429) may retry the
+// same cancellation within a short bound; a transport/malformed/other
+// response is uncertain or terminal, never retried. No new attempt is
+// armed, no entitlement is created, and even a confirmed close does not
+// prove that no catch was committed. Read owned state after final close.
+func (res *mmoFishingResult) closeReturnedHandle() error {
+	if res == nil || res.handle == nil {
+		return nil
+	}
+	fish, ok := res.origin.(client.FishingAPI)
+	if !ok {
+		return client.ErrModeNotReady
+	}
+	a, lease, handle := res.original, res.scope.lease, *res.handle
+	// Cleanup may outlive a canceled UI worker, but only for this exact
+	// already-authorized old handle and this bounded cancellation window.
+	op, stop := context.WithTimeout(context.Background(), fishCloseWindow)
+	defer stop()
+	var last error
+	for attempt := 0; attempt < fishCloseAttempts; attempt++ {
+		if op.Err() != nil {
+			if last != nil {
+				return last
+			}
+			return client.ErrTransport
+		}
+		last = fish.FishingClose(op, a.AccessToken, lease, handle)
+		if last == nil || !fishingStatusTransient(last) || attempt+1 >= fishCloseAttempts {
+			return last
+		}
+		timer := time.NewTimer(fishCloseDelay)
+		select {
+		case <-op.Done():
+			timer.Stop()
+			return last
+		case <-timer.C:
+		}
+	}
+	return last
+}
+
+func fishDiscardStartAck(ctx context.Context, res *mmoFishingResult, api client.API, a client.Auth, canceled bool) {
+	res.startDiscarded = true
+	res.startCloseErr = res.closeReturnedHandle()
+	res.handle = nil
+	if canceled && ctx.Err() == nil && (!res.read || res.auth == a) {
+		// Once canceled there is no live handle to bind. One separate
+		// owned read after the close attempt provides coherent state
+		// (including a possible pending catch), never live-mode retries.
+		op, stop := context.WithTimeout(ctx, 2*time.Second)
+		defer stop()
+		fishReadExactOwned(op, api, a, res)
+	}
+	if !res.read {
+		res.read = true
+		res.auth = a
+		res.readErr = client.ErrTransport
+	}
+}
 func (g *mmoShell) sendFishingIntent(i mmoFishingIntent, replay bool) bool {
 	if g.pending != nil || g.auth.AccessToken == "" {
 		return false
@@ -365,7 +560,7 @@ func (g *mmoShell) sendFishingIntent(i mmoFishingIntent, replay bool) bool {
 	g.fishing.open = true
 	g.fishing.message = "Đang xác nhận với server…"
 	g.start(func(ctx context.Context) mmoResult {
-		out := &mmoFishingResult{kind: "intent", owner: owner, original: a, scope: q, replay: replay}
+		out := &mmoFishingResult{kind: "intent", owner: owner, original: a, origin: baseAPI, scope: q, replay: replay}
 		if err := fishingPreflight(ctx, baseAPI, a, q, revision, replay); err != nil {
 			out.err = err
 			out.noPost = true
@@ -392,14 +587,27 @@ func (g *mmoShell) sendFishingIntent(i mmoFishingIntent, replay bool) bool {
 				out.handle = v.Handle
 			}
 		}
-		// On any failure/recovery, reconcile; no automatic fresh POST. A lost
-		// response stays retained even if current GET shows a changed state.
-		fishReadResult(ctx, out, baseAPI, a)
-		if out.handle != nil && (out.readErr != nil || out.auth != a || out.receipt == nil || out.loaded.Farm.Revision < out.receipt.Revision || !out.loaded.Farm.ModeCommandsBound) {
-			c, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			_ = api.FishingClose(c, a.AccessToken, q.lease, *out.handle)
-			cancel()
-			out.handle = nil
+		// A valid fresh Start ACK and live handle have a special bounded
+		// read-only reconciliation path. Every other operation retains
+		// the existing one-shot owned read / receipt-only recovery.
+		if fishStartAckMatches(out, i.start) {
+			keep, canceled := fishReadStartAck(ctx, out, baseAPI, a, cancelFresh)
+			if !keep {
+				fishDiscardStartAck(ctx, out, baseAPI, a, canceled || fishStartAckCanceled(ctx, baseAPI, a, out, cancelFresh))
+			}
+		} else {
+			fishReadResult(ctx, out, baseAPI, a)
+			if out.handle != nil {
+				// Never send a cancellation for an unrelated handle an
+				// invalid adapter might return. Only exact original Start
+				// identity on its original live lease may be closed.
+				out.startDiscarded = true
+				out.startCloseErr = client.ErrResponse
+				if i.start != nil && !replay && out.handle.StartRequestID == i.start.RequestID && out.handle.Generation > 0 && out.handle.Generation <= 1<<63-1 {
+					out.startCloseErr = out.closeReturnedHandle()
+				}
+				out.handle = nil
+			}
 		}
 		return mmoResult{fishing: out}
 	})
@@ -468,7 +676,7 @@ func (g *mmoShell) fishRuntimeAction(kind string, down bool) bool {
 		f.nextSeq = seq
 	}
 	g.start(func(ctx context.Context) mmoResult {
-		out := &mmoFishingResult{kind: kind, owner: q.owner, original: a, scope: q, down: down}
+		out := &mmoFishingResult{kind: kind, owner: q.owner, original: a, origin: baseAPI, scope: q, down: down}
 		switch kind {
 		case "input":
 			out.accepted, out.err = api.FishingInput(ctx, a.AccessToken, q.lease, protocol.FishingInputRequest{StartRequestID: h.StartRequestID, Generation: h.Generation, Seq: seq, Down: down})
@@ -492,7 +700,9 @@ func (g *mmoShell) fishRuntimeAction(kind string, down bool) bool {
 				fishReadResult(ctx, out, baseAPI, a)
 			}
 		case "close":
-			out.err = api.FishingClose(ctx, a.AccessToken, q.lease, h)
+			out.handle = &h
+			out.err = out.closeReturnedHandle()
+			out.handle = nil
 			fishReadResult(ctx, out, baseAPI, a)
 		}
 		return mmoResult{fishing: out}
@@ -526,8 +736,42 @@ func (g *mmoShell) fishInstall(out *mmoFishingResult) bool {
 	}
 	return g.installMMOSnapshot(out.loaded, out.state)
 }
+func sameFishingOrigin(a, b client.API) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	va, vb := reflect.ValueOf(a), reflect.ValueOf(b)
+	return va.Type() == vb.Type() && va.Comparable() && vb.Comparable() && a == b
+}
+func (g *mmoShell) discardLateFishingStart(out *mmoFishingResult) {
+	api := out.origin
+	q, a, owner := out.scope, out.original, out.owner
+	h := *out.handle
+	g.fishing.handle = nil
+	g.fishing.view = nil
+	g.fishing.closeRequested = true
+	g.start(func(ctx context.Context) mmoResult {
+		v := &mmoFishingResult{kind: "close", owner: owner, original: a, origin: api, scope: q, handle: &h}
+		v.err = v.closeReturnedHandle()
+		v.handle = nil
+		fishReadExactOwned(ctx, api, a, v)
+		return mmoResult{fishing: v}
+	})
+}
 func (g *mmoShell) finishFishing(out *mmoFishingResult) {
-	if out == nil || g.commandOwner() != out.owner || g.auth != out.original {
+	if out == nil {
+		return
+	}
+	if g.commandOwner() != out.owner || g.auth != out.original || out.origin != nil && !sameFishingOrigin(g.api, out.origin) {
+		if out.handle != nil {
+			go out.closeReturnedHandle()
+		}
+		if out.origin != nil && !sameFishingOrigin(g.api, out.origin) && g.auth == out.original && g.commandOwner() == out.owner {
+			// Endpoint was replaced while this worker held the old auth.
+			// Neither its read nor its old credentials are valid here.
+			g.resetSession()
+			g.notice = "Kết nối đã thay đổi. Đăng nhập lại để đồng bộ câu cá."
+		}
 		return
 	}
 	f := &g.fishing
@@ -538,15 +782,47 @@ func (g *mmoShell) finishFishing(out *mmoFishingResult) {
 		g.acknowledgedFloor[out.owner] = max(g.acknowledgedFloor[out.owner], out.receipt.Revision)
 	}
 	if out.kind == "intent" {
+		canceled := f.closeRequested || g.inputFocusBlocked || (f.cancelFresh != nil && f.cancelFresh.Load())
 		f.cancelFresh = nil
 		if out.receipt != nil || fishingTerminal(out.err) && !out.noPost || out.noPost && !out.replay {
 			delete(g.fishingRecovery, out.owner)
 		}
+		if out.handle != nil && (canceled || f.scope != out.scope || !g.fishingLive(out.scope)) {
+			// UI may observe cancellation after the worker's last check.
+			// Close the exact returned handle without exposing/arming it.
+			g.discardLateFishingStart(out)
+			return
+		}
+		if out.startDiscarded {
+			ok := g.fishInstall(out)
+			g.fishing = mmoFishingRuntime{}
+			g.inputFocusBlocked = true
+			g.town.requireNeutral = true
+			if ok && out.startCloseErr == nil {
+				g.notice = "Đã thu dây câu và đồng bộ nông trại."
+			} else if ok {
+				g.notice = "Đã đọc tiến trình; chưa xác nhận đóng lượt câu."
+			} else if g.auth.AccessToken != "" {
+				if out.startCloseErr != nil {
+					g.notice = "Chưa xác nhận đóng lượt câu; tiến trình chưa xác minh. Đồng bộ lại."
+				} else {
+					g.notice = "Chưa xác minh được tiến trình sau lượt câu. Đồng bộ lại."
+				}
+			}
+			return
+		}
 		if !g.fishInstall(out) {
+			if out.handle != nil {
+				go out.closeReturnedHandle()
+			}
 			g.fishing = mmoFishingRuntime{}
 			return
 		}
 		if out.handle != nil {
+			if g.auth != out.original || !g.fishingLive(out.scope) {
+				g.discardLateFishingStart(out)
+				return
+			}
 			f.handle = out.handle
 			f.startRevision = out.receipt.Revision - 1
 			f.view = nil
@@ -561,9 +837,6 @@ func (g *mmoShell) finishFishing(out *mmoFishingResult) {
 			f.statusRetry = mmoFishingStatusRetry{}
 			f.message = "Chờ cá cắn · thả Space trước khi kéo"
 			f.confirm = ""
-			if !g.fishingLive(f.scope) {
-				f.closeRequested = true
-			}
 			return
 		}
 		f.confirm = ""
@@ -670,7 +943,11 @@ func (g *mmoShell) finishFishing(out *mmoFishingResult) {
 		} else if ok {
 			g.notice = "Đã đọc tiến trình; chưa xác nhận đóng lượt câu. Không có phần thưởng tự động."
 		} else if g.auth.AccessToken != "" {
-			g.notice = "Chưa xác minh kết quả. Đồng bộ lại trước khi tiếp tục."
+			if out.err != nil {
+				g.notice = "Chưa xác nhận đóng lượt câu; tiến trình chưa xác minh. Đồng bộ lại."
+			} else {
+				g.notice = "Chưa xác minh kết quả. Đồng bộ lại trước khi tiếp tục."
+			}
 		}
 	}
 }
