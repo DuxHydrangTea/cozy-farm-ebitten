@@ -213,7 +213,13 @@ func (g *riverGame) stepTown(in riverInput, run bool) {
 	if in.act && in.dx == 0 && in.dy == 0 {
 		g.velocity = world.Vec{}
 	}
-	g.velocity = g.s.MoveWithInertia(g.velocity, world.Vec{X: in.dx, Y: in.dy}, run, false)
+	g.detourSeen = true
+	var sidestep bool
+	g.velocity, sidestep = g.s.MoveWithDetour(g.velocity, world.Vec{X: in.dx, Y: in.dy}, run, false,
+		!g.fishing.selected && !in.use && !in.down && !in.act && !in.move && !in.remove, &g.detour)
+	if sidestep {
+		g.dir = riverDirection(g.s.Player.X-before.X, g.s.Player.Y-before.Y)
+	}
 	g.follow.advance(g.s.Player)
 	g.animateStep(before)
 	g.aim = r.Locate(g.s.Player).Add(g.dir.Row, g.dir.Col)

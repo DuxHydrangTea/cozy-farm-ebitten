@@ -168,33 +168,13 @@ func (g *riverGame) interiorMovePlayer(in riverInteriorInput) {
 	if in.dx != 0 || in.dy != 0 {
 		g.dir = riverDirection(in.dx, in.dy)
 	}
-	speed := 1.75
-	if in.run {
-		speed = 2.9
-	}
-	v := world.Vec{X: in.dx, Y: in.dy}
-	mag := math.Hypot(v.X, v.Y)
-	target := v.Scale(speed / max(1., mag))
-	accel := .35
-	if target == (world.Vec{}) {
-		accel = .48
-	} else if g.velocity.X*target.X+g.velocity.Y*target.Y < 0 {
-		accel = .62
-	}
-	delta := target.Sub(g.velocity)
-	n := math.Hypot(delta.X, delta.Y)
-	if n <= accel {
-		g.velocity = target
-	} else {
-		g.velocity = g.velocity.Add(delta.Scale(accel / n))
-	}
-	g.s.MoveInterior(g.velocity.X, g.velocity.Y)
+	g.detourSeen = true
+	var sidestep bool
+	g.velocity, sidestep = g.s.MoveInteriorWithDetour(g.velocity, world.Vec{X: in.dx, Y: in.dy}, in.run,
+		!g.interiorUI.build && !in.act && !in.use && !in.press && !in.release, &g.detour)
 	after := g.s.InteriorPosition()
-	if before.X == after.X {
-		g.velocity.X = 0
-	}
-	if before.Y == after.Y {
-		g.velocity.Y = 0
+	if sidestep {
+		g.dir = riverDirection(after.X-before.X, after.Y-before.Y)
 	}
 	distance := math.Sqrt(world.Dist2(before, after))
 	g.walk = distance > 0

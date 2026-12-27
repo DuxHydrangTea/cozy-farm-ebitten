@@ -80,6 +80,8 @@ type riverGame struct {
 	mapPin                                      riverMapPinState
 	mapRain                                     r.RainForecast
 	velocity                                    world.Vec
+	detour                                      r.DetourAssist
+	detourSeen                                  bool
 	follow                                      riverFollow
 	inv                                         riverInventory
 	cropPicker                                  bool
@@ -376,6 +378,15 @@ func riverControls() riverInput {
 func (g *riverGame) charge() int { return min(g.s.Level, g.held/24) }
 func (g *riverGame) Update() (updateErr error) {
 	g.pollFarmJPEG()
+	g.detourSeen = false
+	defer func() {
+		if !g.detourSeen {
+			if g.detour.Active() {
+				g.velocity = world.Vec{}
+			}
+			g.detour.Reset()
+		}
+	}()
 	focused := e.IsFocused()
 	g.motionFrameSeen = false
 	if !g.help || !focused {
@@ -829,7 +840,13 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 	if in.dx == 0 && in.dy == 0 && (in.use || in.act || in.move || in.remove) {
 		g.velocity = world.Vec{}
 	}
-	g.velocity = g.s.MoveWithInertia(g.velocity, world.Vec{X: in.dx, Y: in.dy}, run, g.held > 0)
+	g.detourSeen = true
+	var sidestep bool
+	g.velocity, sidestep = g.s.MoveWithDetour(g.velocity, world.Vec{X: in.dx, Y: in.dy}, run, g.held > 0,
+		!g.build && g.moving < 0 && !g.fishing.selected && !in.use && !in.down && !in.act && !in.move && !in.remove, &g.detour)
+	if sidestep {
+		g.dir = riverDirection(g.s.Player.X-before.X, g.s.Player.Y-before.Y)
+	}
 	g.follow.advance(g.s.Player)
 	g.animateStep(before)
 	p := r.Locate(g.s.Player)
