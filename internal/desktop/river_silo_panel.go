@@ -18,6 +18,7 @@ type riverSiloPanel struct {
 	owner          *r.State
 	index          int
 	foot           r.Cell
+	player         world.Vec // modal interaction locks the avatar at its opening position
 	focus, pressed int
 	ticket         *r.SiloTicket
 	message        string
@@ -46,7 +47,7 @@ func (p *riverSiloPanel) cancel() {
 
 func (g *riverGame) siloPanelValid() bool {
 	p := &g.siloPanel
-	return p.open && p.owner == g.s && g.s != nil && p.index >= 0 && p.index < len(g.s.Objects) &&
+	return p.open && p.owner == g.s && g.s != nil && g.s.Player == p.player && p.index >= 0 && p.index < len(g.s.Objects) &&
 		g.s.Objects[p.index].Kind == r.Silo && g.s.Objects[p.index].Foot == p.foot && g.s.SiloView(p.index).Near
 }
 
@@ -55,7 +56,7 @@ func (g *riverGame) openSiloPanel(i int) bool {
 		return false
 	}
 	g.siloPanel.cancel()
-	g.siloPanel = riverSiloPanel{open: true, owner: g.s, index: i, foot: g.s.Objects[i].Foot, focus: siloClose}
+	g.siloPanel = riverSiloPanel{open: true, owner: g.s, index: i, foot: g.s.Objects[i].Foot, player: g.s.Player, focus: siloClose}
 	g.velocity = world.Vec{}
 	g.held, g.pressedHUD, g.armedHUD = 0, 0, 0
 	g.mouseWorld, g.pointer = false, false

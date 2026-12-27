@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"bytes"
+	"cozyfarm.local/golang/internal/world"
 	r "cozyfarm.local/golang/internal/world/river"
 	"encoding/json"
 	"testing"
@@ -81,8 +82,38 @@ func TestSiloPanelReviewAndExactTransfers(t *testing.T) {
 		t.Fatal("confirmed toggle not saved")
 	}
 	g.activateSilo(siloDeposit1)
-	s.Player = r.At(80, 120).Center()
+	// Even a one-pixel relocation inside service range invalidates the
+	// modal, not merely its ticket: no action can be issued against the
+	// previous interaction after a movement/teleport.
+	s.Player.X++
+	if !s.SiloView(i).Near {
+		t.Fatal("fixture should remain locally in range")
+	}
 	before = siloUISnapshot(t, s)
+	g.activateSilo(siloConfirm)
+	if g.siloPanel.open || !bytes.Equal(before, siloUISnapshot(t, s)) {
+		t.Fatal("movement kept stale modal open or committed")
+	}
+	// A genuinely remote player cannot open or confirm a silo transaction.
+	door := s.Objects[i].Door().Center()
+	remote := false
+	for row := 80; row <= 99 && !remote; row++ {
+		for col := 120; col <= 150; col++ {
+			v := r.At(row, col).Center()
+			if world.Dist2(v, door) > 25*25 && s.Fits(v) {
+				s.Player = v
+				remote = true
+				break
+			}
+		}
+	}
+	if !remote || world.Dist2(s.Player, door) <= 25*25 || s.SiloView(i).Near {
+		t.Fatal("no measured remote fit point")
+	}
+	before = siloUISnapshot(t, s)
+	if g.openSiloPanel(i) {
+		t.Fatal("remote silo opened")
+	}
 	g.activateSilo(siloConfirm)
 	if g.siloPanel.open || !bytes.Equal(before, siloUISnapshot(t, s)) {
 		t.Fatal("remote commit accepted")
