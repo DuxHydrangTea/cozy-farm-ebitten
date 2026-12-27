@@ -70,6 +70,14 @@ type SessionRepository interface {
 	RotateRefresh(ctx context.Context, oldDigest, newDigest [32]byte, now, expiresAt time.Time) (Session, error)
 	RevokeSession(ctx context.Context, ownerID, sessionID string, now time.Time) error
 }
+
+// FarmIdentityRepository is a narrow metadata-only lookup for auth/profile
+// callers. Kept separate from FarmRepository so existing domain adapters need
+// not implement an unrelated metadata method.
+type FarmIdentityRepository interface {
+	FarmIDByOwner(ctx context.Context, ownerID string) (string, error)
+}
+
 type FarmRepository interface {
 	GetFarm(ctx context.Context, ownerID, farmID string) (Snapshot, error)
 	FarmByOwner(ctx context.Context, ownerID string) (Snapshot, error)

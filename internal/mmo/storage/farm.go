@@ -44,6 +44,24 @@ func (p *Postgres) FarmByOwner(ctx context.Context, ownerID string) (Snapshot, e
 	}
 	return scanSnapshot(p.db.QueryRowContext(ctx, "SELECT "+farmColumns+" FROM farms WHERE owner_id=$1", ownerID))
 }
+
+// FarmIDByOwner is the metadata-only ownership lookup for authentication.
+// The owner ID must come from the authenticated account, never the client.
+// It avoids selecting, validating, or copying the potentially large snapshot.
+func (p *Postgres) FarmIDByOwner(ctx context.Context, ownerID string) (string, error) {
+	if p == nil || p.db == nil || ctx == nil || !validUUID(ownerID) {
+		return "", ErrInvalid
+	}
+	var farmID string
+	if err := p.db.QueryRowContext(ctx, "SELECT farm_id::text FROM farms WHERE owner_id=$1", ownerID).Scan(&farmID); err != nil {
+		return "", dbError(err)
+	}
+	if !validUUID(farmID) {
+		return "", ErrUnavailable
+	}
+	return farmID, nil
+}
+
 func validRequest(id string) bool {
 	return len(id) > 0 && len(id) <= RequestIDLimit && utf8.ValidString(id) && strings.TrimSpace(id) == id && !strings.ContainsRune(id, '\x00')
 }
