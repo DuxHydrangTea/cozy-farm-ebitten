@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -103,8 +104,30 @@ func TestMMOMotionPreferenceNamespace(t *testing.T) {
 	}
 	opts := filepath.Join(online, "CozyFarmGolang", "river-ui-options-v1.json")
 	entries, err := os.ReadDir(filepath.Dir(opts))
-	if err != nil || len(entries) != 1 || entries[0].Name() != filepath.Base(opts) {
-		t.Fatal(entries, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundOptions := false
+	for _, entry := range entries {
+		info, err := os.Lstat(filepath.Join(filepath.Dir(opts), entry.Name()))
+		if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+			t.Fatal("nonregular preference artifact", entry.Name(), err)
+		}
+		switch entry.Name() {
+		case filepath.Base(opts):
+			foundOptions = true
+		case "profile-write.lock":
+			// The existing Windows save service intentionally retains its
+			// regular LockFileEx inode; other platforms remove the lock.
+			if runtime.GOOS != "windows" {
+				t.Fatal("unexpected lock outside Windows")
+			}
+		default:
+			t.Fatal("unexpected preference artifact", entry.Name())
+		}
+	}
+	if !foundOptions {
+		t.Fatal("missing options file")
 	}
 	for _, name := range []string{"river-ui-options-v1.json", "river-v1.json"} {
 		val, err := os.ReadFile(filepath.Join(offline, name))

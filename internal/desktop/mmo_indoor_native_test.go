@@ -6,6 +6,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"net/http"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,6 +19,49 @@ import (
 	"cozyfarm.local/golang/internal/world"
 	r "cozyfarm.local/golang/internal/world/river"
 )
+
+// Diagnostic adapter only observes the real HTTP receipt path. No response
+// replacement, raw body, token or gameplay state is exposed.
+type indoorReplayQAProbe struct {
+	*client.HTTP
+	mu           sync.Mutex
+	err, readErr error
+	receiptRev   int64
+	calls        int
+}
+
+func (p *indoorReplayQAProbe) ReplayIndoorFurniture(ctx context.Context, a client.Auth, i client.IndoorFurnitureIntent) (protocol.CommandResponse, error) {
+	r, e := p.HTTP.ReplayIndoorFurniture(ctx, a, i)
+	p.mu.Lock()
+	p.err = e
+	p.receiptRev = r.Revision
+	p.calls++
+	p.mu.Unlock()
+	return r, e
+}
+func (p *indoorReplayQAProbe) Farm(ctx context.Context, token string) (client.Farm, error) {
+	f, e := p.HTTP.Farm(ctx, token)
+	p.mu.Lock()
+	p.readErr = e
+	p.mu.Unlock()
+	return f, e
+}
+func (p *indoorReplayQAProbe) outcome() (int64, error, error, int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.receiptRev, p.err, p.readErr, p.calls
+}
+func (p *indoorReplayQAProbe) prepare() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.receiptRev = 0
+	p.err = nil
+	p.readErr = nil
+}
+func indoorReplayQARateLimited(e error) bool {
+	var h *client.Error
+	return errors.As(e, &h) && h.Status == http.StatusTooManyRequests && h.Code == string(protocol.CodeRateLimited)
+}
 
 // Real production HTTP+WS and native room geometry, with two synthetic
 // accounts and test-only trusted checkpoint. Programmatic shell controls,
@@ -181,8 +227,14 @@ func TestMMOIndoorNativeShellRealTCP(t *testing.T) {
 	}
 	// Commit reclaim once, but corrupt its HTTP receipt after server commit.
 	// The shell must retain the original UUID and not optimistically reclaim.
+	// The actual server permits 4 owned GETs/s, burst 8. Initial
+	// farm/room reads plus three commands (preflight+GET each) can
+	// consume all eight on fast Windows. Allow one token to refill
+	// before the deliberately corrupted reclaim.
+	time.Sleep(300 * time.Millisecond)
 	f.corruptIndoorReceipt.Store(true)
 	revBefore := g.loaded.Farm.Revision
+	localBefore, _ := json.Marshal(g.preview.s)
 	wait("reclaim review", func() bool {
 		return g.reviewIndoorRequest(r.InteriorRequest{Operation: r.InteriorReclaim, PlacementID: id})
 	})
@@ -191,29 +243,72 @@ func TestMMOIndoorNativeShellRealTCP(t *testing.T) {
 	}
 	wait("ambiguous reclaim", func() bool { return g.pending == nil })
 	intent, pending := g.indoorUnresolved()
-	if !pending || g.indoor.mode != "recover" || g.loaded.Farm.Revision != revBefore || len(g.preview.s.InteriorPlacements()) != count+1 || f.corruptIndoorHits.Load() != 1 {
+	localAmbiguous, _ := json.Marshal(g.preview.s)
+	if !pending || g.indoor.mode != "recover" || g.loaded.Farm.Revision != revBefore || !bytes.Equal(localBefore, localAmbiguous) || len(g.preview.s.InteriorPlacements()) != count+1 || f.corruptIndoorHits.Load() != 1 {
 		t.Fatal("uncertain receipt resolved speculatively", pending, g.indoor.mode, g.loaded.Farm.Revision, f.corruptIndoorHits.Load())
 	}
 	committed, e := f.repo.GetFarm(ctx, a.Account.ID, a.FarmID)
 	if e != nil || committed.Revision != revBefore+1 {
 		t.Fatal("actual commit missing", e, committed.Revision)
 	}
-	if !g.sendMMOIndoorFurniture(intent, true) {
-		t.Fatal("explicit R exact replay rejected")
+	// Model a human noticing the missing receipt and pressing R after
+	// the rate bucket has refilled. A fast fixture used to issue its
+	// tenth owned GET immediately, correctly receiving HTTP429.
+	probe := &indoorReplayQAProbe{HTTP: f.api}
+	g.api = probe
+	var replayCalls int
+	for attempt := 1; attempt <= 3; attempt++ {
+		time.Sleep(1250 * time.Millisecond)
+		probe.prepare()
+		prior, stillPending := g.indoorUnresolved()
+		if !stillPending || !sameMMORequest(prior.Request(), intent.Request()) || g.indoor.mode != "recover" || g.indoor.floor != revBefore || g.loaded.Farm.Revision != revBefore {
+			t.Fatalf("before explicit R changed retained UUID/read floor: pending=%v mode=%s floor=%d rev=%d", stillPending, g.indoor.mode, g.indoor.floor, g.loaded.Farm.Revision)
+		}
+		if !g.sendMMOIndoorFurniture(intent, true) {
+			t.Fatal("explicit R exact replay rejected")
+		}
+		wait("reclaim receipt resolved", func() bool { return g.pending == nil })
+		replayRev, replayErr, readErr, calls := probe.outcome()
+		if calls != attempt {
+			t.Fatalf("unexpected number of receipt queries: attempts=%d calls=%d", attempt, calls)
+		}
+		replayCalls = calls
+		afterReplay, e := f.repo.GetFarm(ctx, a.Account.ID, a.FarmID)
+		if e != nil || afterReplay.Revision != committed.Revision || !bytes.Equal(committed.Data, afterReplay.Data) {
+			t.Fatal("replay applied twice", e)
+		}
+		prior, pending = g.indoorUnresolved()
+		t.Logf("replay attempt=%d receipt_rev=%d cmd_err=%v read_err=%v pending=%v mode=%s floor=%d notice=%q", attempt, replayRev, replayErr, readErr, pending, g.indoor.mode, g.indoor.floor, g.notice)
+		if !pending {
+			// A valid receipt is terminal even if its following GET was
+			// rate-limited. Do not POST it again; mode recovery is a
+			// separate explicit read after the limiter refills.
+			if replayErr != nil || replayRev != revBefore+1 || g.indoor.mode != "recover" || g.indoor.floor != revBefore+1 || g.acknowledgedFloor[g.commandOwner()] != revBefore+1 {
+				t.Fatalf("receipt did not resolve exactly: rev=%d err=%v mode=%s floor=%d ackfloor=%d", replayRev, replayErr, g.indoor.mode, g.indoor.floor, g.acknowledgedFloor[g.commandOwner()])
+			}
+			break
+		}
+		// Only an actual recognized 429 and wholly unchanged exact
+		// intent/owned bytes permit the test's next explicit R.
+		var localRetry []byte
+		if g.preview != nil && g.preview.s != nil {
+			localRetry, _ = json.Marshal(g.preview.s)
+		}
+		if !indoorReplayQARateLimited(replayErr) || replayRev != 0 || !sameMMORequest(prior.Request(), intent.Request()) || g.indoor.floor != revBefore || g.loaded.Farm.Revision != revBefore || !bytes.Equal(localBefore, localRetry) || attempt == 3 {
+			t.Fatalf("unresolved replay not safe to retry: attempt=%d receipt_rev=%d cmd_err=%v read_err=%v floor=%d notice=%q", attempt, replayRev, replayErr, readErr, g.indoor.floor, g.notice)
+		}
 	}
-	wait("reclaim receipt resolved", func() bool { return g.pending == nil })
-	if _, pending = g.indoorUnresolved(); pending || g.indoor.mode != "recover" || g.indoor.floor != revBefore+1 {
-		t.Fatal("replay did not resolve exact receipt")
-	}
-	afterReplay, e := f.repo.GetFarm(ctx, a.Account.ID, a.FarmID)
-	if e != nil || afterReplay.Revision != committed.Revision || !bytes.Equal(committed.Data, afterReplay.Data) {
-		t.Fatal("replay applied twice", e)
-	}
-	time.Sleep(600 * time.Millisecond)
+	// The historical receipt is known. Recovery verifies only current
+	// room/farm mode and owned snapshot, never resubmits the command.
+	time.Sleep(1250 * time.Millisecond)
 	if !g.beginMMOIndoorRecovery() {
 		t.Fatal("explicit mode recovery after receipt")
 	}
 	wait("room verified after furniture replay", func() bool { return g.pending == nil && g.indoor.mode == "room" })
+	if _, _, _, calls := probe.outcome(); calls != replayCalls {
+		t.Fatal("mode recovery repeated acknowledged receipt POST")
+	}
+
 	if len(g.preview.s.InteriorPlacements()) != count || g.preview.s.InteriorStock(chair.ID) != stock+1 {
 		t.Fatal("reclaim not exact")
 	}
