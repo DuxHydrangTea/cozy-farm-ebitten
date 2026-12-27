@@ -13,6 +13,10 @@ const ForestrySaveVersion = 8
 // MaxTreeStock is a per-species limit, identical on native and Go/WASM.
 const MaxTreeStock = 9999
 
+// ForestryMatureBaseHits is the TREE V1 unupgraded mature harvest threshold.
+// A persisted tree may have received two hits before an axe upgrade.
+const ForestryMatureBaseHits = 3
+
 type ForestryState struct {
 	Stock      map[string]int `json:"stock,omitempty"`
 	NextTreeID uint64         `json:"nextTreeId,omitempty"`
@@ -66,8 +70,7 @@ func (s *State) ValidateForestry() error {
 		}
 		if o.Pen != nil || o.Processing != nil || o.WarehouseID != 0 ||
 			o.WarehouseLevel != 0 || len(o.Herd) != 0 || o.Stored != 0 ||
-			o.Work != 0 || o.Level != 0 || o.Feed != 0 || o.LegacyGoods != 0 ||
-			o.ChopDamage < 0 || o.ChopDamage > maxTreeDamage {
+			o.Work != 0 || o.Level != 0 || o.Feed != 0 || o.LegacyGoods != 0 {
 			return fmt.Errorf("%w: payload không thuộc cây tại %v", bad, o.Foot)
 		}
 		// The old clock is an int; bound persisted thresholds by the largest
@@ -79,6 +82,13 @@ func (s *State) ValidateForestry() error {
 			p.MatureDawn <= p.MidDawn ||
 			p.MatureDawn > careDay(math.MaxInt32) {
 			return fmt.Errorf("%w: mốc sinh trưởng tại %v", bad, o.Foot)
+		}
+		// Young/mid-stage trees are removed by their single legal hit, with
+		// no output. Mature trees persist damage 0..2, independently of
+		// the current axe tier; an upgrade must never invalidate a save.
+		if o.ChopDamage < 0 || o.ChopDamage >= ForestryMatureBaseHits ||
+			(careDay(s.Minutes) < p.MatureDawn && o.ChopDamage != 0) {
+			return fmt.Errorf("%w: sát thương không hợp lệ tại %v", bad, o.Foot)
 		}
 		if seen == nil {
 			seen = make(map[uint64]bool)

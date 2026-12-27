@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -257,7 +258,12 @@ func TestRiverForestryRejectMalformedWithoutWriteCapability(t *testing.T) {
 			s.Objects[0].PlantedTree = s.Objects[i].PlantedTree
 			s.Objects[i].PlantedTree = nil
 		},
-		"foreign-payload": func(s *r.State, i int) { s.Objects[i].Stored = 1 },
+		"foreign-payload":     func(s *r.State, i int) { s.Objects[i].Stored = 1 },
+		"young-damage":        func(s *r.State, i int) { s.Objects[i].ChopDamage = 1 },
+		"mid-damage":          func(s *r.State, i int) { s.Advance(r.Day); s.Objects[i].ChopDamage = 1 },
+		"negative-damage":     func(s *r.State, i int) { s.Advance(3 * r.Day); s.Objects[i].ChopDamage = -1 },
+		"mature-final-damage": func(s *r.State, i int) { s.Advance(3 * r.Day); s.Objects[i].ChopDamage = r.ForestryMatureBaseHits },
+		"mature-over-damage":  func(s *r.State, i int) { s.Advance(3 * r.Day); s.Objects[i].ChopDamage = 15 },
 		"duplicate-id": func(s *r.State, i int) {
 			for j, o := range s.Objects {
 				if j != i && o.IsTree() && o.TypeID == "tree.oak" {
@@ -351,5 +357,40 @@ func TestRiverForestryBrowserRecordWASM(t *testing.T) {
 		if state != nil || writer != nil || !errors.Is(err, ErrProtected) || !bytes.Equal(bad, broken.primary) {
 			t.Fatal("malformed version record admitted", v, err)
 		}
+	}
+}
+
+// Exhausted counters are valid durable history, not a reason to lose access
+// to an old save. The domain allocation gate must reject creating a new ID
+// at MaxUint64 before spending stock (covered after the real domain hook).
+func TestRiverForestryMatureDamageAfterAxeUpgradeAndExhaustedCounter(t *testing.T) {
+	fx.Activate(t)
+	s, i := forestryCodecFixture(t, 7)
+	s.Advance(3 * r.Day)
+	s.Objects[i].ChopDamage = 2
+	s.Forestry.NextTreeID = math.MaxUint64
+	s.ToolUpgrades.Axe = 1
+	// A naturally generated tree is not subject to the new planted invariant.
+	for j, o := range s.Objects {
+		if j != i && o.IsTree() && o.PlantedTree == nil {
+			s.Objects[j].ChopDamage = 15
+			break
+		}
+	}
+	raw := forestryBytes(t, s)
+	if err := s.ValidateForestry(); err != nil || !bytes.Equal(raw, forestryBytes(t, s)) {
+		t.Fatal("mature or retired ID state invalid", err)
+	}
+	record := &memoryRiverRecord{primary: bytes.Clone(raw)}
+	loaded, write, err := OpenRiverRecord(record)
+	if err != nil || loaded.Forestry.NextTreeID != math.MaxUint64 || loaded.Objects[i].ChopDamage != 2 || loaded.ToolUpgrades.Axe != 1 || !bytes.Equal(raw, record.primary) {
+		t.Fatal("valid damage/counter not retained", err)
+	}
+	if err = write(loaded); err != nil {
+		t.Fatal(err)
+	}
+	again, _, err := OpenRiverRecord(record)
+	if err != nil || again.Forestry.NextTreeID != math.MaxUint64 || again.Objects[i].ChopDamage != 2 {
+		t.Fatal("save failed exhausted marker", err)
 	}
 }
