@@ -27,7 +27,7 @@ func (g *riverGame) openTownCollectionPanel() bool {
 	return g.openCollectionPanel()
 }
 func (g *riverGame) townModalOpen() bool {
-	return g.gardenModal() || g.affinityModal() || g.collectionModal() || g.kitchenPanel.owner != nil || g.marketPanel.mode != 0 || g.forge.owner != nil || g.fishingModal() || g.residentOrders.open || g.townTrade.open || g.townUI.bag || g.mapOpen || g.help || g.saveExit.open
+	return (g.mmoTown != nil && g.mmoTown.open) || g.gardenModal() || g.affinityModal() || g.collectionModal() || g.kitchenPanel.owner != nil || g.marketPanel.mode != 0 || g.forge.owner != nil || g.fishingModal() || g.residentOrders.open || g.townTrade.open || g.townUI.bag || g.mapOpen || g.help || g.saveExit.open
 }
 func (g *riverGame) townActionCaption() string {
 	if g.s.NearTravel() {
@@ -79,6 +79,9 @@ func (g *riverGame) travelTown() bool {
 	g.fishing.selected = false
 	if !g.s.TryTravel() {
 		return false
+	}
+	if g.mmoTown != nil && !g.s.InTown() {
+		g.mmoTown.leave()
 	}
 	g.velocity = world.Vec{}
 	g.follow.reset(g.s.Player)
@@ -284,6 +287,10 @@ func (g *riverGame) townBagItems() []r.FarmItem {
 	return out
 }
 func (g *riverGame) updateTown(f *riverSaveFrame) error {
+	if g.tickMMOTown() {
+		g.velocity = world.Vec{}
+		return nil
+	}
 	if g.cropReview != nil {
 		return g.updateCropReview()
 	}

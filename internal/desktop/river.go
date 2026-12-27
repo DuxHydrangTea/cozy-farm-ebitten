@@ -58,6 +58,7 @@ type riverGame struct {
 	townGround                                  townGroundCache
 	townBoundaryImages                          map[string][16]*e.Image
 	townUI                                      riverTownUI
+	mmoTown                                     *riverMMOTown // nil for all offline gameplay
 	forge                                       riverForgePanel
 	townTrade                                   riverTownTradePanel // transient, shopkeeper-bound review
 	dockTrim                                    *e.Image            // same deck art, without its authored flat water matte on supports
