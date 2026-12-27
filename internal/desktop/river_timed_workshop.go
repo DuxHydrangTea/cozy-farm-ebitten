@@ -57,7 +57,7 @@ func timedProcessingFeedback(err error) string {
 }
 func (g *riverGame) timedWorkshopButtons() []farmButton {
 	p := &g.farmPanel
-	out := []farmButton{{fTimedToggle, box{503, 244, 201, 35}, "Mẻ tức thời", true}, {fTimedRecipe, box{166, 290, 259, 42}, "Mứt quả mọng", true}, {fTimedRecipe + 1, box{436, 290, 268, 42}, "Nước ép trái cây", true}, {fTimedPrev, box{166, 351, 50, 39}, "‹", true}, {fTimedNext, box{654, 351, 50, 39}, "›", true}}
+	out := []farmButton{{fTimedFleet, box{943, 244, 172, 35}, "Công suất", true}, {fTimedToggle, box{503, 244, 201, 35}, "Mẻ tức thời", true}, {fTimedRecipe, box{166, 290, 259, 42}, "Mứt quả mọng", true}, {fTimedRecipe + 1, box{436, 290, 268, 42}, "Nước ép trái cây", true}, {fTimedPrev, box{166, 351, 50, 39}, "‹", true}, {fTimedNext, box{654, 351, 50, 39}, "›", true}}
 	for i, b := range farmWorkshopSizes {
 		out = append(out, farmButton{fWorkshopBatch + i, workshopBatchBox(i), fmt.Sprintf("×%d", b), true})
 	}
@@ -221,7 +221,7 @@ func (g *riverGame) drawTimedWorkshop(dst *e.Image) {
 		u.fitLabel(dst, 166, 493, 535, fmt.Sprintf("Giá bán dự kiến: %d xu · Lãi so với bán thô: %d xu", output.Item.Price()*batch, (output.Item.Price()-input.Quantity*input.Item.Price())*batch), 16, farmMuted)
 	}
 	jobs := s.ProcessingJobs(p.object)
-	u.fitLabel(dst, 763, 251, 351, fmt.Sprintf("%s · %d/2 mẻ", r.Catalog[s.Objects[p.object].Kind].Name, len(jobs)), 22, bark)
+	u.fitLabel(dst, 763, 251, 170, fmt.Sprintf("%s · %d/%d mẻ", r.Catalog[s.Objects[p.object].Kind].Name, len(jobs), r.ProcessingQueueCapacity), 20, bark)
 	for i, j := range jobs {
 		y := 289. + float64(i*77)
 		fill(dst, 763, y, 235, 64, farmCream)
