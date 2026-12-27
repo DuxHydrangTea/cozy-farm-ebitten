@@ -38,8 +38,8 @@ func TestTimedStationRealTransactionsAndMovement(t *testing.T) {
 	if _, status := s.PreviewBuildingReturn(o.Foot); status != BuildingReturnHasPayload {
 		t.Fatal("busy return", status)
 	}
-	if s.Place(o, i, false) == "" || s.Place(o, i, true) == "" {
-		t.Fatal("moving busy station accepted")
+	if s.Place(o, i, false) != "" || s.Place(o, i, true) != "" {
+		t.Fatal("busy station should allow valid placement")
 	}
 	s.Advance(59)
 	if _, err = s.PreviewStationCollect(i, 1); !errors.Is(err, ErrProcessingNotReady) {
