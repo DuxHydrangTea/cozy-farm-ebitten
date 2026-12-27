@@ -55,13 +55,24 @@ func (h *HTTP) verifyCurrentMode(ctx context.Context, a Auth, revision *int64) e
 	return nil
 }
 
+// Local connection epochs are allocated once per actual socket, even if a
+// server erroneously repeats a wire generation. These are correlation
+// values, not authority, and never cross the wire or retain a socket/token.
+type commandBinding struct{ connection, generation uint64 }
+
+func (b commandBinding) live() bool { return b.connection != 0 && b.generation != 0 }
+
 type ModeCommandIntent struct {
 	owner, farm string
 	scope       ModeCommandScope
 	request     protocol.CommandRequest
+	binding     commandBinding
 }
 
-func NewModeCommandIntent(a Auth, loaded Loaded, scope ModeCommandScope, q protocol.CommandRequest) (ModeCommandIntent, error) {
+// NewModeReceiptIntent constructs ONLY a headerless receipt query. Used to
+// recover a previously submitted legacy UUID after a bound server upgrade;
+// it can never be passed as fresh authority to either mode POST.
+func NewModeReceiptIntent(a Auth, loaded Loaded, scope ModeCommandScope, q protocol.CommandRequest) (ModeCommandIntent, error) {
 	if !validAuth(a) || loaded.Profile.Account != a.Account || loaded.Profile.FarmID != a.FarmID || loaded.Farm.FarmID != a.FarmID || !loaded.Farm.ModeCommandsBound || protocol.IsTimedTool(string(q.Type)) {
 		return ModeCommandIntent{}, ErrResponse
 	}
@@ -77,7 +88,64 @@ func NewModeCommandIntent(a Auth, loaded Loaded, scope ModeCommandScope, q proto
 		return ModeCommandIntent{}, ErrResponse
 	}
 	q.Payload = bytes.Clone(q.Payload)
-	return ModeCommandIntent{a.Account.ID, a.FarmID, scope, q}, nil
+	return ModeCommandIntent{owner: a.Account.ID, farm: a.FarmID, scope: scope, request: q}, nil
+}
+
+// NewModeCommandIntent is exclusively fresh. Capture the original validated
+// socket's local epoch and exact wire generation at intent creation. An
+// immutable retained request cannot silently rearm on a replacement socket;
+// receipt-only recovery uses NewModeReceiptIntent or the retained intent.
+func NewModeCommandIntent(a Auth, loaded Loaded, scope ModeCommandScope, q protocol.CommandRequest, farm *FarmSocket, town *TownConnection) (ModeCommandIntent, error) {
+	i, e := NewModeReceiptIntent(a, loaded, scope, q)
+	if e != nil {
+		return ModeCommandIntent{}, e
+	}
+	if q.ExpectedRevision != loaded.Farm.Revision {
+		return ModeCommandIntent{}, ErrModeNotReady
+	}
+	switch scope {
+	case ModeFarm:
+		if farm == nil || farm.origin == nil || town != nil {
+			return ModeCommandIntent{}, ErrModeNotReady
+		}
+		i.binding, e = farm.origin.farmCommandBinding(a, farm, q.ExpectedRevision)
+	case ModeTown:
+		if town == nil || town.origin == nil || farm != nil {
+			return ModeCommandIntent{}, ErrModeNotReady
+		}
+		i.binding, e = town.origin.townCommandBinding(a, town)
+	default:
+		return ModeCommandIntent{}, ErrModeNotReady
+	}
+	if e != nil {
+		return ModeCommandIntent{}, e
+	}
+	if !i.binding.live() {
+		return ModeCommandIntent{}, ErrModeNotReady
+	}
+	return i, nil
+}
+func (h *HTTP) farmCommandBinding(a Auth, s *FarmSocket, rev int64) (commandBinding, error) {
+	gen, e := h.farmIndoorGeneration(a, s, rev)
+	if e != nil {
+		return commandBinding{}, e
+	}
+	l, live := s.CadenceLease()
+	if !live || l.Generation != gen || l.Connection == 0 {
+		return commandBinding{}, ErrModeNotReady
+	}
+	return commandBinding{l.Connection, gen}, nil
+}
+func (h *HTTP) townCommandBinding(a Auth, c *TownConnection) (commandBinding, error) {
+	gen, e := h.townCommandGeneration(a, c)
+	if e != nil {
+		return commandBinding{}, e
+	}
+	b := commandBinding{c.Generation(), gen}
+	if !b.live() {
+		return commandBinding{}, ErrModeNotReady
+	}
+	return b, nil
 }
 func (i ModeCommandIntent) Request() protocol.CommandRequest {
 	q := i.request
@@ -116,18 +184,21 @@ func (h *HTTP) CommandFarmMode(ctx context.Context, a Auth, s *FarmSocket, i Mod
 	if !i.valid(a) || i.scope != ModeFarm {
 		return protocol.CommandResponse{}, modePreflight(ErrIdentity)
 	}
-	gen, e := h.farmIndoorGeneration(a, s, i.request.ExpectedRevision)
+	binding, e := h.farmCommandBinding(a, s, i.request.ExpectedRevision)
 	if e != nil {
 		return protocol.CommandResponse{}, modePreflight(e)
+	}
+	if !i.binding.live() || binding != i.binding {
+		return protocol.CommandResponse{}, modePreflight(ErrModeNotReady)
 	}
 	if e = h.verifyCurrentMode(ctx, a, &i.request.ExpectedRevision); e != nil {
 		return protocol.CommandResponse{}, e
 	}
-	again, e := h.farmIndoorGeneration(a, s, i.request.ExpectedRevision)
-	if e != nil || again != gen {
+	again, e := h.farmCommandBinding(a, s, i.request.ExpectedRevision)
+	if e != nil || again != i.binding {
 		return protocol.CommandResponse{}, modePreflight(ErrModeNotReady)
 	}
-	return h.modePost(ctx, a, i, protocol.FarmGenerationHeader, gen)
+	return h.modePost(ctx, a, i, protocol.FarmGenerationHeader, binding.generation)
 }
 func (h *HTTP) townCommandGeneration(a Auth, c *TownConnection) (uint64, error) {
 	if !validAuth(a) || c == nil || c.origin != h {
@@ -172,18 +243,21 @@ func (h *HTTP) CommandTownMode(ctx context.Context, a Auth, c *TownConnection, i
 	if !i.valid(a) || i.scope != ModeTown {
 		return protocol.CommandResponse{}, modePreflight(ErrIdentity)
 	}
-	gen, e := h.townCommandGeneration(a, c)
+	binding, e := h.townCommandBinding(a, c)
 	if e != nil {
 		return protocol.CommandResponse{}, modePreflight(e)
+	}
+	if !i.binding.live() || binding != i.binding {
+		return protocol.CommandResponse{}, modePreflight(ErrModeNotReady)
 	}
 	if e = h.verifyCurrentMode(ctx, a, &i.request.ExpectedRevision); e != nil {
 		return protocol.CommandResponse{}, e
 	}
-	again, e := h.townCommandGeneration(a, c)
-	if e != nil || again != gen {
+	again, e := h.townCommandBinding(a, c)
+	if e != nil || again != i.binding {
 		return protocol.CommandResponse{}, modePreflight(ErrModeNotReady)
 	}
-	return h.modePost(ctx, a, i, protocol.TownGenerationHeader, gen)
+	return h.modePost(ctx, a, i, protocol.TownGenerationHeader, binding.generation)
 }
 
 // ReplayModeCommand is intentionally headerless and requires the reviewed
@@ -203,6 +277,29 @@ func (h *HTTP) ReplayModeCommand(ctx context.Context, a Auth, i ModeCommandInten
 func ExecuteModeCommand(ctx context.Context, api ModeCommandAPI, a Auth, i ModeCommandIntent, farm *FarmSocket, town *TownConnection, replay bool) CommandOutcome {
 	if !i.valid(a) {
 		return CommandOutcome{Auth: Auth{}, RetrySame: replay, CommandErr: ErrIdentity}
+	}
+	if !replay {
+		// Even an alternate adapter cannot promote a receipt-only intent or
+		// substitute a replacement local socket. HTTP additionally verifies
+		// origin/token/stop/revision and the current server capability.
+		var b commandBinding
+		switch i.scope {
+		case ModeFarm:
+			if farm != nil && town == nil {
+				if l, ok := farm.CadenceLease(); ok {
+					b = commandBinding{l.Connection, l.Generation}
+				}
+			}
+		case ModeTown:
+			if town != nil && farm == nil {
+				if l, ok := town.FishingModeLease(); ok {
+					b = commandBinding{town.Generation(), l.TownGeneration}
+				}
+			}
+		}
+		if !i.binding.live() || b != i.binding {
+			return CommandOutcome{Auth: a, CommandErr: modePreflight(ErrModeNotReady)}
+		}
 	}
 	return executeCommandOutcome(ctx, api, a, i.Request(), true, replay, func(current Auth, refreshed bool) (protocol.CommandResponse, error) {
 		if replay || refreshed {

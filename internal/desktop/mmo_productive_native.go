@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 
+	"cozyfarm.local/golang/internal/farm"
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	"cozyfarm.local/golang/internal/world"
 	r "cozyfarm.local/golang/internal/world/river"
@@ -28,14 +29,15 @@ type mmoProductiveReview struct {
 	label   string
 }
 type mmoProductiveModel struct {
-	state    *r.State
-	object   r.Object
-	pen      r.PenStatus
-	feed     r.PenFeedPlan
-	products r.PenCollectPlan
-	life     r.PenLifecycleSchedule
-	hive     r.HiveView
-	service  mmoFarmServiceModel
+	state     *r.State
+	object    r.Object
+	pen       r.PenStatus
+	feed      r.PenFeedPlan
+	products  r.PenCollectPlan
+	life      r.PenLifecycleSchedule
+	lifecycle []r.AnimalLifecycleView
+	hive      r.HiveView
+	service   mmoFarmServiceModel
 }
 type mmoProductiveUI struct {
 	open      bool
@@ -128,6 +130,7 @@ func mmoProductiveRead(v mmoFarmActionView, target mmoProductiveTarget) (mmoProd
 		m.feed = read.PlanPenFeed(i)
 		m.products = read.PenCollection(i)
 		m.life = read.PenLifecycleSchedule(i)
+		m.lifecycle = read.PenAnimalLifecycle(i)
 	} else if target.kind == r.Hive {
 		m.hive, ok = read.HiveViewAt(target.foot)
 		if !ok {
@@ -234,8 +237,11 @@ var mmoProductiveConfirm = box{785, 556, 300, 45}
 var mmoProductiveCancel = box{579, 556, 190, 45}
 var mmoProductiveButtons = [7]box{{190, 472, 208, 42}, {407, 472, 208, 42}, {624, 472, 208, 42}, {841, 472, 245, 42}, {190, 521, 208, 42}, {407, 521, 208, 42}, {624, 521, 208, 42}}
 
-func mmoAnimalBox(i int) box            { return box{190 + (i%3)*300, 199 + (i/3)*61, 292, 54} }
-func (g *mmoShell) closeMMOProductive() { g.productive = mmoProductiveUI{} }
+func mmoAnimalBox(i int) box { return box{190 + (i%3)*300, 199 + (i/3)*61, 292, 54} }
+func (g *mmoShell) closeMMOProductive() {
+	g.farmModalClosed(g.productive.open)
+	g.productive = mmoProductiveUI{}
+}
 func (g *mmoShell) beginMMOProductive(action protocol.CommandType) {
 	v, ok := g.plainFarmView()
 	if !ok {
@@ -417,7 +423,13 @@ func (g *mmoShell) drawMMOProductive(dst *e.Image) {
 	g.ui.label(dst, 190, 110, r.Catalog[p.target.kind].Name, 26, cream)
 	g.button(dst, mmoProductiveClose, "E · Đóng", false)
 	if p.target.kind.Pen() {
-		g.ui.fitLabel(dst, 190, 149, 705, fmt.Sprintf("Cấp %d · %d/%d con · Non %d / Lớn %d / Hết tuổi %d", m.pen.Level, m.pen.HerdCount, m.pen.Capacity, m.life.Juvenile, m.life.Adult, m.life.Retired), 20, mint)
+		nearExpiry := 0
+		for _, a := range m.lifecycle {
+			if a.NearExpiry {
+				nearExpiry++
+			}
+		}
+		g.ui.fitLabel(dst, 190, 149, 780, fmt.Sprintf("Cấp %d · %d/%d con · Non %d / Lớn %d / Hết tuổi %d / Sắp hết %d", m.pen.Level, m.pen.HerdCount, m.pen.Capacity, m.life.Juvenile, m.life.Adult, m.life.Retired, nearExpiry), 20, mint)
 		g.ui.fitLabel(dst, 190, 176, 880, fmt.Sprintf("Máng %d/%d cám · Túi %d · Sản phẩm %d · Sự kiện tiếp theo %s", m.feed.Trough, m.feed.Capacity, m.feed.Bag, m.products.Stored(), mmoMinutesETA(m.state.Minutes, m.life.NextEventMinute)), 18, cream)
 		for i, a := range m.object.Herd {
 			b := mmoAnimalBox(i)
@@ -426,12 +438,37 @@ func (g *mmoShell) drawMMOProductive(dst *e.Image) {
 				c = maize
 			}
 			mmoRect(dst, b, c)
-			// The native product icon uses the actual item kind, not a new asset.
-			if m.products.Item >= 0 {
+			// Reuse the actual adult chicken/cow art for every life stage,
+			// just like the existing offline panel (no invented juvenile sprite).
+			if g.preview.animals != nil {
+				sprite := farm.Chicken
+				if p.target.kind == r.Barn {
+					sprite = farm.Cow
+				}
+				g.preview.animals.Draw(dst, sprite, float64(b.x+22), float64(b.y+31), 1, 0, a.ID, true, 0, false)
+			} else if m.products.Item >= 0 {
 				g.preview.farmIcon(dst, m.products.Item, float64(b.x+20), float64(b.y+24))
 			}
-			g.ui.fitLabel(dst, float64(b.x+43), float64(b.y+4), float64(b.w-49), fmt.Sprintf("#%d · %s · %d/%d", a.ID, mmoLifeStage(a.LifeStage), a.Goods, m.state.PenGoodsCapacity(p.target.kind)), 17, ink)
-			g.ui.fitLabel(dst, float64(b.x+43), float64(b.y+28), float64(b.w-49), fmt.Sprintf("Sự kiện %s · Hết tuổi %s", mmoMinutesETA(m.state.Minutes, m.life.Animals[i].NextEventMinute), mmoMinutesETA(m.state.Minutes, m.life.Animals[i].NextExpiryMinute)), 15, ink)
+			label := fmt.Sprintf("#%d · %s · %d/%d", a.ID, mmoLifeStage(a.LifeStage), a.Goods, m.state.PenGoodsCapacity(p.target.kind))
+			status := fmt.Sprintf("Sự kiện %s · Hết tuổi %s", mmoMinutesETA(m.state.Minutes, m.life.Animals[i].NextEventMinute), mmoMinutesETA(m.state.Minutes, m.life.Animals[i].NextExpiryMinute))
+			if i < len(m.lifecycle) {
+				v := m.lifecycle[i]
+				if v.Stage == r.AnimalJuvenile {
+					label = fmt.Sprintf("#%d · Non · Đã ăn %d/%d bữa", a.ID, v.GrowthMeals, v.GrowthRequired)
+				}
+				if v.Stage == r.AnimalAdult && v.Goods >= m.state.PenGoodsCapacity(p.target.kind) {
+					status = "Đầy · Thu để tiếp tục · Hết tuổi " + mmoMinutesETA(m.state.Minutes, v.RetireMinute)
+				}
+				if v.Stage == r.AnimalRetired {
+					if v.Goods > 0 {
+						status = "Hết tuổi · Thu hết sản phẩm trước"
+					} else {
+						status = "Hết tuổi · Có thể cho nghỉ"
+					}
+				}
+			}
+			g.ui.fitLabel(dst, float64(b.x+43), float64(b.y+4), float64(b.w-49), label, 17, ink)
+			g.ui.fitLabel(dst, float64(b.x+43), float64(b.y+28), float64(b.w-49), status, 15, ink)
 		}
 		g.ui.fitLabel(dst, 190, 448, 895, fmt.Sprintf("Kỳ tới: dự kiến %d con tạo sản phẩm · cần thêm %d cám", m.life.Forecast.Producing, m.life.Forecast.NeedsFeed), 17, cream)
 		if p.review == nil {
@@ -456,9 +493,9 @@ func (g *mmoShell) drawMMOProductive(dst *e.Image) {
 		g.button(dst, mmoProductiveConfirm, "Enter · Xác nhận", true)
 		g.button(dst, mmoProductiveCancel, "Hủy", false)
 	} else {
-		label := "Chỉ server cập nhật vật phẩm, số tiền và công trình"
+		label := "Theo lần đọc server · Bấm Đồng bộ để cập nhật thời gian"
 		if p.target.kind.Pen() {
-			label = "Tab chọn con · Chỉ server cập nhật đàn, cám và sản phẩm"
+			label = "Tab chọn con · Giờ theo lần đọc server · Đồng bộ để cập nhật"
 		}
 		g.ui.fitLabel(dst, 190, 580, 865, label, 17, cream)
 	}

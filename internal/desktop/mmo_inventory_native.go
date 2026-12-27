@@ -19,6 +19,7 @@ type mmoShippingUI struct {
 	item                  r.FarmItem
 	page, count           int
 	work                  mmoFarmWorkUI
+	review                *mmoShipmentReview
 }
 
 var mmoInventoryBox = box{1038, 18, 190, 38}
@@ -40,6 +41,10 @@ func (g *mmoShell) shipItems() []r.FarmItem {
 		return nil
 	}
 	return g.preview.farmPouch() // read-only list shared with F2 offline ledger
+}
+func (g *mmoShell) closeMMOShipping() {
+	g.farmModalClosed(g.shipping.open)
+	g.shipping = mmoShippingUI{}
 }
 func (g *mmoShell) openMMOShipping() {
 	g.shipping = mmoShippingUI{open: true, item: -1, count: 1}
@@ -69,13 +74,113 @@ func (g *mmoShell) shipMax() int {
 func (g *mmoShell) shipLocked() bool {
 	return g.inputFocusBlocked || g.pending != nil || g.commands.retry != nil || g.commands.busy || g.cadencePending() || g.cadenceVisualActive() || !g.farmMovementReady()
 }
+
+// Bound-mode shipment consent is scoped to the exact observed item/amount,
+// quote values and live stopped farm view. Legacy M1 diagnostic input keeps
+// the original armed-bit behavior; it has no movement lease.
+type mmoShipmentReview struct {
+	view                           mmoFarmActionView
+	item                           r.FarmItem
+	count, max, bag, queued, price int
+	withdraw                       bool
+}
+
+func (g *mmoShell) shipmentBound() bool {
+	return g.movement.enabled || g.loaded.Farm.ModeCommandsBound || g.shipping.review != nil
+}
+func (g *mmoShell) disarmMMOShipment() {
+	g.shipping.armed = false
+	g.shipping.review = nil
+}
+func (g *mmoShell) shipmentContextOK() bool {
+	return g.shipping.open && !g.shipping.work.open && g.farmMap.phase == "" && g.indoor.mode == "" && !g.townBlocksFarm() && !g.fishingLocked() && !g.farmNeutral && !g.inputFocusBlocked && !g.building.open && !g.productive.open && !g.journal.ui.open && g.journal.read == nil && !g.townShop.open && !g.townMarket.open && g.loaded.Farm.ModeCommandsBound
+}
+func (g *mmoShell) shipmentQuote(view mmoFarmActionView) (mmoShipmentReview, bool) {
+	s := view.state
+	p := g.shipping
+	if s == nil || !p.item.Valid() || p.count <= 0 || s.ItemPrice(p.item) <= 0 {
+		return mmoShipmentReview{}, false
+	}
+	n := s.MaxShip(p.item)
+	if p.withdraw {
+		n = s.MaxWithdrawShip(p.item)
+	}
+	if p.count > n {
+		return mmoShipmentReview{}, false
+	}
+	return mmoShipmentReview{view: view, item: p.item, count: p.count, max: n, bag: s.BagQty(p.item), queued: s.ShipQty(p.item), price: s.ItemPrice(p.item), withdraw: p.withdraw}, true
+}
+func (g *mmoShell) armMMOShipment() {
+	bound := g.shipmentBound()
+	g.disarmMMOShipment()
+	if !bound {
+		g.shipping.armed = true
+		return
+	}
+	if !g.shipmentContextOK() {
+		g.notice = "Chờ vị trí server và phiên nông trại."
+		return
+	}
+	view, ok := g.plainFarmView()
+	if !ok {
+		g.notice = "Chờ server xác nhận đã dừng, rồi chọn lại số lượng."
+		return
+	}
+	quote, ok := g.shipmentQuote(view)
+	if !ok {
+		g.notice = "Số lượng hoặc vật phẩm không hợp lệ."
+		return
+	}
+	g.shipping.review = &quote
+	g.shipping.armed = true
+}
+func (g *mmoShell) validMMOShipmentReview() bool {
+	if !g.shipmentBound() {
+		return g.shipping.armed
+	}
+	prior := g.shipping.review
+	if !g.shipping.armed || prior == nil || !g.shipmentContextOK() || !g.sameFarmReviewContext(prior.view) {
+		return false
+	}
+	now, ok := g.shipmentQuote(prior.view)
+	return ok && now == *prior
+}
 func (g *mmoShell) confirmMMOShipment() {
-	if !g.shipping.open || !g.shipping.armed || !g.commandAvailable() || g.shipLocked() || g.shipping.count <= 0 || g.shipping.count > g.shipMax() {
+	if !g.shipping.open || !g.shipping.armed || !g.commandAvailable() {
+		if g.shipmentBound() {
+			g.disarmMMOShipment()
+		}
+		return
+	}
+	if g.shipmentBound() && !g.validMMOShipmentReview() {
+		g.disarmMMOShipment()
+		g.notice = "Tiến trình hoặc vị trí đã đổi. Chọn lại số lượng."
+		return
+	}
+	if g.shipLocked() || g.shipping.count <= 0 || g.shipping.count > g.shipMax() {
 		return
 	}
 	kind := protocol.CommandShip
 	if g.shipping.withdraw {
 		kind = protocol.CommandWithdrawShip
+	}
+	if g.shipmentBound() {
+		prior := *g.shipping.review
+		// During an ordinary Stop heartbeat there may be no complete atomic
+		// witness yet. Do not lose already displayed consent, but never POST
+		// until a fresh witness matches it exactly.
+		if view, ok := g.plainFarmView(); !ok {
+			g.notice = "Chờ server xác nhận đã dừng. Bấm xác nhận lại."
+			return
+		} else if view != prior.view {
+			g.disarmMMOShipment()
+			g.notice = "Tiến trình hoặc vị trí đã đổi. Chọn lại số lượng."
+			return
+		}
+		if g.sendPlainFarmAction(prior.view, kind, protocol.ItemQuantityPayload{ItemID: int(prior.item), Quantity: prior.count}) {
+			g.disarmMMOShipment()
+		}
+		return
 	}
 	q, err := client.NewShipmentCommand(g.loaded.Farm.Revision, kind, int(g.shipping.item), g.shipping.count)
 	if err != nil {
@@ -84,18 +189,17 @@ func (g *mmoShell) confirmMMOShipment() {
 	}
 	g.sendFarmCommand(q)
 	if g.pending != nil {
-		// A second deliberate selection is required after each submitted
-		// transfer; held/double clicks cannot mint a fresh UUID after ACK.
-		g.shipping.armed = false
+		g.disarmMMOShipment()
 	}
 }
 func (g *mmoShell) updateMMOShipping(x, y int, click, esc bool) bool {
 	if g.inputFocusBlocked {
+		g.disarmMMOShipment()
 		return g.shipping.open
 	}
 	_, inventoryAPI := g.api.(client.CommandAPI)
 	if !inventoryAPI || !g.commandAvailable() {
-		g.shipping = mmoShippingUI{}
+		g.closeMMOShipping()
 		return false
 	}
 	toggle := inpututil.IsKeyJustPressed(e.KeyF2)
@@ -107,11 +211,11 @@ func (g *mmoShell) updateMMOShipping(x, y int, click, esc bool) bool {
 		return false
 	}
 	if toggle || esc || click && mmoShipClose.contains(x, y) {
-		g.shipping.open = false
-		g.shipping.work = mmoFarmWorkUI{}
+		g.closeMMOShipping()
 		return true
 	}
 	if g.commands.retry != nil {
+		g.disarmMMOShipment()
 		g.shipping.work = mmoFarmWorkUI{}
 		if click && mmoShipRetry.contains(x, y) {
 			g.reconnect()
@@ -119,7 +223,7 @@ func (g *mmoShell) updateMMOShipping(x, y int, click, esc bool) bool {
 		return true
 	}
 	if (click && mmoShipWorkBox.contains(x, y) || inpututil.IsKeyJustPressed(e.KeyTab)) && g.loaded.Farm.ModeCommandsBound {
-		g.shipping.armed = false
+		g.disarmMMOShipment()
 		if g.shipping.work.open {
 			g.shipping.work = mmoFarmWorkUI{}
 		} else {
@@ -129,6 +233,10 @@ func (g *mmoShell) updateMMOShipping(x, y int, click, esc bool) bool {
 	}
 	if g.shipping.work.open {
 		return g.updateMMOFarmWork(x, y, click)
+	}
+	if g.shipmentBound() && g.shipping.armed && !g.validMMOShipmentReview() {
+		g.disarmMMOShipment()
+		g.notice = "Tiến trình hoặc vị trí đã đổi. Chọn lại số lượng."
 	}
 	if g.shipLocked() || !click {
 		return true
@@ -144,13 +252,13 @@ func (g *mmoShell) updateMMOShipping(x, y int, click, esc bool) bool {
 	case mmoShipSend.contains(x, y):
 		g.shipping.withdraw = false
 		g.shipping.count = 1
-		g.shipping.armed = true
 		g.notice = ""
+		g.armMMOShipment()
 	case mmoShipTake.contains(x, y):
 		g.shipping.withdraw = true
 		g.shipping.count = 1
-		g.shipping.armed = true
 		g.notice = ""
+		g.armMMOShipment()
 	case mmoShipConfirm.contains(x, y):
 		g.confirmMMOShipment()
 	default:
@@ -159,8 +267,8 @@ func (g *mmoShell) updateMMOShipping(x, y int, click, esc bool) bool {
 			if at < len(items) && mmoShipRow(i).contains(x, y) {
 				g.shipping.item = items[at]
 				g.shipping.count = 1
-				g.shipping.armed = true
 				g.notice = ""
+				g.armMMOShipment()
 				return true
 			}
 		}
@@ -184,8 +292,8 @@ func (g *mmoShell) updateMMOShipping(x, y int, click, esc bool) bool {
 				n = g.shipMax()
 			}
 			g.shipping.count = max(1, min(n, g.shipMax()))
-			g.shipping.armed = true
 			g.notice = ""
+			g.armMMOShipment()
 			return true
 		}
 	}
@@ -304,10 +412,14 @@ func (g *mmoShell) drawMMOShipping(dst *e.Image) {
 	g.ui.fitLabel(dst, 775, 463, 425, quote, 18, invInk)
 	g.ui.fitLabel(dst, 775, 490, 425, "Giao hàng thanh toán lúc bình minh server.", 17, invInk)
 	label := "Xác nhận"
-	if !g.shipping.armed {
+	armed := g.shipping.armed
+	if g.shipmentBound() {
+		armed = g.validMMOShipmentReview()
+	}
+	if !armed {
 		label = "Chọn lại số lượng"
 	}
-	g.drawShipButton(dst, mmoShipConfirm, label, !locked && g.shipping.armed && n > 0 && n <= maxQty, true)
+	g.drawShipButton(dst, mmoShipConfirm, label, !locked && armed && n > 0 && n <= maxQty, true)
 	msg := g.notice
 	if g.commands.busy {
 		msg = "Đang chờ server…"

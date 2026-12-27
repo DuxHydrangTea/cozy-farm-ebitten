@@ -134,7 +134,7 @@ func (g *mmoShell) confirmIndoorRequest() bool {
 	if err != nil {
 		return false
 	}
-	intent, err := client.NewIndoorFurnitureIntent(g.auth, request)
+	intent, err := client.NewIndoorFurnitureIntent(g.auth, request, g.indoor.socket)
 	if err != nil {
 		return false
 	}
@@ -144,13 +144,16 @@ func (g *mmoShell) confirmIndoorRequest() bool {
 }
 func (g *mmoShell) sendMMOIndoorFurniture(intent client.IndoorFurnitureIntent, replay bool) bool {
 	api, ok := g.api.(client.IndoorCommandAPI)
-	if !ok || g.pending != nil || g.inputFocusBlocked || g.auth.AccessToken == "" || g.commands.retry != nil {
+	if g.helpBlocksInput() || !ok || g.pending != nil || g.inputFocusBlocked || g.auth.AccessToken == "" || g.commands.retry != nil {
 		return false
 	}
 	owner := g.commandOwner()
 	prior, pending := g.indoorUnresolved()
 	if pending != replay || pending && !sameMMORequest(prior.Request(), intent.Request()) {
 		return false
+	}
+	if replay {
+		intent = prior
 	}
 	socket := g.indoor.socket
 	if !replay {

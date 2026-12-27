@@ -43,3 +43,9 @@ without another revision, room movement, held-input focus stop, terminal
 reconnect, exact private exterior return and unchanged second owner.
 This is not physical-keyboard/GPU or PostgreSQL evidence. Real renderer
 visual acceptance requires the licensed asset library and a display.
+
+Fresh furniture intents retain only their original opaque local room
+connection epoch and wire generation (not the socket or bearer). The same
+owner and revision on a replacement socket cannot reuse that intent as a
+fresh action, even if its wire generation repeats. Historical replay
+remains headerless and independent of a live room.

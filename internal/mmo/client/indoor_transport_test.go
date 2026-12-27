@@ -520,13 +520,13 @@ func (q *indoorQAMock) serveFurniture(w http.ResponseWriter, req *http.Request) 
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(raw)
 }
-func qaFurnitureIntent(t *testing.T, a Auth, n int, rev int64, k protocol.CommandType, p any) IndoorFurnitureIntent {
+func qaFurnitureIntent(t *testing.T, a Auth, n int, rev int64, k protocol.CommandType, p any, room *IndoorSocket) IndoorFurnitureIntent {
 	t.Helper()
 	b, e := json.Marshal(p)
 	if e != nil {
 		t.Fatal(e)
 	}
-	v, e := NewIndoorFurnitureIntent(a, protocol.CommandRequest{RequestID: fmt.Sprintf("30000000-0000-4000-8000-%012d", n), ExpectedRevision: rev, Type: k, Payload: b})
+	v, e := NewIndoorFurnitureIntent(a, protocol.CommandRequest{RequestID: fmt.Sprintf("30000000-0000-4000-8000-%012d", n), ExpectedRevision: rev, Type: k, Payload: b}, room)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -611,7 +611,7 @@ func TestIndoorTransportActualTCPTransitionsFurnitureReplay(t *testing.T) {
 	rev := entry.Revision
 	for n, v := range requests {
 		waitIndoorReady(t, room, rev)
-		intent := qaFurnitureIntent(t, q.a, n+1, rev, v.k, v.p)
+		intent := qaFurnitureIntent(t, q.a, n+1, rev, v.k, v.p, room)
 		if n == 0 {
 			original = intent
 			copyQ := intent.Request()
@@ -627,7 +627,7 @@ func TestIndoorTransportActualTCPTransitionsFurnitureReplay(t *testing.T) {
 		rev++
 	}
 	waitIndoorReady(t, room, rev)
-	fresh := qaFurnitureIntent(t, q.a, 7, rev, protocol.CommandFurnitureBuy, protocol.FurnitureBuyPayload{Decor: ref.Decor})
+	fresh := qaFurnitureIntent(t, q.a, 7, rev, protocol.CommandFurnitureBuy, protocol.FurnitureBuyPayload{Decor: ref.Decor}, room)
 	if _, e = h.ReplayIndoorFurniture(ctx, q.a, fresh); e == nil {
 		t.Fatal("headerless replay executed fresh intent")
 	}
@@ -958,6 +958,7 @@ func TestIndoorSocketSilentFrameTimeoutStopsAndRejectsStalePreflight(t *testing.
 	if gen, e := h.indoorGeneration(a, s, 5); e != nil || gen != indoorQAGeneration {
 		t.Fatal("fresh stopped pose not admitted", gen, e)
 	}
+	intent := qaFurnitureIntent(t, a, 99, 5, protocol.CommandFurnitureBuy, protocol.FurnitureBuyPayload{Decor: "interior.chair"}, s)
 	if !s.SetDirection(protocol.DirectionUp) {
 		t.Fatal("fresh direction rejected")
 	}
@@ -990,7 +991,9 @@ func TestIndoorSocketSilentFrameTimeoutStopsAndRejectsStalePreflight(t *testing.
 	if e = h.LeaveIndoor(ctx, a, s, 5); e == nil {
 		t.Fatal("stale preflight admitted exit")
 	}
-	intent := qaFurnitureIntent(t, a, 99, 5, protocol.CommandFurnitureBuy, protocol.FurnitureBuyPayload{Decor: "interior.chair"})
+	if _, e = NewIndoorFurnitureIntent(a, intent.Request(), s); e == nil {
+		t.Fatal("stale constructor minted authority")
+	}
 	if _, e = h.IndoorFurnitureCommand(ctx, a, s, intent); e == nil {
 		t.Fatal("stale preflight admitted furniture")
 	}
@@ -1049,7 +1052,7 @@ func TestIndoorFurnitureCurrentCapabilityAndPriorUncertainty(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer closeIndoorQA(t, room)
-	i := qaFurnitureIntent(t, q.a, 100, 4, protocol.CommandFurnitureBuy, protocol.FurnitureBuyPayload{Decor: "interior.chair"})
+	i := qaFurnitureIntent(t, q.a, 100, 4, protocol.CommandFurnitureBuy, protocol.FurnitureBuyPayload{Decor: "interior.chair"}, room)
 	q.unbound.Store(true)
 	out := ExecuteIndoorFurniture(ctx, h, q.a, i, room, false)
 	if out.RetrySame || !modeNotSent(out.CommandErr) || q.commandPosts.Load() != 0 || out.Receipt != nil {
@@ -1093,5 +1096,40 @@ func TestIndoorAtomicStoppedWitnessRejectsPendingSend(t *testing.T) {
 	s.sentDirection = protocol.DirectionStop
 	if _, _, ok := s.StoppedWitness(); !ok {
 		t.Fatal("acknowledged successful stop")
+	}
+}
+
+func TestIndoorFreshFurnitureIntentCannotUseReplacementSocket(t *testing.T) {
+	indoorClientRegistry(t)
+	q, h, srv := newIndoorQAMock(t)
+	defer srv.Close()
+	q.mode.Store(1)
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel()
+	first, e := h.OpenIndoorSocket(ctx, q.a)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer closeIndoorQA(t, first)
+	i := qaFurnitureIntent(t, q.a, 101, 4, protocol.CommandFurnitureBuy, protocol.FurnitureBuyPayload{Decor: "interior.chair"}, first)
+	first.Close()
+	second, e := h.OpenIndoorSocket(ctx, q.a)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer closeIndoorQA(t, second)
+	p, l, ok := second.StoppedWitness()
+	if !ok || p.Revision != 4 || l.Generation != i.binding.generation || l.Connection == i.binding.connection {
+		t.Fatal("same wire gen different local socket fixture", p, l, ok)
+	}
+	if _, e = h.IndoorFurnitureCommand(ctx, q.a, second, i); !modeNotSent(e) {
+		t.Fatal("replacement fresh authority", e)
+	}
+	out := ExecuteIndoorFurniture(ctx, h, q.a, i, second, false)
+	if !modeNotSent(out.CommandErr) || out.RetrySame || out.Receipt != nil || q.commandPosts.Load() != 0 {
+		t.Fatal("replacement executor authority", out)
+	}
+	if _, e = h.ReplayIndoorFurniture(ctx, q.a, i); e == nil || q.commandPosts.Load() != 1 || q.revision.Load() != 4 {
+		t.Fatal("receipt-only query changed room", e)
 	}
 }

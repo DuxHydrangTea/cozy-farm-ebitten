@@ -25,6 +25,7 @@ type mmoMovementUI struct {
 }
 
 func (g *mmoShell) closeFarmMovement() {
+	g.closeMMOFarmMap()
 	g.clearMMOFarmView()
 	if t := g.cadenceTracker(); t != nil {
 		t.Disconnect()
@@ -119,7 +120,24 @@ func mmoMovementInputDown() bool {
 		e.IsKeyPressed(e.KeyArrowUp) || e.IsKeyPressed(e.KeyArrowDown) ||
 		e.IsKeyPressed(e.KeyArrowLeft) || e.IsKeyPressed(e.KeyArrowRight)
 }
+
+// Modal dismissal is not a movement edge. Only a real physically neutral
+// frame releases this latch; a synthetic requested Stop is insufficient.
+// Keep the legacy no-socket diagnostic behavior unchanged.
+func (g *mmoShell) farmModalClosed(wasOpen bool) {
+	if !wasOpen || !g.movement.enabled || g.auth.AccessToken == "" {
+		return
+	}
+	g.farmNeutral = true
+	if g.movement.socket != nil {
+		g.movement.socket.SetDirection(protocol.DirectionStop)
+	}
+}
+
 func (g *mmoShell) farmInputDirection() protocol.Direction {
+	if g.farmMap.phase != "" {
+		return protocol.DirectionStop
+	}
 	if g.farmNeutral {
 		if e.IsFocused() && !g.inputFocusBlocked && indoorDirection() == protocol.DirectionStop {
 			g.farmNeutral = false

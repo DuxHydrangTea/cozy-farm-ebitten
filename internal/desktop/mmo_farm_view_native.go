@@ -92,7 +92,7 @@ func (g *mmoShell) quietFarmView(now time.Time) (client.FarmViewScope, bool) {
 	p, _, live := g.movement.socket.StoppedWitness()
 	_, unresolved := g.unresolved[g.commandOwner()]
 	preview := g.preview
-	if !live || p.Moving || g.inputFocusBlocked || g.indoor.mode != "" || g.fishingLocked() || g.shipping.open || g.shipping.armed || g.journal.ui.open || g.journal.read != nil || g.townShop.open || g.townMarket.open || g.townMarket.read != nil || g.productive.open || g.building.open || g.building.review != nil || g.building.source != nil || g.building.specialSource != nil || g.refillAnomalyLocked() || g.commands.busy || g.commands.retry != nil || unresolved || g.cadencePending() || g.cadenceVisualActive() ||
+	if g.helpBlocksInput() || g.farmMap.phase != "" || !live || p.Moving || g.inputFocusBlocked || g.indoor.mode != "" || g.fishingLocked() || g.shipping.open || g.shipping.armed || g.journal.ui.open || g.journal.read != nil || g.townShop.open || g.townMarket.open || g.townMarket.read != nil || g.productive.open || g.building.open || g.building.review != nil || g.building.source != nil || g.building.specialSource != nil || g.refillAnomalyLocked() || g.commands.busy || g.commands.retry != nil || unresolved || g.cadencePending() || g.cadenceVisualActive() ||
 
 		preview.fishingModal() || preview.fishing.selected || preview.fishingOtherModal() {
 		return client.FarmViewScope{}, false

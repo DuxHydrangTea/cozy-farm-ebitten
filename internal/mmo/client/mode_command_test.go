@@ -26,13 +26,18 @@ func modeFixture(a Auth) Loaded {
 	f.Revision = 1
 	return Loaded{Profile: Profile{Account: a.Account, FarmID: a.FarmID, AppearanceID: "default"}, Farm: f}
 }
-func modeTrade(t *testing.T, a Auth) ModeCommandIntent {
+func modeTrade(t *testing.T, a Auth, live ...*TownConnection) ModeCommandIntent {
 	t.Helper()
 	q, e := NewNonToolCommand(1, protocol.CommandTownTrade, protocol.TownTradePayload{Mode: "buy", ItemID: 0, Quantity: 2})
 	if e != nil {
 		t.Fatal(e)
 	}
-	i, e := NewModeCommandIntent(a, modeFixture(a), ModeTown, q)
+	var i ModeCommandIntent
+	if len(live) == 1 {
+		i, e = NewModeCommandIntent(a, modeFixture(a), ModeTown, q, nil, live[0])
+	} else {
+		i, e = NewModeReceiptIntent(a, modeFixture(a), ModeTown, q)
+	}
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -117,10 +122,17 @@ func TestModeBoundTownCommandFreshAndReplayOnlyOnRealSocket(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer conn.Close()
+	if _, e = NewModeCommandIntent(a, modeFixture(a), ModeTown, intent.Request(), nil, conn); !errors.Is(e, ErrModeNotReady) {
+		t.Fatal("before self constructor", e)
+	}
 	if _, e = api.CommandTownMode(ctx, a, conn, intent); !errors.Is(e, ErrModeNotReady) {
-		t.Fatal("before self", e)
+		t.Fatal("receipt-only before self", e)
 	}
 	if _, e = conn.Read(ctx); e != nil {
+		t.Fatal(e)
+	}
+	intent, e = NewModeCommandIntent(a, modeFixture(a), ModeTown, intent.Request(), nil, conn)
+	if e != nil {
 		t.Fatal(e)
 	}
 	out := ExecuteModeCommand(ctx, api, a, intent, nil, conn, false)
@@ -141,12 +153,12 @@ func TestModeBoundReplayRejectsDowngradeAndWrongScope(t *testing.T) {
 	a := fixtureAuth()
 	i := modeTrade(t, a)
 	q := i.Request()
-	if _, e := NewModeCommandIntent(a, modeFixture(a), ModeFarm, q); e == nil {
+	if _, e := NewModeReceiptIntent(a, modeFixture(a), ModeFarm, q); e == nil {
 		t.Fatal("wrong scope")
 	}
 	unbound := modeFixture(a)
 	unbound.Farm.ModeCommandsBound = false
-	if _, e := NewModeCommandIntent(a, unbound, ModeTown, q); e == nil {
+	if _, e := NewModeReceiptIntent(a, unbound, ModeTown, q); e == nil {
 		t.Fatal("unbound intent")
 	}
 	posts := 0
@@ -282,7 +294,7 @@ func TestModeFreshPreflightCurrentCapabilityBothSockets(t *testing.T) {
 					if e != nil {
 						t.Fatal(e)
 					}
-					intent, e = NewModeCommandIntent(a, modeFixture(a), scope, q)
+					intent, e = NewModeCommandIntent(a, modeFixture(a), scope, q, farm, nil)
 					if e != nil {
 						t.Fatal(e)
 					}
@@ -296,7 +308,7 @@ func TestModeFreshPreflightCurrentCapabilityBothSockets(t *testing.T) {
 						t.Fatal(e)
 					}
 					closeSocket = func() { _ = town.Close() }
-					intent = modeTrade(t, a)
+					intent = modeTrade(t, a, town)
 				}
 				close(ready)
 				out := ExecuteModeCommand(ctx, api, a, intent, farm, town, false)
@@ -384,5 +396,161 @@ func TestModePriorReceiptPreflightRotationOnlyHeaderless(t *testing.T) {
 	out := ExecuteModeCommand(context.Background(), api, a, i, nil, nil, true)
 	if out.RetrySame || out.Receipt == nil || out.Auth != b || out.ReadErr != nil || posts != 1 || refreshes != 1 {
 		t.Fatal("exact replay after rotation", out, posts, refreshes)
+	}
+}
+
+// Both sockets are real TCP streams. Repeat the wire generation on purpose
+// as well as changing it: a matching owner, revision and wire value still
+// cannot substitute an independently opened local connection for the intent.
+func TestModeFreshIntentCannotUseReplacementSocket(t *testing.T) {
+	for _, scope := range []ModeCommandScope{ModeFarm, ModeTown} {
+		for _, sameGen := range []bool{true, false} {
+			t.Run(fmt.Sprintf("scope%d/same_wire_%t", scope, sameGen), func(t *testing.T) {
+				a := fixtureAuth()
+				var opens, posts atomic.Int32
+				var expected []byte
+				var mu sync.Mutex
+				join := protocol.JoinResponse{ChannelID: "town-001", PublicActorID: qaTownID}
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					switch req.URL.Path {
+					case protocol.RouteFarmWS, protocol.RouteTownWS:
+						n := opens.Add(1)
+						gen := uint64(9007199254740999)
+						if !sameGen && n > 1 {
+							gen++
+						}
+						c, e := websocket.Accept(w, req, &websocket.AcceptOptions{Subprotocols: []string{protocol.FishingTownSubprotocol}, CompressionMode: websocket.CompressionDisabled})
+						if e != nil {
+							return
+						}
+						defer c.CloseNow()
+						ctx, stop := context.WithTimeout(context.Background(), 5*time.Second)
+						defer stop()
+						if req.URL.Path == protocol.RouteTownWS {
+							qaWrite(t, c, ctx, map[string]any{"type": "town_fishing_lease", "generation": gen})
+							p := r.At(12, 8).Center()
+							qaWrite(t, c, ctx, protocol.TownSnapshot{Type: "snapshot", ChannelID: join.ChannelID, Sequence: 1, ServerTick: 1, Peers: []protocol.TownPeer{{PublicActorID: join.PublicActorID, DisplayName: "pink_qa", X: p.X, Y: p.Y, Facing: protocol.DirectionDown, Motion: protocol.MotionIdle, AppearanceKey: "default"}}})
+						} else {
+							p := FarmPose{Type: "farm_pose", Generation: gen, Revision: 1, ServerTick: 1, X: 100, Y: 100, Facing: protocol.DirectionDown}
+							raw, _ := json.Marshal(p)
+							if c.Write(ctx, websocket.MessageText, raw) != nil {
+								return
+							}
+						}
+						_, _, _ = c.Read(ctx)
+					case protocol.RouteMe:
+						_ = json.NewEncoder(w).Encode(modeFixture(a).Profile)
+					case protocol.RouteFarm:
+						_ = json.NewEncoder(w).Encode(modeFixture(a).Farm)
+					case protocol.RouteFarmCommands:
+						posts.Add(1)
+						b, _ := io.ReadAll(req.Body)
+						mu.Lock()
+						want := bytes.Clone(expected)
+						mu.Unlock()
+						if req.Header.Get(protocol.FarmGenerationHeader) != "" || req.Header.Get(protocol.TownGenerationHeader) != "" || !bytes.Equal(want, b) {
+							t.Error("retained receipt substituted body or fresh authority")
+						}
+						w.WriteHeader(403)
+						_ = json.NewEncoder(w).Encode(protocol.ErrorEnvelope(protocol.CodeForbidden))
+					default:
+						w.WriteHeader(404)
+					}
+				}))
+				defer srv.Close()
+				h, e := New(srv.URL)
+				if e != nil {
+					t.Fatal(e)
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				var intent, receiptOnly ModeCommandIntent
+				var f1, f2 *FarmSocket
+				var c1, c2 *TownConnection
+				if scope == ModeFarm {
+					f1, e = h.OpenFarmSocket(ctx, a)
+					if e != nil {
+						t.Fatal(e)
+					}
+					defer farmStoppedQAClose(t, f1)
+					q, e := NewNonToolCommand(1, protocol.CommandRefill, protocol.TilePayload{Row: 1, Col: 1})
+					if e != nil {
+						t.Fatal(e)
+					}
+					intent, e = NewModeCommandIntent(a, modeFixture(a), scope, q, f1, nil)
+					if e != nil {
+						t.Fatal(e)
+					}
+					f1.Close()
+					f2, e = h.OpenFarmSocket(ctx, a)
+					if e != nil {
+						t.Fatal(e)
+					}
+					defer farmStoppedQAClose(t, f2)
+					if p, l, ok := f2.StoppedWitness(); !ok || p.Revision != 1 || l.Connection == intent.binding.connection || (l.Generation == intent.binding.generation) != sameGen {
+						t.Fatal("replacement fixture", p, l, ok)
+					}
+					if _, e = h.CommandFarmMode(ctx, a, f2, intent); !modeNotSent(e) {
+						t.Fatal("replacement fresh authority", e)
+					}
+				} else {
+					c1, e = h.DialTownFishing(ctx, a.AccessToken, join)
+					if e != nil {
+						t.Fatal(e)
+					}
+					defer c1.Close()
+					if _, e = c1.Read(ctx); e != nil {
+						t.Fatal(e)
+					}
+					intent = modeTrade(t, a, c1)
+					_ = c1.Close()
+					c2, e = h.DialTownFishing(ctx, a.AccessToken, join)
+					if e != nil {
+						t.Fatal(e)
+					}
+					defer c2.Close()
+					if _, e = c2.Read(ctx); e != nil {
+						t.Fatal(e)
+					}
+					if l, ok := c2.FishingModeLease(); !ok || c2.Generation() == intent.binding.connection || (l.TownGeneration == intent.binding.generation) != sameGen {
+						t.Fatal("replacement fixture", l, ok)
+					}
+					if _, e = h.CommandTownMode(ctx, a, c2, intent); !modeNotSent(e) {
+						t.Fatal("replacement fresh authority", e)
+					}
+				}
+				receiptOnly, e = NewModeReceiptIntent(a, modeFixture(a), scope, intent.Request())
+				if e != nil {
+					t.Fatal(e)
+				}
+				if receiptOnly.binding.live() {
+					t.Fatal("receipt constructor granted binding")
+				}
+				if scope == ModeFarm {
+					if _, e = h.CommandFarmMode(ctx, a, f2, receiptOnly); !modeNotSent(e) {
+						t.Fatal("receipt-only promoted", e)
+					}
+				} else {
+					if _, e = h.CommandTownMode(ctx, a, c2, receiptOnly); !modeNotSent(e) {
+						t.Fatal("receipt-only promoted", e)
+					}
+				}
+				for _, v := range []ModeCommandIntent{intent, receiptOnly} {
+					out := ExecuteModeCommand(ctx, h, a, v, f2, c2, false)
+					if out.RetrySame || !modeNotSent(out.CommandErr) || out.Receipt != nil || posts.Load() != 0 {
+						t.Fatal("executor substituted fresh authority", out)
+					}
+				}
+				mu.Lock()
+				expected, _ = json.Marshal(intent.Request())
+				mu.Unlock()
+				// Caller can still ask whether the original UUID was committed;
+				// recognized 403 here is the mock's historical no-receipt proof.
+				if _, e = h.ReplayModeCommand(ctx, a, intent); e == nil || posts.Load() != 1 {
+					t.Fatal("historical query missing", e, posts.Load())
+				}
+			})
+		}
 	}
 }

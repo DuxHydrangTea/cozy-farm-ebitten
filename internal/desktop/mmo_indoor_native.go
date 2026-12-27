@@ -103,7 +103,7 @@ func (g *mmoShell) indoorProjection() (*r.State, protocol.IndoorPose, client.Ind
 }
 func (g *mmoShell) canEnterMMOIndoor() bool {
 	if _, ok := g.api.(client.IndoorTransport); !ok || g.indoor.mode != "" || g.townBlocksFarm() || !g.loaded.Farm.ModeCommandsBound ||
-		g.townMarket.open || g.townMarket.read != nil || g.fishingLocked() || g.building.open || g.productive.open || g.townShop.open || g.shipping.open || g.journal.ui.open || g.journal.read != nil || g.preview == nil ||
+		g.farmMap.phase != "" || g.townMarket.open || g.townMarket.read != nil || g.fishingLocked() || g.building.open || g.productive.open || g.townShop.open || g.shipping.open || g.journal.ui.open || g.journal.read != nil || g.preview == nil ||
 		g.preview.s == nil || g.preview.fishingModal() || g.preview.fishing.selected {
 		return false
 	}
@@ -479,7 +479,7 @@ func (g *mmoShell) drawMMOIndoor(dst *e.Image) bool {
 	g.ui.fitLabel(dst, 700, 181, 518, fmt.Sprintf("Tiến trình server · revision %d", p.Revision), 18, farmMuted)
 	g.ui.fitLabel(dst, 700, 218, 518, "WASD / cần trái: di chuyển", 18, farmMuted)
 	g.ui.fitLabel(dst, 700, 250, 518, "E ở cửa: trở về sân nông trại", 18, farmMuted)
-	g.ui.fitLabel(dst, 700, 282, 518, "Esc: đăng xuất", 18, farmMuted)
+	g.ui.fitLabel(dst, 700, 282, 518, "F1: trợ giúp · Esc: đăng xuất", 18, farmMuted)
 	g.button(dst, interiorActionBoxes[interiorBuildButton], "Trang trí · B", false)
 	g.ui.fitLabel(dst, 700, 350, 518, g.notice, 18, farmGreen)
 	return true

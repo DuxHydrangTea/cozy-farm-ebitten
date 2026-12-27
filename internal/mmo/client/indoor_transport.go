@@ -538,6 +538,7 @@ func (h *HTTP) LeaveIndoor(ctx context.Context, a Auth, s *IndoorSocket, rev int
 type IndoorFurnitureIntent struct {
 	account, farm string
 	request       protocol.CommandRequest
+	binding       commandBinding
 }
 
 func isIndoorFurniture(k protocol.CommandType) bool {
@@ -548,7 +549,7 @@ func isIndoorFurniture(k protocol.CommandType) bool {
 		return false
 	}
 }
-func NewIndoorFurnitureIntent(a Auth, q protocol.CommandRequest) (IndoorFurnitureIntent, error) {
+func newIndoorFurnitureReceiptIntent(a Auth, q protocol.CommandRequest) (IndoorFurnitureIntent, error) {
 	if !validAuth(a) || !isIndoorFurniture(q.Type) {
 		return IndoorFurnitureIntent{}, ErrResponse
 	}
@@ -561,6 +562,28 @@ func NewIndoorFurnitureIntent(a Auth, q protocol.CommandRequest) (IndoorFurnitur
 		return IndoorFurnitureIntent{}, ErrResponse
 	}
 	return IndoorFurnitureIntent{account: a.Account.ID, farm: a.FarmID, request: q}, nil
+}
+
+// Only a fresh stopped room socket can create a fresh furniture intent.
+// Store no connection pointer or bearer across reconnects/logouts.
+func NewIndoorFurnitureIntent(a Auth, q protocol.CommandRequest, s *IndoorSocket) (IndoorFurnitureIntent, error) {
+	i, e := newIndoorFurnitureReceiptIntent(a, q)
+	if e != nil {
+		return IndoorFurnitureIntent{}, e
+	}
+	if s == nil || s.origin == nil {
+		return IndoorFurnitureIntent{}, ErrIndoorNotReady
+	}
+	gen, e := s.origin.indoorGeneration(a, s, q.ExpectedRevision)
+	if e != nil {
+		return IndoorFurnitureIntent{}, e
+	}
+	lease, ok := s.Lease()
+	if !ok || lease.Connection == 0 || lease.Generation != gen {
+		return IndoorFurnitureIntent{}, ErrIndoorNotReady
+	}
+	i.binding = commandBinding{lease.Connection, gen}
+	return i, nil
 }
 func (i IndoorFurnitureIntent) Request() protocol.CommandRequest {
 	q := i.request
@@ -581,7 +604,7 @@ func (h *HTTP) IndoorFurnitureCommand(ctx context.Context, a Auth, s *IndoorSock
 		return protocol.CommandResponse{}, modePreflight(e)
 	}
 	original, lease, stopped := s.StoppedWitness()
-	if !stopped || lease.Generation != gen {
+	if !stopped || lease.Generation != gen || !i.binding.live() || i.binding != (commandBinding{lease.Connection, gen}) {
 		return protocol.CommandResponse{}, modePreflight(ErrIndoorNotReady)
 	}
 	if e = h.verifyCurrentMode(ctx, a, &q.ExpectedRevision); e != nil {
@@ -654,6 +677,17 @@ type IndoorCommandAPI interface {
 func ExecuteIndoorFurniture(ctx context.Context, api IndoorCommandAPI, a Auth, i IndoorFurnitureIntent, socket *IndoorSocket, replay bool) CommandOutcome {
 	if !i.valid(a) {
 		return CommandOutcome{CommandErr: ErrIdentity, RetrySame: replay}
+	}
+	if !replay {
+		var b commandBinding
+		if socket != nil {
+			if l, ok := socket.Lease(); ok {
+				b = commandBinding{l.Connection, l.Generation}
+			}
+		}
+		if !i.binding.live() || b != i.binding {
+			return CommandOutcome{Auth: a, CommandErr: modePreflight(ErrIndoorNotReady)}
+		}
 	}
 	return executeCommandOutcome(ctx, api, a, i.Request(), true, replay, func(current Auth, refreshed bool) (protocol.CommandResponse, error) {
 		if replay || refreshed {

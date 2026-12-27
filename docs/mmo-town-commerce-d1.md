@@ -92,3 +92,10 @@ headerless replay under auth refresh, malformed capability and downgrade denial;
 native headless shell mock-wire test drives actual Liên/Hải modal review/confirm,
 server native domain mutation and owned snapshot install. No paid art or local
 save used. Actual integrated backend/native visual acceptance remains separate.
+
+Fresh plain Farm/Town intent construction captures the validated original
+socket's local epoch and exact wire generation. Neither reconnect nor an
+identical wire generation can bind the immutable request to a different
+socket. The legacy-upgrade receipt-only constructor deliberately has no
+binding; it can only send a headerless historical receipt query after
+verifying current bound capability.

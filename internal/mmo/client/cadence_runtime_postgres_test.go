@@ -339,18 +339,71 @@ func TestPostgresClientCadenceRuntime(t *testing.T) {
 	if state.BagQty(produce) != 100 || state.Fields[tile.ID()].Planted {
 		t.Fatal("harvest delta")
 	}
-	// Plain M2 inventory uses lead-owned clientreceipt.Validate.
-	ship, e := NewShipmentCommand(loaded.Farm.Revision, protocol.CommandShip, int(produce), 40)
+	// Fresh headerless plain M2 commands are forbidden, even with a live
+	// socket. Verify the rejected distinct UUID leaves no receipt or mutation.
+	base := loaded.Farm.Revision
+	before := bytes.Clone(loaded.Farm.Snapshot)
+	denied, e := NewShipmentCommand(base, protocol.CommandShip, int(produce), 40)
 	if e != nil {
-		t.Fatal(e)
+		t.Fatal("denied shipment fixture", e)
 	}
-	o := ExecuteCommand(ctx, api, a, ship)
-	if o.Receipt == nil || o.ReadErr != nil || o.CommandErr != nil {
-		t.Fatal("shipment", o.CommandErr, o.ReadErr)
+	if _, e = api.Command(ctx, a.AccessToken, denied); e == nil || !errors.As(e, &he) || he.Status != 403 || he.Code != "FORBIDDEN" {
+		t.Fatal("fresh headerless M2 shipment was not forbidden", e)
+	}
+	a, loaded, state = fetch(a)
+	if loaded.Farm.Revision != base || !bytes.Equal(loaded.Farm.Snapshot, before) || state.BagQty(produce) != 100 || state.ShipQty(produce) != 0 {
+		t.Fatal("rejected headerless shipment mutated authoritative snapshot")
+	}
+	var deniedCount int
+	if e = db.QueryRowContext(ctx, "SELECT count(*) FROM farm_command_receipts WHERE farm_id=$1 AND request_id=$2", a.FarmID, denied.RequestID).Scan(&deniedCount); e != nil || deniedCount != 0 {
+		t.Fatal("rejected headerless shipment minted receipt")
+	}
+
+	// Plain M2 inventory uses the exact original live socket binding and
+	// clientreceipt.Validate. The fresh successful request has a new UUID.
+	ship, e := NewShipmentCommand(base, protocol.CommandShip, int(produce), 40)
+	if e != nil || ship.RequestID == denied.RequestID {
+		t.Fatal("fresh shipment fixture", e)
+	}
+	var intent ModeCommandIntent
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		pose, witness, ok := socket3.StoppedWitness()
+		if ok && witness == lease3 && pose.Revision == base {
+			intent, e = NewModeCommandIntent(a, loaded, ModeFarm, ship, socket3, nil)
+			if e == nil {
+				break
+			}
+			if !errors.Is(e, ErrIndoorNotReady) && !errors.Is(e, ErrModeNotReady) {
+				t.Fatal("shipment binding", e)
+			}
+		}
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			t.Fatal("original post-harvest stopped lease not witnessed")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if intent.binding != (commandBinding{lease3.Connection, lease3.Generation}) || intent.owner != a.Account.ID || intent.farm != a.FarmID {
+		t.Fatal("shipment intent substituted original socket or owner")
+	}
+	// A periodic Stop can overlap owned GET preflight. Only positively
+	// unsent preflight may be tried again on the SAME immutable binding;
+	// never repeat an uncertain or server-rejected fresh POST.
+	var o CommandOutcome
+	deadline = time.Now().Add(2 * time.Second)
+	for {
+		o = ExecuteModeCommand(ctx, api, a, intent, socket3, nil, false)
+		if !modeNotSent(o.CommandErr) || o.RetrySame || o.Receipt != nil || o.Auth != a || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if o.Receipt == nil || o.Receipt.Revision != base+1 || o.ReadErr != nil || o.CommandErr != nil || o.Loaded.Farm.Revision != base+1 {
+		t.Fatal("bound shipment", o.CommandErr, o.ReadErr)
 	}
 	a, loaded, state = fetch(o.Auth)
-	if state.BagQty(produce) != 60 || state.ShipQty(produce) != 40 {
-		t.Fatal("shipment actual delta")
+	if loaded.Farm.Revision != base+1 || state.BagQty(produce) != 60 || state.ShipQty(produce) != 40 {
+		t.Fatal("bound shipment actual delta")
 	}
 	if e = api.Logout(ctx, a); e != nil {
 		t.Fatal(e)

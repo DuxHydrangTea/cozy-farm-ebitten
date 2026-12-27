@@ -143,9 +143,14 @@ func (g *mmoShell) resetMMOTown() {
 
 // Compare a fresh socket pose with the exact loaded revision, not a
 // persisted gate position or an interpolated camera preview.
-func (g *mmoShell) canJoinTown() bool {
-	if g.fishingLocked() || g.indoor.mode != "" || g.preview == nil || g.preview.s == nil || g.preview.s.InTown() || g.preview.s.InInterior() ||
-		g.movement.socket == nil || g.auth.AccessToken == "" || g.pending != nil || g.commands.busy || g.commands.retry != nil || g.cadencePending() || g.cadenceVisualActive() || g.shipping.open || g.building.open || g.productive.open {
+func (g *mmoShell) canJoinTown() bool { return g.canJoinTownPhysical(indoorDirection()) }
+
+// Recheck real neutral input both on opening and choosing a channel; a
+// previously stopped wire ACK is not proof that the player is no longer
+// holding movement after a modal/focus transition.
+func (g *mmoShell) canJoinTownPhysical(direction protocol.Direction) bool {
+	if direction != protocol.DirectionStop || g.farmNeutral || g.inputFocusBlocked || g.farmMap.phase != "" || g.fishingLocked() || g.indoor.mode != "" || g.preview == nil || g.preview.s == nil || g.preview.s.InTown() || g.preview.s.InInterior() ||
+		g.movement.socket == nil || g.auth.AccessToken == "" || g.loaded.Profile.Account != g.auth.Account || g.loaded.Profile.FarmID != g.auth.FarmID || g.loaded.Farm.FarmID != g.auth.FarmID || !g.hasRevision || g.loaded.Farm.Revision != g.lastRevision || g.loaded.Farm.Revision < g.acknowledgedFloor[g.commandOwner()] || g.pending != nil || g.commands.busy || g.commands.retry != nil || g.cadencePending() || g.cadenceVisualActive() || g.shipping.open || g.building.open || g.productive.open {
 		return false
 	}
 	p, lease, ok := g.movement.socket.StoppedWitness()
@@ -783,16 +788,16 @@ func (g *mmoShell) drawNativeTown(screen *e.Image) bool {
 			p.mmoTown = oldTown
 			if !t.panel.open {
 				fill(screen, 0, 626, 1280, 94, dark)
-				g.ui.fitLabel(screen, 25, 640, 1230, "Phố chung · WASD · F3 nhật ký/gần đây · F6 kênh · E quầy/hội/cửa hàng/cổng · Esc đăng xuất", 22, white)
+				g.ui.fitLabel(screen, 25, 640, 1230, "Phố chung · WASD · F1 trợ giúp · F3 nhật ký/gần đây · F6 kênh · E quầy/hội/cửa hàng/cổng · Esc đăng xuất", 22, white)
 
-				status := "Cửa hàng chờ server"
-				if g.loaded.Farm.ModeCommandsBound {
-					status = "E: giao dịch tại quầy"
+				status := g.townHUDNotice.status(g.loaded.Farm.ModeCommandsBound, g.commands.busy, g.commands.retry != nil)
+				hint := g.mmoFishingHint()
+				width := 1230.
+				if hint != "" {
+					width = 925
+					g.ui.fitLabel(screen, 975, 675, 280, hint, 18, mint)
 				}
-				if g.commands.retry != nil {
-					status = "R: gửi lại đúng lệnh cũ"
-				}
-				g.ui.fitLabel(screen, 25, 675, 1230, fmt.Sprintf("%s · %d xu · revision %d · %s", g.auth.Account.Username, g.preview.s.Coins, g.loaded.Farm.Revision, status), 18, mint)
+				g.ui.fitLabel(screen, 25, 675, width, fmt.Sprintf("%s · %d xu · revision %d · %s", g.auth.Account.Username, g.preview.s.Coins, g.loaded.Farm.Revision, status), 18, mint)
 
 			}
 			g.drawMMOTownShop(screen)

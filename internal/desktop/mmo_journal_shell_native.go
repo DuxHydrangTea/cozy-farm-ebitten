@@ -123,7 +123,7 @@ func (g *mmoShell) journalContext(now time.Time) mmoJournalContext {
 	return c
 }
 func (g *mmoShell) journalCanOpen() bool {
-	if g.townMarket.open || g.townMarket.read != nil || g.fishingLocked() || g.indoor.mode != "" || g.townShop.open || g.pending != nil || g.commands.busy || g.commands.retry != nil || g.cadencePending() || g.cadenceVisualActive() || g.shipping.open || g.building.open || g.productive.open || g.refillAnomalyLocked() || g.inputFocusBlocked || g.journal.read != nil {
+	if g.helpBlocksInput() || g.farmMap.phase != "" || g.townMarket.open || g.townMarket.read != nil || g.fishingLocked() || g.indoor.mode != "" || g.townShop.open || g.pending != nil || g.commands.busy || g.commands.retry != nil || g.cadencePending() || g.cadenceVisualActive() || g.shipping.open || g.building.open || g.productive.open || g.refillAnomalyLocked() || g.inputFocusBlocked || g.journal.read != nil {
 
 		return false
 	}

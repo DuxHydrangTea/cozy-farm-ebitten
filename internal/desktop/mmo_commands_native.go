@@ -161,7 +161,7 @@ func (g *mmoShell) retryMMOCommand() {
 	g.sendMMOCommand(*g.commands.retry, scope)
 }
 func (g *mmoShell) sendMMOCommand(q protocol.CommandRequest, scope client.ModeCommandScope) {
-	if g.inputFocusBlocked || g.fishingLocked() || g.refillAnomalyLocked() || g.pending != nil || g.auth.AccessToken == "" || g.cadencePending() {
+	if g.helpBlocksInput() || g.inputFocusBlocked || g.farmMap.phase != "" || g.fishingLocked() || g.refillAnomalyLocked() || g.pending != nil || g.auth.AccessToken == "" || g.cadencePending() {
 		return
 	}
 	owner := g.commandOwner()
@@ -228,7 +228,13 @@ func (g *mmoShell) sendMMOCommand(q protocol.CommandRequest, scope client.ModeCo
 			intent = retained // immutable provenance survives a capability downgrade
 		} else {
 			var e error
-			intent, e = client.NewModeCommandIntent(g.auth, g.loaded, scope, q)
+			if recovering {
+				// Older legacy request can only query its exact historical
+				// receipt after upgrade; never attach fresh movement authority.
+				intent, e = client.NewModeReceiptIntent(g.auth, g.loaded, scope, q)
+			} else {
+				intent, e = client.NewModeCommandIntent(g.auth, g.loaded, scope, q, farm, town)
+			}
 			if e != nil {
 				g.notice = "Lệnh hoặc phiên không hợp lệ."
 				return

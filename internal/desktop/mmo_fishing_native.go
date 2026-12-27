@@ -155,7 +155,7 @@ func (g *mmoShell) fishingLocked() bool {
 	return g.fishing.open || pending
 }
 func (g *mmoShell) fishCanOpen() bool {
-	if g.pending != nil || g.commands.busy || g.commands.retry != nil || g.cadencePending() || g.cadenceVisualActive() || g.refillAnomalyLocked() || g.townMarket.open || g.townMarket.read != nil || g.indoor.mode != "" || g.productive.open || g.shipping.open || g.building.open || g.journal.ui.open || g.townShop.open || g.inputFocusBlocked || mmoMovementInputDown() || townDirection() != protocol.DirectionStop {
+	if g.helpBlocksInput() || g.farmMap.phase != "" || g.pending != nil || g.commands.busy || g.commands.retry != nil || g.cadencePending() || g.cadenceVisualActive() || g.refillAnomalyLocked() || g.townMarket.open || g.townMarket.read != nil || g.indoor.mode != "" || g.productive.open || g.shipping.open || g.building.open || g.journal.ui.open || g.townShop.open || g.inputFocusBlocked || mmoMovementInputDown() || townDirection() != protocol.DirectionStop {
 		return false
 	}
 	if g.town.panel != nil && g.town.panel.open {
@@ -726,6 +726,65 @@ func (g *mmoShell) updateMMOFishing(inputReady bool, now time.Time) bool {
 	}
 	return true
 }
+
+// Show the actual F action only when the existing interactive eligibility
+// accepts the mode/pose and a checked fishing spot or pending catch exists.
+// This is presentation-only; no new input route, action or ticket.
+func (g *mmoShell) mmoFishingHint() string {
+	if g.fishingLocked() || !g.fishCanOpen() {
+		return ""
+	}
+	q, cp, ok := g.fishingScopeFresh()
+	if !ok {
+		return ""
+	}
+	view, rod, err := g.preview.s.FishingStatus()
+	if err != nil {
+		return ""
+	}
+	if view.Pending != nil && rod {
+		return "F · Thu cá"
+	}
+	_, spot := cp.FishingSpotAt(mmoFishingFacing(q.facing))
+	if !spot {
+		return ""
+	}
+	if rod {
+		return "F · Câu cá"
+	}
+	if q.town != nil && cp.FishingCanIntroduce(r.FishingInput{Facing: mmoFishingFacing(q.facing)}) {
+		return "F · Nhận cần câu"
+	}
+	return ""
+}
+func mmoFishingControls(confirm, mode string, phase r.FishingPhase, active, pending bool) (action, close, help string) {
+	difficulty := "Thường"
+	if mode == "easy" {
+		difficulty = "Dễ"
+	}
+	switch {
+	case confirm == "introduce":
+		return "Nhận cần", "Hủy", "Enter hoặc bấm Nhận cần · Esc hủy"
+	case confirm == "release":
+		return "Xác nhận thả", "Hủy", "Enter hoặc bấm Xác nhận thả · Esc hủy"
+	case pending && !active:
+		return "Thu cá", "Đóng", "Enter thu · Delete xem xác nhận thả"
+	case active:
+		switch phase {
+		case r.FishingWaiting:
+			action = "Chờ cá cắn"
+		case r.FishingBite:
+			action = "Nhấn Space"
+		case r.FishingReeling:
+			action = "Kéo · Space"
+		default:
+			action = "Space"
+		}
+		return action, "Thu dây", "Độ khó: " + difficulty + " · Esc thu dây"
+	default:
+		return "Thả câu", "Đóng", "Độ khó: " + difficulty + " · J đổi · F đóng"
+	}
+}
 func (g *mmoShell) drawMMOFishing(dst *e.Image) {
 	f := &g.fishing
 	_, recovery := g.fishingRecovery[g.commandOwner()]
@@ -737,15 +796,18 @@ func (g *mmoShell) drawMMOFishing(dst *e.Image) {
 	mmoBorder(dst, b, ink)
 	g.ui.label(dst, 365, 117, "Câu cá online", 25, ink)
 	msg := f.message
+	pendingCatch := false
+	var phase r.FishingPhase
 	if recovery {
-		msg = "Lệnh chưa xác nhận · R xem receipt cũ · Esc đăng xuất"
+		msg = "Lệnh chưa xác nhận · R kiểm tra lệnh cũ · Esc đăng xuất"
 	} else if f.view != nil {
 		v := f.view
-		switch r.FishingPhase(v.Phase) {
+		phase = r.FishingPhase(v.Phase)
+		switch phase {
 		case r.FishingWaiting:
 			msg = "Chờ cá cắn…"
 		case r.FishingBite:
-			msg = "Cá cắn! Nhấn Space mới!"
+			msg = "Cá cắn! Nhấn Space khi thấy báo!"
 		case r.FishingReeling:
 			msg = fmt.Sprintf("Kéo đúng nhịp · vòng %d · trúng %d", v.ReelRound, v.ReelHits)
 		}
@@ -764,14 +826,18 @@ func (g *mmoShell) drawMMOFishing(dst *e.Image) {
 			fill(dst, px(v.Tick)-2, 242, 4, 24, maize)
 		}
 	} else if g.preview != nil {
-		if v, _, err := g.preview.s.FishingStatus(); err == nil && v.Pending != nil && f.confirm == "" {
-			msg = fmt.Sprintf("Cá %s ×%d · Enter thu · Delete thả", fishItem(v.Pending).Name(), v.Pending.Quantity)
+		if v, _, err := g.preview.s.FishingStatus(); err == nil && v.Pending != nil {
+			pendingCatch = true
+			if f.confirm == "" {
+				msg = fmt.Sprintf("Cá %s ×%d đang chờ nhận", fishItem(v.Pending).Name(), v.Pending.Quantity)
+			}
 		}
 	}
 	g.ui.fitLabel(dst, 365, 163, 550, msg, 19, ink)
-	g.ui.label(dst, 365, 190, "Độ khó: "+f.mode+" · J đổi · F đóng", 17, ink)
 	if !recovery {
-		g.button(dst, mmoFishCloseBox, "Thu dây", false)
-		g.button(dst, mmoFishActionBox, "Space / câu", false)
+		action, close, help := mmoFishingControls(f.confirm, f.mode, phase, f.handle != nil, pendingCatch)
+		g.ui.fitLabel(dst, 365, 190, 550, help, 17, ink)
+		g.button(dst, mmoFishCloseBox, close, false)
+		g.button(dst, mmoFishActionBox, action, false)
 	}
 }

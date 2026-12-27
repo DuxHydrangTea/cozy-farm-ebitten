@@ -268,6 +268,10 @@ var mmoImpactNext = box{298, 487, 138, 38}
 
 func mmoBuildKindBox(i int) box { return box{30 + (i%2)*204, 142 + (i/2)*29, 198, 27} }
 
+func (g *mmoShell) closeMMOBuild() {
+	g.farmModalClosed(g.building.open)
+	g.building = mmoBuildUI{}
+}
 func (g *mmoShell) cancelMMOBuildReview() {
 	g.building.review = nil
 	g.building.reviewPage = 0
@@ -317,7 +321,7 @@ func (g *mmoShell) confirmMMOBuild() {
 func (g *mmoShell) updateMMOBuild(x, y int, click, esc bool) bool {
 	b := &g.building
 	if g.townBlocksFarm() || !g.commandAvailable() || g.shipping.open {
-		*b = mmoBuildUI{}
+		g.closeMMOBuild()
 		return false
 	}
 	toggle := inpututil.IsKeyJustPressed(e.KeyB)
@@ -330,7 +334,7 @@ func (g *mmoShell) updateMMOBuild(x, y int, click, esc bool) bool {
 		return true
 	}
 	if toggle || esc || click && mmoBuildClose.contains(x, y) {
-		*b = mmoBuildUI{}
+		g.closeMMOBuild()
 		return true
 	}
 	if g.inputFocusBlocked {
@@ -344,7 +348,7 @@ func (g *mmoShell) updateMMOBuild(x, y int, click, esc bool) bool {
 		}
 	}
 	if g.commands.retry != nil {
-		*b = mmoBuildUI{}
+		g.closeMMOBuild()
 		return false // shared retry/logout remain reachable
 	}
 	if b.review != nil {

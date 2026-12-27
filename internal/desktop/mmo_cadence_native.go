@@ -144,6 +144,9 @@ func isMMOTool(kind protocol.CommandType) bool {
 // Return true when a cadence-capable runtime owns this action, even if
 // lease/tracker is unavailable. No fallback to direct M1 HTTP in M2.
 func (g *mmoShell) beginCadence(q protocol.CommandRequest) bool {
+	if g.helpBlocksInput() {
+		return true
+	}
 	if _, ok := g.cadenceAdapter(); !ok {
 		return false
 	}

@@ -27,7 +27,8 @@ type mmoFarmActionView struct {
 func (g *mmoShell) plainFarmView() (mmoFarmActionView, bool) {
 	owner := g.commandOwner()
 	_, command := g.api.(client.CommandAPI)
-	if !command || g.indoor.mode != "" || g.farmNeutral || g.refillAnomalyLocked() || g.townBlocksFarm() || g.inputFocusBlocked || g.auth.AccessToken == "" ||
+	if g.helpBlocksInput() || !command || g.farmMap.phase != "" || g.indoor.mode != "" || g.farmNeutral || g.refillAnomalyLocked() || g.townBlocksFarm() || g.inputFocusBlocked || g.auth.AccessToken == "" ||
+
 		owner.account == "" || owner.farm == "" || g.preview == nil ||
 		g.preview.s == nil || g.preview.s.InTown() || g.preview.s.InInterior() ||
 		g.loaded.Farm.FarmID != owner.farm || g.loaded.Profile.Account.ID != owner.account || g.loaded.Profile.FarmID != owner.farm || !g.hasRevision ||

@@ -51,6 +51,9 @@ type mmoShell struct {
 	cadence           mmoCadenceUI
 	movement          mmoMovementUI
 	farmView          mmoFarmViewUI
+	farmMap           mmoFarmMapUI
+	helpUI            mmoHelpUI
+	helpMotion        riverMotionPreference
 	town              mmoTownRuntime
 	townShop          mmoTownShop
 	townMarket        mmoTownMarketUI
@@ -64,6 +67,7 @@ type mmoShell struct {
 	refillWitnesses   map[mmoCommandOwner]mmoRefillWitness
 	refillAnomalies   map[mmoCommandOwner]mmoRefillAnomaly
 	notice            string
+	townHUDNotice     mmoTownHUDNotice
 	frame             int
 }
 type mmoResult struct {
@@ -79,6 +83,7 @@ type mmoResult struct {
 	journalRead *mmoJournalScope
 	fishing     *mmoFishingResult
 	marketRead  *mmoMarketScope
+	mapRead     *mmoFarmMapScope
 
 	movementOpen, movementRead bool
 	cadenceRead                bool
@@ -102,7 +107,8 @@ func RunMMO(root string, api client.API) error {
 		return err
 	}
 	sprites, _ := actors.Load(root)
-	g := &mmoShell{root: root, api: api, ui: &Game{font: face, riverMetrics: &riverTextMetrics{}}, sprites: sprites}
+	motion := nativeMMOMotionPreference()
+	g := &mmoShell{root: root, api: api, ui: &Game{font: face, riverMetrics: &riverTextMetrics{}, reduced: motion.reduced}, sprites: sprites, helpMotion: motion}
 	_, g.movement.enabled = api.(client.FarmMovementAPI)
 	e.SetWindowTitle("Cozy Farm • Online")
 	e.SetWindowSize(1280, 720)
@@ -196,6 +202,8 @@ func loadMMO(ctx context.Context, api client.API, a client.Auth) mmoResult {
 	return mmoResult{auth: auth, loaded: loaded, state: state, err: err}
 }
 func (g *mmoShell) resetSession() {
+	g.helpUI = mmoHelpUI{}
+	g.closeMMOFarmMap()
 	g.fishing = mmoFishingRuntime{}
 	g.journal = mmoJournalShell{}
 	g.clearMMOFarmView()
@@ -333,6 +341,10 @@ func (g *mmoShell) poll() {
 	case result := <-g.pending.done:
 		g.pending.cancel()
 		g.pending = nil
+		if result.mapRead != nil {
+			g.finishFarmMapRead(result, time.Now())
+			return
+		}
 		if result.fishing != nil {
 			g.finishFishing(result.fishing)
 			return
@@ -449,6 +461,9 @@ func (g *mmoShell) installMMOSnapshot(loaded client.Loaded, state *r.State) bool
 		p.hiveBeeSources = nil
 		p.aim = r.At(-1, -1)
 	}
+	if g.shipping.review != nil && (g.shipping.review.view.state != state || g.shipping.review.view.revision != loaded.Farm.Revision) {
+		g.disarmMMOShipment()
+	}
 	g.loaded = loaded
 	g.preview = p
 	g.cachedPreview = p
@@ -514,11 +529,19 @@ func backMMOText(s string) string {
 // Cancel before polling an ARM reply, since poll may dispatch a queued release.
 func (g *mmoShell) mmoFocusInput(focused, mouseDown, movementDown bool) bool {
 	if !focused {
+		// Cancel any still-fresh fishing preflight before poll can consume
+		// its result. Keep retained intent/receipt identity until exact recovery.
+		if g.fishingLocked() {
+			g.fishing.closeRequested = true
+			if g.fishing.cancelFresh != nil {
+				g.fishing.cancelFresh.Store(true)
+			}
+		}
 		if !g.inputFocusBlocked {
 			g.inputFocusBlocked = true
 			g.interruptMMOFarmView()
 			g.clearMMOFarmView()
-			g.shipping.armed = false
+			g.disarmMMOShipment()
 			g.shipping.work.review = nil
 			g.cancelMMOBuildReview()
 			g.closeMMOProductive()
@@ -542,12 +565,13 @@ func (g *mmoShell) mmoFocusInput(focused, mouseDown, movementDown bool) bool {
 	return true
 }
 func (g *mmoShell) Update() error {
+	defer func() { g.townHUDNotice.observe(time.Now(), g.town.mode == "town", g.notice) }()
 	g.frame++
 	focused := e.IsFocused()
 	// Fresh foreground gestures preempt an idle GET BEFORE any completion is
 	// applied, and are dispatched in this very frame after cancellation.
 	now := time.Now()
-	quiet := g.farmViewIdle(focused && !g.inputFocusBlocked)
+	quiet := g.farmViewIdle(focused && !g.inputFocusBlocked) && !mmoHelpOpenEdge()
 	g.prePollMMOFarmView(now, quiet)
 	inputReady := g.mmoFocusInput(focused, e.IsMouseButtonPressed(e.MouseButtonLeft), mmoMovementInputDown())
 	g.poll()
@@ -561,6 +585,12 @@ func (g *mmoShell) Update() error {
 	enter := inpututil.IsKeyJustPressed(e.KeyEnter)
 	esc := inpututil.IsKeyJustPressed(e.KeyEscape)
 	tab := inpututil.IsKeyJustPressed(e.KeyTab)
+	if g.updateMMOHelp(inputReady) {
+		return nil
+	}
+	if g.updateMMOFarmMap(inputReady, time.Now()) {
+		return nil
+	}
 	if g.updateMMOFishing(inputReady, time.Now()) {
 		return nil
 	}
@@ -735,6 +765,12 @@ func (g *mmoShell) noticeLines(dst *e.Image, x, y float64, message string) {
 	}
 }
 func (g *mmoShell) Draw(screen *e.Image) {
+	if g.drawMMOHelp(screen) {
+		return
+	}
+	if g.drawMMOFarmMap(screen) {
+		return
+	}
 	if g.drawMMOIndoor(screen) {
 		g.drawMMOFishing(screen)
 		return
@@ -754,16 +790,22 @@ func (g *mmoShell) Draw(screen *e.Image) {
 		if !p.s.InTown() && !p.s.InInterior() {
 			g.drawMMOFarmScene(screen)
 			g.drawMMOBuildGhost(screen)
+			g.withFarmPose(func() { p.drawRiverWaypointHUD(screen) })
 		} else {
 			p.drawRiverFrame(screen)
 		}
 		fill(screen, 0, 0, 1280, 86, dark)
 		g.ui.label(screen, 30, 12, "Cozy Farm ONLINE · Nông trại từ server", 30, white)
+		g.ui.fitLabel(screen, 1000, 19, 260, "F1 / R3 · Trợ giúp", 18, mint)
 		g.ui.fitLabel(screen, 32, 50, 1200, fmt.Sprintf("%s · %d xu · bản V%d · revision %d", g.loaded.Profile.Account.Username, p.s.Coins, g.loaded.Farm.SchemaVersion, g.loaded.Farm.Revision), 21, mint)
 		fill(screen, 0, 626, 1280, 94, dark)
 		g.drawFarmCommandBar(screen)
 		g.ui.label(screen, 818, 599, "B · Xây & mở rộng", 16, mint)
 		g.ui.label(screen, 1050, 599, "F3 · Sổ nhật ký", 16, mint)
+		g.ui.label(screen, 1050, 618, "F4 · Bản đồ / JPEG", 16, mint)
+		if hint := g.mmoFishingHint(); hint != "" {
+			g.ui.fitLabel(screen, 1050, 573, 205, hint, 18, mint)
+		}
 		g.drawMMORefillHint(screen)
 		if g.canEnterMMOIndoor() {
 			g.ui.label(screen, 820, 573, "E: vào nhà", 18, mint)

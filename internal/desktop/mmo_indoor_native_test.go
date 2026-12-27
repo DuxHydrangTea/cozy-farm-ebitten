@@ -67,10 +67,48 @@ func TestMMOIndoorNativeShellRealTCP(t *testing.T) {
 		for !pred() {
 			g.poll()
 			if time.Now().After(deadline) {
-				t.Fatalf("%s mode=%s notice=%q floor=%d rev=%d", msg, g.indoor.mode, g.notice, g.indoor.floor, g.loaded.Farm.Revision)
+				var pose protocol.IndoorPose
+				var live, stopped bool
+				if socket := g.indoor.socket; socket != nil {
+					pose, live = socket.LatestPose()
+					_, _, stopped = socket.StoppedWitness()
+				}
+				t.Fatalf("%s mode=%s notice=%q floor=%d rev=%d neutral=%v live=%v stopped=%v pose=%+v", msg, g.indoor.mode, g.notice, g.indoor.floor, g.loaded.Farm.Revision, g.indoor.neutral, live, stopped, pose)
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
+	}
+	// The real Update calls the input edge every frame. Recovery may expose
+	// a still-busy refresh frame before its thaw and a fresh Stop ACK.
+	// Model actual released physical input until the production neutral
+	// latch clears; never write the latch or socket internals from QA.
+	physicalNeutral := func(msg string) {
+		wait(msg, func() bool {
+			_, _, _, ready := g.indoorProjection()
+			g.stepMMOIndoorMovement(protocol.DirectionStop, ready)
+			if !ready || g.indoor.neutral || g.indoor.socket == nil {
+				return false
+			}
+			_, _, stopped := g.indoor.socket.StoppedWitness()
+			return stopped
+		})
+	}
+	// Hold the requested cardinal control across actual shell frames.
+	// If a real Busy frame interrupts it, simulate releasing the key
+	// until neutral is confirmed, then a new physical press.
+	drive := func(msg string, d protocol.Direction, reached func() bool) {
+		wait(msg, func() bool {
+			if reached() {
+				return true
+			}
+			_, _, _, ready := g.indoorProjection()
+			if !ready || g.indoor.neutral {
+				g.stepMMOIndoorMovement(protocol.DirectionStop, ready)
+				return false
+			}
+			g.stepMMOIndoorMovement(d, true)
+			return false
+		})
 	}
 	wait("enter stopped", g.canEnterMMOIndoor)
 	if !g.beginMMOIndoorEnter() {
@@ -194,10 +232,12 @@ func TestMMOIndoorNativeShellRealTCP(t *testing.T) {
 	canonical, _ := json.Marshal(g.preview.s)
 	firstGen := l.Generation
 	// Confirm physical neutral before sending cardinal motion.
-	g.stepMMOIndoorMovement(protocol.DirectionStop, true)
-	g.stepMMOIndoorMovement(protocol.DirectionUp, true)
+	physicalNeutral("neutral after receipt recovery")
 	spawn := world.Vec{X: p.X, Y: p.Y}
-	wait("actual indoor move", func() bool {
+	drive("actual indoor move", protocol.DirectionUp, func() bool {
+		if g.indoor.socket == nil {
+			return false
+		}
 		v, ok := g.indoor.socket.LatestPose()
 		return ok && world.Dist2(spawn, world.Vec{X: v.X, Y: v.Y}) > 15*15
 	})
@@ -233,15 +273,13 @@ func TestMMOIndoorNativeShellRealTCP(t *testing.T) {
 	}
 	// Room reconnect resumes at actual current actor position or verified
 	// authored respawn; do not assume arbitrary local feet.
-	g.stepMMOIndoorMovement(protocol.DirectionStop, true)
+	physicalNeutral("neutral after terminal recovery")
 	if s, _, _, ok = g.indoorProjection(); !ok {
 		t.Fatal("projection after reconnect")
 	}
 	if !s.NearInteriorExit() {
-		g.stepMMOIndoorMovement(protocol.DirectionDown, true)
-		wait("return toward doorway", func() bool { s, _, _, ok := g.indoorProjection(); return ok && s.NearInteriorExit() })
-		g.stepMMOIndoorMovement(protocol.DirectionStop, true)
-		wait("return stop", func() bool { _, _, ok := g.indoor.socket.StoppedWitness(); return ok })
+		drive("return toward doorway", protocol.DirectionDown, func() bool { s, _, _, ok := g.indoorProjection(); return ok && s.NearInteriorExit() })
+		physicalNeutral("return stop")
 	}
 	time.Sleep(650 * time.Millisecond)
 	wait("leave callback", g.beginMMOIndoorLeave)

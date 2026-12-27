@@ -274,7 +274,7 @@ func TestMMORetainedFarmModeNeverDowngradesOnCurrentCapabilityLoss(t *testing.T)
 	if e != nil {
 		t.Fatal(e)
 	}
-	i, e := client.NewModeCommandIntent(g.auth, loaded, client.ModeFarm, q)
+	i, e := client.NewModeReceiptIntent(g.auth, loaded, client.ModeFarm, q)
 	if e != nil {
 		t.Fatal(e)
 	}
