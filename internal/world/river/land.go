@@ -121,11 +121,13 @@ func (k Kind) Natural() bool     { return ObjectSpecFor(k).Has("natural") }
 
 type Animal struct{ ID, Goods int }
 type Object struct {
-	Pen        *PenMeta         `json:"pen,omitempty"`
-	Processing *ProcessingQueue `json:"processing,omitempty"`
-	ChopDamage int              `json:"chopDamage,omitempty"`
-	TypeID     string           `json:"typeId,omitempty"` // stable authored species; empty on pre-content-pack saves
-	Kind       Kind
+	WarehouseID    uint64           `json:"warehouseId,omitempty"`
+	WarehouseLevel int              `json:"warehouseLevel,omitempty"`
+	Pen            *PenMeta         `json:"pen,omitempty"`
+	Processing     *ProcessingQueue `json:"processing,omitempty"`
+	ChopDamage     int              `json:"chopDamage,omitempty"`
+	TypeID         string           `json:"typeId,omitempty"` // stable authored species; empty on pre-content-pack saves
+	Kind           Kind
 	// Foot is the bottom center tile. Offsets are in quarter tiles.
 	Foot                Cell
 	SubRow, SubCol      int
@@ -159,8 +161,9 @@ func (o Object) Solid() bool {
 }
 
 type State struct {
-	Silo                                         *SiloReserve `json:"silo,omitempty"`
-	NextPenID                                    uint64       `json:"nextPenId,omitempty"`
+	Warehouse                                    *WarehouseState `json:"warehouse,omitempty"`
+	Silo                                         *SiloReserve    `json:"silo,omitempty"`
+	NextPenID                                    uint64          `json:"nextPenId,omitempty"`
 	penLayout                                    penLayoutCache
 	CommunityGarden                              *GardenProgress     `json:"communityGarden,omitempty"`
 	Interior                                     *HouseInterior      `json:"interior,omitempty"`
@@ -536,6 +539,16 @@ func (s *State) Place(o Object, moving int, commit bool) string {
 	} else if s.Stock[o.Kind] <= 0 {
 		return "Hết vật phẩm"
 	}
+	var warehouseID uint64
+	if moving < 0 && o.Kind == Shed {
+		var ok bool
+		warehouseID, ok = s.WarehousePlacementID()
+		if !ok || o.WarehouseID != 0 || o.WarehouseLevel != 0 || o.Stored != 0 || o.Work != 0 || o.Level != 0 || o.Feed != 0 || o.LegacyGoods != 0 || o.Pen != nil || len(o.Herd) != 0 || o.TypeID != "" || o.ChopDamage != 0 {
+			return "Dữ liệu kho mới không hợp lệ"
+		}
+	} else if o.Kind != Shed && (o.WarehouseID != 0 || o.WarehouseLevel != 0) {
+		return "Dữ liệu kho không hợp lệ"
+	}
 	if o.Kind == Silo && (s.Silo == nil || !o.validSiloPayload()) {
 		return "Dữ liệu silo không hợp lệ"
 	}
@@ -620,6 +633,11 @@ func (s *State) Place(o Object, moving int, commit bool) string {
 				reason = ""
 			}
 		}
+	}
+	// Assign identity only after geometry passes. A defensive failure rolls back
+	// placement before consuming stock; preview never assigns an ID.
+	if commit && reason == "" && warehouseID != 0 && !s.RecordWarehousePlacement(i, warehouseID) {
+		reason = "Dữ liệu kho mới không hợp lệ"
 	}
 	if !commit || reason != "" {
 		for p := range o.Cells {
@@ -737,6 +755,9 @@ func (s *State) validate(loading bool) error {
 	if !s.ToolUpgrades.Valid() {
 		return bad
 	}
+	if err := s.ValidateWarehouse(); err != nil {
+		return err
+	}
 	if err := s.ValidateSilo(); err != nil {
 		return err
 	}
@@ -786,7 +807,7 @@ func (s *State) validate(loading bool) error {
 		}
 		s.mark(i)
 	}
-	if homes != [3]int{1, 1, 1} {
+	if homes[House] != 1 || homes[Shed] < 1 || homes[Well] != 1 {
 		return bad
 	}
 	for i, f := range s.Fields {

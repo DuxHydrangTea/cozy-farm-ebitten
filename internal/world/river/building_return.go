@@ -30,13 +30,14 @@ type BuildingReturnQuote struct {
 	penID                        uint64
 	siloReserve, siloCapacity    int
 	siloAuto                     bool
+	warehouse                    WarehouseReturnView
 }
 
 func (q BuildingReturnQuote) Kind() Kind { return q.kind }
 
 func optionalReturnBuilding(k Kind) bool {
 	switch k {
-	case Barn, Coop, Glass, Mill, Windmill, Stall, Silo:
+	case Barn, Coop, Glass, Mill, Windmill, Stall, Silo, Shed:
 		return true
 	}
 	return false
@@ -75,6 +76,12 @@ func emptyOptionalBuilding(o Object) bool {
 		}
 		o.Processing = nil // idle identity may be retired; global counter never rewinds
 	}
+	if o.Kind == Shed {
+		if o.WarehouseID == 0 || o.WarehouseLevel != 1 {
+			return false
+		}
+		o.WarehouseID, o.WarehouseLevel = 0, 0
+	}
 	o.Pen = nil // only validated, empty tier-one identities reach this point
 	o.Kind, o.Foot, o.SubRow, o.SubCol = 0, Cell{}, 0, 0
 	if len(o.Herd) == 0 {
@@ -98,7 +105,7 @@ func (s *State) PreviewBuildingReturn(p Cell) (BuildingReturnQuote, BuildingRetu
 	if !o.Foot.Valid() || !o.Covers(p) || !o.OffsetOK() {
 		return BuildingReturnQuote{}, BuildingReturnStale
 	}
-	if !emptyOptionalBuilding(o) || o.Kind == Silo && !s.CanReturnSilo() {
+	if !emptyOptionalBuilding(o) || o.Kind == Silo && !s.CanReturnSilo() || o.Kind == Shed && !s.CanReturnWarehouse(i) {
 		return BuildingReturnQuote{}, BuildingReturnHasPayload
 	}
 	stock := s.Stock[o.Kind]
@@ -108,6 +115,9 @@ func (s *State) PreviewBuildingReturn(p Cell) (BuildingReturnQuote, BuildingRetu
 	q := BuildingReturnQuote{
 		farm: s, epoch: s.structureEpoch, player: s.Player, target: p, foot: o.Foot,
 		kind: o.Kind, index: i, subRow: o.SubRow, subCol: o.SubCol, stock: stock, penID: returnPenID(o),
+	}
+	if o.Kind == Shed {
+		q.warehouse = s.WarehouseReturnPreview(i)
 	}
 	if o.Kind == Silo && s.Silo != nil {
 		q.siloReserve, q.siloCapacity, q.siloAuto = s.Silo.Rations, s.SiloCapacity(), s.Silo.Auto
@@ -126,6 +136,7 @@ func (s *State) BuildingReturnStillTarget(q BuildingReturnQuote) bool {
 	o := s.Objects[q.index]
 	return o.Kind == q.kind && o.Foot == q.foot && o.SubRow == q.subRow && o.SubCol == q.subCol &&
 		s.Stock[q.kind] == q.stock && returnPenID(o) == q.penID && !optionalBuildingHasKnownPayload(o) &&
+		(o.Kind != Shed || s.WarehouseReturnPreview(q.index) == q.warehouse && s.CanReturnWarehouse(q.index)) &&
 		(o.Kind != Silo || s.Silo != nil && s.Silo.Rations == q.siloReserve && s.Silo.Auto == q.siloAuto && s.SiloCapacity() == q.siloCapacity && s.CanReturnSilo())
 }
 

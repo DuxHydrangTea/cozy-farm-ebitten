@@ -22,7 +22,10 @@ func TestBuildingClearanceProtectsPreparedSoilOnSidesAndCorners(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := New()
-			s.Stock[Shed] = 1
+			s.Coins += WarehouseBuildPrice
+			if got := s.Acquire(Shed, false); s.Stock[Shed] != 1 {
+				t.Fatal("warehouse setup failed", got)
+			}
 			o := Object{Kind: Shed, Foot: At(57, 85)}
 			d := At(-1, 0)
 			p := tc.cell
@@ -52,7 +55,10 @@ func TestBuildingClearanceProtectsPreparedSoilOnSidesAndCorners(t *testing.T) {
 func TestBuildingClearanceLeavesBareGroundAndNoninteractiveNeighbors(t *testing.T) {
 	p, d := At(58, 86), At(-1, 0)
 	s := New()
-	s.Stock[Shed] = 1
+	s.Coins += WarehouseBuildPrice
+	if got := s.Acquire(Shed, false); s.Stock[Shed] != 1 {
+		t.Fatal("warehouse setup failed", got)
+	}
 	s.Fields[p.ID()] = Plot{Bare: true}
 	o := Object{Kind: Shed, Foot: At(57, 85)}
 	if why := s.Place(o, -1, false); why != "" {

@@ -76,7 +76,7 @@ func interiorDoor(r *rc.InteriorRoom) world.Vec {
 // the same selector as validation so older writers cannot erase progress.
 func (s *State) requiredZoneVersion() int {
 	switch {
-	case s.Silo != nil:
+	case s.Silo != nil || s.Warehouse != nil:
 		return BuildExpandSaveVersion
 	case s.hasPenState():
 		return PenSaveVersion
