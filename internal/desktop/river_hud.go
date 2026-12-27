@@ -83,6 +83,7 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int, visitor bool, top riverTo
 		return x, y
 	}
 	g.drawPenBuildOverlay(dst, ox, oy)
+	g.drawSiloBuildCoverage(dst, ox, oy)
 	if g.riverBuildingReturnPending() {
 		tile(g.buildingReturn.aim, gold)
 	} else if g.build {
@@ -244,7 +245,11 @@ func (g *riverGame) riverHUDText(visitor bool) string {
 		if i := s.Nearby(g.aim); i >= 0 {
 			o := s.Objects[i]
 			action := [9]string{"Ngủ đến 06:00", "Mở kho", "Châm nước", "Mở bảng chuồng bò", "Mở bảng chuồng gà", "Mở Nhà kính", "Chế biến", "Chế biến", "Mở thùng giao hàng"}
-			msg = g.riverHint("E", "X") + "    " + r.Catalog[o.Kind].Name + "    •    " + action[o.Kind]
+			if o.Kind == r.Silo {
+				msg = g.riverHint("E", "X") + "    •    Mở silo cám"
+			} else if o.Kind >= 0 && int(o.Kind) < len(action) {
+				msg = g.riverHint("E", "X") + "    " + r.Catalog[o.Kind].Name + "    •    " + action[o.Kind]
+			}
 			if o.Kind == r.House && s.NearInteriorEntrance() && g.interiorArtReady {
 				msg = g.riverHint("E vào nhà · Nhấp Tương tác để ngủ", "X vào nhà · Đứng cạnh cửa và hướng vào để ngủ")
 			} else if o.Kind == r.House && !riverSleepAim(o, g.aim) {
@@ -278,6 +283,9 @@ func (g *riverGame) riverHUDText(visitor bool) string {
 				msg += g.riverHint("   •   Nhấp / Space để đập", "   •   A để đập")
 			}
 		}
+	}
+	if summary := g.siloPreviewSummary(); summary != "" {
+		msg = summary
 	}
 	if prompt := g.riverBuildingReturnPrompt(); prompt != "" {
 		msg = prompt

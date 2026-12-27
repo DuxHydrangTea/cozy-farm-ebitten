@@ -28,13 +28,15 @@ type BuildingReturnQuote struct {
 	kind                         Kind
 	index, subRow, subCol, stock int
 	penID                        uint64
+	siloReserve, siloCapacity    int
+	siloAuto                     bool
 }
 
 func (q BuildingReturnQuote) Kind() Kind { return q.kind }
 
 func optionalReturnBuilding(k Kind) bool {
 	switch k {
-	case Barn, Coop, Glass, Mill, Windmill, Stall:
+	case Barn, Coop, Glass, Mill, Windmill, Stall, Silo:
 		return true
 	}
 	return false
@@ -96,17 +98,21 @@ func (s *State) PreviewBuildingReturn(p Cell) (BuildingReturnQuote, BuildingRetu
 	if !o.Foot.Valid() || !o.Covers(p) || !o.OffsetOK() {
 		return BuildingReturnQuote{}, BuildingReturnStale
 	}
-	if !emptyOptionalBuilding(o) {
+	if !emptyOptionalBuilding(o) || o.Kind == Silo && !s.CanReturnSilo() {
 		return BuildingReturnQuote{}, BuildingReturnHasPayload
 	}
 	stock := s.Stock[o.Kind]
 	if stock < 0 || stock == int(^uint(0)>>1) {
 		return BuildingReturnQuote{}, BuildingReturnStockFull
 	}
-	return BuildingReturnQuote{
+	q := BuildingReturnQuote{
 		farm: s, epoch: s.structureEpoch, player: s.Player, target: p, foot: o.Foot,
 		kind: o.Kind, index: i, subRow: o.SubRow, subCol: o.SubCol, stock: stock, penID: returnPenID(o),
-	}, BuildingReturnReady
+	}
+	if o.Kind == Silo && s.Silo != nil {
+		q.siloReserve, q.siloCapacity, q.siloAuto = s.Silo.Rations, s.SiloCapacity(), s.Silo.Auto
+	}
+	return q, BuildingReturnReady
 }
 
 // BuildingReturnStillTarget is the cheap UI visibility check: no reflection
@@ -119,7 +125,8 @@ func (s *State) BuildingReturnStillTarget(q BuildingReturnQuote) bool {
 	}
 	o := s.Objects[q.index]
 	return o.Kind == q.kind && o.Foot == q.foot && o.SubRow == q.subRow && o.SubCol == q.subCol &&
-		s.Stock[q.kind] == q.stock && returnPenID(o) == q.penID && !optionalBuildingHasKnownPayload(o)
+		s.Stock[q.kind] == q.stock && returnPenID(o) == q.penID && !optionalBuildingHasKnownPayload(o) &&
+		(o.Kind != Silo || s.Silo != nil && s.Silo.Rations == q.siloReserve && s.Silo.Auto == q.siloAuto && s.SiloCapacity() == q.siloCapacity && s.CanReturnSilo())
 }
 
 func (s *State) CommitBuildingReturn(quote BuildingReturnQuote) BuildingReturnStatus {

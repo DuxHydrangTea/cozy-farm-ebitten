@@ -410,6 +410,7 @@ func (s *State) settleFarm() {
 	s.Economy.LastPaidDay = day
 	// Optional orders rotate on the same care-day boundary; no rewards here.
 	_ = s.RefreshResidentOrders()
+	s.deliverSiloDawn(day)
 	for i := range s.Objects {
 		if o := &s.Objects[i]; o.Kind.Pen() {
 			o.settlePenDawn(day)

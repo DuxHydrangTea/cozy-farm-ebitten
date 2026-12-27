@@ -362,6 +362,9 @@ func (s *State) Acquire(k Kind, craft bool) string {
 	if k == Lamp && s.Harvest < 3 {
 		return "Gặt 3 ô để mở mẫu đèn"
 	}
+	if k == Silo && (s.Stock[k] < 0 || s.Stock[k] == int(^uint(0)>>1)) {
+		return "Kho xây dựng đã đầy"
+	}
 	cost := Catalog[k].Cost
 	if craft {
 		cost = (cost + 1) / 2
@@ -376,6 +379,10 @@ func (s *State) Acquire(k Kind, craft bool) string {
 		s.Coins -= cost
 	}
 	s.Stock[k]++
+	if k == Silo && s.Silo == nil {
+		s.Silo = &SiloReserve{}
+		s.setZoneVersion()
+	}
 	return "Đã thêm vào kho xây dựng"
 }
 func (s *State) Upgrade() string {

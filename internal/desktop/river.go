@@ -29,6 +29,7 @@ type toolSwing struct {
 }
 
 type riverGame struct {
+	siloPanel                                   riverSiloPanel
 	motion                                      riverMotionPreference
 	motionGate, motionCloseGate                 riverMotionGate
 	motionFrameSeen                             bool
@@ -447,6 +448,7 @@ func (g *riverGame) Update() (updateErr error) {
 		g.interruptKitchenInput()
 		g.fishingInterruptOldModal()
 		g.interruptFarmPanelInput()
+		g.interruptSiloInput()
 		g.inv.cancelPointer()
 		g.plantClear = riverPlantClear{}
 		g.mouseSleep = riverMouseSleepPress{}
@@ -454,6 +456,10 @@ func (g *riverGame) Update() (updateErr error) {
 		return g.finishRiverSaveExit(g.updateRiverSaveExit(), saveFirst, g.writeRiverObserved)
 	}
 	manual, closingWindow := inpututil.IsKeyJustPressed(e.KeyF5), e.IsWindowBeingClosed()
+	siloSave := (manual || closingWindow) && g.siloPanel.open
+	if siloSave {
+		g.interruptSiloInput()
+	}
 	if (manual || closingWindow) && g.s.InInterior() {
 		g.interruptInteriorInput()
 	}
@@ -481,8 +487,12 @@ func (g *riverGame) Update() (updateErr error) {
 		g.fishingBeforeSave()
 	}
 	saveFrame, closing, saveErr := g.beginRiverSaveFrame(manual, closingWindow, g.writeRiverObserved)
-	if closing || saveErr != nil || fishSave || collectionSave || kitchenSave || gardenSave || affinitySave {
+	if closing || saveErr != nil || fishSave || collectionSave || kitchenSave || gardenSave || affinitySave || siloSave {
 		return saveErr
+	}
+	if g.siloPanel.open {
+		g.updateSiloPanel()
+		return nil
 	}
 	if g.gardenModal() {
 		g.gardenInput()
@@ -963,6 +973,11 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 				}
 			case r.Barn, r.Coop:
 				g.openFarmPanel(farmPen, i)
+				return nil
+			case r.Silo:
+				if !g.openSiloPanel(i) {
+					g.say("Đến gần điểm phục vụ của silo.")
+				}
 				return nil
 			case r.Stall:
 				g.openFarmPanel(farmShipping, i)

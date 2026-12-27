@@ -24,7 +24,11 @@ type PenDawnForecast struct {
 
 func (s *State) NextPenDawn(i int) PenDawnForecast {
 	if o := s.pen(i); o != nil {
-		return planPenDawn(*o, careDay(s.Minutes)+1)
+		next := *o
+		if s.Silo != nil && s.Silo.Auto && s.Silo.Rations > 0 {
+			next.Feed += s.PenSiloForecast(i).Delivery
+		}
+		return planPenDawn(next, careDay(s.Minutes)+1)
 	}
 	return PenDawnForecast{}
 }

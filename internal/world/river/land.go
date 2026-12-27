@@ -101,6 +101,7 @@ const (
 	Scarecrow
 	Sign
 	Picnic
+	Silo
 	Count
 )
 
@@ -109,7 +110,7 @@ type Spec struct {
 	Width, Depth, Cost int
 }
 
-// Catalog holds display/stock metadata for the frozen legacy save slots.
+// Catalog holds display/stock metadata for append-only save slots.
 // Startup RefreshObjectCatalog repopulates this view after registry selection.
 var Catalog = initialObjectCatalog()
 
@@ -158,7 +159,8 @@ func (o Object) Solid() bool {
 }
 
 type State struct {
-	NextPenID                                    uint64 `json:"nextPenId,omitempty"`
+	Silo                                         *SiloReserve `json:"silo,omitempty"`
+	NextPenID                                    uint64       `json:"nextPenId,omitempty"`
 	penLayout                                    penLayoutCache
 	CommunityGarden                              *GardenProgress     `json:"communityGarden,omitempty"`
 	Interior                                     *HouseInterior      `json:"interior,omitempty"`
@@ -534,6 +536,9 @@ func (s *State) Place(o Object, moving int, commit bool) string {
 	} else if s.Stock[o.Kind] <= 0 {
 		return "Hết vật phẩm"
 	}
+	if o.Kind == Silo && (s.Silo == nil || !o.validSiloPayload()) {
+		return "Dữ liệu silo không hợp lệ"
+	}
 	if moving < 0 && o.Kind.Pen() {
 		if len(o.Herd) != 0 || o.Feed != 0 || o.LegacyGoods != 0 || o.Stored != 0 || o.Work != 0 || o.Level != 0 {
 			return "Không thể đặt bản sao đàn vật nuôi"
@@ -731,6 +736,9 @@ func (s *State) validate(loading bool) error {
 	}
 	if !s.ToolUpgrades.Valid() {
 		return bad
+	}
+	if err := s.ValidateSilo(); err != nil {
+		return err
 	}
 	if err := s.validateWoodDrops(); err != nil {
 		return err
