@@ -245,7 +245,7 @@ func (s *Service) CommandForSession(ctx context.Context, ownerID, farmID, sessio
 	if err != nil {
 		// Stale client revision alone must not destroy a valid current
 		// lease. Check the repository revision before invalidating it.
-		if errors.Is(err, storage.ErrStaleRevision) && e.actor != nil && e.actor.lease.owner == ownerID {
+		if errors.Is(err, storage.ErrStaleRevision) && e.actor != nil && e.actor.lease.owner == ownerID && e.actor.lease.session == sessionID {
 			if snap, readErr := s.repo.GetFarm(ctx, ownerID, farmID); readErr != nil {
 				e.actor.suspend()
 			} else if snap.Revision != e.actor.rev {

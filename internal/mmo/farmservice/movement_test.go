@@ -601,3 +601,58 @@ func TestMovementAccountReceiptReplaysAcrossLeaseHandoff(t *testing.T) {
 		t.Fatal("current session could not mutate", err)
 	}
 }
+
+// Failure injection is scoped to the follow-up stale-revision read; Apply
+// still returns the repository's normal stale revision result.
+type staleReadFailureRepo struct {
+	storage.FarmRepository
+	fail      bool
+	attempted int
+}
+
+func (r *staleReadFailureRepo) GetFarm(ctx context.Context, who, id string) (storage.Snapshot, error) {
+	if r.fail {
+		r.attempted++
+		return storage.Snapshot{}, storage.ErrUnavailable
+	}
+	return r.FarmRepository.GetFarm(ctx, who, id)
+}
+func TestMovementAlternateStaleRequestCannotSuspendActiveSession(t *testing.T) {
+	ctx := context.Background()
+	s, repo, _ := testService(t)
+	wrapped := &staleReadFailureRepo{FarmRepository: repo}
+	s.repo = wrapped
+	active, _ := openTest(t, s, owner, farmID, "session-b")
+	if _, err := s.CommandForSession(ctx, owner, farmID, "session-b", "committed-sow", 0, sow()); err != nil {
+		t.Fatal(err)
+	}
+	before := getPose(t, s, active)
+	wrapped.fail = true
+	if _, err := s.CommandForSession(ctx, owner, farmID, "session-a", "alternate-new-stale", 0, water()); !errors.Is(err, storage.ErrStaleRevision) {
+		t.Fatal("expected stale request", err)
+	}
+	if wrapped.attempted != 0 {
+		t.Fatal("alternate session performed live reconciliation")
+	}
+	if getPose(t, s, active) != before {
+		t.Fatal("alternate session changed active pose")
+	}
+	if err := s.MoveInput(active, 1, protocol.DirectionRight); err != nil {
+		t.Fatal("alternate stale request suspended active", err)
+	}
+	s.TickMovement()
+	if getPose(t, s, active).X <= before.X {
+		t.Fatal("active session could no longer move")
+	}
+	// Preserve the fail-closed reconciliation behavior for a genuinely stale
+	// request from the current movement session.
+	if _, err := s.CommandForSession(ctx, owner, farmID, "session-b", "current-new-stale", 0, water()); !errors.Is(err, storage.ErrStaleRevision) {
+		t.Fatal("expected current stale request", err)
+	}
+	if wrapped.attempted != 1 {
+		t.Fatal("current session did not reconcile")
+	}
+	if err := s.MoveInput(active, 2, protocol.DirectionLeft); !errors.Is(err, storage.ErrUnavailable) {
+		t.Fatal("uncertain current geometry remained active", err)
+	}
+}
