@@ -2,6 +2,7 @@ package domain
 
 import (
 	"context"
+	"cozyfarm.local/golang/internal/world"
 	"crypto/sha256"
 	"encoding/json"
 	"time"
@@ -14,14 +15,23 @@ import (
 // payload or expected revision under a reused request ID.
 type PreparedCommand struct {
 	Hash   [32]byte
-	mutate func(Farm) (Farm, []byte, error)
+	mutate func(Farm, *world.Vec) (Farm, []byte, error)
 }
 
 func (p PreparedCommand) Mutate(f Farm) (Farm, []byte, error) {
 	if p.mutate == nil {
 		return Farm{}, nil, ErrInvalidAction
 	}
-	return p.mutate(f)
+	return p.mutate(f, nil)
+}
+
+// MutateAt accepts only a trusted server pose captured under the farm actor
+// lock. It is deliberately absent from the canonical client request hash.
+func (p PreparedCommand) MutateAt(f Farm, pose world.Vec) (Farm, []byte, error) {
+	if p.mutate == nil {
+		return Farm{}, nil, ErrInvalidAction
+	}
+	return p.mutate(f, &pose)
 }
 
 // PrepareCommand pins the trusted clock observation outside transaction retry.
@@ -54,8 +64,8 @@ func PrepareCommand(ctx context.Context, observed time.Time, expectedRevision in
 	// The caller may reuse or change a RawMessage after PrepareCommand returns.
 	// Copy it now: the exact validated arguments and hash must remain aligned.
 	copyCmd := Command{Type: cmd.Type, Payload: append(json.RawMessage(nil), cmd.Payload...)}
-	return PreparedCommand{Hash: sha256.Sum256(body), mutate: func(f Farm) (Farm, []byte, error) {
-		next, result, err := Execute(ctx, f, observed, copyCmd)
+	return PreparedCommand{Hash: sha256.Sum256(body), mutate: func(f Farm, pose *world.Vec) (Farm, []byte, error) {
+		next, result, err := executeAt(ctx, f, observed, copyCmd, pose)
 		if err != nil {
 			return Farm{}, nil, err
 		}

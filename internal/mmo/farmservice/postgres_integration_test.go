@@ -1,6 +1,7 @@
 package farmservice
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"cozyfarm.local/golang/internal/mmo/protocol"
 	"cozyfarm.local/golang/internal/mmo/storage"
 	"cozyfarm.local/golang/internal/realtime"
 	"github.com/jackc/pgx/v5"
@@ -141,4 +143,43 @@ func TestPostgresServiceAuthoritativeTransaction(t *testing.T) {
 	if err != nil || !replay.Replayed || replay.Revision != 3 {
 		t.Fatal("reopened receipt lost", err)
 	}
+	t.Run("MovementAtomicPoseAndReconnect", func(t *testing.T) {
+		lease, initial := openTest(t, s2, stranger, strangerFarm, "session-pg")
+		moved := move(t, s2, lease, 1, protocol.DirectionRight, 2)
+		if moved.X != initial.X+2*MovementStepPixels {
+			t.Fatal("wrong native movement", initial, moved)
+		}
+		before, st := stateAt(t, restored, stranger, strangerFarm)
+		if before.Revision != initial.Revision || st.Player.X != initial.X {
+			t.Fatal("tick wrote PG")
+		}
+		rec, err := s2.CommandForSession(ctx, stranger, strangerFarm, "session-pg", "pg-move-sow", initial.Revision, sow())
+		if err != nil {
+			t.Fatal(err)
+		}
+		after, st := stateAt(t, restored, stranger, strangerFarm)
+		if after.Revision != rec.Revision || st.Player.X != moved.X {
+			t.Fatal("pose not atomically persisted")
+		}
+		pos2 := move(t, s2, lease, 2, protocol.DirectionRight, 1)
+		dup, err := s2.CommandForSession(ctx, stranger, strangerFarm, "session-pg", "pg-move-sow", initial.Revision, sow())
+		if err != nil || !dup.Replayed || !bytes.Equal(rec.Response, dup.Response) || getPose(t, s2, lease).X != pos2.X {
+			t.Fatal("runtime replay", err)
+		}
+		if err = s2.CloseMovement(ctx, lease); err != nil {
+			t.Fatal(err)
+		}
+		reopened.Close()
+		freshPool := stdlib.OpenDB(*cfg)
+		defer freshPool.Close()
+		again := storage.New(freshPool)
+		s3, err := New(again, clock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, last := openTest(t, s3, stranger, strangerFarm, "session-pg-new")
+		if last.X != pos2.X || last.Revision != rec.Revision+1 {
+			t.Fatal("PG reconnect lost checkpoint", last)
+		}
+	})
 }

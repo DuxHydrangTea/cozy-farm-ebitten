@@ -24,15 +24,16 @@ const (
 )
 
 type Service struct {
-	repo  storage.FarmRepository
-	clock realtime.ClockSource
+	repo     storage.FarmRepository
+	clock    realtime.ClockSource
+	movement *movementRegistry
 }
 
 func New(repo storage.FarmRepository, clock realtime.ClockSource) (*Service, error) {
 	if repo == nil || clock == nil {
 		return nil, storage.ErrInvalid
 	}
-	return &Service{repo: repo, clock: clock}, nil
+	return &Service{repo: repo, clock: clock, movement: newMovementRegistry()}, nil
 }
 
 func fromSnapshot(s storage.Snapshot) domain.Farm {
@@ -71,19 +72,46 @@ type ReadResult struct {
 // Merely re-reading within an already-settled minute does not create a
 // database write/revision bump. Durable commands persist exact subminutes.
 func (s *Service) Read(ctx context.Context, ownerID, farmID string) (ReadResult, error) {
+	e, err := s.movement.acquire(farmID, true, false)
+	if err != nil {
+		return ReadResult{}, err
+	}
+	defer s.movement.release(farmID, e)
+	return s.readLocked(ctx, ownerID, farmID, e)
+}
+
+func (s *Service) readLocked(ctx context.Context, ownerID, farmID string, e *movementEntry) (ReadResult, error) {
 	observed := s.clock.Now().UTC()
 	result := ReadResult{ServerTime: observed}
 	for i := 0; i <= maxReadSyncSteps; i++ {
 		snap, err := s.repo.GetFarm(ctx, ownerID, farmID)
 		if err != nil {
+			if e.actor != nil && e.actor.lease.owner == ownerID && errors.Is(err, storage.ErrUnavailable) {
+				e.actor.suspend()
+			}
 			return ReadResult{}, err
 		}
 		if snap.OwnerID != ownerID || snap.FarmID != farmID {
 			return ReadResult{}, storage.ErrForbidden
 		}
+		// A different committed revision means another writer superseded
+		// this runtime geometry. Never attach the old RAM pose.
+		if e.actor != nil {
+			if e.actor.rev != snap.Revision {
+				e.actor = nil
+			}
+			// Matching committed revision verifies that a previous
+			// ambiguous write did not publish new geometry.
+		}
 		state, err := domain.Decode(fromSnapshot(snap))
 		if err != nil {
+			if e.actor != nil {
+				e.actor.suspend()
+			}
 			return ReadResult{}, err
+		}
+		if e.actor != nil {
+			e.actor.suspended = false
 		}
 		plan, err := state.Realtime.Plan(observed, domain.MaxSyncMinutes)
 		if err != nil {
@@ -106,18 +134,26 @@ func (s *Service) Read(ctx context.Context, ownerID, farmID string) (ReadResult,
 		// serialized by CAS and retrying the same step is idempotent.
 		id := fmt.Sprintf("%s%d:%d", internalSyncPrefix, snap.Revision, observed.Unix())
 		hash := sha256.Sum256([]byte("sync-v1:" + id))
-		_, err = s.repo.Apply(ctx, ownerID, farmID, id, snap.Revision, hash, func(before storage.Snapshot) (storage.Snapshot, []byte, error) {
+		var candidate storage.Snapshot
+		receipt, err := s.repo.Apply(ctx, ownerID, farmID, id, snap.Revision, hash, func(before storage.Snapshot) (storage.Snapshot, []byte, error) {
 			if before.OwnerID != ownerID || before.FarmID != farmID {
 				return storage.Snapshot{}, nil, storage.ErrForbidden
 			}
-			sync, err := domain.Sync(ctx, fromSnapshot(before), observed)
+			var sync domain.SyncResult
+			var err error
+			if e.actor != nil && e.actor.rev == before.Revision {
+				sync, err = domain.SyncAt(ctx, fromSnapshot(before), observed, e.actor.pos)
+			} else {
+				sync, err = domain.Sync(ctx, fromSnapshot(before), observed)
+			}
 			if err != nil {
 				return storage.Snapshot{}, nil, err
 			}
 			if !sync.Changed {
 				return storage.Snapshot{}, nil, storage.ErrStaleRevision
 			}
-			return withFarm(before, sync.Farm), []byte(`{"synced":true}`), nil
+			candidate = withFarm(before, sync.Farm)
+			return candidate, []byte(`{"synced":true}`), nil
 		})
 		if err != nil {
 			// Another verified transaction won CAS. Read its committed snapshot
@@ -125,7 +161,13 @@ func (s *Service) Read(ctx context.Context, ownerID, farmID string) (ReadResult,
 			if errors.Is(err, storage.ErrStaleRevision) {
 				continue
 			}
+			if e.actor != nil {
+				e.actor.suspend()
+			}
 			return ReadResult{}, err
+		}
+		if !receipt.Replayed {
+			e.publish(candidate, receipt.Revision)
 		}
 	}
 	return result, domain.ErrCatchupRequired
@@ -144,19 +186,45 @@ type CommandResponse struct {
 // checks replay before revision/callback. Invalid command payload has no
 // mutation or receipt. Internal sync request IDs cannot be spoofed.
 func (s *Service) Command(ctx context.Context, ownerID, farmID, requestID string, expectedRevision int64, cmd domain.Command) (storage.Receipt, error) {
-	if requestID == "" || strings.HasPrefix(requestID, internalSyncPrefix) || expectedRevision < 0 || expectedRevision == math.MaxInt64 {
+	return s.CommandForSession(ctx, ownerID, farmID, "", requestID, expectedRevision, cmd)
+}
+
+// CommandForSession preserves M1 receipts and binds movement to the
+// authenticated server session. The legacy Command path cannot use another
+// live session's pose. HTTP transport must call this method when M2 is active.
+func (s *Service) CommandForSession(ctx context.Context, ownerID, farmID, sessionID, requestID string, expectedRevision int64, cmd domain.Command) (storage.Receipt, error) {
+	if requestID == "" || strings.HasPrefix(requestID, internalPosePrefix) || strings.HasPrefix(requestID, internalSyncPrefix) || expectedRevision < 0 || expectedRevision == math.MaxInt64 {
 		return storage.Receipt{}, storage.ErrInvalid
+	}
+	e, err := s.movement.acquire(farmID, true, false)
+	if err != nil {
+		return storage.Receipt{}, err
+	}
+	defer s.movement.release(farmID, e)
+	if e.actor != nil && (e.actor.lease.owner != ownerID || e.actor.lease.session != sessionID) {
+		return storage.Receipt{}, storage.ErrForbidden
 	}
 	observed := s.clock.Now().UTC()
 	prepared, err := domain.PrepareCommand(ctx, observed, expectedRevision, cmd)
 	if err != nil {
 		return storage.Receipt{}, err
 	}
-	return s.repo.Apply(ctx, ownerID, farmID, requestID, expectedRevision, prepared.Hash, func(before storage.Snapshot) (storage.Snapshot, []byte, error) {
+	var candidate storage.Snapshot
+	receipt, err := s.repo.Apply(ctx, ownerID, farmID, requestID, expectedRevision, prepared.Hash, func(before storage.Snapshot) (storage.Snapshot, []byte, error) {
 		if before.OwnerID != ownerID || before.FarmID != farmID {
 			return storage.Snapshot{}, nil, storage.ErrForbidden
 		}
-		next, response, err := prepared.Mutate(fromSnapshot(before))
+		var next domain.Farm
+		var response []byte
+		var err error
+		if e.actor != nil {
+			if e.actor.rev != before.Revision {
+				return storage.Snapshot{}, nil, storage.ErrStaleRevision
+			}
+			next, response, err = prepared.MutateAt(fromSnapshot(before), e.actor.pos)
+		} else {
+			next, response, err = prepared.Mutate(fromSnapshot(before))
+		}
 		if err != nil {
 			return storage.Snapshot{}, nil, err
 		}
@@ -166,6 +234,35 @@ func (s *Service) Command(ctx context.Context, ownerID, farmID, requestID string
 		if err != nil {
 			return storage.Snapshot{}, nil, err
 		}
-		return withFarm(before, next), envelope, nil
+		candidate = withFarm(before, next)
+		return candidate, envelope, nil
 	})
+	if err != nil {
+		// Stale client revision alone must not destroy a valid current
+		// lease. Check the repository revision before invalidating it.
+		if errors.Is(err, storage.ErrStaleRevision) && e.actor != nil {
+			if snap, readErr := s.repo.GetFarm(ctx, ownerID, farmID); readErr != nil {
+				e.actor.suspend()
+			} else if snap.Revision != e.actor.rev {
+				e.actor = nil
+			}
+		}
+		if e.actor != nil && !errors.Is(err, storage.ErrStaleRevision) &&
+			!errors.Is(err, storage.ErrRequestConflict) && !errors.Is(err, storage.ErrForbidden) &&
+			!errors.Is(err, storage.ErrInvalid) && !errors.Is(err, domain.ErrInvalidAction) &&
+			!errors.Is(err, domain.ErrBagFull) && !errors.Is(err, domain.ErrCatchupRequired) &&
+			!errors.Is(err, domain.ErrClockBackwards) {
+			e.actor.suspend()
+		}
+		return storage.Receipt{}, err
+	}
+	if !receipt.Replayed {
+		e.publish(candidate, receipt.Revision)
+	} else if e.actor != nil && receipt.Revision > e.actor.rev {
+		// Receipt recovery after an ambiguous commit proves the old
+		// geometry is obsolete. Reopen from committed state; never
+		// reattach or publish the newly proposed RAM pose on replay.
+		e.actor = nil
+	}
+	return receipt, nil
 }
