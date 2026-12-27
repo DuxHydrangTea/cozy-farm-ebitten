@@ -162,6 +162,7 @@ type treeIntent struct {
 	owner              *State
 	marker             *ForestryState
 	economy            *FarmEconomy
+	zoneEpoch          uint64
 	epoch, seq, nextID uint64
 	quote              TreeQuote
 	used               bool
@@ -276,7 +277,7 @@ func (s *State) BeginTreeAction(req TreeActionRequest) (*TreeTicket, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &TreeTicket{&treeIntent{owner: s, marker: s.Forestry, economy: s.Economy, epoch: s.structureEpoch, seq: s.Economy.TransactionSeq, nextID: s.treeNextID(), quote: q}}, nil
+	return &TreeTicket{&treeIntent{owner: s, marker: s.Forestry, economy: s.Economy, zoneEpoch: s.treeZoneEpoch, epoch: s.structureEpoch, seq: s.Economy.TransactionSeq, nextID: s.treeNextID(), quote: q}}, nil
 }
 
 func (s *State) CommitTreeAction(t *TreeTicket) (TreeActionResult, error) {
@@ -285,7 +286,7 @@ func (s *State) CommitTreeAction(t *TreeTicket) (TreeActionResult, error) {
 	}
 	i := t.intent
 	i.used = true
-	if s.Forestry != i.marker || s.Economy != i.economy || s.structureEpoch != i.epoch || s.Economy.TransactionSeq != i.seq || s.treeNextID() != i.nextID {
+	if s.Forestry != i.marker || s.Economy != i.economy || s.treeZoneEpoch != i.zoneEpoch || s.structureEpoch != i.epoch || s.Economy.TransactionSeq != i.seq || s.treeNextID() != i.nextID {
 		return TreeActionResult{}, ErrTreeStale
 	}
 	q, err := s.QuoteTreeAction(i.quote.Request)
@@ -336,6 +337,11 @@ func (s *State) CommitTreeAction(t *TreeTicket) (TreeActionResult, error) {
 			s.Forestry.NextTreeID = result.Tree.ID
 		}
 		s.setZoneVersion()
+	}
+	if req.Action == TreePlace {
+		// Recompute the result after consuming typed stock, so a full seed
+		// ledger correctly reports the newly available same-day return slot.
+		result.Tree, _ = s.TreeView(result.Tree.ID)
 	}
 	return result, nil
 }

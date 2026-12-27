@@ -139,6 +139,7 @@ func (s *State) EnterInterior() bool {
 	q.Visit = &InteriorVisit{Position: interiorDoor(room)}
 	s.Interior = q
 	s.Player = v
+	s.treeZoneEpoch++
 	s.setZoneVersion()
 	return true
 }
@@ -163,6 +164,7 @@ func (s *State) LeaveInterior() bool {
 	q.Visit = nil
 	s.Interior = q
 	s.Player = v
+	s.treeZoneEpoch++
 	s.setZoneVersion()
 	return true
 }

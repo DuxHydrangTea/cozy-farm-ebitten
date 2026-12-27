@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
 import test from "node:test";
 import {safeArtPath, pngDimensions, validatePack, readArtFolder, mountReadOnlyArt} from "./runtime.js";
 
@@ -24,6 +25,36 @@ test("folder import bounds and restricts files to the approved artwork namespace
   assert.throws(() => pngDimensions(bytes.slice(1)), /Invalid PNG/);
   const oversized = header(); oversized[18] = 17;
   assert.throws(() => pngDimensions(oversized), /dimensions/);
+});
+
+test("all forestry growth sheets are imported into the local read-only Trees mount", async () => {
+  const registry = JSON.parse(await readFile(new URL("../content/river/objects.v1.json", import.meta.url), "utf8"));
+  const stages = registry.sprites.filter(({id}) => id.startsWith("forestry."));
+  assert.equal(stages.length, 6);
+  const entries = await readArtFolder(stages.map(({path, source: [x, y, w, h]}) => {
+    const bytes = header();
+    const view = new DataView(bytes.buffer);
+    view.setUint32(16, x + w);
+    view.setUint32(20, y + h);
+    return {webkitRelativePath: "assets/" + path, size: bytes.length, arrayBuffer: async () => bytes.buffer};
+  }));
+  assert.deepEqual(entries.map(({path}) => path), stages.map(({path}) => path));
+  const names = ["fs", "path", "process"], prior = names.map((name) => globalThis[name]);
+  try {
+    mountReadOnlyArt(entries);
+    const fs = globalThis.fs;
+    for (const {path} of entries) {
+      const full = "/cozyfarm-assets/" + path;
+      const fd = await call(fs, "open", full, 0, 0);
+      await call(fs, "close", fd);
+      await assert.rejects(call(fs, "open", full, fs.constants.O_WRONLY, 0), {code: "EROFS"});
+    }
+  } finally {
+    names.forEach((name, i) => {
+      if (prior[i] === undefined) delete globalThis[name];
+      else globalThis[name] = prior[i];
+    });
+  }
 });
 
 test("filesystem serves only imported PNG bytes and keeps the mount read-only", async () => {

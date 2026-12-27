@@ -29,6 +29,8 @@ type toolSwing struct {
 }
 
 type riverGame struct {
+	treeFX                                      riverTreeFX
+	treeRenderExport                            bool
 	siloPanel                                   riverSiloPanel
 	warehousePanel                              riverWarehousePanel
 	motion                                      riverMotionPreference
@@ -76,6 +78,7 @@ type riverGame struct {
 	plantClear                                  riverPlantClear
 	pathReclaim                                 riverPathReclaim
 	buildingReturn                              riverBuildingReturn
+	forestryBuild                               riverForestryBuild
 	penInspect                                  r.PenRef
 	penInspectOn                                bool
 	penBuild                                    riverPenBuildUI
@@ -301,6 +304,7 @@ type riverInput struct {
 	padDpad                                                          riverPadDpad
 	mouseAct                                                         bool
 	mouseSleep                                                       riverMouseSleepPress
+	treeMode                                                         bool
 	keyDawn                                                          riverDawnPlan
 	fishRaw                                                          riverFishingRawInput
 }
@@ -398,6 +402,11 @@ func (g *riverGame) Update() (updateErr error) {
 		}
 	}()
 	focused := e.IsFocused()
+	forestWasActive := g.forestryBuild.active
+	g.settleTreeFX(focused)
+	g.settleForestryBuild(focused)
+	defer g.settleForestryBuild(focused)
+	defer g.settleTreeFX(focused)
 	g.validatePenUIContext()
 	g.motionFrameSeen = false
 	if !g.help || !focused {
@@ -458,6 +467,10 @@ func (g *riverGame) Update() (updateErr error) {
 		return g.finishRiverSaveExit(g.updateRiverSaveExit(), saveFirst, g.writeRiverObserved)
 	}
 	manual, closingWindow := inpututil.IsKeyJustPressed(e.KeyF5), e.IsWindowBeingClosed()
+	forestrySave := forestWasActive && (manual || closingWindow)
+	if manual || closingWindow {
+		g.interruptForestryBuild()
+	}
 	warehouseSave := (manual || closingWindow) && g.warehousePanel.open
 	if warehouseSave {
 		g.interruptWarehouseInput()
@@ -493,8 +506,11 @@ func (g *riverGame) Update() (updateErr error) {
 		g.fishingBeforeSave()
 	}
 	saveFrame, closing, saveErr := g.beginRiverSaveFrame(manual, closingWindow, g.writeRiverObserved)
-	if closing || saveErr != nil || fishSave || collectionSave || kitchenSave || gardenSave || affinitySave || siloSave || warehouseSave {
+	if closing || saveErr != nil || fishSave || collectionSave || kitchenSave || gardenSave || affinitySave || siloSave || warehouseSave || forestrySave {
 		return saveErr
+	}
+	if forestWasActive && !focused {
+		return nil
 	}
 	if g.warehousePanel.open {
 		g.updateWarehousePanel()
@@ -597,6 +613,9 @@ func (g *riverGame) Update() (updateErr error) {
 	}
 	tap := inpututil.IsKeyJustPressed
 	in := riverControls()
+	if g.build && tap(e.KeyJ) {
+		in.treeMode = true
+	}
 	mx, my := e.CursorPosition()
 	left := e.MouseButtonLeft
 	leftPress, leftDown := inpututil.IsMouseButtonJustPressed(left), e.IsMouseButtonPressed(left)
@@ -714,6 +733,8 @@ func (g *riverGame) riverHelpFrame(toggle, cancel bool) bool {
 }
 
 func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
+	g.settleTreeFX(true)
+	defer g.settleTreeFX(true)
 	if g.s.InInterior() {
 		g.stepInterior(riverInteriorInput{focused: true, build: in.build, act: in.act, cancel: in.cancel, use: in.use, buy: in.buy, move: in.move, remove: in.remove, dx: in.dx, dy: in.dy, run: run})
 		return nil
@@ -760,6 +781,7 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 		g.velocity = world.Vec{}
 	}
 	g.advanceEffects()
+	g.treeFX.advance(g.s)
 	g.miningFeel.advance(g.s)
 	g.s.StepWoodDrops()
 	if a := g.swing; a != nil && (a.mining.farm != nil || a.upgrade.farm != nil) && a.tick < poseTicks &&
@@ -806,6 +828,13 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 		g.swing = nil
 	}
 	if in.cancel {
+		if g.forestryBuild.active && (g.forestryBuild.ticket != nil || g.forestryBuild.moving.ID != 0) {
+			g.clearForestryTicket()
+			g.forestryBuild.moving = r.TreeView{}
+			g.say("Đã hủy")
+			return nil
+		}
+		g.resetForestryBuild()
 		if g.penInspectOn && !g.build {
 			g.penInspectOn = false
 			return nil
@@ -835,11 +864,13 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 			g.pointer, g.inspectMouse = false, false
 			g.aim = r.Locate(g.s.Player).Add(g.dir.Row, g.dir.Col)
 		}
+		g.resetForestryBuild()
 		g.selectRiverHotbar(in.number)
 		// A selection edge must not double as a world action.
 		return nil
 	}
 	if in.build && g.held == 0 && g.moving < 0 {
+		g.resetForestryBuild()
 		build := !g.build
 		if g.quickActive != 0 {
 			g.emptyRiverHand()
@@ -853,7 +884,18 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 			g.quickActive = 0
 			idx := slices.Index(r.Buildable, g.kind)
 			n := len(r.Buildable)
-			g.kind = r.Buildable[(idx+in.cycle+n)%n]
+			if g.forestryBuild.active {
+				idx = n + g.forestryBuild.row
+			}
+			total := n + len(r.TreeCatalog())
+			idx = ((idx+in.cycle)%total + total) % total
+			if idx >= n {
+				g.selectForestryRow(idx - n)
+			} else {
+				g.resetForestryBuild()
+				g.kind = r.Buildable[idx]
+			}
+			in.use = false
 		} else {
 			n := len(r.Tools)
 			i := int(g.tool)
@@ -907,7 +949,15 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 		return nil
 	}
 	if g.build {
-		if in.act && g.kind.Pen() && g.moving < 0 {
+		if in.treeMode && g.moving < 0 {
+			if g.forestryBuild.active {
+				g.resetForestryBuild()
+			} else {
+				g.selectForestryRow(0)
+			}
+			in.use, in.act, in.move, in.remove, in.buy, in.craft = false, false, false, false, false, false
+		}
+		if !g.forestryBuild.active && in.act && g.kind.Pen() && g.moving < 0 {
 			g.penBuild.custom = !g.penBuild.custom
 			g.penBuild.valid = false
 			g.penBuild.armed = false
@@ -1048,11 +1098,14 @@ func (g *riverGame) applyTool(level int) {
 		return
 	}
 	start := len(g.effects)
+	before := g.treeImpactSnapshot()
 	g.captureEffects(level)
-	if g.useRiverTool(level) == 0 {
+	result := g.useRiverTool(level)
+	if result == 0 {
 		g.effects = g.effects[:start]
 		g.say(g.riverToolFailure(level))
 	} else {
+		g.finishTreeImpact(before, start, result)
 		g.notice = 0
 	}
 }
@@ -1093,6 +1146,9 @@ func riverDirection(x, y float64) r.Cell {
 	return r.At(1, 0)
 }
 func (g *riverGame) construction(in riverInput, sr, sc int) {
+	if g.forestryConstruction(in) {
+		return
+	}
 	// Mouse players must travel to the Thu hồi button before deliberately
 	// choosing the exact same tile again. Hover alone is not a new command.
 	if g.pathReclaim.until <= g.frame {

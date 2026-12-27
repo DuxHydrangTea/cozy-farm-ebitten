@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	c "cozyfarm.local/golang/content/river"
+	fx "cozyfarm.local/golang/internal/testfixture/interior"
 )
 
 func forestryAction(t testing.TB, s *State, req TreeActionRequest) TreeActionResult {
@@ -271,5 +272,111 @@ func TestForestryActualFenceBlocksReach(t *testing.T) {
 	}
 	if !s.canReachPlantedTree(i) || s.Use(Clear, tree.Cell, At(0, -1), 0) != 1 {
 		t.Fatal("unblocked axe failed")
+	}
+}
+
+func TestForestryBuyTicketExpiresOnTownDepartureButNotLocalMovement(t *testing.T) {
+	s := New()
+	forestryVisit(t, s)
+	req := TreeActionRequest{Action: TreeBuy, Species: "tree.oak", Quantity: 1}
+	old, err := s.BeginTreeAction(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forestryLeave(t, s)
+	forestryVisit(t, s)
+	before := townBytes(t, s)
+	if _, err = s.CommitTreeAction(old); !errors.Is(err, ErrTreeStale) || !bytes.Equal(before, townBytes(t, s)) || s.Forestry != nil || s.Version != 2 || s.TreeStock(req.Species) != 0 {
+		t.Fatal("old visit bought stock", err)
+	}
+	if _, err = s.CommitTreeAction(old); !errors.Is(err, ErrTreeStale) {
+		t.Fatal("stale replay", err)
+	}
+	fresh, err := s.BeginTreeAction(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Player.X++
+	if s.NearbyTownService() != "seed_shop" {
+		t.Fatal("local reach fixture")
+	}
+	s.Advance(1)
+	if _, err = s.CommitTreeAction(fresh); err != nil || s.TreeStock(req.Species) != 1 || s.Coins != 97 || s.Version != 8 {
+		t.Fatal("fresh same-visit interaction failed", err)
+	}
+}
+
+func TestForestryFarmTicketsExpireOnTownAndInteriorRoundTrips(t *testing.T) {
+	fx.Activate(t)
+	s := cleanPastureFixture(t)
+	forestryVisit(t, s)
+	forestryAction(t, s, TreeActionRequest{Action: TreeBuy, Species: "tree.oak", Quantity: 3})
+	forestryLeave(t, s)
+	p := TreeActionRequest{Action: TreePlace, Species: "tree.oak"}
+	p.ToCell = forestrySpot(t, s, p)
+	v := forestryAction(t, s, p).Tree
+	place := p
+	place.ToCell = forestrySpot(t, s, place)
+	move := TreeActionRequest{Action: TreeMove, TreeID: v.ID, FromCell: v.Cell}
+	move.ToCell = forestrySpot(t, s, move)
+	ret := TreeActionRequest{Action: TreeReturn, TreeID: v.ID, FromCell: v.Cell}
+	for _, zone := range []string{"town", "interior"} {
+		var tickets []*TreeTicket
+		for _, req := range []TreeActionRequest{place, move, ret} {
+			tk, err := s.BeginTreeAction(req)
+			if err != nil {
+				t.Fatal(zone, req, err)
+			}
+			tickets = append(tickets, tk)
+		}
+		if zone == "town" {
+			forestryVisit(t, s)
+			forestryLeave(t, s)
+		} else {
+			s.Player = s.Objects[0].Door().Center()
+			if !s.EnterInterior() || !s.LeaveInterior() {
+				t.Fatal("interior roundtrip")
+			}
+		}
+		before := townBytes(t, s)
+		for _, tk := range tickets {
+			if _, err := s.CommitTreeAction(tk); !errors.Is(err, ErrTreeStale) || !bytes.Equal(before, townBytes(t, s)) {
+				t.Fatal(zone, tk.Quote(), err)
+			}
+		}
+	}
+	// A failed transition is not a new session, and local movement leaves
+	// the same-zone placement ticket valid.
+	tk, err := s.BeginTreeAction(place)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Player = s.Objects[0].Door().Add(1, 0).Center()
+	if s.TryTravel() || s.EnterInterior() {
+		t.Fatal("unexpected successful travel")
+	}
+	if _, err = s.CommitTreeAction(tk); err != nil || s.TreeStock("tree.oak") != 1 {
+		t.Fatal("failed travel invalidated placement", err)
+	}
+}
+
+func TestForestryFullStockPlaceReturnsExactPostCommitView(t *testing.T) {
+	s := cleanPastureFixture(t)
+	forestryVisit(t, s)
+	s.Coins = MaxTreeStock * 3
+	forestryAction(t, s, TreeActionRequest{Action: TreeBuy, Species: "tree.oak", Quantity: MaxTreeStock})
+	forestryLeave(t, s)
+	req := TreeActionRequest{Action: TreePlace, Species: "tree.oak"}
+	req.ToCell = forestrySpot(t, s, req)
+	coins := s.Coins
+	out := forestryAction(t, s, req)
+	actual, ok := s.TreeView(out.Tree.ID)
+	if !ok || out.Tree != actual || !actual.CanReturn || s.TreeStock(req.Species) != MaxTreeStock-1 {
+		t.Fatal("stale post-commit projection", out.Tree, actual)
+	}
+	high := s.Forestry.NextTreeID
+	forestryAction(t, s, TreeActionRequest{Action: TreeReturn, TreeID: actual.ID, FromCell: actual.Cell})
+	if s.TreeStock(req.Species) != MaxTreeStock || s.Forestry.NextTreeID != high || s.Coins != coins {
+		t.Fatal("return changed stock ID or wallet")
 	}
 }

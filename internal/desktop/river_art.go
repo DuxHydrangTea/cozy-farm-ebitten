@@ -283,10 +283,26 @@ func (g *riverGame) riverObjectWithLamp(o r.Object, ox, oy int, alpha float32, l
 		x, y = int(v.X)-ox, int(v.Y)-oy+r.Tile/2
 	}
 	if o.IsTree() {
-		profile := o.TreeGround()
-		im = a[profile.Key]
-		x += profile.DrawDX
-		y += profile.DrawDY
+		visual, treeImage := g.treeVisualFor(o)
+		if treeImage == nil {
+			return
+		}
+		dx, dy := visual.origin(o.Anchor(), ox, oy)
+		// Ghosts/exports use the exact same stage and pivot, with no impact.
+		live := g.view != g.ghost
+		if live {
+			snap := g.treeFXSnapshot(o)
+			tip := g.treeFX.tip(g.s, snap, g.treeReduced(), g.treeRenderExport)
+			if tip != 0 {
+				riverTreeFXDrawBands(g.view, treeImage, dx, dy, 0, visual.pin, float64(tip), alpha)
+				return
+			}
+			if !g.treeRenderExport && !g.treeReduced() && g.wind.drawPlant(g.view, treeImage, visual.key, dx, dy, dx+ox, dy+oy, alpha) {
+				return
+			}
+		}
+		blitRiver(g.view, treeImage, dx, dy, alpha)
+		return
 	}
 	shape := r.ContentGroundKind(o.Kind)
 	switch {
@@ -318,8 +334,7 @@ func (g *riverGame) riverObjectWithLamp(o r.Object, ox, oy int, alpha float32, l
 			}
 		}
 	}
-	if o.IsTree() && g.view != g.ghost && g.wind.drawPlant(g.view, im, o.TreeGround().Key, x-im.Bounds().Dx()/2, y-im.Bounds().Dy(), x-im.Bounds().Dx()/2+ox, y-im.Bounds().Dy()+oy, alpha) {
-	} else if (o.Kind == r.Bloom || o.Kind == r.Weed) && g.view != g.ghost {
+	if (o.Kind == r.Bloom || o.Kind == r.Weed) && g.view != g.ghost {
 		dx, dy := x-im.Bounds().Dx()/2, y-im.Bounds().Dy()
 		g.nativeBrush(g.view, im, key, dx, dy, dx+ox, dy+oy, o.Kind == r.Bloom, alpha)
 	} else {
@@ -443,6 +458,9 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 // Export renders the entire map in one depth queue at native scale; only
 // viewport UI, aim guides, cutaway alpha and transient tool FX are omitted.
 func (g *riverGame) drawFarmScene(screen *e.Image, cam riverCamera, width, height int, scale float64, export bool) riverTileSourceTrace {
+	previousTreeExport := g.treeRenderExport
+	g.treeRenderExport = export
+	defer func() { g.treeRenderExport = previousTreeExport }()
 	ox, oy := cam.x/2, cam.y/2
 	base := g.view
 	clouds := g.s.Clouds()
@@ -573,19 +591,20 @@ func (g *riverGame) drawFarmScene(screen *e.Image, cam riverCamera, width, heigh
 		}
 		foot := groundY(o)
 		if o.IsTree() && g.wind.active() && !export {
-			tr := o.TreeGround()
-			sp := r.ObjectSpecFor(o.Kind)
-			im := g.art[tr.Key]
+			visual, im := g.treeVisualFor(o)
 			if im != nil {
-				wx := int(v.X) + sp.DrawShift[0] + tr.DrawDX - im.Bounds().Dx()/2
-				wy := int(v.Y) + r.Tile/2 + sp.DrawShift[1] + tr.DrawDY - im.Bounds().Dy()
-				if leaf, ok := g.wind.leafFrom(tr.Key, g.wind.farmLeaf(o), im, wx, wy, ox, oy); ok {
+				wx, wy := visual.origin(o.Anchor(), 0, 0)
+				if leaf, ok := g.wind.leafFrom(visual.key, g.wind.farmLeaf(o), im, wx, wy, ox, oy); ok {
 					g.wind.offer(leaf)
 				}
 			}
 		}
 		alpha := float32(1)
-		if !export && (i == g.moving || o.Solid() && math.Abs(v.X-g.s.Player.X) < float64(o.FootprintSpec().Width*8+10) && foot > py && foot-py < g.art[riverSpriteKey(o)].Bounds().Dy()) {
+		sprite := g.art[riverSpriteKey(o)]
+		if o.IsTree() {
+			_, sprite = g.treeVisualFor(o)
+		}
+		if !export && (i == g.moving || sprite != nil && o.Solid() && math.Abs(v.X-g.s.Player.X) < float64(o.FootprintSpec().Width*8+10) && foot > py && foot-py < sprite.Bounds().Dy()) {
 			alpha = .45
 		}
 		if inspectTile && o.Kind == r.Rock && o.Foot == g.aim && r.Land(o.Foot) < r.Water {
@@ -693,6 +712,7 @@ func (g *riverGame) drawFarmScene(screen *e.Image, cam riverCamera, width, heigh
 		add(int(math.Round(drop.Pos.Y)), func() { blitRiver(g.view, g.art["materials"], x-8, y-10-drop.Height(), 1) })
 	}
 	if !export {
+		g.treeFX.queueOn(g.s, func() *e.Image { return g.view }, g.art, ox, oy, g.treeReduced(), export, add)
 		for _, fx := range g.effects {
 			add((fx.cell.Row+1)*16, func() { g.drawEffect(fx, ox, oy) })
 		}

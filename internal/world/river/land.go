@@ -197,6 +197,7 @@ type State struct {
 	Seed                                         uint32
 	grid                                         [Size]int
 	structureEpoch                               uint64
+	treeZoneEpoch                                uint64 // transient: invalidates forestry reviews across successful zone changes
 	surfaceRouteRetries                          map[string]surfaceRouteAttempt
 }
 
@@ -742,6 +743,7 @@ func (s *State) Validate() error { return s.validate(false) }
 // for old saves whose feet now overlap a quarter-tile-offset prop.
 func (s *State) ValidateLoaded() error {
 	s.resetPenSession()
+	s.treeZoneEpoch++
 	return s.validate(true)
 }
 func (s *State) validate(loading bool) error {

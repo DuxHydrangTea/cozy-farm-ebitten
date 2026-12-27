@@ -120,3 +120,27 @@ func TestTreeShopNoTabAtProduceCounter(t *testing.T) {
 		t.Fatal("tree shop at produce counter")
 	}
 }
+
+func TestTreeShopHandledSaveFrameCancelsReview(t *testing.T) {
+	g := farmCheckGame()
+	s := g.s
+	commerceAtCounter(t, g, r.TownBuy)
+	if !g.toggleTreeShop() || !g.treeShopReview() {
+		t.Fatal("review")
+	}
+	ticket := g.townTrade.treeTicket
+	wallet, version := s.Coins, s.Version
+	g.townTrade.confirmFocus = true
+	b := townControlBox(ttConfirm)
+	g.townTradePointer(b.x+2, b.y+2, true, false)
+	if err := g.updateTown(&riverSaveFrame{handled: true}); err != nil {
+		t.Fatal(err)
+	}
+	g.townTradePointer(b.x+2, b.y+2, false, true)
+	if g.townTrade.reviewing || g.townTrade.treeTicket != nil || s.Coins != wallet || s.Version != version || s.Forestry != nil {
+		t.Fatal("handled F5 frame charged purchase")
+	}
+	if _, err := s.CommitTreeAction(ticket); err == nil {
+		t.Fatal("F5 did not retire reviewed ticket")
+	}
+}
