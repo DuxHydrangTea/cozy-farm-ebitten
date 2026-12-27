@@ -154,8 +154,10 @@ func (h *HTTP) authUsername(ctx context.Context, path, username, password string
 		return Auth{}, err
 	}
 	// The initial login/register response must identify the requested
-	// account, not merely agree with its own subsequent /me response.
-	if a.Account.Username != want {
+	// account, not merely agree with its own subsequent /me response. Keep
+	// the raw server display name for legacy mixed-case usernames.
+	observed, e := auth.NormalizeUsername(a.Account.Username)
+	if e != nil || observed != want {
 		return Auth{}, ErrIdentity
 	}
 	return a, nil

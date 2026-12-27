@@ -21,18 +21,18 @@ func TestStrictAuthResponseEnvelope(t *testing.T) {
 		t.Fatal("valid response rejected", e)
 	}
 	cases := map[string]string{
-		"unknown envelope":      strings.Replace(good, "{", `{"extra":0,`, 1),
-		"wrong-case envelope":   strings.Replace(good, `"access_token"`, `"Access_Token"`, 1),
-		"duplicate envelope":    strings.Replace(good, "{", `{"farm_id":"fake",`, 1),
-		"unknown account":       strings.Replace(good, `"account":{`, `"account":{"extra":0,`, 1),
-		"wrong-case account":    strings.Replace(good, `"username"`, `"Username"`, 1),
-		"duplicate account":     strings.Replace(good, `"account":{`, `"account":{"id":"fake",`, 1),
-		"malformed unicode":     strings.Replace(good, `"pink_qa"`, `"pink\uD800qa"`, 1),
-		"padded token":          strings.Replace(good, a.AccessToken, a.AccessToken+"=", 1),
-		"short token":           strings.Replace(good, a.AccessToken, "short", 1),
-		"same token":            strings.Replace(good, a.RefreshToken, a.AccessToken, 1),
-		"noncanonical username": strings.Replace(good, "pink_qa", "Pink_Qa", 1),
-		"trailing JSON":         good + `{}`,
+		"unknown envelope":    strings.Replace(good, "{", `{"extra":0,`, 1),
+		"wrong-case envelope": strings.Replace(good, `"access_token"`, `"Access_Token"`, 1),
+		"duplicate envelope":  strings.Replace(good, "{", `{"farm_id":"fake",`, 1),
+		"unknown account":     strings.Replace(good, `"account":{`, `"account":{"extra":0,`, 1),
+		"wrong-case account":  strings.Replace(good, `"username"`, `"Username"`, 1),
+		"duplicate account":   strings.Replace(good, `"account":{`, `"account":{"id":"fake",`, 1),
+		"malformed unicode":   strings.Replace(good, `"pink_qa"`, `"pink\uD800qa"`, 1),
+		"padded token":        strings.Replace(good, a.AccessToken, a.AccessToken+"=", 1),
+		"short token":         strings.Replace(good, a.AccessToken, "short", 1),
+		"same token":          strings.Replace(good, a.RefreshToken, a.AccessToken, 1),
+		"invalid username":    strings.Replace(good, "pink_qa", "Pink_Qa.", 1),
+		"trailing JSON":       good + `{}`,
 	}
 	for name, value := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -126,5 +126,40 @@ func TestLoginBindsRequestedUsername(t *testing.T) {
 		if !errors.Is(e, ErrIdentity) || got.AccessToken != "" {
 			t.Fatal("different account accepted")
 		}
+	}
+}
+
+func TestLegacyMixedCaseUsernameIdentity(t *testing.T) {
+	a := fixtureAuth()
+	a.Account.Username = "Pink_QA"
+	f := fixtureFarm()
+	h := mock(t, func(req *http.Request) (*http.Response, error) {
+		switch req.URL.Path {
+		case protocol.RouteLogin, protocol.RouteRegister:
+			return reply(200, a), nil
+		case protocol.RouteMe:
+			return reply(200, Profile{Account: a.Account, FarmID: a.FarmID, AppearanceID: "default"}), nil
+		case protocol.RouteFarm:
+			return reply(200, f), nil
+		default:
+			t.Fatal("unexpected request")
+			return nil, nil
+		}
+	})
+	got, e := h.Login(context.Background(), "pink_qa", "qa-mock-pass-123!")
+	if e != nil || got.Account.Username != "Pink_QA" {
+		t.Fatal("legacy mixed-case login rejected", e)
+	}
+	_, loaded, e := Fetch(context.Background(), h, got)
+	if e != nil || loaded.Profile.Account.Username != "Pink_QA" {
+		t.Fatal("raw legacy identity not preserved", e)
+	}
+	h.http.Transport = roundTrip(func(req *http.Request) (*http.Response, error) {
+		p := Profile{Account: Account{ID: a.Account.ID, Username: "pink_qa"}, FarmID: a.FarmID, AppearanceID: "default"}
+		return reply(200, p), nil
+	})
+	kept, _, e := Fetch(context.Background(), h, got)
+	if !errors.Is(e, ErrIdentity) || kept.AccessToken != "" {
+		t.Fatal("profile silently changed display identity")
 	}
 }

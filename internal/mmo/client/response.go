@@ -84,8 +84,8 @@ func strictAccount(b []byte) (Account, error) {
 	if protocol.DecodeJSON(bytes.NewReader(raw), 4096, &a) != nil || !validWireID(a.ID) {
 		return Account{}, ErrResponse
 	}
-	name, err := auth.NormalizeUsername(a.Username)
-	if err != nil || name != a.Username {
+	_, err := auth.NormalizeUsername(a.Username)
+	if err != nil {
 		return Account{}, ErrResponse
 	}
 	return a, nil
@@ -106,8 +106,8 @@ func validAuth(a Auth) bool {
 	if !validWireID(a.Account.ID) || !validWireID(a.FarmID) || !validUTC(a.AccessExpiresAt) || !validUTC(a.RefreshExpiresAt) || !a.AccessExpiresAt.Before(a.RefreshExpiresAt) || a.AccessToken == a.RefreshToken {
 		return false
 	}
-	name, err := auth.NormalizeUsername(a.Account.Username)
-	if err != nil || name != a.Account.Username {
+	_, err := auth.NormalizeUsername(a.Account.Username)
+	if err != nil {
 		return false
 	}
 	if _, err = auth.DigestToken(a.AccessToken); err != nil {
