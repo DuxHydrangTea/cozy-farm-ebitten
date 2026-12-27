@@ -1,83 +1,89 @@
 package desktop
 
 import (
+	"bytes"
+	"encoding/json"
+	"math"
+	"testing"
+
+	"cozyfarm.local/golang/internal/animalart"
 	"cozyfarm.local/golang/internal/farm"
 	"cozyfarm.local/golang/internal/world"
 	r "cozyfarm.local/golang/internal/world/river"
-	"math"
-	"testing"
 )
 
-func TestRiverPenAnimalsTurnWithActualLiveMovement(t *testing.T) {
+func TestRiverPenAnimalsFollowAuthoritativePose(t *testing.T) {
 	g := farmCheckGame()
 	g.s.Minutes, g.s.Phase, g.s.Remaining = 720, 0, 10000
-	g.updateRiverAnimalHeadings()
-	last := map[int]world.Vec{}
-	signs := map[int]uint8{}
-	for _, o := range g.s.Objects {
-		if o.Kind.Pen() {
-			for j, a := range o.Herd {
-				last[a.ID] = g.s.AnimalPos(o, j, 0)
-			}
-		}
-	}
-	for range 1200 {
-		g.advanceRiverFrame()
-		for _, o := range g.s.Objects {
+	g.s.PreparePenLayouts()
+	seen := map[int]map[r.LivestockAction]bool{}
+	for tick := 0; tick < 1800; tick += 9 {
+		g.s.Minutes = 720 + tick/120
+		g.frame = tick
+		for i, o := range g.s.Objects {
 			if !o.Kind.Pen() {
 				continue
 			}
 			for j, a := range o.Herd {
-				p, m := g.riverPenAnimalPose(o, j)
-				real := g.s.AnimalPos(o, j, float64(g.frame%120)/120)
-				if p != real {
-					t.Fatal("actual position changed")
+				p, visible := g.s.LivestockPoseAt(i, j, float64(tick%120)/120)
+				actual, ok := g.riverLivestockPose(i, j)
+				if ok != visible || actual != p {
+					t.Fatal("renderer changed authoritative pose", a.ID, p, actual)
 				}
-				dx := p.X - last[a.ID].X
-				if math.Abs(dx) >= .0003 {
-					want, mask := farm.West, uint8(1)
-					if dx > 0 {
-						want, mask = farm.East, 2
-					}
-					if m.Facing != want || !m.Moving {
-						t.Fatalf("animal %d walks backward frame %d dx %g motion %+v", a.ID, g.frame, dx, m)
-					}
-					signs[a.ID] |= mask
+				if !ok {
+					continue
 				}
-				last[a.ID] = p
+				m := riverLivestockMotion(p)
+				if (m.Action == animalart.LivestockWalk) != (p.Action == r.LivestockWalk) {
+					t.Fatal("walk diverged", p, m)
+				}
+				if m.Distance != p.Distance || m.Elapsed != p.Elapsed {
+					t.Fatal("clock/distance diverged", p, m)
+				}
+				if seen[a.ID] == nil {
+					seen[a.ID] = map[r.LivestockAction]bool{}
+				}
+				seen[a.ID][p.Action] = true
 			}
 		}
 	}
-	for id := range last {
-		if signs[id] != 3 {
-			t.Fatal("did not see both actual directions", id, signs[id])
+	if len(seen) == 0 {
+		t.Fatal("no actual livestock")
+	}
+	for id, acts := range seen {
+		if !acts[r.LivestockWalk] || (!acts[r.LivestockIdle] && !acts[r.LivestockForage]) {
+			t.Fatalf("animal %d missing stop/walk states: %v", id, acts)
 		}
 	}
 }
-func TestRiverPenStopsRetainLastHeadingDuringShelter(t *testing.T) {
+func TestRiverPenProjectionPauseReducedAndWeather(t *testing.T) {
 	g := farmCheckGame()
-	g.s.Minutes, g.s.Phase, g.s.Remaining = 720, 0, 1000
-	g.updateRiverAnimalHeadings()
-	// Advance the actual game clock into heavy rain. The real final pen
-	// point snaps toward cover on this tick; never read the player's motion.
-	for range 119 {
-		g.advanceRiverFrame()
-	}
-	g.s.Phase, g.s.Remaining = 3, 100
-	g.advanceRiverFrame()
-	for _, o := range g.s.Objects {
-		if !o.Kind.Pen() {
-			continue
-		}
-		for j, a := range o.Herd {
-			_, m := g.riverPenAnimalPose(o, j)
-			last := m.Facing
-			side := m.Side
-			g.advanceRiverFrame()
-			_, stopped := g.riverPenAnimalPose(o, j)
-			if stopped.Moving || stopped.Facing != last || stopped.Side != side {
-				t.Fatalf("animal %d did not stay facing while sheltered: %v vs %v", a.ID, m, stopped)
+	for _, mode := range []struct{ minute, phase int }{{720, 0}, {720, 3}, {1320, 0}} {
+		g.s.Minutes, g.s.Phase, g.s.Remaining = mode.minute, mode.phase, 500
+		g.frame = 137
+		g.s.PreparePenLayouts()
+		before, _ := json.Marshal(g.s)
+		for i, o := range g.s.Objects {
+			if !o.Kind.Pen() {
+				continue
 			}
+			for j := range o.Herd {
+				a, ok := g.riverLivestockPose(i, j)
+				g.ui = &Game{reduced: true}
+				b, ok2 := g.riverLivestockPose(i, j)
+				if ok != ok2 || a != b {
+					t.Fatal("Reduced Motion changed world pose", a, b)
+				}
+				g.ui = &Game{}
+				c, ok3 := g.riverLivestockPose(i, j)
+				if ok3 != ok || a != c {
+					t.Fatal("paused frame not deterministic", a, c)
+				}
+			}
+		}
+		after, _ := json.Marshal(g.s)
+		if !bytes.Equal(before, after) {
+			t.Fatal("pose mutated save")
 		}
 	}
 }
@@ -105,21 +111,16 @@ func TestWildRiverDucksBothActualSwimDirections(t *testing.T) {
 		}
 	}
 }
-func TestPenRepositionDoesNotTurnFromTeleport(t *testing.T) {
+func TestPenRepositionRejectsStaleIdentity(t *testing.T) {
 	g := farmCheckGame()
 	g.s.Minutes, g.s.Phase, g.s.Remaining = 720, 0, 1000
-	for range 200 {
-		g.advanceRiverFrame()
-	}
 	for _, o := range g.s.Objects {
 		if !o.Kind.Pen() || len(o.Herd) == 0 {
 			continue
 		}
-		p, old := g.riverPenAnimalPose(o, 0)
-		o.Foot = r.At(o.Foot.Row, o.Foot.Col+10)
-		q, new := g.riverPenAnimalPose(o, 0)
-		if q.X-p.X != 160 || q.Y != p.Y || old.Facing != new.Facing {
-			t.Fatalf("teleport changed heading or path %v %v, %v %v", p, q, old, new)
+		o.Foot = r.At(-1, -1)
+		if p, m := g.riverPenAnimalPose(o, 0); p != (world.Vec{}) || m.Moving {
+			t.Fatal("stale object generated pose", p, m)
 		}
 	}
 }

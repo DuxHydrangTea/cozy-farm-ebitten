@@ -753,8 +753,7 @@ func (s *State) ValidateLoaded() error {
 	return s.validate(true)
 }
 func (s *State) validate(loading bool) error {
-	s.penLayout.statuses = nil
-	s.penLayout.roams = nil
+	s.clearPenLayoutProjections()
 	if err := validateGarden(s.CommunityGarden, s.Minutes, loading); err != nil {
 		return err
 	}

@@ -79,7 +79,8 @@ func TestCustomPenRenderHeadingsCullingAndShelter(t *testing.T) {
 			offHouse := false
 			for j, a := range o.Herd {
 				p, _, v := g.customPenAnimalPose(i, j, ref)
-				want, visible := s.PenAnimalPose(i, j, float64(g.frame%120)/120)
+				actual, visible := s.LivestockPoseAt(i, j, float64(g.frame%120)/120)
+				want := actual.Position
 				if !v || !visible || p != want {
 					t.Fatal("renderer departed from actual pose", j, p, want)
 				}

@@ -639,16 +639,7 @@ func (g *riverGame) drawFarmScene(screen *e.Image, cam riverCamera, width, heigh
 			continue
 		}
 		g.queueRiverPenProps(i, o, ox, oy, alpha, lampKey, lampLighting, add)
-		species := farm.Cow
-		if o.Kind == r.Coop {
-			species = farm.Chicken
-		}
-		for j, animal := range o.Herd {
-			pos, motion := g.riverPenAnimalPose(o, j)
-			add(int(pos.Y), func() {
-				g.animals.DrawMotion(g.view, species, pos.X-float64(ox), pos.Y-float64(oy), 1, float64(g.frame)/60, animal.ID, motion, g.s.Rain(), false)
-			})
-		}
+		g.queueRiverLivestock(i, o, ox, oy, width, height, add)
 		for p := range o.Cells {
 			id, ok := penRail(o, p)
 			if !ok {

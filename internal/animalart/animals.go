@@ -144,6 +144,9 @@ func Load(root string) (*Art, int) {
 			for _, f := range framesFor(species) {
 				a.view[species][f.row][f.col] = p.SubImage(f.rect(specs[species].size)).(*ebiten.Image)
 			}
+			for _, f := range verifiedLivestockExtraFrames(im, species) {
+				a.view[species][f.row][f.col] = p.SubImage(f.rect(specs[species].size)).(*ebiten.Image)
+			}
 			count++
 		}
 	}

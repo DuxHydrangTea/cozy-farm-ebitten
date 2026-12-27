@@ -74,14 +74,24 @@ type penLayoutCache struct {
 	epoch, revision, session uint64
 	statuses                 map[int]PenStatus
 	roams                    map[int][]pasture.Roam
+	livestock                map[int][]pasture.LifeRoam
+	standardLivestock        map[int][4]livestockTerritory
 }
 
 // InvalidatePenLayout is also the L2 hook after a successful level/mode change.
 // Structural mutation uses structureEpoch, and field occupancy calls this hook.
 func (s *State) InvalidatePenLayout() {
 	s.penLayout.revision++
+	s.clearPenLayoutProjections()
+}
+
+// Validation and structural invalidation clear every derived projection.
+// Transaction identity and layout revision remain independently managed.
+func (s *State) clearPenLayoutProjections() {
 	s.penLayout.statuses = nil
 	s.penLayout.roams = nil
+	s.penLayout.livestock = nil
+	s.penLayout.standardLivestock = nil
 }
 
 var penSessions atomic.Uint64
@@ -94,6 +104,11 @@ func (s *State) syncPenEpoch() {
 	if s.penLayout.session == 0 {
 		s.penLayout.session = penSessions.Add(1)
 	}
+	s.syncPenStructure()
+}
+
+// Rendering a prepared layout must not allocate a transaction session.
+func (s *State) syncPenStructure() {
 	if s.penLayout.epoch != s.structureEpoch {
 		s.penLayout.epoch = s.structureEpoch
 		s.InvalidatePenLayout()
@@ -352,14 +367,19 @@ func cellList(ids []int) []Cell {
 	return c
 }
 func (s *State) ensurePenLayouts() {
-	s.syncPenEpoch()
+	s.syncPenStructure()
 	if s.penLayout.statuses != nil {
 		return
 	}
 	s.penLayout.statuses = make(map[int]PenStatus)
 	s.penLayout.roams = make(map[int][]pasture.Roam)
+	s.penLayout.livestock = make(map[int][]pasture.LifeRoam)
+	s.penLayout.standardLivestock = make(map[int][4]livestockTerritory)
 	var indices, seeds []int
 	for i, o := range s.Objects {
+		if o.Kind.Pen() && !o.IsCustomPen() {
+			s.penLayout.standardLivestock[i] = s.standardLivestockTerritories(o)
+		}
 		if o.IsCustomPen() {
 			indices = append(indices, i)
 			if o.Door().Valid() {
@@ -499,6 +519,7 @@ func (s *State) ensurePenLayouts() {
 				status.Anchors = cellList(c.Anchors)
 				if roams, ok := pasture.AssignRoams(local, reg, motion, c.Anchors, 4); ok {
 					s.penLayout.roams[i] = roams
+					s.penLayout.livestock[i] = pasture.AssignLifeRoams(local, reg, motion, roams, 4)
 				} else {
 					status.Capacity = 0
 					status.Reason = PenNoSafePath
