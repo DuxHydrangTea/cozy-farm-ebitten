@@ -1,0 +1,216 @@
+package save
+
+import (
+	"bytes"
+	rt "cozyfarm.local/golang/internal/realtime"
+	r "cozyfarm.local/golang/internal/world/river"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+	"time"
+)
+
+func maiPartialFixture(t *testing.T, name string, h, m, sec int) (*r.State, time.Time, []byte) {
+	t.Helper()
+	dir := os.Getenv("MAI_REALTIME_FIXTURES")
+	if dir == "" {
+		t.Skip("isolated old V9 fixtures required")
+	}
+	raw, e := os.ReadFile(filepath.Join(dir, name+".json"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	mem := &memoryRealtimeRecord{memoryRiverRecord: memoryRiverRecord{primary: raw}}
+	old, _, e := OpenRiverRecord(mem)
+	if e != nil {
+		t.Fatal(e)
+	}
+	now := time.Date(2026, 12, 27, h, m, sec, 0, time.FixedZone("ICT", 420*60)).UTC()
+	next, e := old.StageRealtimeMigration(now, rt.Vietnam, r.DefaultRealtimeProductionRules())
+	if e != nil {
+		t.Fatal(e)
+	}
+	return next, now, raw
+}
+func maiPartialStep(t *testing.T, s *r.State, now time.Time) *r.State {
+	t.Helper()
+	c, e := s.Realtime.Plan(now, 1)
+	if e != nil || c.Minutes != 1 {
+		t.Fatal("boundary", c, e)
+	}
+	changed, e := s.StageRealtimeChunk(c)
+	if e != nil {
+		t.Fatal(e)
+	}
+	return changed
+}
+func maiPartialJobs(t *testing.T, s *r.State) []r.ProcessingJob {
+	t.Helper()
+	for i := range s.Objects {
+		jobs := s.ProcessingJobs(i)
+		if len(jobs) == 2 {
+			return jobs
+		}
+	}
+	t.Fatal("rich V9 needs two queued jobs")
+	return nil
+}
+func maiBioEqual(a, b *r.State) bool {
+	if a.Phase != b.Phase || a.Remaining != b.Remaining || a.Seed != b.Seed || len(a.Fields) != len(b.Fields) {
+		return false
+	}
+	for id, p := range a.Fields {
+		q, ok := b.Fields[id]
+		if !ok || p.Moist != q.Moist || p.Growth != q.Growth {
+			return false
+		}
+	}
+	return true
+}
+
+func TestMaiPartialFirstBoundaryAndCASRetry(t *testing.T) {
+	migrated, now, raw := maiPartialFixture(t, "v9-rich-before-dawn", 5, 59, 59)
+	oldBackup, e := os.ReadFile(filepath.Join(os.Getenv("MAI_REALTIME_FIXTURES"), "legacy-v1-pre-farm-economy.json"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	mem := &memoryRealtimeRecord{memoryRiverRecord: memoryRiverRecord{primary: bytes.Clone(raw), legacy: bytes.Clone(oldBackup)}}
+	_, writer, e := OpenRiverRecord(mem)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = writer(migrated); e != nil {
+		t.Fatal(e)
+	}
+	snapshot := bytes.Clone(mem.primary)
+	before, write, e := OpenRiverRecord(mem)
+	if e != nil {
+		t.Fatal(e)
+	}
+	jobBefore := maiPartialJobs(t, before)
+	if jobBefore[0].Phase(before.Minutes) != r.ProcessingWorking || jobBefore[1].Phase(before.Minutes) != r.ProcessingWaiting {
+		t.Fatal("fixture not working+queued")
+	}
+	payout := before.ShipmentValue()
+	one := maiPartialStep(t, before, now.Add(time.Second))
+	if !maiBioEqual(before, one) {
+		t.Error("biological weather/moisture/growth changed after only 1 elapsed second")
+	}
+	if one.Coins != before.Coins+payout || one.ShipmentValue() != 0 || one.Economy.LastPayment != payout {
+		t.Error("calendar dawn must settle exactly once")
+	}
+	jobs := maiPartialJobs(t, one)
+	if jobs[0].Phase(one.Minutes) == r.ProcessingReady || jobs[1].Phase(one.Minutes) != r.ProcessingWaiting {
+		t.Error("partial first minute made unready queue progress early")
+	}
+	mem.writeErr = errors.New("simulated crash/quota")
+	if e = write(one); !errors.Is(e, mem.writeErr) || !bytes.Equal(mem.primary, snapshot) || !bytes.Equal(mem.legacy, oldBackup) || !bytes.Equal(mem.realtime, raw) {
+		t.Fatal("failure changed durable state or backup", e)
+	}
+	mem.writeErr = nil
+	retry, retryWrite, e := OpenRiverRecord(mem)
+	if e != nil {
+		t.Fatal(e)
+	}
+	rerun := maiPartialStep(t, retry, now.Add(time.Second))
+	if !bytes.Equal(penSaveRaw(t, one), penSaveRaw(t, rerun)) {
+		t.Fatal("CAS retry changed stage")
+	}
+	if e = retryWrite(rerun); e != nil {
+		t.Fatal(e)
+	}
+	reloaded, writeNext, e := OpenRiverRecord(mem)
+	if e != nil {
+		t.Fatal(e)
+	}
+	// Exactly one partial biological step was skipped. A complete 60 seconds
+	// later, biology advances once even if the player had reloaded between.
+	two := maiPartialStep(t, reloaded, now.Add(61*time.Second))
+	if maiBioEqual(reloaded, two) {
+		t.Error("partial skip repeated after reload")
+	}
+	if two.Coins != reloaded.Coins || two.Economy.LastPaidDay != reloaded.Economy.LastPaidDay {
+		t.Error("dawn replayed")
+	}
+	jobs = maiPartialJobs(t, two)
+	if jobs[0].Phase(two.Minutes) != r.ProcessingReady || jobs[1].Phase(two.Minutes) != r.ProcessingWorking {
+		t.Error("queue not ready/working at conservative boundary")
+	}
+	if e = writeNext(two); e != nil {
+		t.Fatal(e)
+	}
+	if !bytes.Equal(mem.legacy, oldBackup) || !bytes.Equal(mem.realtime, raw) {
+		t.Fatal("archives changed")
+	}
+}
+func TestMaiFullMinuteNoSkipAndReadyNeverDelayed(t *testing.T) {
+	before, now, _ := maiPartialFixture(t, "v9-rich-before-dawn", 5, 59, 0)
+	one := maiPartialStep(t, before, now.Add(60*time.Second))
+	if maiBioEqual(before, one) {
+		t.Error("full minute biological step skipped")
+	}
+	if one.Coins != before.Coins+before.ShipmentValue() {
+		t.Error("full minute calendar dawn wrong")
+	}
+	j := maiPartialJobs(t, one)
+	if j[0].Phase(one.Minutes) != r.ProcessingReady || j[1].Phase(one.Minutes) != r.ProcessingWorking {
+		t.Error("exact minute migration delayed queue")
+	}
+	ready, _, _ := maiPartialFixture(t, "v9-rich-after-dawn", 6, 0, 59)
+	j = maiPartialJobs(t, ready)
+	if j[0].Phase(ready.Minutes) != r.ProcessingReady {
+		t.Error("already Ready old job rewound at migration")
+	}
+}
+
+// Preservation is tested against actual baseline collection record, not a
+// newly synthesized V10 journal. Reap an existing ripe apple once after
+// backward calendar alignment and confirm history and quantity are monotone.
+func TestMaiCollectionHistoricalReap(t *testing.T) {
+	s, now, raw := maiPartialFixture(t, "v9-rich-before-dawn", 20, 30, 0)
+	old, e := decodeRiver(raw)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if s.Collection == nil || old.Collection == nil || s.Collection.HistoricalDisplayDay != 8 || s.Collection.Cursor != old.Collection.Cursor {
+		t.Fatal("anchor/cursor")
+	}
+	if !reflect.DeepEqual(s.Collection.Discoveries, old.Collection.Discoveries) || !reflect.DeepEqual(s.Collection.Milestones, old.Collection.Milestones) {
+		t.Fatal("migration lost historic labels")
+	}
+	beforeQty := s.Collection.Discoveries["crop.apple"].Quantity
+	var ripe r.Cell
+	found := false
+	for id, p := range s.Fields {
+		if p.Planted && p.Crop == r.CropApple && p.Growth >= 1 {
+			ripe = r.From(id)
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatal("rich V9 lacks ripe apple")
+	}
+	if s.Use(r.Reap, ripe, r.At(-1, 0), 0) != 1 {
+		t.Fatal("actual post migration reap")
+	}
+	d := s.Collection.Discoveries["crop.apple"]
+	if d.FirstDay != old.Collection.Discoveries["crop.apple"].FirstDay || d.Quantity != beforeQty+1 || s.Collection.Cursor != old.Collection.Cursor+1 || !reflect.DeepEqual(s.Collection.Milestones, old.Collection.Milestones) {
+		t.Fatal("reap duplicated history or reward", d)
+	}
+	// Reconcile through midnight and ensure no duplicate journal event.
+	cursor := *s.Realtime
+	chunk, e := cursor.Plan(now.Add(4*time.Hour), 300)
+	if e != nil {
+		t.Fatal(e)
+	}
+	n, e := s.StageRealtimeChunk(chunk)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if n.Collection.Cursor != s.Collection.Cursor || !reflect.DeepEqual(n.Collection.Discoveries, s.Collection.Discoveries) || !reflect.DeepEqual(n.Collection.Milestones, s.Collection.Milestones) {
+		t.Fatal("calendar replayed journal")
+	}
+}
