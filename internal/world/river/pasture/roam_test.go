@@ -69,3 +69,46 @@ func TestRoamMissingSweepIdlesAndBadAnchorsReject(t *testing.T) {
 		t.Fatal("outside anchor accepted")
 	}
 }
+
+func TestLifeRoamAllSpokesSeparated(t *testing.T) {
+	g := newGrid(30, 30)
+	rect(g, 2, 2, 24, 24)
+	seed := g.at(5, 5)
+	r := Analyze(g, []int{seed})[0]
+	m := allReach(g)
+	c := Evaluate(g, r, seed, m, 6, 3, 4)
+	base, ok := AssignRoams(g, r, m, c.Anchors, 4)
+	if !ok {
+		t.Fatal("base layout invalid")
+	}
+	life := AssignLifeRoams(g, r, m, base, 4)
+	if !slices.Equal(life, AssignLifeRoams(g, r, m, base, 4)) {
+		t.Fatal("nondeterministic life layout")
+	}
+	multi := 0
+	for i, a := range life {
+		if a.Count > 1 {
+			multi++
+		}
+		aSpokes := []Roam{{a.Home, a.Home}}
+		for _, end := range a.Ends[:a.Count] {
+			aSpokes = append(aSpokes, Roam{a.Home, end})
+		}
+		for _, b := range life[:i] {
+			bSpokes := []Roam{{b.Home, b.Home}}
+			for _, end := range b.Ends[:b.Count] {
+				bSpokes = append(bSpokes, Roam{b.Home, end})
+			}
+			for _, x := range aSpokes {
+				for _, y := range bSpokes {
+					if segmentDistanceSquared(g, x, y) < 4 {
+						t.Fatalf("spokes overlap: %+v %+v", x, y)
+					}
+				}
+			}
+		}
+	}
+	if multi == 0 {
+		t.Fatal("no alternative route in spacious pen")
+	}
+}

@@ -1,0 +1,213 @@
+package river
+
+import (
+	"math"
+
+	"cozyfarm.local/golang/internal/world"
+)
+
+type LivestockAction uint8
+
+const (
+	LivestockIdle LivestockAction = iota
+	LivestockWalk
+	LivestockForage
+	LivestockShelter
+)
+
+// LivestockPose is presentation only. Distance is native pixels traveled
+// within a leg, Elapsed is seconds within the current action.
+type LivestockPose struct {
+	Position          world.Vec
+	Facing            string
+	Action            LivestockAction
+	Distance, Elapsed float64
+}
+
+type livestockTerritory struct {
+	home  world.Vec
+	ends  [4]world.Vec
+	count int
+	valid bool
+}
+
+func (s *State) standardLivestockTerritories(o Object) (out [4]livestockTerritory) {
+	// Keep old proven, disjoint horizontal lanes. Additional vertical spokes
+	// deliberately stay away from the central service lane, inter-row props,
+	// roof and surrounding rails. All points/segments are swept on real ground.
+	for j := range out {
+		a := o.Foot.Add(-1-j/2*2, -2+j%2*3).Center()
+		out[j].home = a
+		out[j].valid = s.livestockSweep(o.Kind, a, a)
+		if !out[j].valid {
+			continue
+		}
+		for _, delta := range [...]world.Vec{{X: 16}, {Y: 8}} {
+			if delta.Y != 0 && j >= 2 {
+				continue // inter-row trough/nest/prop clearance, and 32px lane separation
+			}
+			b := a.Add(delta)
+			if s.livestockSweep(o.Kind, a, b) {
+				out[j].ends[out[j].count] = b
+				out[j].count++
+			}
+		}
+	}
+	return out
+}
+
+func (s *State) livestockSweep(k Kind, a, b world.Vec) bool {
+	half, top, bottom := 4., -2., 3.
+	if k == Barn {
+		half, top, bottom = 6, -3, 4
+	}
+	return s.freeBounds(min(a.X, b.X)-half, max(a.X, b.X)+half, min(a.Y, b.Y)+top, max(a.Y, b.Y)+bottom, currentGround)
+}
+
+// SplitMix64, independent of the simulation/weather RNG.
+func livestockHash(x uint64) uint64 {
+	x += 0x9e3779b97f4a7c15
+	x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9
+	x = (x ^ (x >> 27)) * 0x94d049bb133111eb
+	return x ^ (x >> 31)
+}
+func livestockUnit(x uint64) float64 { return float64(livestockHash(x)>>11) * (1. / (1 << 53)) }
+func livestockFacing(a, b world.Vec) string {
+	if b.X > a.X {
+		return "east"
+	}
+	if b.X < a.X {
+		return "west"
+	}
+	if b.Y < a.Y {
+		return "north"
+	}
+	return "south"
+}
+
+func (s *State) LivestockPoseAt(index, slot int, frac float64) (LivestockPose, bool) {
+	if s == nil || index < 0 || index >= len(s.Objects) || math.IsNaN(frac) || math.IsInf(frac, 0) {
+		return LivestockPose{}, false
+	}
+	o := s.Objects[index]
+	if !o.Kind.Pen() || slot < 0 || slot >= len(o.Herd) {
+		return LivestockPose{}, false
+	}
+	// PreparePenLayouts warms these projections in Update. A cold public query
+	// may warm the transient cache, never mutate serialized gameplay data.
+	s.ensurePenLayouts()
+	var ter livestockTerritory
+	if o.IsCustomPen() {
+		v := s.penLayout.statuses[index]
+		paths := s.penLayout.livestock[index]
+		if v.Reason != PenReady || slot >= v.AnchorCapacity || slot >= v.Capacity || slot >= len(paths) {
+			return LivestockPose{}, false
+		}
+		p := paths[slot]
+		ter.home, ter.count, ter.valid = From(p.Home).Center(), p.Count, true
+		for j, end := range p.Ends[:p.Count] {
+			ter.ends[j] = From(end).Center()
+		}
+	} else {
+		if slot >= 4 {
+			return LivestockPose{}, false
+		}
+		ter = s.penLayout.standardLivestock[index][slot]
+	}
+	if !ter.valid {
+		return LivestockPose{}, false
+	}
+	// One simulation minute per 120 ticks at 60 TPS. The fixed per-ID
+	// episode length and phase offset allow O(1) lookup at any saved minute.
+	// Every episode starts and ends at the same home, even if next spoke
+	// changes or weather/daylight flips. No replay, random mutation or clocks.
+	seed := livestockHash(uint64(o.Herd[slot].ID))
+	period := 8.0 + 2.0*livestockUnit(seed+1)
+	offset := period * livestockUnit(seed+2)
+	clock := (float64(s.Minutes)+min(1, max(0, frac)))*2 + offset
+	episode := uint64(math.Floor(clock / period))
+	t := math.Mod(clock, period)
+	key := livestockHash(seed ^ episode)
+	facing := "south"
+	// Evaluate a fixed weather/daylight anchor for the whole episode. The
+	// deterministic forecast of its endpoint is identical before/after a
+	// weather transition, so a leg cannot start or vanish mid-episode.
+	startMinute := int(math.Floor((float64(episode)*period - offset) / 2))
+	endMinute := int(math.Floor(((float64(episode)+1)*period - offset) / 2))
+	if s.livestockRestEpisode(startMinute, endMinute) {
+		return LivestockPose{Position: ter.home, Facing: facing, Action: LivestockIdle, Elapsed: t}, true
+	}
+	if ter.count > 0 {
+		end := ter.ends[int(key%uint64(ter.count))]
+		length := math.Hypot(end.X-ter.home.X, end.Y-ter.home.Y)
+		speed := 18 + 4.8*livestockUnit(key+1)
+		if o.Kind == Barn {
+			speed = 12 + 6*livestockUnit(key+1)
+		}
+		leg := max(.7, length/speed)
+		// Reserve roughly equal home/destination dwell periods with
+		// independently randomized split (1.5–5s under normal lanes).
+		dwell := period - 2*leg
+		idleAtHome := min(min(5., dwell-1.5), max(max(1.5, dwell-5.), dwell*(.38+.24*livestockUnit(key+2))))
+		idleAtEnd := dwell - idleAtHome
+		facing = livestockFacing(ter.home, end)
+		if t >= idleAtHome && t < idleAtHome+leg {
+			elapsed := t - idleAtHome
+			w := elapsed / leg
+			return LivestockPose{world.Vec{X: ter.home.X + (end.X-ter.home.X)*w, Y: ter.home.Y + (end.Y-ter.home.Y)*w}, facing, LivestockWalk, length * w, elapsed}, true
+		}
+		if t >= idleAtHome+leg && t < idleAtHome+leg+idleAtEnd {
+			return s.livestockDwell(end, facing, t-idleAtHome-leg, key+3), true
+		}
+		if t >= idleAtHome+leg+idleAtEnd {
+			elapsed := t - idleAtHome - leg - idleAtEnd
+			w := elapsed / leg
+			return LivestockPose{world.Vec{X: end.X + (ter.home.X-end.X)*w, Y: end.Y + (ter.home.Y-end.Y)*w}, livestockFacing(end, ter.home), LivestockWalk, length * w, elapsed}, true
+		}
+		// Face the inbound direction of the previous actual spoke while at home.
+		prev := livestockHash(seed ^ (episode - 1))
+		facing = livestockFacing(ter.ends[int(prev%uint64(ter.count))], ter.home)
+	}
+	return s.livestockDwell(ter.home, facing, t, key+4), true
+}
+
+func (s *State) livestockDwell(p world.Vec, facing string, t float64, key uint64) LivestockPose {
+	action := LivestockIdle
+	// No verified visible shelter waypoint is assumed here. In rain/night
+	// use idle at the safe stationary point, never invent a roof destination
+	// or interrupt a currently walking segment.
+	if s.Rain() >= .5 || s.Hour() < 6 || s.Hour() >= 19 {
+		action = LivestockIdle
+	} else if t < 1+2*livestockUnit(key) && livestockUnit(key+1) < .70 {
+		action = LivestockForage
+	} else if t >= 1+2*livestockUnit(key) && livestockUnit(key+1) < .70 {
+		t -= 1 + 2*livestockUnit(key)
+	}
+	return LivestockPose{Position: p, Facing: facing, Action: action, Elapsed: t}
+}
+
+// The episode is less than five game minutes long. Copy and forecast the
+// weather cursor only to that fixed endpoint; phase jumps cost O(transitions)
+// and never mutate the world's seed. Require the entire episode in daylight.
+func (s *State) livestockRestEpisode(startMinute, endMinute int) bool {
+	if startMinute < 0 || startMinute/Day != endMinute/Day ||
+		startMinute%Day < 6*60 || endMinute%Day >= 19*60 {
+		return true
+	}
+	w := s.weather()
+	ahead := max(0, endMinute-s.Minutes)
+	for ahead > 0 {
+		if w.remaining > ahead {
+			w.remaining -= ahead
+			break
+		}
+		if w.remaining <= 0 {
+			// Malformed non-game fixture: avoid looping or inventing motion.
+			return true
+		}
+		ahead -= w.remaining
+		w.remaining = 1
+		w.advance()
+	}
+	return w.rain() >= .5
+}

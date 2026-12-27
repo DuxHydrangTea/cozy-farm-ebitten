@@ -48,34 +48,39 @@ func localAnimalMotion(sample func(float64) world.Vec, t, step float64, prior an
 	return m
 }
 
-func (g *riverGame) riverPenAnimalPose(o r.Object, j int) (world.Vec, animalart.Motion) {
-	f := float64(g.frame%120) / 120
-	pos := g.s.AnimalPos(o, j, f)
-	last, ok := g.animalHeadings.pen[o.Herd[j].ID]
-	ok = ok && g.animalHeadings.owner == g.s && last.same(o, j)
-	if ok && last.frame == g.frame && last.clock == g.riverAnimalClock() && last.pos == pos {
-		return pos, last.face
-	}
-	prior := animalart.DefaultMotion()
-	if ok {
-		prior = last.face
-	}
-	return pos, localAnimalMotion(func(sub float64) world.Vec { return g.s.AnimalPos(o, j, sub) }, f, 1./120, prior, ok)
+func livestockLegacyMotion(p r.LivestockPose) animalart.Motion {
+	m := riverLivestockMotion(p)
+	return animalart.Motion{Facing: m.Facing, Side: m.Side, Moving: m.Action == animalart.LivestockWalk}
 }
 
-// Update-time transient observations of real pen positions. AnimalPos is
-// already the final pen-relative position; no renderer guess, player motion,
-// camera shift, save state, collision or livestock production is involved.
+// Legacy QA entry point now observes exactly the same domain pose as the
+// live world. No sample of an obsolete sinusoidal path can drive a sprite.
+func (g *riverGame) riverPenAnimalPose(o r.Object, j int) (world.Vec, animalart.Motion) {
+	if g.s == nil || j < 0 || j >= len(o.Herd) {
+		return world.Vec{}, animalart.DefaultMotion()
+	}
+	index := g.s.Index(o.Foot)
+	if index < 0 || g.s.Objects[index].Kind != o.Kind || j >= len(g.s.Objects[index].Herd) || g.s.Objects[index].Herd[j].ID != o.Herd[j].ID {
+		return world.Vec{}, animalart.DefaultMotion()
+	}
+	p, ok := g.riverLivestockPose(index, j)
+	if !ok {
+		return world.Vec{}, animalart.DefaultMotion()
+	}
+	return p.Position, livestockLegacyMotion(p)
+}
+
+// This transient observation remains available for existing QA/export checks.
+// Production rendering reads the authoritative pose directly so an intervening
+// layout change cannot reuse a stale frame. No map write occurs in Draw.
 func (g *riverGame) updateRiverAnimalHeadings() {
-	if g.s == nil || g.s.InTown() {
+	if g.s == nil || g.s.InTown() || g.s.InInterior() {
+		g.animalHeadings = riverAnimalHeadings{}
 		return
 	}
 	h := &g.animalHeadings
-	if h.owner != g.s {
+	if h.owner != g.s || h.pen == nil {
 		h.owner = g.s
-		h.pen = nil
-	}
-	if h.pen == nil {
 		h.pen = make(map[int]riverPenHeading)
 	}
 	clock := g.riverAnimalClock()
@@ -83,20 +88,14 @@ func (g *riverGame) updateRiverAnimalHeadings() {
 		if !o.Kind.Pen() {
 			continue
 		}
-		if o.IsCustomPen() {
-			g.updateCustomPenHeadings(i, o, clock)
-			continue
-		}
+		ref, _ := g.s.PenRefAt(i)
 		for j, a := range o.Herd {
-			pos := g.s.AnimalPos(o, j, float64(g.frame%120)/120)
-			last, ok := h.pen[a.ID]
-			var m animalart.Motion
-			if ok && last.same(o, j) && last.frame+1 == g.frame && last.clock+1 == clock {
-				m = animalart.ResolveMotion(last.face, pos.X-last.pos.X, pos.Y-last.pos.Y)
-			} else {
-				_, m = g.riverPenAnimalPose(o, j)
+			p, ok := g.riverLivestockPose(i, j)
+			if !ok {
+				delete(h.pen, a.ID)
+				continue
 			}
-			h.pen[a.ID] = riverPenHeading{pos: pos, face: m, foot: o.Foot, slot: j, frame: g.frame, clock: clock, kind: o.Kind}
+			h.pen[a.ID] = riverPenHeading{pos: p.Position, face: livestockLegacyMotion(p), foot: o.Foot, slot: j, frame: g.frame, clock: clock, kind: o.Kind, customRef: ref}
 		}
 	}
 	for id, p := range h.pen {

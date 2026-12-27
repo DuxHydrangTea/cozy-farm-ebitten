@@ -175,7 +175,8 @@ func TestCustomPenNativeRendererQA(t *testing.T) {
 			}
 			var counts [12]int
 			for k := range o.Herd {
-				pos, ok := v.s.PenAnimalPose(v.i, k, float64(g.frame%120)/120)
+				pose, ok := v.s.LivestockPoseAt(v.i, k, float64(g.frame%120)/120)
+				pos := pose.Position
 				if !ok {
 					return fmt.Errorf("%s valid fixture slot%d sheltered", v.name, k)
 				}
@@ -247,7 +248,8 @@ func TestCustomPenNativeRendererQA(t *testing.T) {
 			// before/after temporary removal of this disposable fixture herd.
 			witnessed := false
 			for k := range o.Herd {
-				pos, ok := v.s.PenAnimalPose(v.i, k, float64(g.frame%120)/120)
+				pose, ok := v.s.LivestockPoseAt(v.i, k, float64(g.frame%120)/120)
+				pos := pose.Position
 				if !ok || counts[k] == 0 {
 					continue
 				}
@@ -318,7 +320,8 @@ func TestCustomPenNativeRendererQA(t *testing.T) {
 				}
 				var visibleCounts [12]int
 				for k := range o.Herd {
-					pos, ok := v.s.PenAnimalPose(v.i, k, float64(g.frame%120)/120)
+					pose, ok := v.s.LivestockPoseAt(v.i, k, float64(g.frame%120)/120)
+					pos := pose.Position
 					if !ok {
 						return fmt.Errorf("%s %s unexpected shelter slot%d", v.name, mode.name, k)
 					}
