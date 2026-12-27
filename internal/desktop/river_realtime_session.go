@@ -22,19 +22,20 @@ type riverRealtimeViewState struct {
 }
 
 type riverRealtimeSession struct {
-	upgradeLivestock bool     // native normal play only; injected legacy QA remains V10
-	livestockStaged  *r.State // detached V10 catch-up; primary remains untouched
-	livestockTarget  time.Time
-	clock            realtime.ClockSource
-	runner           *realtime.SessionRunner
-	migrate          func(*r.State, time.Time) (*r.State, error)
-	live             func(*r.State, realtime.Chunk) error
-	liveDirty        bool
-	adopted          bool // blocks the current frame after a committed owner transition
-	visualSecond     float64
-	view             riverRealtimeViewState
-	failure          error
-	retryTicks       int // UI retry cadence, never simulation time.
+	upgradeUnitEconomy bool     // native normal play only; injected QA keeps earlier version
+	upgradeLivestock   bool     // native normal play only; injected legacy QA remains V10
+	livestockStaged    *r.State // detached V10 catch-up; primary remains untouched
+	livestockTarget    time.Time
+	clock              realtime.ClockSource
+	runner             *realtime.SessionRunner
+	migrate            func(*r.State, time.Time) (*r.State, error)
+	live               func(*r.State, realtime.Chunk) error
+	liveDirty          bool
+	adopted            bool // blocks the current frame after a committed owner transition
+	visualSecond       float64
+	view               riverRealtimeViewState
+	failure            error
+	retryTicks         int // UI retry cadence, never simulation time.
 }
 
 func (g *riverGame) realtimeView() riverRealtimeViewState { return g.realtimeSession.view }
@@ -57,6 +58,7 @@ func (g *riverGame) configureRiverRealtime() error {
 	})
 	if err == nil {
 		g.realtimeSession.upgradeLivestock = runtime.GOOS != "js"
+		g.realtimeSession.upgradeUnitEconomy = runtime.GOOS != "js"
 	}
 	return err
 }
@@ -172,7 +174,7 @@ func (g *riverGame) adoptRealtimeCandidate(candidate *r.State) {
 
 // Upgrade only after legacy V10 production catches up. Each frame stages
 // at most 720 logical minutes on a detached snapshot. No intermediate V10
-// primary is written: the final V11 CAS archives the original observed raw
+// primary is written: the final V11/V12 CAS archives the original observed raw
 // primary and advances the token once. A failed writer leaves the live
 // source untouched, retaining only a disposable candidate for retry.
 func (g *riverGame) stepLivestockUpgrade(write riverSaveWriter) bool {
@@ -214,9 +216,18 @@ func (g *riverGame) stepLivestockUpgrade(write riverSaveWriter) bool {
 	if chunk.RemainingMinutes > 0 {
 		return true
 	}
-	candidate, err := staged.StageLivestockMigration()
-	if err != nil {
-		return g.realtimeFailure(err)
+	candidate := staged
+	if candidate.Version < r.LivestockSaveVersion {
+		candidate, err = candidate.StageLivestockMigration()
+		if err != nil {
+			return g.realtimeFailure(err)
+		}
+	}
+	if rt.upgradeUnitEconomy && candidate.Version < r.UnitEconomySaveVersion {
+		candidate, err = candidate.StageUnitEconomyMigration()
+		if err != nil {
+			return g.realtimeFailure(err)
+		}
 	}
 	if err = g.installRealtimeCandidate(candidate, write); err != nil {
 		return g.realtimeFailure(err)
@@ -249,7 +260,7 @@ func (g *riverGame) stepRiverRealtime(write riverSaveWriter) bool {
 		rt.retryTicks--
 		return true
 	}
-	if rt.upgradeLivestock && g.s.Version < r.LivestockSaveVersion {
+	if rt.upgradeUnitEconomy && g.s.Version < r.UnitEconomySaveVersion || rt.upgradeLivestock && g.s.Version < r.LivestockSaveVersion {
 		return g.stepLivestockUpgrade(write)
 	}
 	if g.s.Realtime == nil {

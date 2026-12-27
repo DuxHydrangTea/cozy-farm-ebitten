@@ -34,7 +34,7 @@ func (t *PenRetireTicket) Cancel() {
 
 func (s *State) QuotePenRetire(ref PenRef, animalID int) PenRetireQuote {
 	q := PenRetireQuote{Ref: ref, AnimalID: animalID, Reason: PenActionInvalid}
-	if s == nil || s.Version != LivestockSaveVersion || s.Realtime == nil || s.Economy == nil || s.InTown() || s.InInterior() {
+	if s == nil || s.Version < LivestockSaveVersion || s.Realtime == nil || s.Economy == nil || s.InTown() || s.InInterior() {
 		return q
 	}
 	i, ok := s.ResolvePenRef(ref)

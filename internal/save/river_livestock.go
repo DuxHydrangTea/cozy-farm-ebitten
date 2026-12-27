@@ -43,7 +43,7 @@ func checkExactRiverBackup(root *os.Root, dst string, raw []byte) error {
 		return nil
 	}
 	if err != nil || !bytes.Equal(backup, raw) {
-		return fmt.Errorf("%w: pre-livestock backup differs from primary", ErrProtected)
+		return fmt.Errorf("%w: migration backup %s differs from primary", ErrProtected, dst)
 	}
 	return nil
 }

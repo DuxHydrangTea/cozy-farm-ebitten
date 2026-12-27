@@ -172,6 +172,7 @@ type economyIntent struct {
 	owner         *State
 	economy       *FarmEconomy
 	sequence      uint64
+	unitEconomy   bool
 	before, after map[FarmItem]int
 	quote         EconomyQuote
 	used          bool
@@ -200,9 +201,18 @@ func (t *EconomyTicket) Cancel() {
 	}
 }
 func aggregateAmounts(lines []ItemAmount) ([]ItemAmount, error) {
+	return aggregateAmountsWithLimit(lines, func(FarmItem) int { return BagSlots * StackLimit })
+}
+
+// AggregateItemAmounts retains the legacy authored-recipe helper above and
+// validates actual state-aware bag quantities for V12 transactions.
+func (s *State) AggregateItemAmounts(lines []ItemAmount) ([]ItemAmount, error) {
+	return aggregateAmountsWithLimit(lines, s.itemBagLimit)
+}
+func aggregateAmountsWithLimit(lines []ItemAmount, limit func(FarmItem) int) ([]ItemAmount, error) {
 	counts := map[FarmItem]int{}
 	for _, a := range lines {
-		if !a.Item.valid() || a.Quantity <= 0 || a.Quantity > BagSlots*StackLimit-counts[a.Item] {
+		if !a.Item.valid() || a.Quantity <= 0 || a.Quantity > limit(a.Item)-counts[a.Item] {
 			return nil, ErrEconomyInvalid
 		}
 		counts[a.Item] += a.Quantity
@@ -226,18 +236,18 @@ func (s *State) PreviewEconomyTransaction(tx EconomyTransaction) (*EconomyTicket
 		return nil, ErrEconomyInvalid
 	}
 	var err error
-	tx.Inputs, err = aggregateAmounts(tx.Inputs)
+	tx.Inputs, err = s.AggregateItemAmounts(tx.Inputs)
 	if err != nil {
 		return nil, err
 	}
-	tx.Outputs, err = aggregateAmounts(tx.Outputs)
+	tx.Outputs, err = s.AggregateItemAmounts(tx.Outputs)
 	if err != nil {
 		return nil, err
 	}
 	if len(tx.Inputs)+len(tx.Outputs) == 0 && tx.CoinDelta == 0 && tx.WoodDelta == 0 && tx.BuildStockGrant == nil {
 		return nil, ErrEconomyInvalid
 	}
-	coins, ok := balanceAfter(s.Coins, tx.CoinDelta)
+	coins, ok := s.balanceCoinsAfter(s.Coins, tx.CoinDelta)
 	if !ok {
 		return nil, ErrEconomyFunds
 	}
@@ -258,11 +268,11 @@ func (s *State) PreviewEconomyTransaction(tx EconomyTransaction) (*EconomyTicket
 	}
 	before := maps.Clone(s.Economy.Bag)
 	for id, n := range before {
-		if !id.valid() || n < 0 || n > BagSlots*StackLimit {
+		if !id.valid() || n < 0 || n > s.itemBagLimit(id) {
 			return nil, ErrEconomyInvalid
 		}
 	}
-	slots := usedSlots(before)
+	slots := s.UsedItemSlots(before)
 	if slots > BagSlots {
 		return nil, ErrEconomyInvalid
 	}
@@ -277,17 +287,17 @@ func (s *State) PreviewEconomyTransaction(tx EconomyTransaction) (*EconomyTicket
 		}
 	}
 	for _, a := range tx.Outputs {
-		if a.Quantity > BagSlots*StackLimit-after[a.Item] {
+		if a.Quantity > s.itemBagLimit(a.Item)-after[a.Item] {
 			return nil, ErrEconomyCapacity
 		}
 		after[a.Item] += a.Quantity
 	}
-	afterSlots := usedSlots(after)
+	afterSlots := s.UsedItemSlots(after)
 	if afterSlots > BagSlots {
 		return nil, ErrEconomyCapacity
 	}
 	q := EconomyQuote{Transaction: cloneTx(tx), StockBefore: stockBefore, StockAfter: stockAfter, CoinsBefore: s.Coins, CoinsAfter: coins, WoodBefore: s.Wood, WoodAfter: wood, SlotsBefore: slots, SlotsAfter: afterSlots}
-	return &EconomyTicket{&economyIntent{s, s.Economy, s.Economy.TransactionSeq, before, after, q, false}}, nil
+	return &EconomyTicket{&economyIntent{s, s.Economy, s.Economy.TransactionSeq, s.UnitEconomyActive(), before, after, q, false}}, nil
 }
 func (s *State) CommitEconomyTransaction(t *EconomyTicket) (EconomyEvent, error) {
 	if t == nil || t.intent == nil || t.intent.owner != s || t.intent.used {
@@ -295,7 +305,7 @@ func (s *State) CommitEconomyTransaction(t *EconomyTicket) (EconomyEvent, error)
 	}
 	i := t.intent
 	i.used = true
-	if s.Economy != i.economy || s.Economy.Bag == nil || s.Economy.TransactionSeq != i.sequence || s.Coins != i.quote.CoinsBefore || s.Wood != i.quote.WoodBefore || !maps.Equal(s.Economy.Bag, i.before) || s.Minutes < 0 {
+	if s.Economy != i.economy || s.Economy.Bag == nil || s.Economy.TransactionSeq != i.sequence || s.UnitEconomyActive() != i.unitEconomy || s.Coins != i.quote.CoinsBefore || s.Wood != i.quote.WoodBefore || !maps.Equal(s.Economy.Bag, i.before) || s.Minutes < 0 {
 		return EconomyEvent{}, ErrEconomyStale
 	}
 	if grant := i.quote.Transaction.BuildStockGrant; grant != nil && s.Stock[grant.Kind] != i.quote.StockBefore {
