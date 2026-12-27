@@ -349,10 +349,28 @@ func validFishingSite(spot string, lease FishingLease) bool {
 	return lease.FarmGeneration != 0 && (spot == r.FishingLakePier || spot == r.FishingRiverBridge)
 }
 
+// The server starts the native cast at tick zero and increments by exactly one
+// per runtime Tick (domain.FishingRuntime.Tick). Mirror River's public V1
+// windows for validation only: fishingSession.Cast wait is 2..5s at 60Hz,
+// Advance adds 1.5s bite and 1.5s per standard reel round, and reelTarget
+// is the middle third. No client elapsed time advances these deadlines.
+const (
+	fishingMinWaitTicks   int64 = 120
+	fishingMaxWaitTicks   int64 = 300
+	fishingBiteTicks      int64 = 90
+	fishingReelRoundTicks int64 = 90
+	fishingMaxReelRound         = 3
+)
+
+// reelHookTick reconstructs the original server-reported round origin, not a
+// predicted input or catch. Every subsequent round has the same origin.
+func reelHookTick(v protocol.FishingView) int64 {
+	return v.Deadline - int64(v.ReelRound)*fishingReelRoundTicks
+}
+
 func validFishingView(v protocol.FishingView, lease FishingLease, mode string, prior *protocol.FishingView) bool {
-	// The native cast starts at tick zero, ends within 720 ticks. Deadline may
-	// extend through the last window; the runtime never exposes a pending view.
-	if !validFishingSite(v.Spot, lease) || v.Tick < 0 || v.Tick > 720 || v.Deadline <= v.Tick || v.Deadline > 720 {
+	if (mode != "standard" && mode != "easy") || !validFishingSite(v.Spot, lease) ||
+		v.Tick < 0 || v.Deadline <= v.Tick {
 		return false
 	}
 	switch r.FishingPhase(v.Phase) {
@@ -360,22 +378,87 @@ func validFishingView(v protocol.FishingView, lease FishingLease, mode string, p
 		if v.ReelRound != 0 || v.ReelHits != 0 || v.ReelTargetStart != 0 || v.ReelTargetEnd != 0 {
 			return false
 		}
+		if v.Phase == uint8(r.FishingWaiting) {
+			if v.Deadline < fishingMinWaitTicks || v.Deadline > fishingMaxWaitTicks {
+				return false
+			}
+		} else {
+			if v.Deadline < fishingMinWaitTicks+fishingBiteTicks || v.Deadline > fishingMaxWaitTicks+fishingBiteTicks ||
+				v.Tick < v.Deadline-fishingBiteTicks {
+				return false
+			}
+		}
 	case r.FishingReeling:
-		if mode != "standard" || v.ReelRound < 1 || v.ReelRound > 3 || v.ReelHits > 1 || v.ReelHits > v.ReelRound || v.ReelTargetStart != v.Deadline-60 || v.ReelTargetEnd != v.Deadline-30 || v.ReelTargetStart < 0 {
+		if mode != "standard" || v.ReelRound < 1 || v.ReelRound > fishingMaxReelRound || v.ReelHits > 1 ||
+			v.Deadline < fishingReelRoundTicks || v.Deadline > fishingMaxWaitTicks+fishingBiteTicks-1+fishingMaxReelRound*fishingReelRoundTicks {
+			return false
+		}
+		hook := reelHookTick(v)
+		if hook < fishingMinWaitTicks || hook >= fishingMaxWaitTicks+fishingBiteTicks ||
+			v.Tick < v.Deadline-fishingReelRoundTicks ||
+			v.ReelTargetStart != v.Deadline-60 || v.ReelTargetEnd != v.Deadline-30 ||
+			(v.ReelRound == 1 && v.ReelHits != 0 && v.Tick < v.ReelTargetStart) {
 			return false
 		}
 	default:
 		return false
 	}
-	if prior != nil {
-		if v.Spot != prior.Spot || v.Tick < prior.Tick || v.Phase < prior.Phase || v.ReelRound < prior.ReelRound || v.ReelHits < prior.ReelHits || (v.Tick == prior.Tick && v != *prior) {
-			return false
-		}
-		if v.Phase == prior.Phase && v.ReelRound == prior.ReelRound && v.Deadline != prior.Deadline {
-			return false
-		}
+	if prior == nil {
+		return true
 	}
-	return true
+	// The prior frame is a caller-retained validated status for this handle.
+	// Validate it too so the public helper cannot accidentally accept an
+	// impossible historical shape supplied by a different adapter.
+	if !validFishingView(*prior, lease, mode, nil) ||
+		v.Spot != prior.Spot || v.Tick < prior.Tick || v.Phase < prior.Phase ||
+		v.ReelRound < prior.ReelRound || v.ReelHits < prior.ReelHits ||
+		(v.Tick == prior.Tick && v != *prior) {
+		return false
+	}
+	if v.Phase == prior.Phase {
+		if v.Phase == uint8(r.FishingReeling) {
+			// Exact +90 ticks per round, including when polling skips a round.
+			if reelHookTick(v) != reelHookTick(*prior) {
+				return false
+			}
+			if v.ReelHits > prior.ReelHits {
+				// An exposed hit requires at least one eligible native target tick
+				// after the prior observation. This does not prove a catch.
+				possible := false
+				for n := int(prior.ReelRound); n <= int(v.ReelRound); n++ {
+					deadline := reelHookTick(v) + int64(n)*fishingReelRoundTicks
+					lo, hi := deadline-60, deadline-30
+					if max(lo, prior.Tick+1) <= min(hi-1, v.Tick) {
+						possible = true
+						break
+					}
+				}
+				if !possible {
+					return false
+				}
+			}
+		} else if v.Deadline != prior.Deadline {
+			return false
+		}
+		return true
+	}
+	switch r.FishingPhase(prior.Phase) {
+	case r.FishingWaiting:
+		if v.Phase == uint8(r.FishingBite) {
+			return v.Deadline == prior.Deadline+fishingBiteTicks
+		}
+		// Polling may skip the complete bite window and one or more reel rounds.
+		hook := reelHookTick(v)
+		return hook >= prior.Deadline && hook < prior.Deadline+fishingBiteTicks
+	case r.FishingBite:
+		// A fresh hook must be later than the previously observed bite tick and
+		// strictly before expiry. Hooking on the first bite tick is valid when
+		// the prior snapshot was Waiting, handled above.
+		hook := reelHookTick(v)
+		return hook > prior.Tick && hook < prior.Deadline
+	default:
+		return false
+	}
 }
 func validFishingCatch(v protocol.FishingCatch, lease FishingLease) bool {
 	if v.CastID == 0 || v.Quantity != 1 || !validFishingSite(v.Spot, lease) {

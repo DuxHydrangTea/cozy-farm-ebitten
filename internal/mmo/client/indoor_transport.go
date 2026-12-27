@@ -19,12 +19,13 @@ import (
 )
 
 const (
-	indoorRoomV1       = "river.main-house"
-	indoorWidthV1      = 192
-	indoorHeightV1     = 160
-	indoorFrameLimit   = 1024
-	indoorSendInterval = 50 * time.Millisecond
-	indoorKeepalive    = 500 * time.Millisecond
+	indoorRoomV1        = "river.main-house"
+	indoorWidthV1       = 192
+	indoorHeightV1      = 160
+	indoorFrameLimit    = 1024
+	indoorSendInterval  = 50 * time.Millisecond
+	indoorKeepalive     = 500 * time.Millisecond
+	indoorPoseFreshness = 1500 * time.Millisecond
 )
 
 // IndoorTransport adds only authenticated private-room transport. A shell
@@ -106,6 +107,7 @@ type IndoorSocket struct {
 	workers        sync.WaitGroup
 	mu             sync.Mutex
 	pose           protocol.IndoorPose
+	lastReceived   time.Time // monotonic timestamp of last fully validated frame
 	lease          IndoorLease
 	desired        protocol.Direction
 	requireRelease bool
@@ -180,7 +182,10 @@ func (h *HTTP) openIndoorSocketVerified(ctx context.Context, a Auth) (*IndoorSoc
 		return nil, indoorDialError(res)
 	}
 	conn.SetReadLimit(indoorFrameLimit)
-	typ, raw, e := conn.Read(dial)
+	first, stopFirst := context.WithTimeout(dial, indoorPoseFreshness)
+	typ, raw, e := conn.Read(first)
+	received := time.Now()
+	stopFirst()
 	if e != nil {
 		_ = conn.CloseNow()
 		return nil, ErrTransport
@@ -196,7 +201,7 @@ func (h *HTTP) openIndoorSocketVerified(ctx context.Context, a Auth) (*IndoorSoc
 		return nil, ErrTransport
 	}
 	life, cancel := context.WithCancel(context.Background())
-	s := &IndoorSocket{origin: h, accessDigest: digest, conn: conn, ctx: life, cancel: cancel, done: make(chan struct{}), pose: p,
+	s := &IndoorSocket{origin: h, accessDigest: digest, conn: conn, ctx: life, cancel: cancel, done: make(chan struct{}), pose: p, lastReceived: received,
 		lease: IndoorLease{AccountID: a.Account.ID, FarmID: a.FarmID, Connection: epoch, Generation: p.Generation}, desired: protocol.DirectionStop}
 	s.workers.Add(2)
 	go func() { defer s.workers.Done(); s.readLoop() }()
@@ -219,10 +224,17 @@ func (s *IndoorSocket) close(err error) {
 func (s *IndoorSocket) Close()                { s.close(nil) }
 func (s *IndoorSocket) Done() <-chan struct{} { return s.done }
 func (s *IndoorSocket) Err() error            { s.mu.Lock(); defer s.mu.Unlock(); return s.err }
+
+// freshLocked trusts only age of the last fully validated frame, never
+// a local keepalive write or a server tick translated into wall clock.
+func (s *IndoorSocket) freshLocked(now time.Time) bool {
+	age := now.Sub(s.lastReceived)
+	return s.ctx.Err() == nil && !s.lastReceived.IsZero() && age >= 0 && age < indoorPoseFreshness
+}
 func (s *IndoorSocket) LatestPose() (protocol.IndoorPose, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.ctx.Err() != nil {
+	if !s.freshLocked(time.Now()) {
 		return protocol.IndoorPose{}, false
 	}
 	return s.pose, true
@@ -230,29 +242,26 @@ func (s *IndoorSocket) LatestPose() (protocol.IndoorPose, bool) {
 func (s *IndoorSocket) Lease() (IndoorLease, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.ctx.Err() != nil {
+	if !s.freshLocked(time.Now()) {
 		return IndoorLease{}, false
 	}
 	return s.lease, true
 }
 
-// SetDirection only updates the latest local input; stop is always allowed.
-// On a busy server frame, discard held input. Require an explicit stop
-// after thaw before another non-stop edge, rather than resume movement.
+// SetDirection only updates latest local input; stop is allowed while fresh.
+// Busy discards held input. A synthetic stop from focus loss, modal or
+// transition must never clear the physical-release latch.
 func (s *IndoorSocket) SetDirection(d protocol.Direction) bool {
 	if !farmDirection(d, true) {
 		return false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.ctx.Err() != nil {
+	if !s.freshLocked(time.Now()) {
 		return false
 	}
 	if d == protocol.DirectionStop {
 		s.desired = d
-		if !s.pose.Busy {
-			s.requireRelease = false
-		}
 		return true
 	}
 	if s.pose.Busy || s.requireRelease {
@@ -262,9 +271,29 @@ func (s *IndoorSocket) SetDirection(d protocol.Direction) bool {
 	return true
 }
 
+// ConfirmPhysicalNeutral is only for the shell's actual physical
+// keyboard/controller neutral observation after thaw, while focused and
+// input is enabled. Synthetic Stop, focus loss and programmatic modal
+// suppression cannot clear a busy latch. Never call on a held control.
+func (s *IndoorSocket) ConfirmPhysicalNeutral() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.freshLocked(time.Now()) || s.pose.Busy || s.desired != protocol.DirectionStop {
+		return false
+	}
+	s.requireRelease = false
+	return true
+}
+
 func (s *IndoorSocket) readLoop() {
 	for {
-		typ, raw, e := s.conn.Read(s.ctx)
+		s.mu.Lock()
+		deadline := s.lastReceived.Add(indoorPoseFreshness)
+		s.mu.Unlock()
+		read, stop := context.WithDeadline(s.ctx, deadline)
+		typ, raw, e := s.conn.Read(read)
+		received := time.Now()
+		stop()
 		if e != nil {
 			s.close(ErrTransport)
 			return
@@ -280,11 +309,13 @@ func (s *IndoorSocket) readLoop() {
 		}
 		s.mu.Lock()
 		prev := s.pose
-		valid := s.ctx.Err() == nil && p.Generation == s.lease.Generation &&
+		fresh := s.freshLocked(received)
+		valid := fresh && p.Generation == s.lease.Generation &&
 			p.AckSeq >= prev.AckSeq && p.AckSeq <= s.sent &&
 			p.ServerTick > prev.ServerTick && p.Revision >= prev.Revision
 		if valid {
 			s.pose = p
+			s.lastReceived = received
 			if p.Busy {
 				s.desired = protocol.DirectionStop
 				s.requireRelease = true
@@ -292,7 +323,11 @@ func (s *IndoorSocket) readLoop() {
 		}
 		s.mu.Unlock()
 		if !valid {
-			s.close(ErrResponse)
+			if !fresh {
+				s.close(ErrTransport)
+			} else {
+				s.close(ErrResponse)
+			}
 			return
 		}
 	}
@@ -312,8 +347,9 @@ func (s *IndoorSocket) writeLoop() {
 		case now := <-t.C:
 			s.mu.Lock()
 			desired := s.desired
-			if s.ctx.Err() != nil {
+			if !s.freshLocked(time.Now()) {
 				s.mu.Unlock()
+				s.close(ErrTransport)
 				return
 			}
 			if desired == last && now.Sub(lastAt) < indoorKeepalive {
@@ -327,13 +363,14 @@ func (s *IndoorSocket) writeLoop() {
 			}
 			s.sent++
 			req := protocol.MoveRequest{Type: protocol.MoveMessageType, Seq: s.sent, Direction: desired}
+			deadline := s.lastReceived.Add(indoorPoseFreshness)
 			s.mu.Unlock()
 			raw, e := json.Marshal(req)
 			if e != nil {
 				s.close(ErrResponse)
 				return
 			}
-			ctx, stop := context.WithTimeout(s.ctx, 2*time.Second)
+			ctx, stop := context.WithDeadline(s.ctx, deadline)
 			e = s.conn.Write(ctx, websocket.MessageText, raw)
 			stop()
 			if e != nil {
@@ -352,6 +389,9 @@ func (h *HTTP) farmIndoorGeneration(a Auth, s *FarmSocket, rev int64) (uint64, e
 	digest, e := auth.DigestToken(a.AccessToken)
 	if e != nil || digest != s.accessDigest {
 		return 0, ErrIdentity
+	}
+	if _, ok := s.LatestPose(); !ok {
+		return 0, ErrIndoorNotReady
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -376,6 +416,9 @@ func (h *HTTP) indoorGeneration(a Auth, s *IndoorSocket, rev int64) (uint64, err
 	defer s.mu.Unlock()
 	if s.ctx.Err() != nil || s.lease.AccountID != a.Account.ID || s.lease.FarmID != a.FarmID {
 		return 0, ErrIdentity
+	}
+	if !s.freshLocked(time.Now()) {
+		return 0, ErrIndoorNotReady
 	}
 	if s.pose.Generation != s.lease.Generation || s.lease.Generation == 0 || s.lease.Generation > math.MaxInt64 ||
 		s.pose.Revision != rev || s.pose.Moving || s.pose.Busy || s.desired != protocol.DirectionStop || s.pose.AckSeq != s.sent {

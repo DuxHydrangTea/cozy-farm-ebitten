@@ -277,3 +277,63 @@ func TestFishingResponseLimitsAndBusy(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestFishingViewNativeTimingBoundsAndSkippedPolls(t *testing.T) {
+	wait := func(tick, deadline int64) protocol.FishingView {
+		return protocol.FishingView{Phase: uint8(r.FishingWaiting), Spot: r.FishingLakePier, Tick: tick, Deadline: deadline}
+	}
+	bite := func(tick, deadline int64) protocol.FishingView {
+		return protocol.FishingView{Phase: uint8(r.FishingBite), Spot: r.FishingLakePier, Tick: tick, Deadline: deadline}
+	}
+	reel := func(tick, hook int64, round, hits uint8) protocol.FishingView {
+		d := hook + int64(round)*90
+		return protocol.FishingView{Phase: uint8(r.FishingReeling), Spot: r.FishingLakePier, Tick: tick, Deadline: d, ReelRound: round, ReelHits: hits, ReelTargetStart: d - 60, ReelTargetEnd: d - 30}
+	}
+	check := func(name string, v protocol.FishingView, prior *protocol.FishingView, want bool) {
+		t.Helper()
+		if got := validFishingView(v, fishFarm, "standard", prior); got != want {
+			t.Errorf("%s: accepted=%v want=%v v=%+v prior=%+v", name, got, want, v, prior)
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		v    protocol.FishingView
+		want bool
+	}{
+		{"wait initial min", wait(0, 120), true}, {"wait max", wait(299, 300), true},
+		{"wait too short", wait(0, 119), false}, {"wait too long", wait(0, 301), false},
+		{"wait expired", wait(120, 120), false},
+		{"bite earliest", bite(120, 210), true}, {"bite latest", bite(389, 390), true},
+		{"bite too early", bite(119, 210), false}, {"bite bad min", bite(119, 209), false}, {"bite too late", bite(300, 391), false},
+		{"reel earliest hook", reel(120, 120, 1, 0), true}, {"reel latest third", reel(658, 389, 3, 1), true},
+		{"reel before round starts", reel(209, 120, 2, 0), false}, {"reel hook too early", reel(119, 119, 1, 0), false},
+		{"reel hook too late", reel(390, 390, 1, 0), false}, {"reel first hit too early", reel(149, 120, 1, 1), false},
+		{"reel first hit target start", reel(150, 120, 1, 1), true}, {"reel previous hit valid", reel(210, 120, 2, 1), true},
+	} {
+		check(tc.name, tc.v, nil, tc.want)
+	}
+	w := wait(119, 120)
+	check("waiting to bite exact", bite(120, 210), &w, true)
+	check("waiting to wrong bite deadline", bite(121, 211), &w, false)
+	check("waiting to hook first tick", reel(120, 120, 1, 0), &w, true)
+	check("waiting skip all bite and 2 reel rounds", reel(301, 120, 3, 0), &w, true)
+	check("waiting hook too late", reel(210, 210, 1, 0), &w, false)
+	b := bite(125, 210)
+	check("observed bite next tick hook", reel(126, 126, 1, 0), &b, true)
+	check("observed bite cannot hook earlier same tick", reel(126, 125, 1, 0), &b, false)
+	check("observed bite latest possible hook", reel(209, 209, 1, 0), &b, true)
+	check("observed bite expires", reel(210, 210, 1, 0), &b, false)
+	a := reel(150, 120, 1, 0)
+	check("skip one round exact", reel(210, 120, 2, 0), &a, true)
+	check("skip two rounds exact", reel(300, 120, 3, 0), &a, true)
+	check("skip wrong round deadline", reel(211, 121, 2, 0), &a, false)
+	check("same round hit available", reel(151, 120, 1, 1), &a, true)
+	check("valid identical frame", a, &a, true)
+	late := reel(180, 120, 1, 0)
+	check("late same round cannot add hit", reel(181, 120, 1, 1), &late, false)
+	check("next round before target cannot add hit", reel(239, 120, 2, 1), &late, false)
+	check("next round target can add hit", reel(240, 120, 2, 1), &late, true)
+	if !validFishingView(bite(389, 390), fishFarm, "easy", nil) || validFishingView(reel(120, 120, 1, 0), fishFarm, "easy", nil) {
+		t.Fatal("easy timing modes")
+	}
+}

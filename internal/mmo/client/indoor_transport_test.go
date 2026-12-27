@@ -244,8 +244,11 @@ func TestIndoorSocketRealWSBusyReleaseAndTerminal(t *testing.T) {
 	if s.SetDirection(protocol.DirectionUp) {
 		t.Fatal("thaw resumed old held input")
 	}
-	if !s.SetDirection(protocol.DirectionStop) || !s.SetDirection(protocol.DirectionUp) {
-		t.Fatal("fresh edge rejected")
+	if !s.SetDirection(protocol.DirectionStop) || s.SetDirection(protocol.DirectionUp) {
+		t.Fatal("synthetic stop cleared physical latch")
+	}
+	if !s.ConfirmPhysicalNeutral() || !s.SetDirection(protocol.DirectionUp) {
+		t.Fatal("physical neutral fresh edge rejected")
 	}
 	moved := waitIndoor(t, s, func(p protocol.IndoorPose) bool { return p.Moving && p.AckSeq > first.Seq })
 	if moved.Y != 126.75 {
@@ -889,5 +892,146 @@ func TestIndoorRecoveryRejectsWrongOwnedReadAndStaleRevision(t *testing.T) {
 				t.Fatal("wrong identity opened socket")
 			}
 		})
+	}
+}
+
+func TestIndoorSocketSilentFrameTimeoutStopsAndRejectsStalePreflight(t *testing.T) {
+	a := fixtureAuth()
+	var posts, frames atomic.Int64
+	seen := make(chan protocol.MoveRequest, 8)
+	serverDone := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		switch req.URL.Path {
+		case protocol.RouteMe:
+			qaJSON(w, 200, Profile{Account: a.Account, FarmID: a.FarmID, AppearanceID: protocol.DefaultAppearanceKey})
+		case protocol.RouteIndoorWS:
+			defer close(serverDone)
+			c, e := websocket.Accept(w, req, nil)
+			if e != nil {
+				return
+			}
+			defer c.CloseNow()
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if !qaWrite(t, c, ctx, indoorQAFrame(indoorQAGeneration, 5)) {
+				return
+			}
+			// Real TCP stream remains open and reads outgoing input but never
+			// returns another valid authoritative pose, even for keepalives.
+			for {
+				typ, b, e := c.Read(ctx)
+				if e != nil {
+					return
+				}
+				q, e := protocol.DecodeMove(b)
+				if typ != websocket.MessageText || e != nil {
+					t.Error("invalid input frame")
+					return
+				}
+				frames.Add(1)
+				select {
+				case seen <- q:
+				default:
+				}
+			}
+		case protocol.RouteIndoorLeave, protocol.RouteFarmCommands:
+			posts.Add(1)
+			w.WriteHeader(500)
+		default:
+			t.Error("unexpected route", req.URL.Path)
+			w.WriteHeader(500)
+		}
+	}))
+	defer srv.Close()
+	h, e := New(srv.URL)
+	if e != nil {
+		t.Fatal(e)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	s, e := h.OpenIndoorSocket(ctx, a)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer closeIndoorQA(t, s)
+	if gen, e := h.indoorGeneration(a, s, 5); e != nil || gen != indoorQAGeneration {
+		t.Fatal("fresh stopped pose not admitted", gen, e)
+	}
+	if !s.SetDirection(protocol.DirectionUp) {
+		t.Fatal("fresh direction rejected")
+	}
+	select {
+	case q := <-seen:
+		if q.Direction != protocol.DirectionUp {
+			t.Fatal(q)
+		}
+	case <-ctx.Done():
+		t.Fatal("no first input")
+	}
+	started := time.Now()
+	select {
+	case <-s.Done():
+	case <-time.After(3 * time.Second):
+		t.Fatal("silent socket never stopped")
+	}
+	if time.Since(started) > 2500*time.Millisecond || !errors.Is(s.Err(), ErrTransport) {
+		t.Fatal("silent read did not fail closed", s.Err())
+	}
+	if _, ok := s.LatestPose(); ok {
+		t.Fatal("stale pose still exposed")
+	}
+	if _, ok := s.Lease(); ok {
+		t.Fatal("stale lease still exposed")
+	}
+	if s.SetDirection(protocol.DirectionUp) || s.ConfirmPhysicalNeutral() {
+		t.Fatal("stale socket accepted movement")
+	}
+	if e = h.LeaveIndoor(ctx, a, s, 5); e == nil {
+		t.Fatal("stale preflight admitted exit")
+	}
+	intent := qaFurnitureIntent(t, a, 99, 5, protocol.CommandFurnitureBuy, protocol.FurnitureBuyPayload{Decor: "interior.chair"})
+	if _, e = h.IndoorFurnitureCommand(ctx, a, s, intent); e == nil {
+		t.Fatal("stale preflight admitted furniture")
+	}
+	if posts.Load() != 0 {
+		t.Fatal("stale preflight reached HTTP")
+	}
+	select {
+	case <-serverDone:
+	case <-ctx.Done():
+		t.Fatal("server observed no close")
+	}
+	before := frames.Load()
+	time.Sleep(2 * indoorSendInterval)
+	if frames.Load() != before || before > 4 {
+		t.Fatal("held non-stop heartbeat continued after stale", before, frames.Load())
+	}
+}
+
+func TestIndoorSocketInitialFrameTimeout(t *testing.T) {
+	a := fixtureAuth()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == protocol.RouteMe {
+			qaJSON(w, 200, Profile{Account: a.Account, FarmID: a.FarmID, AppearanceID: protocol.DefaultAppearanceKey})
+			return
+		}
+		c, e := websocket.Accept(w, req, nil)
+		if e != nil {
+			return
+		}
+		defer c.CloseNow()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, _, _ = c.Read(ctx) // handshake succeeded, but never send a pose
+	}))
+	defer srv.Close()
+	h, e := New(srv.URL)
+	if e != nil {
+		t.Fatal(e)
+	}
+	start := time.Now()
+	s, e := h.OpenIndoorSocket(context.Background(), a)
+	if s != nil || !errors.Is(e, ErrTransport) || time.Since(start) > 3*time.Second {
+		t.Fatal("silent first frame not bounded", e, time.Since(start))
 	}
 }

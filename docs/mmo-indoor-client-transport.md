@@ -25,15 +25,20 @@ mutation, local save, web/browser or actual PostgreSQL acceptance is implied.
   bounded 1024-byte strict required-field pose decoder accepts only
   river.main-house, finite authored-room bounds, one exact 63-bit
   generation, monotonic tick/revision/ack and no impossible busy/moving
-  combination. LatestPose returns a value copy only while the exact
-  connection is alive. Lease is local owner/farm/connection/generation
+  combination. LatestPose and Lease return a value copy only while the exact
+  connection has a fully validated pose no older than 1.5s (monotonic
+  age). Initial and subsequent frame reads are bounded by this deadline.
+  A silent server cannot keep movement heartbeats alive: close/stale-stop
+  and reject transition/furniture preflight without posting. Lease is local owner/farm/connection/generation
   correlation, never a user-controlled network capability. On malformed
   frame, identity mismatch or socket failure, no retained stale mailbox
   is exposed; Done closes after both workers stop, Err is sanitized.
 - Busy discards held input rather than accumulating events or movement.
-  A stop acknowledged while busy does not authorize post-thaw movement:
-  the shell must explicitly give stop after a nonbusy pose then send
-  a fresh direction edge. Focus loss/modal/transition likewise call
+  A synthetic stop (including focus, modal or transition suppression)
+  never clears the busy latch. After a fresh nonbusy pose, the shell
+  must call ConfirmPhysicalNeutral only when actual keyboard/controller
+  movement controls are neutral, focused and input enabled, before a
+  fresh non-stop edge. A held control never satisfies physical neutral. Focus loss/modal/transition likewise call
   SetDirection(stop); caller suppresses new directions until focus/mode
   is confirmed. Closing the old socket is caller-owned.
 - `HTTP.LeaveIndoor(ctx, auth, currentIndoorSocket, expectedRevision)`
