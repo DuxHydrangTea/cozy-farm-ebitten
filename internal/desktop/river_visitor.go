@@ -135,7 +135,7 @@ func (g *riverGame) riverVisitorTip() string {
 	}
 	if len(s.Objects) > 0 {
 		if g.riverRealClockActive() {
-			return fmt.Sprintf("Nhà ở %s. Có thể nghỉ, không tua giờ; F4 xem bản đồ.", bearing(s.Objects[0].Door().Center()))
+			return fmt.Sprintf("Nhà ở %s. %s ở cửa để nghỉ, không tua giờ; %s xem bản đồ.", bearing(s.Objects[0].Door().Center()), g.riverHint("E", "X"), g.riverHint("F4", "LT"))
 		}
 		return fmt.Sprintf("Nhà ở %s. Bấm E ở cửa để ngủ tới 06:00, hoặc F4 xem bản đồ.", bearing(s.Objects[0].Door().Center()))
 	}

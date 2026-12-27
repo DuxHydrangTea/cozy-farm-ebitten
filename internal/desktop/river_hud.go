@@ -187,7 +187,7 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int, visitor bool, top riverTo
 	if g.help {
 		panel(208, 82, 864, 546)
 		ui.label(dst, 246, 106, "Nông trại bên suối", 32, maize)
-		paused := "Thời gian tạm dừng"
+		paused := g.riverClockModalText()
 		if g.path != "" {
 			paused += g.riverHint(" · F5 lưu", " · Lưu trong Túi")
 		} else {
