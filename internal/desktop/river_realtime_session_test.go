@@ -41,7 +41,7 @@ func TestRiverRealtimeAdapterMigrationAndLiveCheckpoint(t *testing.T) {
 		t.Fatal("failed migration mutated owner")
 	}
 	g.realtimeSession.retryTicks = 0
-	if g.stepRiverRealtime(writer) || g.s != owner || g.s.Realtime == nil || writes != 2 {
+	if g.stepRiverRealtime(writer) || g.s == owner || g.s.Realtime == nil || writes != 2 {
 		t.Fatalf("migration retry: writes=%d, view=%+v", writes, g.realtimeView())
 	}
 	before := g.s.Minutes
@@ -88,13 +88,15 @@ func TestRiverRealtimeAdapterCatchupRetryAndConflict(t *testing.T) {
 		t.Fatal("failed detached chunk was installed")
 	}
 	g.realtimeSession.retryTicks = 0
-	if !g.stepRiverRealtime(writer) || g.s != owner || g.s.Minutes != initial+720 {
+	if !g.stepRiverRealtime(writer) || g.s == owner || g.s.Minutes != initial+720 {
 		t.Fatal("first chunk did not commit")
 	}
-	if !g.stepRiverRealtime(writer) || g.s.Minutes != initial+1440 {
+	owner = g.s
+	if !g.stepRiverRealtime(writer) || g.s == owner || g.s.Minutes != initial+1440 {
 		t.Fatal("second chunk did not commit")
 	}
-	if g.stepRiverRealtime(writer) || g.s.Minutes != initial+1500 {
+	owner = g.s
+	if g.stepRiverRealtime(writer) || g.s == owner || g.s.Minutes != initial+1500 {
 		t.Fatal("final chunk did not settle")
 	}
 	clock.Advance(2 * time.Minute)

@@ -424,6 +424,11 @@ func (g *riverGame) Update() (updateErr error) {
 			}
 			return nil
 		}
+		if g.realtimeSession.adopted {
+			// An input edge from the old state cannot be applied to the new owner.
+			g.s.PreparePenLayouts()
+			return nil
+		}
 	}
 	defer func() {
 		if g.s != nil {

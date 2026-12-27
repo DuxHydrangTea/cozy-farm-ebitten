@@ -6,7 +6,9 @@ import (
 
 	"cozyfarm.local/golang/internal/realtime"
 	"cozyfarm.local/golang/internal/save"
+	"cozyfarm.local/golang/internal/world"
 	r "cozyfarm.local/golang/internal/world/river"
+	e "github.com/hajimehoshi/ebiten/v2"
 )
 
 // Only view data is exposed to presentation. The renderer never observes the
@@ -24,6 +26,7 @@ type riverRealtimeSession struct {
 	migrate      func(*r.State, time.Time) (*r.State, error)
 	live         func(*r.State, realtime.Chunk) error
 	liveDirty    bool
+	adopted      bool // blocks the current frame after a committed owner transition
 	visualSecond float64
 	view         riverRealtimeViewState
 	failure      error
@@ -95,10 +98,68 @@ func (g *riverGame) installRealtimeCandidate(candidate *r.State, write riverSave
 			return err
 		}
 	}
-	// Preserve State ownership identity (UI input and camera refer to this
-	// pointer). The staged domain must preserve or invalidate its own tickets.
-	*g.s = *candidate
+	// The validated candidate owns the canonical fishing binding and its
+	// FishingSave slot. Copying its State into the former pointer breaks
+	// owner identity and can make the next save fail. Adopt the pointer only
+	// after commit, and invalidate every transient gesture and quote.
+	g.adoptRealtimeCandidate(candidate)
 	return nil
+}
+
+// A catch-up may run while a modal, charge, or mouse gesture is active.
+// Change the owner atomically before resetting presentation-only state;
+// never call a domain action on the abandoned owner or replay a ticket.
+func (g *riverGame) adoptRealtimeCandidate(candidate *r.State) {
+	mode := g.fishing.mode
+	if g.inv.open {
+		e.SetRunnableOnUnfocused(g.inv.unfocusedBefore)
+	}
+	g.s = candidate
+	g.realtimeSession.adopted = true
+	g.route = candidate.VisitorRoute()
+	g.fishing = riverFishingUI{owner: candidate, mode: mode}
+	g.inv = riverInventory{}
+	g.farmPanel = riverFarmPanel{}
+	g.townUI = riverTownUI{}
+	g.forge = riverForgePanel{}
+	g.townTrade = riverTownTradePanel{}
+	g.residentOrders = riverResidentOrdersUI{}
+	g.marketPanel = riverMarketPanel{}
+	g.kitchenPanel = riverKitchenPanel{}
+	g.affinityPanel = riverAffinityPanel{}
+	g.gardenBoard = riverGardenBoard{}
+	g.journalUI = riverCollectionPanel{}
+	g.interiorUI = riverInteriorPanel{}
+	g.siloPanel = riverSiloPanel{}
+	g.hivePanel = riverHivePanel{}
+	g.warehousePanel = riverWarehousePanel{}
+	g.forestryBuild = riverForestryBuild{}
+	g.hiveBuild = riverHiveBuild{}
+	g.penInspect, g.penInspectOn = r.PenRef{}, false
+	g.penBuild = riverPenBuildUI{}
+	g.buildingReturn = riverBuildingReturn{}
+	g.pathReclaim = riverPathReclaim{}
+	g.mouseAcquire = riverMouseAcquirePress{}
+	g.mouseSleep = riverMouseSleepPress{}
+	g.slotMouse = riverSlotPress{}
+	g.quickOwner = candidate
+	g.emptyRiverHand()
+	g.held, g.moving, g.swing = 0, -1, nil
+	g.pointer, g.mouseWorld, g.inspectMouse = false, false, false
+	g.hoveredHUD, g.pressedHUD, g.armedHUD = 0, 0, 0
+	g.cropPicker, g.mapOpen, g.help = false, false, false
+	g.cancelQueuedFarmJPEG()
+	g.velocity = world.Vec{}
+	g.detour.Reset()
+	g.follow = riverFollow{}
+	g.miningFeel = riverMiningFeel{}
+	g.treeFX = riverTreeFX{}
+	g.timedFeel = timedWorkshopFeel{}
+	g.originalFX = riverOriginalFX{}
+	g.footBrush = riverFootTrail{}
+	g.animalHeadings = riverAnimalHeadings{}
+	g.effects = nil
+	g.motionGate, g.motionCloseGate = riverMotionGate{}, riverMotionGate{}
 }
 
 // stepRiverRealtime runs before every early-return/input branch in Update.
@@ -106,6 +167,7 @@ func (g *riverGame) installRealtimeCandidate(candidate *r.State, write riverSave
 // no command may interleave with an unsettled observation.
 func (g *riverGame) stepRiverRealtime(write riverSaveWriter) bool {
 	rt := &g.realtimeSession
+	rt.adopted = false
 	if rt.runner == nil || g.s == nil {
 		return false
 	}
