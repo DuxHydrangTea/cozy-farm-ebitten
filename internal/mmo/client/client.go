@@ -144,11 +144,27 @@ func (h *HTTP) auth(ctx context.Context, path string, body any) (Auth, error) {
 	}
 	return a, nil
 }
+func (h *HTTP) authUsername(ctx context.Context, path, username, password string) (Auth, error) {
+	want, err := auth.NormalizeUsername(username)
+	if err != nil {
+		return Auth{}, ErrResponse
+	}
+	a, err := h.auth(ctx, path, protocol.RegisterRequest{Username: want, Password: password})
+	if err != nil {
+		return Auth{}, err
+	}
+	// The initial login/register response must identify the requested
+	// account, not merely agree with its own subsequent /me response.
+	if a.Account.Username != want {
+		return Auth{}, ErrIdentity
+	}
+	return a, nil
+}
 func (h *HTTP) Register(ctx context.Context, username, password string) (Auth, error) {
-	return h.auth(ctx, protocol.RouteRegister, protocol.RegisterRequest{Username: username, Password: password})
+	return h.authUsername(ctx, protocol.RouteRegister, username, password)
 }
 func (h *HTTP) Login(ctx context.Context, username, password string) (Auth, error) {
-	return h.auth(ctx, protocol.RouteLogin, protocol.RegisterRequest{Username: username, Password: password})
+	return h.authUsername(ctx, protocol.RouteLogin, username, password)
 }
 func (h *HTTP) Refresh(ctx context.Context, token string) (Auth, error) {
 	if _, err := auth.DigestToken(token); err != nil {

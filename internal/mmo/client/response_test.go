@@ -116,3 +116,15 @@ func TestRejectMalformedOutgoingTokensBeforeTransport(t *testing.T) {
 		t.Fatal("invalid refresh not rejected", err)
 	}
 }
+
+func TestLoginBindsRequestedUsername(t *testing.T) {
+	a := fixtureAuth()
+	a.Account.Username = "unrelated"
+	h := mock(t, func(*http.Request) (*http.Response, error) { return reply(200, a), nil })
+	for _, fn := range []func(context.Context, string, string) (Auth, error){h.Login, h.Register} {
+		got, e := fn(context.Background(), "Pink_qa", "qa-mock-pass-123!")
+		if !errors.Is(e, ErrIdentity) || got.AccessToken != "" {
+			t.Fatal("different account accepted")
+		}
+	}
+}
