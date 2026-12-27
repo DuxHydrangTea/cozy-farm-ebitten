@@ -88,7 +88,10 @@ func (g *riverGame) updateRiverAnimalHeadings() {
 		if !o.Kind.Pen() {
 			continue
 		}
-		ref, _ := g.s.PenRefAt(i)
+		var ref r.PenRef
+		if o.IsCustomPen() {
+			ref, _ = g.s.PenRefAt(i)
+		}
 		for j, a := range o.Herd {
 			p, ok := g.riverLivestockPose(i, j)
 			if !ok {

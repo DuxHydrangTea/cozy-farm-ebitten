@@ -3,6 +3,7 @@ package river
 import (
 	"encoding/json"
 	"math"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -264,5 +265,60 @@ func TestLivestockLifeRestEpisodeForecast(t *testing.T) {
 				previous[j] = p
 			}
 		}
+	}
+}
+
+// Presentation queries do not allocate globally unique transaction identity.
+// Keep exact deterministic QA state, durable save bytes, and old transaction
+// session invalidation independent of warmed renderer projections.
+func TestLivestockLifeCacheDoesNotAllocateTransactionSession(t *testing.T) {
+	a, b := New(), New()
+	for _, s := range []*State{a, b} {
+		i := s.Index(At(65, 105))
+		before, _ := json.Marshal(s)
+		s.PreparePenLayouts()
+		if _, ok := s.LivestockPoseAt(i, 0, .5); !ok {
+			t.Fatal("missing warmed pose")
+		}
+		if s.penLayout.session != 0 {
+			t.Fatal("read-only livestock assigned transaction identity")
+		}
+		if err := s.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		after, _ := json.Marshal(s)
+		if !slices.Equal(before, after) {
+			t.Fatal("validation/projection mutated durable fields")
+		}
+		if s.penLayout.statuses != nil || s.penLayout.roams != nil || s.penLayout.livestock != nil || s.penLayout.standardLivestock != nil {
+			t.Fatal("validation left derived projections")
+		}
+	}
+	if !reflect.DeepEqual(a, b) {
+		t.Fatal("independent warmed/validated worlds differ")
+	}
+	ia, ib := a.Index(At(65, 105)), b.Index(At(65, 105))
+	ra, ok := a.PenRefAt(ia)
+	rb, ok2 := b.PenRefAt(ib)
+	if !ok || !ok2 || ra.session == 0 || rb.session == 0 || ra.session == rb.session {
+		t.Fatal("real transaction refs lack unique identity")
+	}
+	if _, ok := a.ResolvePenRef(rb); ok {
+		t.Fatal("foreign ref accepted")
+	}
+	a.PreparePenLayouts()
+	if _, ok := a.ResolvePenRef(ra); !ok {
+		t.Fatal("warm projection invalidated valid ref")
+	}
+	a.InvalidatePenLayout()
+	if _, ok := a.ResolvePenRef(ra); ok {
+		t.Fatal("layout-invalid ref revived")
+	}
+	ref, _ := a.PenRefAt(ia)
+	if err := a.ValidateLoaded(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := a.ResolvePenRef(ref); ok {
+		t.Fatal("reload revived old session ref")
 	}
 }

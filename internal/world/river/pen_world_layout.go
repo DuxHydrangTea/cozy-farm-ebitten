@@ -82,6 +82,12 @@ type penLayoutCache struct {
 // Structural mutation uses structureEpoch, and field occupancy calls this hook.
 func (s *State) InvalidatePenLayout() {
 	s.penLayout.revision++
+	s.clearPenLayoutProjections()
+}
+
+// Validation and structural invalidation clear every derived projection.
+// Transaction identity and layout revision remain independently managed.
+func (s *State) clearPenLayoutProjections() {
 	s.penLayout.statuses = nil
 	s.penLayout.roams = nil
 	s.penLayout.livestock = nil
@@ -98,6 +104,11 @@ func (s *State) syncPenEpoch() {
 	if s.penLayout.session == 0 {
 		s.penLayout.session = penSessions.Add(1)
 	}
+	s.syncPenStructure()
+}
+
+// Rendering a prepared layout must not allocate a transaction session.
+func (s *State) syncPenStructure() {
 	if s.penLayout.epoch != s.structureEpoch {
 		s.penLayout.epoch = s.structureEpoch
 		s.InvalidatePenLayout()
@@ -356,7 +367,7 @@ func cellList(ids []int) []Cell {
 	return c
 }
 func (s *State) ensurePenLayouts() {
-	s.syncPenEpoch()
+	s.syncPenStructure()
 	if s.penLayout.statuses != nil {
 		return
 	}
