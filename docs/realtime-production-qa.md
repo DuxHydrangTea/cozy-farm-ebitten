@@ -1,6 +1,6 @@
-# REALTIME V1 A2/B — draft production and V10 migration
+# REALTIME V1 A2/B — production V10 migration and QA
 
-QA only, stacked on A1 clock `fc37c4e`. The provisional values below are not a release balance or a decision to enable V10 by default. No old save is migrated just by opening, validating, or ordinary legacy play.
+The A1 clock contract originated at `fc37c4e`. Normal desktop play now enables V10 with the current default production rules. Before gameplay input (and before the player presses F5), an old primary is migrated and persisted under the observed CAS writer, then elapsed time is reconciled. Pure reading, validation, and legacy debug/check fixtures do not migrate or write the real profile; preview has no persistent profile. Balance values below describe the current default snapshot, not a new tuning proposal.
 
 ## Clock and persistence
 
@@ -9,13 +9,13 @@ QA only, stacked on A1 clock `fc37c4e`. The provisional values below are not a r
 - `StageRealtimeChunk(chunk)` produces a detached, validated snapshot from a pure A1 plan; no action or input is permitted while backlog remains. Persist returned state + cursor together using the observed CAS writer, then adopt the new State. If save fails, discard the stage. Do not calculate a fresh offset from file mtime.
 - `ApplyRealtimeLive(chunk)` is only for an already-reconciled live session, no backlog, at most 1 minute. It updates the original State owner, preserving active fishing binding and other ephemeral state, including subminute observations. It rejects a different anchor or stale cursor; checkpoint updated cursor+state with observed CAS. If save fails, stop new economic actions and recover from last persisted snapshot. Do not stage/replace the owner every live frame.
 - `ObserveRealtimeUnix(unix)` is a monotone transient observed UTC projection. Reconcile first and persist the cursor observation before publishing new economic actions. Client access to local UTC is not anti-cheat or server authority.
-- Native separate immutable `.pre-realtime-v10.bak` contains the exact observed old primary, including whitespace, under the writer lease. Existing `.pre-farm-economy.bak` is retained. Browser record has separate `realtimeBackup` in the same IndexedDB transaction; migration refuses a backend that cannot preserve it. CAS failure never advances the observed token. A different/corrupt prior archive or orphaned primary fails closed; no automatic restore.
+- Native separate immutable `%APPDATA%\CozyFarmGolang\river-v1.json.pre-realtime-v10.bak` contains the exact observed old primary, including whitespace, under the writer lease on first normal V10 startup. Existing `river-v1.json.pre-farm-economy.bak` is retained separately; the two archives serve different migrations and do not overwrite each other. Browser record has separate `realtimeBackup` in the same IndexedDB transaction; migration refuses a backend that cannot preserve it. CAS failure never advances the observed token. A different/corrupt prior archive or orphaned primary fails closed; no automatic restore.
 - Initial partial minute at explicit migration is durably guarded once: calendar settlement still occurs at the exact next boundary (including 06:00), but no full soil/weather/growth minute is invented for <60 elapsed seconds. Reload and zero-second stages do not clear or recreate the flag. Subsequent complete minutes use the normal simulation.
 - New crop/animal/tree/hive/batch actions round conservatively to full minute boundaries; actual duration is never shorter than configured, at most one additional minute on the initial interval. Subsequent production uses exact recurring deadlines. Fishing uses UTC seconds (provisional 14 seconds rounded conservatively to 15 whole seconds); hands-on minigame remains tick-based.
 
-## QA balance
+## Current default V10 rules (QA baseline)
 
-| Feature | Provisional value |
+| Feature | Default value |
 |---|---|
 | Wheat | 300 real minutes |
 | Other annuals | 240–540 minutes, explicit per-crop array |
@@ -41,6 +41,6 @@ Price/yield tuning requires separate approval. Every animal mẻ consumes exactl
 
 ## Independent UI/QA hooks
 
-`s.CropTiming(plot)` / `s.CropHarvestSchedule(crop)`: wet-day projection ×1440 = real minutes. `s.NextPenProductionMinute(i)`, `PenDawnForecast.Minute/Due`, `PenNotDue`, `PenSiloForecast.Minute`, `SiloView.Minute`: realtime forecasts, not the old next-dawn label. `s.HiveCycleMinutes()`, `s.TreeStage(o)`, `TreeView.MidMinute/MatureMinute`. Fair controls should use the instance `Phase` including LegacyClosed, not raw calendar reopening. UI startup, clock loop, sleep/no acceleration, timezone display, timer copy and native visual are owned by integration lanes.
+`s.CropTiming(plot)` / `s.CropHarvestSchedule(crop)`: wet-day projection ×1440 = real minutes. `s.NextPenProductionMinute(i)`, `PenDawnForecast.Minute/Due`, `PenNotDue`, `PenSiloForecast.Minute`, `SiloView.Minute`: realtime forecasts, not the old next-dawn label. `s.HiveCycleMinutes()`, `s.TreeStage(o)`, `TreeView.MidMinute/MatureMinute`. Fair controls should use the instance `Phase` including LegacyClosed, not raw calendar reopening. Normal desktop startup integrates the real clock before input. In V10, opening F4/Help or resting does not stop or fast-forward elapsed time. F4 weather forecast is a snapshot from map opening; legacy/debug fixtures retain the old clock copy.
 
 The dense path still visits fields per applied minute, but deterministic bounded chunking makes it resumable; no claims that 30-day WASM catch-up meets frame budget. Lock input, expose progress, use budget/yield and observed CAS.

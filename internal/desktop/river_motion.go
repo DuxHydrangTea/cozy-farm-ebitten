@@ -320,7 +320,7 @@ func (g *riverGame) drawRiverInteriorHelp(dst *e.Image) {
 	g.ui.center(dst, 640, 184, "Trợ giúp · Nhà của bạn", 28, bark)
 	g.drawCurrentRiverMotion(dst, riverMotionInteriorHelp)
 	g.drawRiverMotionStatus(dst, 490, 296, 300, bark)
-	g.ui.center(dst, 640, 330, "Thời gian tạm dừng · Không thay đổi đồ đạc", 17, bark)
+	g.ui.center(dst, 640, 330, g.riverClockModalText()+" · Không thay đổi đồ đạc", 17, bark)
 	b := riverMotionInteriorClose
 	fill(dst, float64(b.x), float64(b.y), float64(b.w), float64(b.h), invGreen)
 	if g.motionCloseGate.armed {

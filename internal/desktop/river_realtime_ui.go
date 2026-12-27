@@ -14,6 +14,22 @@ func (g *riverGame) riverRealClockActive() bool {
 	return g.s != nil && g.s.Realtime != nil && g.s.RealtimeRules != nil && g.realtimeView().Active
 }
 
+// All actual-clock modals stop input, not elapsed time. Keep the original
+// wording for legacy/debug owners.
+func (g *riverGame) riverClockModalText() string {
+	if g.riverRealClockActive() {
+		return "Giờ thực vẫn chạy"
+	}
+	return "Thời gian tạm dừng"
+}
+
+func (g *riverGame) riverMapForecastHeading() string {
+	if g.riverRealClockActive() {
+		return "Dự báo 12 giờ lúc mở"
+	}
+	return "Dự báo · 12 giờ tới"
+}
+
 func realtimeDuration(minutes int) string {
 	minutes = max(0, minutes)
 	if minutes >= 60 {

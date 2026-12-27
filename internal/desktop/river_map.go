@@ -108,7 +108,7 @@ func riverMapToggleTap() bool {
 
 func (g *riverGame) showRiverMap() {
 	g.miningFeel.settle()
-	g.mapRain = g.s.ForecastRain() // The modal pauses the game clock.
+	g.mapRain = g.s.ForecastRain() // Snapshot taken on opening the map.
 	g.mapOpen = true
 	g.resetRiverMapPinInput()
 	g.velocity = world.Vec{}
@@ -236,11 +236,11 @@ func (g *riverGame) drawRiverMap(dst *e.Image) {
 	at := r.Locate(g.s.Player)
 	g.ui.fitLabel(dst, sideX+13, sideY+318, 192, fmt.Sprintf("Bạn ở hàng %d, cột %d", at.Row+1, at.Col+1), 15, paper)
 	fill(dst, sideX+13, sideY+348, 187, 1, farmMuted)
-	g.ui.fitLabel(dst, sideX+13, sideY+358, 188, "Dự báo · 12 giờ tới", 15, cream)
+	g.ui.fitLabel(dst, sideX+13, sideY+358, 188, g.riverMapForecastHeading(), 15, cream)
 	now, next := riverMapRainLines(g.mapRain)
 	g.ui.fitLabel(dst, sideX+13, sideY+381, 188, now, 19, paper)
 	g.ui.fitLabel(dst, sideX+13, sideY+407, 188, next, 16, riverMapWell)
-	g.ui.fitLabel(dst, sideX+13, sideY+452, 188, "Thời gian tạm dừng", 16, mint)
+	g.ui.fitLabel(dst, sideX+13, sideY+452, 188, g.riverClockModalText(), 16, mint)
 	g.ui.fitLabel(dst, sideX+13, sideY+477, 193, "F4 / LT / Esc để trở về", 14, farmAmber)
 	g.drawRiverMapPinMarks(dst)
 	g.drawFarmJPEGButton(dst)

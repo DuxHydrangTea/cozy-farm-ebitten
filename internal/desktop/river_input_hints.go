@@ -83,6 +83,9 @@ func (g *riverGame) riverDisplayedNotice() string {
 	if g.msg == riverSleepHint {
 		return g.riverSleepPrompt()
 	}
+	if g.msg == riverSleepRetry && g.riverRealClockActive() {
+		return "Hướng vào cửa nhà và nhấp Tương tác lại để nghỉ. Không tua giờ."
+	}
 	return g.msg
 }
 
