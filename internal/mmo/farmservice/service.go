@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"cozyfarm.local/golang/internal/mmo/domain"
+	"cozyfarm.local/golang/internal/mmo/perf"
 	"cozyfarm.local/golang/internal/mmo/storage"
 	"cozyfarm.local/golang/internal/realtime"
 )
@@ -71,6 +72,7 @@ type ReadResult struct {
 // Merely re-reading within an already-settled minute does not create a
 // database write/revision bump. Durable commands persist exact subminutes.
 func (s *Service) Read(ctx context.Context, ownerID, farmID string) (ReadResult, error) {
+	defer perf.Start(ctx, perf.FarmRead)()
 	observed := s.clock.Now().UTC()
 	result := ReadResult{ServerTime: observed}
 	for i := 0; i <= maxReadSyncSteps; i++ {
@@ -81,11 +83,13 @@ func (s *Service) Read(ctx context.Context, ownerID, farmID string) (ReadResult,
 		if snap.OwnerID != ownerID || snap.FarmID != farmID {
 			return ReadResult{}, storage.ErrForbidden
 		}
-		state, err := domain.Decode(fromSnapshot(snap))
+		state, err := domain.DecodeContext(ctx, fromSnapshot(snap))
 		if err != nil {
 			return ReadResult{}, err
 		}
+		finish := perf.Start(ctx, perf.FarmPlan)
 		plan, err := state.Realtime.Plan(observed, domain.MaxSyncMinutes)
+		finish()
 		if err != nil {
 			return ReadResult{}, err
 		}

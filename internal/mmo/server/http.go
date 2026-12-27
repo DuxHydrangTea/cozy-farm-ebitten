@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"cozyfarm.local/golang/internal/mmo/perf"
 	"cozyfarm.local/golang/internal/mmo/protocol"
 )
 
@@ -92,7 +93,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		res, err := h.auth.Register(ctx, peerIP(r), req)
-		writeResult(w, http.StatusCreated, res, err)
+		writeResult(ctx, w, http.StatusCreated, res, err)
 	case protocol.RouteLogin:
 		req, err := protocol.DecodeLogin(r.Body)
 		if err != nil {
@@ -100,7 +101,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		res, err := h.auth.Login(ctx, peerIP(r), req)
-		writeResult(w, http.StatusOK, res, err)
+		writeResult(ctx, w, http.StatusOK, res, err)
 	case protocol.RouteRefresh:
 		req, err := protocol.DecodeRefresh(r.Body)
 		if err != nil {
@@ -108,7 +109,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		res, err := h.auth.Refresh(ctx, peerIP(r), req)
-		writeResult(w, http.StatusOK, res, err)
+		writeResult(ctx, w, http.StatusOK, res, err)
 	case protocol.RouteLogout:
 		if _, err := protocol.DecodeLogout(r.Body); err != nil {
 			writeBackendError(w, err)
@@ -129,7 +130,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
-		writeResult(w, http.StatusOK, protocol.MeResponse{Account: protocol.Account{ID: p.AccountID, Username: p.Username}, FarmID: p.FarmID, AppearanceID: protocol.DefaultAppearanceKey}, nil)
+		writeResult(ctx, w, http.StatusOK, protocol.MeResponse{Account: protocol.Account{ID: p.AccountID, Username: p.Username}, FarmID: p.FarmID, AppearanceID: protocol.DefaultAppearanceKey}, nil)
 	case protocol.RouteFarm:
 		p, ok := h.principal(w, r)
 		if !ok {
@@ -140,7 +141,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeError(w, protocol.CodeInternal)
 			return
 		}
-		writeResult(w, http.StatusOK, res, err)
+		writeResult(ctx, w, http.StatusOK, res, err)
 	case protocol.RouteFarmCommands:
 		p, ok := h.principal(w, r)
 		if !ok {
@@ -234,12 +235,12 @@ func (h *Handler) principal(w http.ResponseWriter, r *http.Request) (Principal, 
 	return p, true
 }
 
-func writeResult(w http.ResponseWriter, status int, v any, err error) {
+func writeResult(ctx context.Context, w http.ResponseWriter, status int, v any, err error) {
 	if err != nil {
 		writeBackendError(w, err)
 		return
 	}
-	writeJSON(w, status, v)
+	writeJSONContext(ctx, w, status, v)
 }
 
 func writeBackendError(w http.ResponseWriter, err error) {
@@ -273,7 +274,12 @@ func writeError(w http.ResponseWriter, code protocol.ErrorCode) {
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
+	writeJSONContext(context.Background(), w, status, v)
+}
+func writeJSONContext(ctx context.Context, w http.ResponseWriter, status int, v any) {
+	finish := perf.Start(ctx, perf.HTTPJSONEncode)
 	data, err := json.Marshal(v)
+	finish()
 	if err != nil {
 		data, _ = json.Marshal(protocol.ErrorEnvelope(protocol.CodeInternal))
 		status = http.StatusInternalServerError
