@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"time"
+
+	"cozyfarm.local/golang/internal/mmo/protocol"
 )
 
 // PreparedCommand provides an immutable request fingerprint and gameplay
@@ -13,15 +15,30 @@ import (
 // returning the stored response for the same request and rejecting changed
 // payload or expected revision under a reused request ID.
 type PreparedCommand struct {
-	Hash   [32]byte
-	mutate func(Farm) (Farm, []byte, error)
+	Hash     [32]byte
+	mutate   func(Farm, *TownCommandPose) (Farm, []byte, error)
+	location CommandLocation
 }
 
 func (p PreparedCommand) Mutate(f Farm) (Farm, []byte, error) {
 	if p.mutate == nil {
 		return Farm{}, nil, ErrInvalidAction
 	}
-	return p.mutate(f)
+	return p.mutate(f, nil)
+}
+
+// Location is an explicit server-only command category used by mode admission.
+// Transport checks this only in a new mutation callback after receipt lookup.
+func (p PreparedCommand) Location() CommandLocation { return p.location }
+
+// MutateTownAt applies a town or journal action using a trusted current
+// town lease projection. The immutable fingerprint is identical to Mutate;
+// a replay therefore does not demand a new lease or change its response.
+func (p PreparedCommand) MutateTownAt(f Farm, pose TownCommandPose) (Farm, []byte, error) {
+	if p.mutate == nil || p.location != LocationTown && p.location != LocationJournal {
+		return Farm{}, nil, ErrInvalidAction
+	}
+	return p.mutate(f, &pose)
 }
 
 // PrepareCommand pins the trusted clock observation outside transaction retry.
@@ -34,28 +51,17 @@ func PrepareCommand(ctx context.Context, observed time.Time, expectedRevision in
 	if expectedRevision < 0 {
 		return PreparedCommand{}, ErrInvalidAction
 	}
-	value, err := decodeCommand(cmd)
+	prepared, err := compileCommand(cmd)
 	if err != nil {
 		return PreparedCommand{}, err
 	}
-	// Canonical JSON of typed data: alternate whitespace/key order is the same
-	// request, but all semantically different actions/revisions differ.
-	body, err := json.Marshal(struct {
-		Version  int    `json:"version"`
-		Revision int64  `json:"revision"`
-		Type     string `json:"type"`
-		Row      int    `json:"row"`
-		Col      int    `json:"col"`
-		CropID   int    `json:"crop_id"`
-	}{1, expectedRevision, cmd.Type, value.Row, value.Col, value.CropID})
+	body, err := prepared.fingerprint(expectedRevision)
 	if err != nil {
 		return PreparedCommand{}, err
 	}
-	// The caller may reuse or change a RawMessage after PrepareCommand returns.
-	// Copy it now: the exact validated arguments and hash must remain aligned.
-	copyCmd := Command{Type: cmd.Type, Payload: append(json.RawMessage(nil), cmd.Payload...)}
-	return PreparedCommand{Hash: sha256.Sum256(body), mutate: func(f Farm) (Farm, []byte, error) {
-		next, result, err := Execute(ctx, f, observed, copyCmd)
+
+	return PreparedCommand{Hash: sha256.Sum256(body), location: LocationsForCommand(protocol.CommandType(cmd.Type)), mutate: func(f Farm, town *TownCommandPose) (Farm, []byte, error) {
+		next, result, err := executePreparedWithTown(ctx, f, observed, prepared, town)
 		if err != nil {
 			return Farm{}, nil, err
 		}

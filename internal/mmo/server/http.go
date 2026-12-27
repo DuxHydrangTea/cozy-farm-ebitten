@@ -136,9 +136,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		res, err := h.farm.Read(ctx, p)
-		if err == nil && (res.FarmID != p.FarmID || res.Revision < 0 || !validObject(res.Snapshot, protocol.MaxSnapshotBytes)) {
-			writeError(w, protocol.CodeInternal)
-			return
+		if err == nil {
+			if res.FarmID != p.FarmID || res.Revision < 0 {
+				writeError(w, protocol.CodeInternal)
+				return
+			}
+			projected, ok := projectFarmSnapshot(res.Snapshot)
+			if !ok {
+				writeError(w, protocol.CodeInternal)
+				return
+			}
+			res.Snapshot = projected
 		}
 		writeResult(w, http.StatusOK, res, err)
 	case protocol.RouteFarmCommands:

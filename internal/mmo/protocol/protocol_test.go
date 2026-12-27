@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -276,6 +277,248 @@ func TestUnpairedEscapedSurrogatesRejected(t *testing.T) {
 		r, err := DecodeRegister(strings.NewReader(tc.body))
 		if err != nil || r.Username != tc.want {
 			t.Fatalf("%s: %+v %v", tc.body, r, err)
+		}
+	}
+}
+
+func TestStrictNestedTypedFieldsForFutureCommands(t *testing.T) {
+	type cell struct {
+		Row int `json:"row" required:"true"`
+		Col int `json:"col" required:"true"`
+	}
+	type nested struct {
+		Cells  []cell `json:"cells" required:"true"`
+		Target cell   `json:"target" required:"true"`
+	}
+	valid := `{"cells":[{"row":0,"col":0}],"target":{"row":0,"col":0}}`
+	var v nested
+	if err := DecodeJSON(strings.NewReader(valid), MaxCommandPayloadBytes, &v); err != nil || len(v.Cells) != 1 {
+		t.Fatal(v, err)
+	}
+	for _, b := range []string{
+		`{"cells":[{"Row":0,"col":0}],"target":{"row":0,"col":0}}`,
+		`{"cells":[{"row":0}],"target":{"row":0,"col":0}}`,
+		`{"cells":[{"row":0,"col":0,"coin":100}],"target":{"row":0,"col":0}}`,
+		`{"cells":[{"row":0,"row":1,"col":0}],"target":{"row":0,"col":0}}`,
+		`{"cells":[null],"target":{"row":0,"col":0}}`,
+		`{"cells":[{"row":0,"col":0}],"target":{"row":0,"Col":0}}`,
+	} {
+		if err := DecodeJSON(strings.NewReader(b), MaxCommandPayloadBytes, &v); err == nil {
+			t.Fatalf("accepted %s", b)
+		}
+	}
+}
+
+func TestStrictCollectionAndOptionalPointerSemantics(t *testing.T) {
+	type dto struct {
+		Ints   []int   `json:"ints" required:"true"`
+		Flags  [2]bool `json:"flags" required:"true"`
+		Maybe  *int    `json:"maybe"`
+		Scalar int     `json:"scalar"`
+	}
+	valid := `{"ints":[0,1],"flags":[false,true]}`
+	var omitted, explicitNull, explicitZero dto
+	if err := DecodeJSON(strings.NewReader(valid), MaxCommandPayloadBytes, &omitted); err != nil {
+		t.Fatal(err)
+	}
+	if err := DecodeJSON(strings.NewReader(`{"ints":[0,1],"flags":[false,true],"maybe":null}`), MaxCommandPayloadBytes, &explicitNull); err != nil {
+		t.Fatal(err)
+	}
+	if err := DecodeJSON(strings.NewReader(`{"ints":[0,1],"flags":[false,true],"maybe":0}`), MaxCommandPayloadBytes, &explicitZero); err != nil {
+		t.Fatal(err)
+	}
+	if omitted.Maybe != nil || explicitNull.Maybe != nil || explicitZero.Maybe == nil || *explicitZero.Maybe != 0 {
+		t.Fatal(omitted, explicitNull, explicitZero)
+	}
+	a, _ := json.Marshal(omitted)
+	b, _ := json.Marshal(explicitNull)
+	c, _ := json.Marshal(explicitZero)
+	if !bytes.Equal(a, b) || bytes.Equal(a, c) {
+		t.Fatalf("optional semantics %s %s %s", a, b, c)
+	}
+	for _, raw := range []string{
+		`{"ints":[null],"flags":[false,true]}`,
+		`{"ints":[0],"flags":[null,true]}`,
+		`{"ints":[0],"flags":[false]}`,
+		`{"ints":[0],"flags":[false,true,false]}`,
+		`{"ints":null,"flags":[false,true]}`,
+		`{"ints":[0],"flags":null}`,
+		`{"ints":[0],"flags":[false,true],"scalar":null}`,
+	} {
+		var got dto
+		if err := DecodeJSON(strings.NewReader(raw), MaxCommandPayloadBytes, &got); err == nil {
+			t.Fatalf("accepted %s", raw)
+		}
+	}
+	type req struct {
+		Value *int `json:"value" required:"true"`
+	}
+	if err := DecodeJSON(strings.NewReader(`{"value":null}`), MaxCommandPayloadBytes, &req{}); ErrorCodeOf(err) != CodeInvalidRequest {
+		t.Fatal(err)
+	}
+	type ptrList struct {
+		Values []*int `json:"values" required:"true"`
+	}
+	if err := DecodeJSON(strings.NewReader(`{"values":[null]}`), MaxCommandPayloadBytes, &ptrList{}); ErrorCodeOf(err) != CodeInvalidRequest {
+		t.Fatal(err)
+	}
+	type nestedArray struct {
+		Values [1][2]int `json:"values" required:"true"`
+	}
+	if err := DecodeJSON(strings.NewReader(`{"values":[[0,1,2]]}`), MaxCommandPayloadBytes, &nestedArray{}); ErrorCodeOf(err) != CodeInvalidRequest {
+		t.Fatal(err)
+	}
+	if err := DecodeJSON(strings.NewReader(`{"values":[[0,1]]}`), MaxCommandPayloadBytes, &nestedArray{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type laxCodec int
+
+func (p *laxCodec) UnmarshalJSON(_ []byte) error { panic("custom decoder must not run") }
+
+type laxText string
+
+func (p *laxText) UnmarshalText(_ []byte) error { panic("custom text decoder must not run") }
+
+type customMarshal int
+
+func (p customMarshal) MarshalJSON() ([]byte, error) { return []byte("0"), nil }
+
+type laxRoot struct {
+	Value int `json:"value"`
+}
+
+func (p *laxRoot) UnmarshalJSON(_ []byte) error { panic("root custom decoder must not run") }
+
+func TestStrictSchemaRejectsDynamicOrCustomFieldsEvenAbsent(t *testing.T) {
+	type cycle struct {
+		Next *cycle `json:"next"`
+	}
+	type withMap struct {
+		Meta map[string]int `json:"meta"`
+	}
+	type withAny struct {
+		Meta any `json:"meta"`
+	}
+	type withRaw struct {
+		Meta json.RawMessage `json:"meta"`
+	}
+	type withBytes struct {
+		Bytes []byte `json:"bytes"`
+	}
+	type withCodec struct {
+		Value laxCodec `json:"value"`
+	}
+	type withText struct {
+		Value laxText `json:"value"`
+	}
+	type withMarshal struct {
+		Value customMarshal `json:"value"`
+	}
+	type nestedEnvelope struct {
+		Value CommandRequest `json:"value"`
+	}
+	type withEmbedded struct{ RegisterRequest }
+	type withStringTag struct {
+		Value int `json:"value,string"`
+	}
+	// Construct the intentionally invalid wire schema dynamically so static
+	// struct-tag vet still catches accidental collisions in production DTOs.
+	duplicateTag := reflect.StructOf([]reflect.StructField{
+		{Name: "A", Type: reflect.TypeFor[int](), Tag: reflect.StructTag(`json:"value"`)},
+		{Name: "B", Type: reflect.TypeFor[int](), Tag: reflect.StructTag(`json:"value"`)},
+	})
+	for _, v := range []any{&cycle{}, &withMap{}, &withAny{}, &withRaw{}, &withBytes{}, &withCodec{}, &withText{}, &withMarshal{}, &laxRoot{}, &nestedEnvelope{}, &withEmbedded{}, &withStringTag{}, reflect.New(duplicateTag).Interface()} {
+		if err := DecodeJSON(strings.NewReader(`{}`), MaxCommandPayloadBytes, v); ErrorCodeOf(err) != CodeInvalidRequest {
+			t.Fatalf("%T: %v", v, err)
+		}
+	}
+	// The exact envelope's raw payload is separately decoded by the registry;
+	// it cannot smuggle a dynamic nested object or unexpected keys.
+	const raw = `{"request_id":"123e4567-e89b-42d3-a456-426614174000","expected_revision":0,"type":"water","payload":{"row":1,"col":2}}`
+	if _, err := DecodeCommand(strings.NewReader(raw)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestResponseDTOCodecPolicy(t *testing.T) {
+	type fields struct {
+		At  time.Time       `json:"at" required:"true"`
+		Raw json.RawMessage `json:"raw" required:"true"`
+	}
+	good := `{"at":"2026-12-27T14:00:00Z","raw":{"nested":[{"value":0}]}}`
+	var got fields
+	if err := DecodeJSON(strings.NewReader(good), 4096, &got); ErrorCodeOf(err) != CodeInvalidRequest {
+		t.Fatalf("request accepted response codecs: %v", err)
+	}
+	if err := DecodeResponseJSON(strings.NewReader(good), 4096, &got); err != nil || got.At.IsZero() || string(got.Raw) != `{"nested":[{"value":0}]}` {
+		t.Fatalf("valid response rejected: %v", err)
+	}
+	for _, raw := range []string{
+		`{"at":null,"raw":{}}`,
+		`{"at":{},"raw":{}}`,
+		`{"at":"invalid","raw":{}}`,
+		`{"at":"2026-12-27T14:00:00Z","raw":null}`,
+		`{"at":"2026-12-27T14:00:00Z"}`,
+		`{"at":"2026-12-27T14:00:00Z","Raw":{}}`,
+		`{"at":"2026-12-27T14:00:00Z","raw":{"x":[{"a":1,"a":2}]}}`,
+		`{"at":"2026-12-27T14:00:00Z","raw":{"x":"\uD800"}}`,
+		good + `{}`,
+	} {
+		before := got.At
+		if err := DecodeResponseJSON(strings.NewReader(raw), 4096, &got); err == nil || got.At != before {
+			t.Fatalf("invalid response accepted or destination changed: %s", raw)
+		}
+	}
+	type onlyTime struct {
+		At time.Time `json:"at"`
+	}
+	type onlyRaw struct {
+		Raw json.RawMessage `json:"raw"`
+	}
+	for _, dst := range []any{&onlyTime{}, &onlyRaw{}} {
+		if err := DecodeJSON(strings.NewReader(`{}`), 4096, dst); ErrorCodeOf(err) != CodeInvalidRequest {
+			t.Fatalf("request codec not blocked: %T %v", dst, err)
+		}
+	}
+	type withMap struct {
+		M map[string]int `json:"m"`
+	}
+	type withAny struct {
+		A any `json:"a"`
+	}
+	type withCodec struct {
+		C laxCodec `json:"c"`
+	}
+	type withText struct {
+		C laxText `json:"c"`
+	}
+	type withMarshal struct {
+		C customMarshal `json:"c"`
+	}
+	type withBytes struct {
+		B []byte `json:"b"`
+	}
+	for _, dst := range []any{&withMap{}, &withAny{}, &withCodec{}, &withText{}, &withMarshal{}, &withBytes{}, &laxRoot{}} {
+		if err := DecodeResponseJSON(strings.NewReader(`{}`), 4096, dst); ErrorCodeOf(err) != CodeInvalidRequest {
+			t.Fatalf("response unsafe codec allowed: %T %v", dst, err)
+		}
+	}
+}
+
+func TestCommandResponseRevisionDistinguishesMissing(t *testing.T) {
+	for _, tc := range []struct {
+		raw   string
+		valid bool
+	}{
+		{`{"revision":0,"server_time":"2026-12-27T14:00:00Z","result":{}}`, true},
+		{`{"server_time":"2026-12-27T14:00:00Z","result":{}}`, false},
+		{`{"revision":null,"server_time":"2026-12-27T14:00:00Z","result":{}}`, false},
+	} {
+		var v CommandResponse
+		if err := DecodeResponseJSON(strings.NewReader(tc.raw), 4096, &v); (err == nil) != tc.valid {
+			t.Fatalf("%s: %v", tc.raw, err)
 		}
 	}
 }
