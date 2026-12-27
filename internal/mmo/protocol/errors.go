@@ -5,22 +5,26 @@ import "errors"
 type ErrorCode string
 
 const (
-	CodeUnauthenticated    ErrorCode = "UNAUTHENTICATED"
-	CodeForbidden          ErrorCode = "FORBIDDEN"
-	CodeStaleRevision      ErrorCode = "STALE_REVISION"
-	CodeRequestConflict    ErrorCode = "REQUEST_CONFLICT"
-	CodeInvalidAction      ErrorCode = "INVALID_ACTION"
-	CodeBagFull            ErrorCode = "BAG_FULL"
-	CodeChannelFull        ErrorCode = "CHANNEL_FULL"
-	CodeInvalidRequest     ErrorCode = "INVALID_REQUEST"
-	CodeInvalidJSON        ErrorCode = "INVALID_JSON"
-	CodeRequestTooLarge    ErrorCode = "REQUEST_TOO_LARGE"
-	CodeInvalidCredentials ErrorCode = "INVALID_CREDENTIALS"
-	CodeUsernameTaken      ErrorCode = "USERNAME_TAKEN"
-	CodeNotFound           ErrorCode = "NOT_FOUND"
-	CodeRateLimited        ErrorCode = "RATE_LIMITED"
-	CodeUnavailable        ErrorCode = "UNAVAILABLE"
-	CodeInternal           ErrorCode = "INTERNAL"
+	CodeUnauthenticated      ErrorCode = "UNAUTHENTICATED"
+	CodeForbidden            ErrorCode = "FORBIDDEN"
+	CodeStaleRevision        ErrorCode = "STALE_REVISION"
+	CodeRequestConflict      ErrorCode = "REQUEST_CONFLICT"
+	CodeInvalidAction        ErrorCode = "INVALID_ACTION"
+	CodeBagFull              ErrorCode = "BAG_FULL"
+	CodeChannelFull          ErrorCode = "CHANNEL_FULL"
+	CodeInvalidRequest       ErrorCode = "INVALID_REQUEST"
+	CodeInvalidJSON          ErrorCode = "INVALID_JSON"
+	CodeRequestTooLarge      ErrorCode = "REQUEST_TOO_LARGE"
+	CodeInvalidCredentials   ErrorCode = "INVALID_CREDENTIALS"
+	CodeUsernameTaken        ErrorCode = "USERNAME_TAKEN"
+	CodeNotFound             ErrorCode = "NOT_FOUND"
+	CodeRateLimited          ErrorCode = "RATE_LIMITED"
+	CodeUnavailable          ErrorCode = "UNAVAILABLE"
+	CodeInternal             ErrorCode = "INTERNAL"
+	CodeActionBusy           ErrorCode = "ACTION_BUSY"
+	CodeActionCooldown       ErrorCode = "ACTION_COOLDOWN"
+	CodeActionLeaseExhausted ErrorCode = "ACTION_LEASE_EXHAUSTED"
+	CodeCadenceRequired      ErrorCode = "CADENCE_REQUIRED"
 )
 
 // ErrorBody is both the JSON error object and an error that can be returned by
@@ -70,6 +74,14 @@ func ErrorFor(code ErrorCode) *ErrorBody {
 		message = "Too many requests."
 	case CodeUnavailable:
 		message = "Service is temporarily unavailable."
+	case CodeActionBusy:
+		message = "Another tool action is pending."
+	case CodeActionCooldown:
+		message = "Tool action is cooling down."
+	case CodeActionLeaseExhausted:
+		message = "Reconnect before starting another tool action."
+	case CodeCadenceRequired:
+		message = "Tool action requires server cadence."
 	case CodeInternal:
 	default:
 		code = CodeInternal

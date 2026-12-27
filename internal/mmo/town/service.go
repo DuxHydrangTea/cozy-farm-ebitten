@@ -168,6 +168,43 @@ func (s *Service) chooseRoom(request string, current int) (int, error) {
 	return -1, protocol.ErrorFor(protocol.CodeNotFound)
 }
 
+// Membership reports only whether an account occupies a room and whether
+// that membership belongs to the authenticated session. The transport uses
+// it under its shared account admission gate; no identity is sent on wire.
+func (s *Service) Membership(account, session string) (present, sameSession bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a := s.actors[account]
+	return a != nil, a != nil && a.id.SessionID == session
+}
+
+// CanJoin checks allocation before a farm socket commits its portal exit.
+// Join must still recheck under its room lock; another account may take the
+// last slot between preflight and the durable farm checkpoint.
+func (s *Service) CanJoin(id Identity, request string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !validID(id) {
+		return protocol.ErrorFor(protocol.CodeUnauthenticated)
+	}
+	if s.nav == nil || s.exhaustedClock() {
+		return protocol.ErrorFor(protocol.CodeUnavailable)
+	}
+	a := s.actors[id.AccountID]
+	if owner := s.sessions[id.SessionID]; owner != "" && owner != id.AccountID {
+		return protocol.ErrorFor(protocol.CodeForbidden)
+	}
+	current := -1
+	if a != nil {
+		if a.id.SessionID != id.SessionID {
+			return protocol.ErrorFor(protocol.CodeForbidden)
+		}
+		current = a.room
+	}
+	_, err := s.chooseRoom(request, current)
+	return err
+}
+
 // Join installs a bounded 15-second reservation. Repeating a join for the
 // same principal and room preserves the public identity and existing socket.
 // A different session for an already present account must wait for explicit
@@ -298,6 +335,55 @@ func (s *Service) Leave(id Identity) error {
 	return nil
 }
 
+// CommandPose captures only the current connected lease's authoritative
+// position/facing under the room lock. It never exposes private identity or
+// derives authority from a public snapshot. Caller releases this lock before IO.
+func (s *Service) CommandPose(l Lease) (world.Vec, protocol.Direction, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, err := s.leaseActor(l)
+	if err != nil {
+		return world.Vec{}, protocol.DirectionStop, err
+	}
+	if s.tick-a.lastTouch >= ConnectionTimeoutTicks || !finite(a.pos) || s.nav == nil || !s.nav.Fits(a.pos) {
+		return world.Vec{}, protocol.DirectionStop, protocol.ErrorFor(protocol.CodeUnauthenticated)
+	}
+	return a.pos, a.facing, nil
+}
+
+// portalActor requires the current connected generation and exact shipped
+// portal reach. Caller holds the room lock.
+func (s *Service) portalActor(l Lease) (*actor, error) {
+	a, err := s.leaseActor(l)
+	if err != nil {
+		return nil, err
+	}
+	nav, ok := s.nav.(interface{ NearExit(world.Vec) bool })
+	if !ok || !nav.NearExit(a.pos) {
+		return nil, protocol.ErrorFor(protocol.CodeInvalidAction)
+	}
+	return a, nil
+}
+
+// CanLeaveAtPortal is a read-only preflight. LeaveAtPortal rechecks after
+// durable farm validation; a concurrent move cannot smuggle a stale pose.
+func (s *Service) CanLeaveAtPortal(l Lease) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.portalActor(l)
+	return err
+}
+func (s *Service) LeaveAtPortal(l Lease) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, err := s.portalActor(l)
+	if err != nil {
+		return err
+	}
+	s.remove(a)
+	return nil
+}
+
 // RevokeSession is intended for a trusted authentication/logout edge, not
 // an unauthenticated wire action. It releases the slot immediately.
 func (s *Service) RevokeSession(account, session string) {
@@ -320,6 +406,12 @@ func (s *Service) Touch(l Lease) error {
 // ApplyInput retains only the latest valid direction, not a queue. No number
 // of requests can earn more than one fixed movement step per server tick.
 func (s *Service) ApplyInput(l Lease, req protocol.MoveRequest) error {
+	return s.ApplyInputBeforeMotion(l, req, nil)
+}
+
+// ApplyInputBeforeMotion invokes only a local cancellation callback before
+// accepting a fresh non-stop direction; no IO or room lock may be taken by it.
+func (s *Service) ApplyInputBeforeMotion(l Lease, req protocol.MoveRequest, before func()) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a, err := s.leaseActor(l)
@@ -336,6 +428,9 @@ func (s *Service) ApplyInput(l Lease, req protocol.MoveRequest) error {
 	}
 	if req.Seq <= a.lastSeq {
 		return protocol.ErrorFor(protocol.CodeRequestConflict)
+	}
+	if req.Direction != protocol.DirectionStop && before != nil {
+		before()
 	}
 	a.lastSeq = req.Seq
 	a.lastInput = s.tick

@@ -12,9 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"cozyfarm.local/golang/internal/mmo/domain"
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	"cozyfarm.local/golang/internal/mmo/storage"
 	"cozyfarm.local/golang/internal/realtime"
+	river "cozyfarm.local/golang/internal/world/river"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 )
@@ -197,5 +199,118 @@ func TestPostgresServiceAuthoritativeTransaction(t *testing.T) {
 		if last.X != pos3.X || last.Revision != rec.Revision+2 {
 			t.Fatal("PG reconnect lost checkpoint", last)
 		}
+	})
+	t.Run("ToolCadenceAtomicRecoveryAndRestart", func(t *testing.T) {
+		pool := stdlib.OpenDB(*cfg)
+		defer pool.Close()
+		dbRepo := storage.New(pool)
+		f := &rejectingCadencePostgres{Postgres: dbRepo}
+		opts := CadenceOptions{MonotonicNow: clock.Now, ImpactGate: func(ctx context.Context, owner, farm, session string, run func() error) error { return run() }}
+		svc, err := NewWithCadence(f, clock, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lease, initial := openTest(t, svc, owner, farmID, "pg-cadence-a")
+		// A real durable lookup must precede a generation tombstone even
+		// when ARM has not arrived yet; cancel cannot change DB state.
+		cancelled := toolReq(900, initial.Revision, "sow", `{"row":59,"col":94,"crop_id":0}`)
+		beforeCancel, _ := stateAt(t, dbRepo, owner, farmID)
+		if out, err := svc.CancelAction(ctx, owner, farmID, "pg-cadence-a", lease, cancelled); err != nil || out.Ack == nil || out.Ack.Phase != protocol.ActionCancelled || out.Ack.Generation != lease.generation {
+			t.Fatal("PG absent cancel tombstone", out, err)
+		}
+		if out, err := svc.ArmAction(ctx, owner, farmID, "pg-cadence-a", lease, cancelled); err != nil || out.Ack == nil || out.Ack.Phase != protocol.ActionCancelled || out.Receipt != nil {
+			t.Fatal("PG late arm", out, err)
+		}
+		if out, err := svc.ReleaseAction(ctx, owner, farmID, "pg-cadence-a", lease, cancelled); err != nil || out.Ack == nil || out.Ack.Phase != protocol.ActionCancelled {
+			t.Fatal("PG late release", out, err)
+		}
+		afterCancel, _ := stateAt(t, dbRepo, owner, farmID)
+		if afterCancel.Revision != beforeCancel.Revision || !bytes.Equal(afterCancel.Data, beforeCancel.Data) {
+			t.Fatal("PG cancel changed snapshot")
+		}
+		req := toolReq(901, initial.Revision, "sow", `{"row":59,"col":94,"crop_id":0}`)
+		armTest(t, svc, lease, req)
+		releaseTest(t, svc, lease, req)
+		intent, _ := domain.PrepareToolIntent(req)
+		clock.Advance(intent.ImpactDelay() - time.Nanosecond)
+		if len(svc.RunDueActions(ctx, 1)) != 0 {
+			t.Fatal("early PG impact")
+		}
+		clock.Advance(time.Nanosecond)
+		done := svc.RunDueActions(ctx, 1)
+		if len(done) != 1 || done[0].Err != nil || done[0].Receipt == nil {
+			t.Fatal("PG impact", done)
+		}
+		receipt := done[0].Receipt
+		after, st := stateAt(t, dbRepo, owner, farmID)
+		if after.Revision != initial.Revision+1 || !st.Fields[river.At(59, 94).ID()].Planted {
+			t.Fatal("PG action not persisted")
+		}
+		deadline, err := dbRepo.NextActionNotBefore(ctx, owner, farmID)
+		if err != nil || deadline.Before(clock.Now().Add(intent.Recovery())) || deadline.Sub(clock.Now().Add(intent.Recovery())) >= time.Microsecond {
+			t.Fatal("durable deadline", deadline, err)
+		}
+		pool.Close()
+		newPool := stdlib.OpenDB(*cfg)
+		defer newPool.Close()
+		restoredRepo := storage.New(newPool)
+		f = &rejectingCadencePostgres{Postgres: restoredRepo}
+		svc2, err := NewWithCadence(f, clock, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		newLease, _ := openTest(t, svc2, owner, farmID, "pg-cadence-b")
+		next := toolReq(902, after.Revision, "sow", `{"row":59,"col":95,"crop_id":0}`)
+		if _, err = svc2.ArmAction(ctx, owner, farmID, "pg-cadence-b", newLease, next); !errors.Is(err, storage.ErrActionCooldown) {
+			t.Fatal("restart skipped cooldown", err)
+		}
+		for _, session := range []string{"pg-cadence-a", "pg-cadence-b"} {
+			out, err := svc2.StatusAction(ctx, owner, farmID, session, MovementLease{}, req)
+			if err != nil || out.Receipt == nil || !out.Receipt.Replayed || !bytes.Equal(out.Receipt.Response, receipt.Response) {
+				t.Fatal("PG replay", err)
+			}
+		}
+		if d, err := restoredRepo.NextActionNotBefore(ctx, owner, farmID); err != nil || !d.Equal(deadline) {
+			t.Fatal("replay changed cooldown", d, err)
+		}
+		clock.Advance(deadline.Sub(clock.Now()))
+		armTest(t, svc2, newLease, next)
+		releaseTest(t, svc2, newLease, next)
+		f.failID = next.RequestID
+		clock.Advance(intent.ImpactDelay())
+		done = svc2.RunDueActions(ctx, 1)
+		if len(done) != 1 || !errors.Is(done[0].Err, storage.ErrUnavailable) {
+			t.Fatal("expected actual PG rollback", done)
+		}
+		final, _ := stateAt(t, restoredRepo, owner, farmID)
+		if final.Revision != after.Revision || !bytes.Equal(final.Data, after.Data) {
+			t.Fatal("rollback changed snapshot")
+		}
+		if d, err := restoredRepo.NextActionNotBefore(ctx, owner, farmID); err != nil || !d.Equal(deadline) {
+			t.Fatal("rollback changed cooldown", d, err)
+		}
+		status, err := svc2.StatusAction(ctx, owner, farmID, "pg-cadence-b", newLease, next)
+		if err != nil || status.Receipt != nil || status.Ack == nil || status.Ack.Phase != protocol.ActionCancelled {
+			t.Fatal("rollback receipt lookup", status, err)
+		}
+	})
+
+}
+
+// Inject a failure after real detached execution but before the PostgreSQL
+// transaction can update snapshot, receipt or cooldown; the arm probe still
+// returns its sentinel unchanged. Uses the actual storage implementation.
+type rejectingCadencePostgres struct {
+	*storage.Postgres
+	failID string
+}
+
+func (f *rejectingCadencePostgres) ApplyWithCooldown(ctx context.Context, who, id, req string, rev int64, hash [32]byte, p storage.CooldownPolicy, m storage.Mutator) (storage.Receipt, error) {
+	return f.Postgres.ApplyWithCooldown(ctx, who, id, req, rev, hash, p, func(s storage.Snapshot) (storage.Snapshot, []byte, error) {
+		next, result, err := m(s)
+		if err == nil && req == f.failID {
+			return storage.Snapshot{}, nil, storage.ErrUnavailable
+		}
+		return next, result, err
 	})
 }
