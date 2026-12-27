@@ -25,7 +25,8 @@ Use the existing `internal/mmo/protocol` DTOs, not another wire schema:
 - The model stores at most eight full snapshots and up to 49 other peers.
   20 Hz server / 10 Hz snapshots / 150ms delayed interpolation. Stale,
   cross-channel, non-finite/out-of-map or over-capacity frames don't replace
-  accepted state. The cursor never regresses; hold the newest received pose
+  accepted state. New sequence at the same server tick replaces membership in
+  place; a leave/rejoin never interpolates across a removed actor. The cursor never regresses; hold the newest received pose
   when packets stop; snap on discontinuities or uncovered gaps >300ms.
 - Render using existing default player sprite and the actual town depth queue,
   cull to view, reserve HUD/chatter space for nameplates, deterministic nearest

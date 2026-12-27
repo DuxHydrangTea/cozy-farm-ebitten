@@ -109,7 +109,7 @@ func (b *Buffer) Apply(f Frame, received time.Time) (bool, error) {
 		return false, ErrSnapshot
 	}
 	if len(b.frames) > 0 {
-		if f.Sequence <= b.sequence || f.ServerTick <= b.latest {
+		if f.Sequence <= b.sequence || f.ServerTick < b.latest {
 			return false, nil
 		}
 		if received.Before(b.received) || f.ServerTick-b.origin > 1<<52 {
@@ -129,6 +129,34 @@ func (b *Buffer) Apply(f Frame, received time.Time) (bool, error) {
 	}
 	if len(next.peers) >= Capacity {
 		return false, ErrSnapshot
+	}
+	// The real room publishes join/leave/reconnect at the current tick,
+	// using a newer sequence. Replace the last sample instead of creating
+	// a zero-duration interval or waiting for the periodic 10 Hz snapshot.
+	if len(b.frames) > 0 && f.ServerTick == b.latest {
+		last := b.frames[len(b.frames)-1]
+		// Preserve evidence of a leave/rejoin within a single tick. Any
+		// newly absent or newly present ID starts fresh; it must not lerp
+		// through a prior incarnation that was just removed.
+		for id := range last.peers {
+			if _, ok := next.peers[id]; !ok {
+				for i := 0; i < len(b.frames)-1; i++ {
+					delete(b.frames[i].peers, id)
+				}
+			}
+		}
+		for id := range next.peers {
+			if _, ok := last.peers[id]; !ok {
+				for i := 0; i < len(b.frames)-1; i++ {
+					delete(b.frames[i].peers, id)
+				}
+			}
+		}
+		b.frames[len(b.frames)-1] = next
+		b.sequence = f.Sequence
+		// Keep the original receipt anchor for this tick; membership
+		// updates cannot rewind or artificially retard interpolation.
+		return true, nil
 	}
 	if len(b.frames) == 0 {
 		b.origin = f.ServerTick

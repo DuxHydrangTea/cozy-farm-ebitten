@@ -222,3 +222,29 @@ func BenchmarkFullRoomPoses(b *testing.B) {
 		}
 	}
 }
+
+func TestSameTickMembershipSequenceReplacesSample(t *testing.T) {
+	b := newBuffer(t)
+	accept(t, b, frame("p01", 1, 100, peer("a", 10, 10), peer("b", 40, 40)), 0)
+	accept(t, b, frame("p01", 2, 102, peer("a", 20, 10), peer("b", 45, 40)), 100*time.Millisecond)
+	// Server can publish an immediate disconnect without advancing tick.
+	accept(t, b, frame("p01", 3, 102, peer("b", 45, 40)), 101*time.Millisecond)
+	if len(b.frames) != 2 || len(b.Poses(epoch.Add(101*time.Millisecond))) != 1 {
+		t.Fatal("same tick removal not reflected")
+	}
+	accept(t, b, frame("p01", 4, 102, peer("a", 400, 400), peer("b", 45, 40)), 102*time.Millisecond)
+	out := b.Poses(epoch.Add(102 * time.Millisecond))
+	if len(out) != 2 || out[0].ID != "a" || out[0].X != 400 || out[0].Y != 400 {
+		t.Fatal("same tick reincarnation interpolated", out)
+	}
+	if len(b.frames) != 2 || b.received != epoch.Add(100*time.Millisecond) {
+		t.Fatal("duplicate sample or anchor reset")
+	}
+	if ok, e := b.Apply(frame("p01", 3, 102, peer("b", 45, 40)), epoch.Add(104*time.Millisecond)); ok || e != nil {
+		t.Fatal("old seq accepted", ok, e)
+	}
+	accept(t, b, frame("p01", 5, 104, peer("a", 410, 400), peer("b", 50, 40)), 200*time.Millisecond)
+	if got := b.Poses(epoch.Add(200 * time.Millisecond)); len(got) != 2 || math.IsNaN(got[0].X) {
+		t.Fatal(got)
+	}
+}
