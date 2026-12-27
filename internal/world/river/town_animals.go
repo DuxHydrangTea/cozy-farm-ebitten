@@ -20,17 +20,22 @@ type YardFrame struct {
 }
 
 func (s *State) TownAnimals(sub int) YardFrame {
+	return s.TownAnimalsAt(LegacyTownPoseTime(sub))
+}
+func (s *State) TownAnimalsRealtime(secondWithinMinute float64) YardFrame {
+	return s.TownAnimalsAt(RealtimeTownPoseTime(secondWithinMinute))
+}
+func (s *State) TownAnimalsAt(clock TownPoseTime) YardFrame {
 	var out YardFrame
 	reg := c.Active()
 	if !s.InTown() || s.TownVisit.Zone != reg.Town.ID || reg.TownAnimals == nil {
 		return out
 	}
-	minute := s.Minutes % Day
-	tick := minute*TownLifeTicksPerMinute + min(max(sub, 0), TownLifeTicksPerMinute-1)
+	tick := clock.tick(townMinuteOfDay(s.Minutes))
 	for i := range reg.TownAnimals.Animals {
 		a := &reg.TownAnimals.Animals[i]
 		l := &reg.TownAnimals.Looks[a.LookIndex()]
-		p, ok := yardPose(a, l, tick)
+		p, ok := yardPoseAt(a, l, tick, clock.ticksPerMinute())
 		if ok {
 			out.Poses[out.Count] = p
 			out.Count++
@@ -39,14 +44,23 @@ func (s *State) TownAnimals(sub int) YardFrame {
 	return out
 }
 func yardPose(a *c.YardAnimal, l *c.YardLook, tick int) (YardPose, bool) {
+	return yardPoseAt(a, l, tick, TownLifeTicksPerMinute)
+}
+func yardPoseAt(a *c.YardAnimal, l *c.YardLook, tick, perMinute int) (YardPose, bool) {
 	if a.Mode == "water-static" {
-		return waterYardPose(a, l, tick)
+		if a.Water == nil {
+			return YardPose{}, false
+		}
+		return stationaryYardPoseAt(a, l, tick, perMinute, a.Water.Anchor, a.Water.Sequence, true)
 	}
 	if a.Mode == "land-static" {
-		return landYardPose(a, l, tick)
+		if a.Land == nil {
+			return YardPose{}, false
+		}
+		return stationaryYardPoseAt(a, l, tick, perMinute, a.Land.Anchor, a.Land.Sequence, false)
 	}
 	open, close := a.Visibility()
-	dawn, dusk := open*TownLifeTicksPerMinute, close*TownLifeTicksPerMinute
+	dawn, dusk := open*perMinute, close*perMinute
 	home := a.Stops[0]
 	p := YardPose{ID: a.ID, Look: a.LookIndex(), X: float64(home.Cell[1]*16 + 8), Y: float64(home.Cell[0]*16 + 8)}
 	atClip := func(id string, t int) (YardPose, bool) {

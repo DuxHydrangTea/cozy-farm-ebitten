@@ -46,8 +46,12 @@ func lifeActive(t, slot int) int {
 	return c.TownLifeActive(t, slot)
 }
 func routinePose(n c.TownResident, r *c.TownRoutine, minute, subtick int) TownLifeActor {
+	return routinePoseAt(n, r, minute, LegacyTownPoseTime(subtick))
+}
+func routinePoseAt(n c.TownResident, r *c.TownRoutine, minute int, clock TownPoseTime) TownLifeActor {
 	home := townCell(n.Cell).Center()
-	t := minute*TownLifeTicksPerMinute + subtick
+	perMinute := clock.ticksPerMinute()
+	t := clock.tick(minute)
 	a := TownLifeActor{ID: n.ID, Name: n.Name, Skin: n.Skin, Merchant: r.Role == "merchant", Pos: home, Facing: r.Facing, Opacity: 1,
 		Column: (t/36 + lifeIDOffset(n.ID)) % 6}
 	w := r.Walk
@@ -60,16 +64,16 @@ func routinePose(n c.TownResident, r *c.TownRoutine, minute, subtick int) TownLi
 		}
 		return a
 	}
-	since, until := t-w.Open*TownLifeTicksPerMinute, w.Close*TownLifeTicksPerMinute-t
+	since, until := t-w.Open*perMinute, w.Close*perMinute-t
 	const fade = c.TownLifeFadeTicks // doorway only; no snap or fade out in the middle of a route
 	if w.Retire {
 		a.Opacity = float64(min(fade, min(since+1, until))) / fade
 	}
 	if len(w.Phases) != 0 {
-		return townPhasedPose(a, w, minute, t, home)
+		return townPhasedPoseAt(a, w, minute, t, perMinute, home)
 	}
 	// The first/last minute is always at the home door.
-	start, end := (w.Open+1)*TownLifeTicksPerMinute, (w.Close-1)*TownLifeTicksPerMinute
+	start, end := (w.Open+1)*perMinute, (w.Close-1)*perMinute
 	if t <= start || t >= end {
 		return a
 	}
@@ -138,6 +142,12 @@ func routinePose(n c.TownResident, r *c.TownRoutine, minute, subtick int) TownLi
 	return a
 }
 func (s *State) TownLife(subtick int, allowSpeech bool) TownLifeFrame {
+	return s.TownLifeAt(LegacyTownPoseTime(subtick), allowSpeech)
+}
+func (s *State) TownLifeRealtime(secondWithinMinute float64, allowSpeech bool) TownLifeFrame {
+	return s.TownLifeAt(RealtimeTownPoseTime(secondWithinMinute), allowSpeech)
+}
+func (s *State) TownLifeAt(clock TownPoseTime, allowSpeech bool) TownLifeFrame {
 	var f TownLifeFrame
 	if !s.InTown() {
 		return f
@@ -147,19 +157,15 @@ func (s *State) TownLife(subtick int, allowSpeech bool) TownLifeFrame {
 		return f
 	}
 	f.Enabled = true
-	subtick = min(max(subtick, 0), TownLifeTicksPerMinute-1)
-	minute := s.Minutes % Day
-	if minute < 0 {
-		minute += Day
-	}
-	speech := allowSpeech && minute >= 360 && minute < 1200 && (minute%15)*TownLifeTicksPerMinute+subtick < townLifeSpeechTicks
+	minute := townMinuteOfDay(s.Minutes)
+	speech := allowSpeech && minute >= 360 && minute < 1200 && (minute%15)*clock.ticksPerMinute()+clock.subtick < townLifeSpeechTicks
 	best := -1
 	var chosen *c.TownRoutine
 	bestDist := math.Inf(1)
 	for i := range reg.TownLife.Routines {
 		r := &reg.TownLife.Routines[i]
 		n := reg.Town.Residents[reg.TownLife.ResidentIndex(i)]
-		a := routinePose(n, r, minute, subtick)
+		a := routinePoseAt(n, r, minute, clock)
 		if a.Opacity <= 0 {
 			continue
 		}
@@ -168,7 +174,7 @@ func (s *State) TownLife(subtick int, allowSpeech bool) TownLifeFrame {
 		if a.Moving {
 			a.Motion = "walk"
 		}
-		a.PoseTick = minute*TownLifeTicksPerMinute + subtick + lifeIDOffset(a.ID)
+		a.PoseTick = clock.tick(minute) + lifeIDOffset(a.ID)
 		if r.Night != nil && (minute >= 1080 || minute < 360) {
 			if a.Moving {
 				a.Motion = r.Night.Walk

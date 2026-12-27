@@ -29,10 +29,10 @@ func (g *riverGame) openTownTrade(mode r.TownTradeMode) bool {
 	g.townTrade.ticket.Cancel()
 	g.townTrade.treeTicket.Cancel()
 	g.townTrade = riverTownTradePanel{open: true, mode: mode, quantity: 1, items: g.s.TownTradeItems(mode)}
-	resident := g.s.NearbyAffinityResident(g.affinityTick())
-	before := g.s.ResidentAffinity(resident, g.affinityTick()).Score
+	resident := g.s.NearbyAffinityResidentAt(g.townPoseTime())
+	before := g.s.ResidentAffinityAt(resident, g.townPoseTime()).Score
 	id, _ := g.s.MeetResidentAtCounter()
-	after := g.s.ResidentAffinity(id, g.affinityTick()).Score
+	after := g.s.ResidentAffinityAt(id, g.townPoseTime()).Score
 	if after > before {
 		g.townTrade.message = fmt.Sprintf("%s · +%d thiện cảm", r.ResidentOrderName(id), after-before)
 		if after/25 > before/25 {

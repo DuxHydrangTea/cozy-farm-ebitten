@@ -17,11 +17,14 @@ func landYardPose(a *c.YardAnimal, l *c.YardLook, tick int) (YardPose, bool) {
 }
 
 func stationaryYardPose(a *c.YardAnimal, l *c.YardLook, tick int, anchor [2]int, sequence []c.YardWaterBeat, water bool) (YardPose, bool) {
+	return stationaryYardPoseAt(a, l, tick, TownLifeTicksPerMinute, anchor, sequence, water)
+}
+func stationaryYardPoseAt(a *c.YardAnimal, l *c.YardLook, tick, perMinute int, anchor [2]int, sequence []c.YardWaterBeat, water bool) (YardPose, bool) {
 	if len(sequence) == 0 {
 		return YardPose{}, false
 	}
 	open, close := a.Visibility()
-	start, end := open*TownLifeTicksPerMinute, close*TownLifeTicksPerMinute
+	start, end := open*perMinute, close*perMinute
 	if tick < start || tick >= end {
 		return YardPose{}, false
 	}
