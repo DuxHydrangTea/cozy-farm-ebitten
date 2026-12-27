@@ -22,7 +22,7 @@ func TestCommandLocationExhaustive(t *testing.T) {
 		}
 		got[loc]++
 	}
-	if len(commandRegistry) != 73 || got[LocationFarm] != 45 || got[LocationTown] != 21 || got[LocationJournal] != 3 || got[LocationInterior] != 4 {
+	if len(commandRegistry) != 74 || got[LocationFarm] != 45 || got[LocationTown] != 22 || got[LocationJournal] != 3 || got[LocationInterior] != 4 {
 		t.Fatalf("command policy changed: registry=%d location=%v", len(commandRegistry), got)
 	}
 	for kind, want := range map[protocol.CommandType]CommandLocation{

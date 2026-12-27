@@ -1,8 +1,10 @@
 package domain
 
 import (
+	"strings"
 	"time"
 
+	"cozyfarm.local/golang/internal/collection"
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	r "cozyfarm.local/golang/internal/world/river"
 )
@@ -18,6 +20,8 @@ type SocialResult struct {
 	FirstMeeting     *bool                `json:"first_meeting,omitempty"`
 	Score            *int                 `json:"score,omitempty"`
 	MilestoneID      string               `json:"milestone_id,omitempty"`
+	FixtureID        string               `json:"fixture_id,omitempty"`
+	ObservationID    string               `json:"observation_id,omitempty"`
 	StoryIndex       *int                 `json:"story_index,omitempty"`
 	OfferID          string               `json:"offer_id,omitempty"`
 	Pinned           *bool                `json:"pinned,omitempty"`
@@ -132,10 +136,63 @@ func applyResidentPin(s *r.State, p protocol.ResidentPinPayload) (Result, error)
 // transaction installs state and receipt together under repository CAS.
 func validateSocialCandidate(s *r.State) error { return s.Validate() }
 func applyCollectionClaim(s *r.State, p protocol.CollectionClaimPayload) (Result, error) {
+	return applyCollectionClaimWithNature(s, p, NatureReadiness{})
+}
+func applyCollectionClaimWithNature(s *r.State, p protocol.CollectionClaimPayload, nature NatureReadiness) (Result, error) {
+	ready := nature.Ready()
+	if strings.HasPrefix(p.MilestoneID, "nature:") {
+		if !ready || !validNatureMilestone(s, p.MilestoneID) {
+			return Result{}, ErrInvalidAction
+		}
+	}
 	coins := s.Coins
-	ok, e := s.ClaimCollectionMilestone(p.MilestoneID, true, false, validateSocialCandidate)
+	ok, e := s.ClaimCollectionMilestone(p.MilestoneID, true, ready, validateSocialCandidate)
 	if !ok || e != nil || s.Coins <= coins {
 		return Result{}, ErrInvalidAction
 	}
 	return Result{Affected: 1, Social: &SocialResult{MilestoneID: p.MilestoneID, CoinDelta: s.Coins - coins}}, nil
+}
+
+// No imported save entitlement is inferred. Native historical claims for
+// other categories remain unchanged; online Nature has exactly four rows.
+func validNatureMilestone(s *r.State, id string) bool {
+	if s == nil || !s.UnitEconomyActive() || s.Collection == nil || s.Collection.Schema != collection.UnitSchemaVersion {
+		return false
+	}
+	var threshold, coins int
+	switch id {
+	case "nature:25":
+		threshold, coins = 1, 300
+	case "nature:50":
+		threshold, coins = 2, 500
+	case "nature:100":
+		threshold, coins = 4, 1000
+	default:
+		return false
+	}
+	m, ok := s.Collection.Milestones[id]
+	if !ok || m.Claimed || m.TotalAtEarn != 4 || m.EarnedCount < threshold || m.EarnedCount > 4 || m.Reward != (collection.Reward{Coins: coins}) {
+		return false
+	}
+	for _, g := range s.CollectionGroups(true) {
+		if g.ID == "nature" {
+			return g.Total == 4 && g.Discovered >= threshold
+		}
+	}
+	return false
+}
+func applyCollectionObserve(s *r.State, p protocol.CollectionObservePayload) (Result, error) {
+	return applyCollectionObserveWithNature(s, p, NatureReadiness{})
+}
+func applyCollectionObserveWithNature(s *r.State, p protocol.CollectionObservePayload, nature NatureReadiness) (Result, error) {
+	observation, ok := protocol.NatureObservationID(p.FixtureID)
+	if !ok || !nature.Ready() || !s.InTown() || s.InInterior() {
+		return Result{}, ErrInvalidAction
+	}
+	coins, wood := s.Coins, s.Wood
+	yes, e := s.ObserveCollection(p.FixtureID, true, true, validateSocialCandidate)
+	if e != nil || !yes || s.Coins != coins || s.Wood != wood {
+		return Result{}, ErrInvalidAction
+	}
+	return Result{Affected: 1, Social: &SocialResult{FixtureID: p.FixtureID, ObservationID: observation}}, nil
 }

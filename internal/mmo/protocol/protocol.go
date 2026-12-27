@@ -85,6 +85,7 @@ type FarmResponse struct {
 	ServerTime      time.Time       `json:"server_time"`
 	LastSimulatedAt time.Time       `json:"last_simulated_at"`
 	Snapshot        json.RawMessage `json:"snapshot"`
+	NatureReady     bool            `json:"nature_ready,omitempty"`
 }
 
 type CommandType string

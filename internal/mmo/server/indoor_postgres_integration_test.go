@@ -6,7 +6,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -138,6 +140,48 @@ func TestPostgresIndoorMode(t *testing.T) {
 		t.Fatal("door fixture failed", err)
 	}
 	token := player.AccessToken
+	// Conditional mode witness uses the real HTTP gate and the same isolated
+	// PostgreSQL row. An exterior proof must not bypass indoor refresh or
+	// alternate session read-only behavior.
+	readRawView := func(access, view string) ([]byte, string) {
+		t.Helper()
+		req, e := http.NewRequestWithContext(ctx, http.MethodGet, q.url+protocol.RouteFarm, nil)
+		if e != nil {
+			t.Fatal(e)
+		}
+		req.Header.Set("Authorization", "Bearer "+access)
+		if view != "" {
+			req.Header.Set(protocol.FarmViewHeader, view)
+		}
+		resp, e := http.DefaultClient.Do(req)
+		if e != nil {
+			t.Fatal("conditional HTTP request failed")
+		}
+		defer resp.Body.Close()
+		body, e := io.ReadAll(io.LimitReader(resp.Body, int64(protocol.MaxSnapshotBytes)+4096))
+		if e != nil || resp.StatusCode != 200 {
+			t.Fatalf("expected owned farm response; status=%d", resp.StatusCode)
+		}
+		return body, resp.Header.Get(protocol.FarmViewHeader)
+	}
+	readView := func(access, view string) (protocol.FarmResponse, string) {
+		t.Helper()
+		body, header := readRawView(access, view)
+		var v protocol.FarmResponse
+		if json.Unmarshal(body, &v) != nil || v.FarmID != player.FarmID || len(v.Snapshot) == 0 {
+			t.Fatal("expected full response")
+		}
+		return v, header
+	}
+	exterior, exteriorToken := readView(token, protocol.FarmViewInit)
+	if exterior.Revision != seed.Revision || !protocol.ValidFarmViewToken(exteriorToken) {
+		t.Fatal("exterior token")
+	}
+	body, view := readRawView(token, exteriorToken)
+	var unchanged protocol.FarmUnchangedResponse
+	if json.Unmarshal(body, &unchanged) != nil || !unchanged.Unchanged || unchanged.Revision != exterior.Revision || unchanged.FarmID != exterior.FarmID || view != exteriorToken || !unchanged.LastSimulatedAt.Equal(exterior.LastSimulatedAt) || strings.Contains(string(body), `"snapshot"`) {
+		t.Fatal("owned PG unchanged response")
+	}
 	farm := q.dial(t, protocol.RouteFarmWS, token, "", 101)
 	fp := farmReadPose(t, farm, func(farmservice.FarmPose) bool { return true })
 	post(protocol.RouteIndoorEnter, token, protocol.FarmGenerationHeader, indoorGen(fp.Generation), indoorRev(fp.Revision), 200)
@@ -169,12 +213,39 @@ func TestPostgresIndoorMode(t *testing.T) {
 	}
 	q.dial(t, protocol.RouteIndoorWS, alternate.AccessToken, "", 403)
 	q.dial(t, protocol.RouteFarmWS, alternate.AccessToken, "", 403)
+
+	// An exterior token sent indoors must be ignored, not issue a new proof.
+	live, view := readView(token, exteriorToken)
+	if view != "" || live.Revision != committed.Revision {
+		t.Fatal("live indoor token bypass")
+	}
+	clock.Advance(time.Minute)
+	// Alternate membership is committed/read-only despite due catch-up.
+	grace, view := readView(alternate.AccessToken, protocol.FarmViewInit)
+	if view != "" || grace.Revision != durable.Revision || !grace.LastSimulatedAt.Equal(durable.LastSimulatedAt) {
+		t.Fatal("alternate indoor conditional changed revision/cursor")
+	}
+	afterGrace, e := repo.GetFarm(ctx, player.Account.ID, player.FarmID)
+	if e != nil || afterGrace.Revision != durable.Revision || !afterGrace.LastSimulatedAt.Equal(durable.LastSimulatedAt) {
+		t.Fatal("alternate conditional wrote DB")
+	}
+	// Matching live session must use Begin/FinishRefresh and perform the
+	// due sync; the private interior pose/revision is reconciled intact.
+	refreshed, view := readView(token, protocol.FarmViewInit)
+	if view != "" || refreshed.Revision <= committed.Revision || !refreshed.LastSimulatedAt.After(durable.LastSimulatedAt) {
+		t.Fatal("live indoor refresh not applied")
+	}
+	committed = indoorRead(t, room, func(p protocol.IndoorPose) bool { return p.Revision == refreshed.Revision && !p.Busy })
 	post(protocol.RouteIndoorLeave, token, protocol.IndoorGenerationHeader, gen, indoorRev(committed.Revision), 204)
 	farmWaitClosed(t, room)
 	back := q.dial(t, protocol.RouteFarmWS, token, "", 101)
 	final := farmReadPose(t, back, func(farmservice.FarmPose) bool { return true })
 	if final.X != fp.X || final.Y != fp.Y || final.Revision != committed.Revision {
 		t.Fatal("PostgreSQL return mismatch")
+	}
+	returned, newView := readView(token, exteriorToken)
+	if returned.Revision != final.Revision || !protocol.ValidFarmViewToken(newView) || newView == exteriorToken {
+		t.Fatal("exterior return must replace obsolete token")
 	}
 	post(protocol.RouteLogout, token, "", "", "{}", 204)
 	farmWaitClosed(t, back)

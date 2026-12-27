@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"cozyfarm.local/golang/internal/mmo/auth"
+	"cozyfarm.local/golang/internal/mmo/domain"
 	"cozyfarm.local/golang/internal/mmo/farmservice"
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	"cozyfarm.local/golang/internal/mmo/storage"
@@ -28,6 +29,12 @@ func isToolActionPath(path string) bool {
 // mandatory impact gate is installed before any workers start or a listener
 // is opened. The legacy NewIntegratedHandler remains a separate M1 test path.
 func NewCadenceTownHTTP(parent context.Context, repo auth.Repository, clock realtime.ClockSource, opts auth.ServiceOptions, rooms *town.Service) (*TownHTTP, error) {
+	return NewCadenceTownHTTPWithNature(parent, repo, clock, opts, rooms, domain.NatureReadiness{})
+}
+
+// NewCadenceTownHTTPWithNature accepts only an opaque verified local boot
+// capability; the default constructor never enables Nature.
+func NewCadenceTownHTTPWithNature(parent context.Context, repo auth.Repository, clock realtime.ClockSource, opts auth.ServiceOptions, rooms *town.Service, nature domain.NatureReadiness) (*TownHTTP, error) {
 	var h *TownHTTP
 	base, err := newIntegratedHandler(repo, clock, opts, &farmservice.CadenceOptions{
 		ImpactGate: func(ctx context.Context, owner, farm, session string, run func() error) error {
@@ -44,6 +51,8 @@ func NewCadenceTownHTTP(parent context.Context, repo auth.Repository, clock real
 	if err != nil {
 		return nil, err
 	}
+	h.nature = nature
+	h.base.nature = nature
 	if !h.farmMovement.service.CadenceEnabled() {
 		h.Close()
 		return nil, protocol.ErrorFor(protocol.CodeUnavailable)

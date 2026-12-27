@@ -25,7 +25,7 @@ func LocationsForCommand(kind protocol.CommandType) CommandLocation {
 		protocol.CommandFairEntry, protocol.CommandFairReturn, protocol.CommandFairOrder, protocol.CommandFairClaim,
 		protocol.CommandForgeUpgrade, protocol.CommandKitchenStart, protocol.CommandKitchenCollect,
 		protocol.CommandGardenDonate, protocol.CommandGardenClaim, protocol.CommandGardenInauguration,
-		protocol.CommandResidentGreet, protocol.CommandResidentGift:
+		protocol.CommandResidentGreet, protocol.CommandResidentGift, protocol.CommandCollectionObserve:
 		return LocationTown
 	case protocol.CommandResidentStory, protocol.CommandResidentPin, protocol.CommandCollectionClaim:
 		return LocationJournal

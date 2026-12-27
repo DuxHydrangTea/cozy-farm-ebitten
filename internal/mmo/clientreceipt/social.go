@@ -113,12 +113,19 @@ func social(k protocol.CommandType, p any, v domain.Result) bool {
 		q := p.(protocol.CollectionClaimPayload)
 		reward, ok := collection.MilestoneRewardForSchema(collection.UnitSchemaVersion, q.MilestoneID)
 		category, _, _ := strings.Cut(q.MilestoneID, ":")
-		// Nature is disabled at the MMO command boundary; unknown groups cannot
-		// become successful claims merely because the generic reward table parses them.
-		if !ok || (category != "crops" && category != "animals" && category != "processed" && category != "fish") || !emptyItem(v) || !positive(x.CoinDelta) || x.CoinDelta != reward.Coins {
+		// Only authored groups parse as successful receipt claims. The server
+		// owns Nature readiness; this validator checks exact arithmetic/shape.
+		if !ok || (category != "crops" && category != "animals" && category != "processed" && category != "fish" && category != "nature") || !emptyItem(v) || !positive(x.CoinDelta) || x.CoinDelta != reward.Coins {
 			return false
 		}
 		want = domain.SocialResult{MilestoneID: q.MilestoneID, CoinDelta: x.CoinDelta}
+	case protocol.CommandCollectionObserve:
+		q := p.(protocol.CollectionObservePayload)
+		obs, ok := protocol.NatureObservationID(q.FixtureID)
+		if !ok || !emptyItem(v) {
+			return false
+		}
+		want = domain.SocialResult{FixtureID: q.FixtureID, ObservationID: obs}
 	default:
 		return false
 	}

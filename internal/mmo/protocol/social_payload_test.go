@@ -28,3 +28,16 @@ func TestSocialStrictPayloads(t *testing.T) {
 		}
 	}
 }
+
+func TestCollectionObserveStrictFixtureOnly(t *testing.T) {
+	for _, s := range []string{`{"fixture_id":"central-cluster-a"}`, `{"fixture_id":"central-cluster-b"}`, `{"fixture_id":"meadow-gold"}`, `{"fixture_id":"garden-butterfly"}`} {
+		if _, e := DecodeCommandPayload(CommandRequest{Type: CommandCollectionObserve, Payload: json.RawMessage(s)}); e != nil {
+			t.Fatal(s, e)
+		}
+	}
+	for _, s := range []string{`{"fixture_id":"unknown"}`, `{"fixture_id":"meadow-gold","nature_ready":true}`, `{"fixture_id":"meadow-gold","minute":420}`, `{"fixture_id":"meadow-gold","observation_id":"nature.flower-purple"}`, `{"fixture_id":"meadow-gold","fixture_id":"garden-butterfly"}`, `{"Fixture_ID":"meadow-gold"}`, `{"fixture_id":null}`} {
+		if _, e := DecodeCommandPayload(CommandRequest{Type: CommandCollectionObserve, Payload: json.RawMessage(s)}); e == nil {
+			t.Fatal("accepted", s)
+		}
+	}
+}

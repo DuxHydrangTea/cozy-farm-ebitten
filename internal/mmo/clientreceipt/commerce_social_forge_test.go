@@ -169,8 +169,8 @@ func TestRejectImpossibleFixedCommercePricesAndRewards(t *testing.T) {
 	if len(covered) != 9 {
 		t.Fatal("missing fixed-rule coverage", covered)
 	}
-	if _, e := Validate(protocol.CommandCollectionClaim, json.RawMessage(`{"milestone_id":"nature:25"}`), json.RawMessage(`{"affected":1,"social":{"milestone_id":"nature:25","coin_delta":300}}`)); e == nil {
-		t.Fatal("disabled nature claim accepted")
+	if _, e := Validate(protocol.CommandCollectionClaim, json.RawMessage(`{"milestone_id":"nature:25"}`), json.RawMessage(`{"affected":1,"social":{"milestone_id":"nature:25","coin_delta":301}}`)); e == nil {
+		t.Fatal("wrong Nature reward accepted")
 	}
 	if _, e := Validate(protocol.CommandCollectionClaim, json.RawMessage(`{"milestone_id":"unknown:25"}`), json.RawMessage(`{"affected":1,"social":{"milestone_id":"unknown:25","coin_delta":1000}}`)); e == nil {
 		t.Fatal("unknown group accepted")

@@ -65,13 +65,18 @@ func (p PreparedCommand) MutateInteriorAt(f Farm, pose IndoorCommandPose) (Farm,
 // Hash excludes that observation (a network retry can happen later); hash
 // includes revision, schema version, type and normalized validated arguments.
 func PrepareCommand(ctx context.Context, observed time.Time, expectedRevision int64, cmd Command) (PreparedCommand, error) {
+	return PrepareCommandWithNature(ctx, observed, expectedRevision, cmd, NatureReadiness{})
+}
+
+// PrepareCommandWithNature only accepts the opaque verified server boot token.
+func PrepareCommandWithNature(ctx context.Context, observed time.Time, expectedRevision int64, cmd Command, nature NatureReadiness) (PreparedCommand, error) {
 	if err := ctx.Err(); err != nil {
 		return PreparedCommand{}, err
 	}
 	if expectedRevision < 0 {
 		return PreparedCommand{}, ErrInvalidAction
 	}
-	prepared, err := compileCommand(cmd)
+	prepared, err := compileCommandWithNature(cmd, nature)
 	if err != nil {
 		return PreparedCommand{}, err
 	}
@@ -81,6 +86,9 @@ func PrepareCommand(ctx context.Context, observed time.Time, expectedRevision in
 	}
 
 	return PreparedCommand{Hash: sha256.Sum256(body), location: LocationsForCommand(protocol.CommandType(cmd.Type)), mutate: func(f Farm, farm *world.Vec, town *TownCommandPose, indoor *IndoorCommandPose) (Farm, []byte, error) {
+		if protocol.CommandType(cmd.Type) == protocol.CommandCollectionObserve && town == nil {
+			return Farm{}, nil, ErrInvalidAction
+		}
 		next, result, err := executePreparedWithPose(ctx, f, observed, prepared, farm, town, indoor)
 		if err != nil {
 			return Farm{}, nil, err

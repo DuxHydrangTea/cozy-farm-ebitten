@@ -547,6 +547,7 @@ var commandPayloadDecoders = map[CommandType]func(json.RawMessage) (any, error){
 	CommandResidentGift:       decodePayload[ResidentGiftPayload],
 	CommandResidentPin:        decodePayload[ResidentPinPayload],
 	CommandCollectionClaim:    decodePayload[CollectionClaimPayload],
+	CommandCollectionObserve:  decodePayload[CollectionObservePayload],
 }
 
 func decodePayload[T any](raw json.RawMessage) (any, error) {

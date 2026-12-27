@@ -176,9 +176,13 @@ var commandRegistry = map[protocol.CommandType]commandDefinition{
 	protocol.CommandResidentGift:       defineCommand(protocol.CommandResidentGift, applyResidentGift, nil),
 	protocol.CommandResidentPin:        defineCommand(protocol.CommandResidentPin, applyResidentPin, nil),
 	protocol.CommandCollectionClaim:    defineCommand(protocol.CommandCollectionClaim, applyCollectionClaim, nil),
+	protocol.CommandCollectionObserve:  defineCommand(protocol.CommandCollectionObserve, applyCollectionObserve, nil),
 }
 
 func compileCommand(cmd Command) (compiledCommand, error) {
+	return compileCommandWithNature(cmd, NatureReadiness{})
+}
+func compileCommandWithNature(cmd Command, nature NatureReadiness) (compiledCommand, error) {
 	kind := protocol.CommandType(cmd.Type)
 	def, ok := commandRegistry[kind]
 	if !ok {
@@ -187,6 +191,19 @@ func compileCommand(cmd Command) (compiledCommand, error) {
 	p, err := protocol.DecodeCommandPayload(protocol.CommandRequest{Type: kind, Payload: cmd.Payload})
 	if err != nil {
 		return compiledCommand{}, ErrInvalidAction
+	}
+	// Only these two handlers use trusted boot policy. The canonical
+	// normalized fingerprint stays identical for old collection_claim and all
+	// other commands; readiness is never a client argument or receipt hash.
+	switch kind {
+	case protocol.CommandCollectionClaim:
+		def = defineCommand(kind, func(s *r.State, p protocol.CollectionClaimPayload) (Result, error) {
+			return applyCollectionClaimWithNature(s, p, nature)
+		}, nil)
+	case protocol.CommandCollectionObserve:
+		def = defineCommand(kind, func(s *r.State, p protocol.CollectionObservePayload) (Result, error) {
+			return applyCollectionObserveWithNature(s, p, nature)
+		}, nil)
 	}
 	return def(p)
 }

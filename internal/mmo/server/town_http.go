@@ -9,6 +9,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"cozyfarm.local/golang/internal/mmo/domain"
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	"cozyfarm.local/golang/internal/mmo/town"
 )
@@ -96,6 +97,7 @@ type TownHTTP struct {
 	fishing                          *fishingHTTP
 	indoor                           *indoorHTTP
 	indoorEntryBlocked               func(owner, farm string) bool
+	nature                           domain.NatureReadiness
 }
 type townSocket struct {
 	ctx       context.Context

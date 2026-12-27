@@ -55,7 +55,7 @@ func Validate(kind protocol.CommandType, payload, raw json.RawMessage) (domain.R
 		ok = livestock(kind, got)
 	case protocol.CommandTownTrade, protocol.CommandLocalOrder, protocol.CommandResidentDelivery, protocol.CommandMarketDeposit, protocol.CommandMarketWithdraw, protocol.CommandMarketReprice, protocol.CommandMarketOpen, protocol.CommandMarketClose, protocol.CommandMarketCollect, protocol.CommandFairEntry, protocol.CommandFairReturn, protocol.CommandFairOrder, protocol.CommandFairClaim:
 		ok = commerce(kind, p, got)
-	case protocol.CommandGardenDonate, protocol.CommandGardenClaim, protocol.CommandGardenInauguration, protocol.CommandResidentGreet, protocol.CommandResidentStory, protocol.CommandResidentGift, protocol.CommandResidentPin, protocol.CommandCollectionClaim:
+	case protocol.CommandGardenDonate, protocol.CommandGardenClaim, protocol.CommandGardenInauguration, protocol.CommandResidentGreet, protocol.CommandResidentStory, protocol.CommandResidentGift, protocol.CommandResidentPin, protocol.CommandCollectionClaim, protocol.CommandCollectionObserve:
 		ok = social(kind, p, got)
 	case protocol.CommandForgeUpgrade, protocol.CommandFurnitureBuy, protocol.CommandFurniturePlace, protocol.CommandFurnitureMove, protocol.CommandFurnitureReclaim, protocol.CommandKitchenStart, protocol.CommandKitchenCollect:
 		ok = forgeInterior(kind, p, got)

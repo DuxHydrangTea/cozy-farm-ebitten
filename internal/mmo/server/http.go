@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"cozyfarm.local/golang/internal/mmo/domain"
 	"cozyfarm.local/golang/internal/mmo/protocol"
 )
 
@@ -38,14 +39,16 @@ type FarmBackend interface {
 }
 
 type Handler struct {
-	auth              AuthBackend
-	farm              FarmBackend
-	onLogout          func(RevokedSession)
-	logoutWithGate    func(context.Context, string) error
-	farmAdmission     func(context.Context, Principal, string, bool) (func(), error)
-	farmAuthAdmission func(*http.Request) (func(), error)
-	farmCommandMode   func(context.Context, Principal, protocol.CommandRequest, uint64) ([]byte, error)
-	farmReadMode      func(context.Context, Principal) (protocol.FarmResponse, error)
+	auth                    AuthBackend
+	farm                    FarmBackend
+	onLogout                func(RevokedSession)
+	logoutWithGate          func(context.Context, string) error
+	farmAdmission           func(context.Context, Principal, string, bool) (func(), error)
+	farmAuthAdmission       func(*http.Request) (func(), error)
+	farmCommandMode         func(context.Context, Principal, protocol.CommandRequest, uint64) ([]byte, error)
+	farmReadMode            func(context.Context, Principal) (protocol.FarmResponse, error)
+	farmReadConditionalMode func(context.Context, Principal, string) (conditionalFarmResult, error)
+	nature                  domain.NatureReadiness
 }
 
 func NewHandler(auth AuthBackend, farm FarmBackend) *Handler {
@@ -164,6 +167,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				done()
 			}
 		}()
+		token, valid := farmViewRequest(r)
+		if !valid {
+			done()
+			done = nil
+			writeError(w, protocol.CodeInvalidRequest)
+			return
+		}
+		if token != "" && h.serveConditionalFarm(ctx, w, p, token, done) {
+			done = nil
+			return
+		}
 		var res protocol.FarmResponse
 		if h.farmReadMode != nil {
 			res, err = h.farmReadMode(ctx, p)
@@ -183,6 +197,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			res.Snapshot = projected
+			res.NatureReady = h.nature.Ready()
 		}
 		writeResult(w, http.StatusOK, res, err)
 	case protocol.RouteFarmCommands:
@@ -207,7 +222,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}()
 		var res []byte
 		if h.farmCommandMode != nil {
-			gen, headerErr := generationHeader(r, protocol.IndoorGenerationHeader)
+			header := protocol.IndoorGenerationHeader
+			if req.Type == protocol.CommandCollectionObserve {
+				header = protocol.TownGenerationHeader
+				token, _ := bearer(r)
+				ctx = context.WithValue(ctx, natureBearerKey{}, token)
+			}
+			gen, headerErr := generationHeader(r, header)
 			if headerErr != nil {
 				done()
 				done = nil

@@ -9,6 +9,7 @@ const (
 	CommandResidentGift       CommandType = "resident_gift"
 	CommandResidentPin        CommandType = "resident_pin"
 	CommandCollectionClaim    CommandType = "collection_claim"
+	CommandCollectionObserve  CommandType = "collection_observe"
 )
 
 type GardenDonatePayload struct {
@@ -74,6 +75,32 @@ func (p ResidentPinPayload) validate() error {
 }
 func (p CollectionClaimPayload) validate() error {
 	if !validOpaqueID(p.MilestoneID, 64) {
+		return ErrorFor(CodeInvalidAction)
+	}
+	return nil
+}
+
+// The player chooses one exact fixture; no observation ID, readiness, time,
+// coordinates, quantity, reward or generic event can be supplied.
+type CollectionObservePayload struct {
+	FixtureID string `json:"fixture_id" required:"true"`
+}
+
+func NatureObservationID(fixture string) (string, bool) {
+	switch fixture {
+	case "central-cluster-a":
+		return "nature.flower-pink", true
+	case "central-cluster-b":
+		return "nature.flower-blue", true
+	case "meadow-gold":
+		return "nature.flower-purple", true
+	case "garden-butterfly":
+		return "nature.butterfly", true
+	}
+	return "", false
+}
+func (p CollectionObservePayload) validate() error {
+	if _, ok := NatureObservationID(p.FixtureID); !ok {
 		return ErrorFor(CodeInvalidAction)
 	}
 	return nil

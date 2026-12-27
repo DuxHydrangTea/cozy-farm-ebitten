@@ -63,6 +63,7 @@ func NewFarmTownHTTP(parent context.Context, base *Handler, rooms *town.Service)
 	h.base.farmAuthAdmission = h.admitFarmAuth
 	h.base.farmCommandMode = h.commandInMode
 	h.base.farmReadMode = h.readInMode
+	h.base.farmReadConditionalMode = h.readConditionalInMode
 	const checkpointWorkers = 4
 	h.wg.Add(2 + checkpointWorkers)
 	go h.runIndoorTicks()
@@ -197,7 +198,12 @@ func (h *TownHTTP) admitFarmHTTP(ctx context.Context, p Principal, token string,
 func (h *TownHTTP) commandInMode(ctx context.Context, p Principal, req protocol.CommandRequest, generation uint64) ([]byte, error) {
 	var ticket indoor.Ticket
 	captured, prepared := false, false
-	receipt, err := h.farmMovement.service.CommandForMode(ctx, p.AccountID, p.FarmID, p.SessionID, req.RequestID, req.ExpectedRevision, domain.Command{Type: string(req.Type), Payload: req.Payload}, func(loc domain.CommandLocation) (farmservice.CommandMode, error) {
+	receipt, err := h.farmMovement.service.CommandForModeWithNature(ctx, p.AccountID, p.FarmID, p.SessionID, req.RequestID, req.ExpectedRevision, domain.Command{Type: string(req.Type), Payload: req.Payload}, func(loc domain.CommandLocation) (farmservice.CommandMode, error) {
+		if req.Type == protocol.CommandCollectionObserve {
+			if e := h.admitNatureTown(ctx, p, generation); e != nil {
+				return farmservice.CommandMode{}, e
+			}
+		}
 		if present, _ := h.indoorMembership(p); present {
 			return h.commandIndoorCallback(p, loc, generation, req.ExpectedRevision, &ticket, &captured, &prepared)
 		}
@@ -206,7 +212,7 @@ func (h *TownHTTP) commandInMode(ctx context.Context, p Principal, req protocol.
 			h.cancelFishingHeld(p.AccountID, p.FarmID)
 		}
 		return mode, e
-	})
+	}, h.nature)
 	if err != nil {
 		if captured {
 			if prepared {

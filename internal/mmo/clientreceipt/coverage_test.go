@@ -78,7 +78,7 @@ func TestPlainRegistryReceiptCoverage(t *testing.T) {
 		})
 		return false
 	})
-	if len(registered) != 73 || len(validated) != 73 {
+	if len(registered) != 74 || len(validated) != 74 {
 		t.Fatal("unexpected plain command count", len(registered), len(validated))
 	}
 	for k := range registered {

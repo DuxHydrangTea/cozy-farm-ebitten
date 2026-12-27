@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"cozyfarm.local/golang/internal/mmo/auth"
+	"cozyfarm.local/golang/internal/mmo/domain"
 	"cozyfarm.local/golang/internal/mmo/server"
 	"cozyfarm.local/golang/internal/mmo/storage"
 	"cozyfarm.local/golang/internal/mmo/town"
@@ -32,9 +33,22 @@ func main() {
 
 func run() error {
 	listen := flag.String("listen", "127.0.0.1:8080", "local loopback HTTP listen address")
+	natureRoot := flag.String("nature-asset-root", "", "optional authorized local Nature art root (never uploaded)")
 	flag.Parse()
 	if flag.NArg() != 0 || !loopbackAddress(*listen) {
 		return errors.New("MMO dev server requires an explicit loopback IP:port")
+	}
+	var nature domain.NatureReadiness
+	if *natureRoot != "" {
+		root, e := os.OpenRoot(*natureRoot)
+		if e != nil {
+			return domain.ErrNatureContent
+		}
+		nature, e = domain.VerifyNatureContent(root)
+		root.Close()
+		if e != nil || !nature.Ready() {
+			return domain.ErrNatureContent
+		}
 	}
 	dsn := os.Getenv("COZYFARM_MMO_DEV_DSN")
 	if !localDevDSN(dsn) {
@@ -57,7 +71,7 @@ func run() error {
 		stop()
 		return errors.New("development database migration failed")
 	}
-	townHTTP, err := server.NewCadenceTownHTTP(ctx, repo, realtime.SystemClock{}, auth.ServiceOptions{}, town.NewService(town.RiverNavigator{}))
+	townHTTP, err := server.NewCadenceTownHTTPWithNature(ctx, repo, realtime.SystemClock{}, auth.ServiceOptions{}, town.NewService(town.RiverNavigator{}), nature)
 	stop()
 	if err != nil {
 		return errors.New("could not initialize the MMO services")
