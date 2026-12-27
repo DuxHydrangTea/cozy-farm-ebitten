@@ -319,9 +319,7 @@ func (g *riverGame) riverObjectWithLamp(o r.Object, ox, oy int, alpha float32, l
 		hinge := g.s.GateGroundAt(o.Foot)
 		// Use only native pixels inside this gate cell: a shifted end cap
 		// cannot paint a fictitious beam into a neighboring empty tile.
-		cell := image.Rect(0, 0, r.Tile, r.Tile)
-		target := cell.Intersect(cell.Add(hinge.DrawShift))
-		src := target.Sub(hinge.DrawShift)
+		src, target := riverGateArtPlan(hinge)
 		atlas := a[rivercontent.Active().Objects.Gate.Sprite]
 		cols := atlas.Bounds().Dx() / r.Tile
 		img := cutRiver(atlas, hinge.Tile%cols*r.Tile+src.Min.X, hinge.Tile/cols*r.Tile+src.Min.Y, src.Dx(), src.Dy())
