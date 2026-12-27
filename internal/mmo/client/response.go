@@ -26,7 +26,7 @@ func farmFields(b []byte) (map[string]json.RawMessage, error) {
 	if err != nil || tok != json.Delim('{') {
 		return nil, ErrResponse
 	}
-	fields := make(map[string]json.RawMessage, 6)
+	fields := make(map[string]json.RawMessage, 8)
 	for d.More() {
 		tok, err = d.Token()
 		if err != nil {
@@ -37,7 +37,7 @@ func farmFields(b []byte) (map[string]json.RawMessage, error) {
 			return nil, ErrResponse
 		}
 		switch key {
-		case "farm_id", "schema_version", "revision", "server_time", "last_simulated_at", "snapshot":
+		case "farm_id", "schema_version", "revision", "server_time", "last_simulated_at", "snapshot", "nature_ready", "mode_commands_bound":
 		default:
 			return nil, ErrResponse
 		}
@@ -57,8 +57,13 @@ func farmFields(b []byte) (map[string]json.RawMessage, error) {
 		}
 		fields[key] = raw
 	}
-	if tok, err = d.Token(); err != nil || tok != json.Delim('}') || len(fields) != 6 {
+	if tok, err = d.Token(); err != nil || tok != json.Delim('}') {
 		return nil, ErrResponse
+	}
+	for _, key := range []string{"farm_id", "schema_version", "revision", "server_time", "last_simulated_at", "snapshot"} {
+		if _, ok := fields[key]; !ok {
+			return nil, ErrResponse
+		}
 	}
 	if _, err = d.Token(); err != io.EOF {
 		return nil, ErrResponse
@@ -67,11 +72,13 @@ func farmFields(b []byte) (map[string]json.RawMessage, error) {
 }
 
 type farmMetadata struct {
-	FarmID          string    `json:"farm_id" required:"true"`
-	SchemaVersion   int       `json:"schema_version" required:"true"`
-	Revision        int64     `json:"revision" required:"true"`
-	ServerTime      time.Time `json:"server_time" required:"true"`
-	LastSimulatedAt time.Time `json:"last_simulated_at" required:"true"`
+	NatureReady       bool      `json:"nature_ready"`
+	ModeCommandsBound bool      `json:"mode_commands_bound"`
+	FarmID            string    `json:"farm_id" required:"true"`
+	SchemaVersion     int       `json:"schema_version" required:"true"`
+	Revision          int64     `json:"revision" required:"true"`
+	ServerTime        time.Time `json:"server_time" required:"true"`
+	LastSimulatedAt   time.Time `json:"last_simulated_at" required:"true"`
 }
 
 func strictAccount(b []byte) (Account, error) {
@@ -163,7 +170,7 @@ func decodeResponse(b []byte, out any) error {
 		if protocol.DecodeResponseJSON(bytes.NewReader(header), maxResponseMetadata, &m) != nil || !validWireID(m.FarmID) || m.SchemaVersion <= 0 || m.Revision < 0 || !validUTC(m.ServerTime) || !validUTC(m.LastSimulatedAt) || m.LastSimulatedAt.After(m.ServerTime) {
 			return ErrResponse
 		}
-		*dst = Farm{FarmID: m.FarmID, SchemaVersion: m.SchemaVersion, Revision: m.Revision, ServerTime: m.ServerTime, LastSimulatedAt: m.LastSimulatedAt, Snapshot: raw}
+		*dst = Farm{NatureReady: m.NatureReady, ModeCommandsBound: m.ModeCommandsBound, FarmID: m.FarmID, SchemaVersion: m.SchemaVersion, Revision: m.Revision, ServerTime: m.ServerTime, LastSimulatedAt: m.LastSimulatedAt, Snapshot: raw}
 	case *protocol.CommandResponse:
 		var v protocol.CommandResponse
 		if protocol.DecodeResponseJSON(bytes.NewReader(b), maxResponseMetadata, &v) != nil || !validUTC(v.ServerTime) || v.Revision < 0 || len(v.Result) == 0 {
@@ -188,7 +195,7 @@ func responseErrorCode(b []byte) string {
 		return "HTTP_ERROR"
 	}
 	switch body.Code {
-	case protocol.CodeUnauthenticated, protocol.CodeForbidden, protocol.CodeStaleRevision, protocol.CodeRequestConflict, protocol.CodeInvalidAction, protocol.CodeBagFull, protocol.CodeChannelFull, protocol.CodeInvalidCredentials, protocol.CodeUsernameTaken, protocol.CodeInvalidRequest, protocol.CodeInvalidJSON, protocol.CodeRequestTooLarge, protocol.CodeUnavailable, protocol.CodeRateLimited, protocol.CodeNotFound, protocol.CodeInternal:
+	case protocol.CodeUnauthenticated, protocol.CodeForbidden, protocol.CodeStaleRevision, protocol.CodeRequestConflict, protocol.CodeInvalidAction, protocol.CodeBagFull, protocol.CodeChannelFull, protocol.CodeInvalidCredentials, protocol.CodeUsernameTaken, protocol.CodeInvalidRequest, protocol.CodeInvalidJSON, protocol.CodeRequestTooLarge, protocol.CodeUnavailable, protocol.CodeRateLimited, protocol.CodeNotFound, protocol.CodeInternal, protocol.CodeCadenceRequired, protocol.CodeActionBusy, protocol.CodeActionLeaseExhausted:
 		return string(body.Code)
 	default:
 		return "HTTP_ERROR"
