@@ -1,0 +1,253 @@
+package save
+
+import (
+	"bytes"
+	rt "cozyfarm.local/golang/internal/realtime"
+	r "cozyfarm.local/golang/internal/world/river"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+func assertMaiMigrationStable(t *testing.T, a, b *r.State) {
+	t.Helper()
+	if b.Version != 10 || b.Realtime == nil || b.RealtimeRules == nil {
+		t.Fatal("not V10")
+	}
+	if a.Coins != b.Coins || a.Wood != b.Wood || a.Harvest != b.Harvest || a.Can != b.Can || a.Level != b.Level || a.NextAnimal != b.NextAnimal || a.Stock != b.Stock || a.Player != b.Player || a.NextPenID != b.NextPenID || a.NextProcessingStationID != b.NextProcessingStationID || !reflect.DeepEqual(a.Warehouse, b.Warehouse) || !reflect.DeepEqual(a.Forestry, b.Forestry) || !reflect.DeepEqual(a.Hives, b.Hives) || !reflect.DeepEqual(a.Silo, b.Silo) || !reflect.DeepEqual(a.TownVisit, b.TownVisit) {
+		t.Fatal("world/id/economy changed at migration")
+	}
+	if !reflect.DeepEqual(a.Economy.Bag, b.Economy.Bag) || !reflect.DeepEqual(a.Economy.Shipping, b.Economy.Shipping) || a.Economy.TransactionSeq != b.Economy.TransactionSeq || a.Economy.LastPayment != b.Economy.LastPayment {
+		t.Fatal("wallet/bag/ship/seq changed at migration")
+	}
+	if len(a.Fields) != len(b.Fields) || len(a.Objects) != len(b.Objects) {
+		t.Fatal("topology lost")
+	}
+	for id, p := range a.Fields {
+		q, ok := b.Fields[id]
+		if !ok || p.Moist != q.Moist || p.Growth != q.Growth || p.Crop != q.Crop || p.Planted != q.Planted || p.Bare != q.Bare {
+			t.Fatal("plot changed", id, p, q)
+		}
+	}
+	for i, o := range a.Objects {
+		q := b.Objects[i]
+		if o.Kind != q.Kind || o.Foot != q.Foot || o.SubRow != q.SubRow || o.SubCol != q.SubCol || o.WarehouseID != q.WarehouseID || o.WarehouseLevel != q.WarehouseLevel || o.Stored != q.Stored || o.Work != q.Work || o.Level != q.Level || o.Feed != q.Feed || o.LegacyGoods != q.LegacyGoods || o.TypeID != q.TypeID || o.ChopDamage != q.ChopDamage || !reflect.DeepEqual(o.Pen, q.Pen) || len(o.Herd) != len(q.Herd) {
+			t.Fatal("object changed", i, o.Kind)
+		}
+		for j, x := range o.Herd {
+			if x.ID != q.Herd[j].ID || x.Goods != q.Herd[j].Goods {
+				t.Fatal("animal id/goods changed", i, j)
+			}
+		}
+		if o.Hive != nil && (q.Hive == nil || o.Hive.ID != q.Hive.ID || o.Hive.Level != q.Hive.Level || o.Hive.Honey != q.Hive.Honey) {
+			t.Fatal("hive metadata changed", i)
+		}
+		if o.PlantedTree != nil && (q.PlantedTree == nil || o.PlantedTree.ID != q.PlantedTree.ID) {
+			t.Fatal("tree ID changed", i)
+		}
+	}
+	if x := a.Economy.PlayerStall; x != nil {
+		y := b.Economy.PlayerStall
+		if y == nil || y.IsOpen || x.Slots != y.Slots || !reflect.DeepEqual(x.Sales, y.Sales) || x.UnclaimedCoins != y.UnclaimedCoins || x.TodayRevenue != y.TodayRevenue || x.TodayCollected != y.TodayCollected || x.NextSaleIndex != y.NextSaleIndex {
+			t.Fatal("immutable stall state changed", x, y)
+		}
+	}
+	if x := a.Economy.ProduceFair; x != nil {
+		y := b.Economy.ProduceFair
+		if y == nil || len(y.Instances) != len(x.Instances) {
+			t.Fatal("fair lost")
+		}
+		for d, old := range x.Instances {
+			next, ok := y.Instances[d]
+			if !ok || old.Day != next.Day || !reflect.DeepEqual(old.Entries, next.Entries) || old.Claimed2 != next.Claimed2 || old.Claimed4 != next.Claimed4 || old.SubmittedOrder != next.SubmittedOrder {
+				t.Fatal("fair history lost", old, next)
+			}
+		}
+	}
+	if x := a.Economy.LatestReceipt; x != nil {
+		y := b.Economy.LatestReceipt
+		if y == nil || x.Total != y.Total || !reflect.DeepEqual(x.Lines, y.Lines) {
+			t.Fatal("shipment historical receipt lost")
+		}
+	}
+}
+func TestMaiA2IndependentMigrationMatrix(t *testing.T) {
+	dir := os.Getenv("MAI_REALTIME_FIXTURES")
+	out := os.Getenv("MAI_REALTIME_V10_OUTPUT")
+	if dir == "" || out == "" {
+		t.Skip("isolated fixtures only")
+	}
+	if e := os.MkdirAll(out, 0700); e != nil {
+		t.Fatal(e)
+	}
+	oldBackup, e := os.ReadFile(filepath.Join(dir, "legacy-v1-pre-farm-economy.json"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	paths, _ := filepath.Glob(filepath.Join(dir, "*.json"))
+	cases := []struct {
+		name      string
+		h, m, sec int
+	}{{"before-dawn", 5, 59, 59}, {"after-dawn", 6, 0, 1}, {"before-market", 8, 59, 59}, {"evening", 20, 30, 0}, {"late-market", 16, 59, 59}}
+	for _, p := range paths {
+		name := strings.TrimSuffix(filepath.Base(p), ".json")
+		if strings.Contains(name, "stress") {
+			continue
+		} // independent stress lane
+		raw, e := os.ReadFile(p)
+		if e != nil {
+			t.Fatal(e)
+		}
+		for _, tc := range cases {
+			t.Run(name+"/"+tc.name, func(t *testing.T) {
+				slot := filepath.Join(t.TempDir(), "farm.json")
+				if e = os.WriteFile(slot, raw, 0600); e != nil {
+					t.Fatal(e)
+				}
+				if e = os.WriteFile(slot+riverLegacySuffix, oldBackup, 0600); e != nil {
+					t.Fatal(e)
+				}
+				original, rev, e := OpenRiverObserved(slot)
+				if e != nil {
+					t.Fatal(e)
+				}
+				before, _ := json.Marshal(original)
+				stale, srev, e := OpenRiverObserved(slot)
+				if e != nil {
+					t.Fatal(e)
+				}
+				mem := &memoryRealtimeRecord{memoryRiverRecord: memoryRiverRecord{primary: bytes.Clone(raw), legacy: bytes.Clone(oldBackup)}}
+				web, ww, e := OpenRiverRecord(mem)
+				if e != nil {
+					t.Fatal(e)
+				}
+				webStale, sw, e := OpenRiverRecord(mem)
+				if e != nil {
+					t.Fatal(e)
+				}
+				now := time.Date(2026, 12, 27, tc.h, tc.m, tc.sec, 0, time.FixedZone("ICT", 7*3600)).UTC()
+				migrated, e := original.StageRealtimeMigration(now, rt.Vietnam, r.DefaultRealtimeProductionRules())
+				if e != nil {
+					t.Fatal("stage native", e)
+				}
+				other, e := web.StageRealtimeMigration(now, rt.Vietnam, r.DefaultRealtimeProductionRules())
+				if e != nil {
+					t.Fatal("stage web", e)
+				}
+				after, _ := json.Marshal(original)
+				if !bytes.Equal(before, after) {
+					t.Fatal("stage mutated legacy")
+				}
+				assertMaiMigrationStable(t, original, migrated)
+				assertMaiMigrationStable(t, web, other)
+				if !bytes.Equal(penSaveRaw(t, migrated), penSaveRaw(t, other)) {
+					t.Fatal("native/web staged mismatch")
+				}
+				if e = SaveRiverObserved(slot, migrated, &rev); e != nil {
+					t.Fatal("save native", e)
+				}
+				mem.writeErr = errors.New("simulated quota")
+				if e = ww(other); !errors.Is(e, mem.writeErr) || !bytes.Equal(mem.primary, raw) || !bytes.Equal(mem.legacy, oldBackup) || mem.realtime != nil {
+					t.Fatal("failed atomic record write", e)
+				}
+				mem.writeErr = nil
+				if e = ww(other); e != nil {
+					t.Fatal("write record", e)
+				}
+				committed := penSaveFileBytes(t, slot)
+				for _, x := range []struct{ got, want []byte }{{committed, mem.primary}, {penSaveFileBytes(t, slot+riverRealtimeSuffix), raw}, {penSaveFileBytes(t, slot+riverLegacySuffix), oldBackup}, {mem.realtime, raw}, {mem.legacy, oldBackup}} {
+					if !bytes.Equal(x.got, x.want) {
+						t.Fatal("byte parity/backup")
+					}
+				}
+				loser, e := stale.StageRealtimeMigration(now, rt.Vietnam, r.DefaultRealtimeProductionRules())
+				if e != nil {
+					t.Fatal(e)
+				}
+				loser.Coins++
+				if e = SaveRiverObserved(slot, loser, &srev); !errors.Is(e, ErrRiverSaveConflict) {
+					t.Fatal("stale native accepted", e)
+				}
+				loserWeb, e := webStale.StageRealtimeMigration(now, rt.Vietnam, r.DefaultRealtimeProductionRules())
+				if e != nil {
+					t.Fatal(e)
+				}
+				loserWeb.Coins++
+				if e = sw(loserWeb); !errors.Is(e, ErrRiverSaveConflict) {
+					t.Fatal("stale web accepted", e)
+				}
+				if !bytes.Equal(committed, penSaveFileBytes(t, slot)) || !bytes.Equal(committed, mem.primary) {
+					t.Fatal("stale changed primary")
+				}
+				reopened, nrev, e := OpenRiverObserved(slot)
+				if e != nil {
+					t.Fatal("reopen", e)
+				}
+				we, writer, e := OpenRiverRecord(mem)
+				if e != nil {
+					t.Fatal(e)
+				}
+				if !bytes.Equal(penSaveRaw(t, reopened), penSaveRaw(t, we)) {
+					t.Fatal("reopen parity")
+				}
+				// Same UTC and backwards must not produce any durable event.
+				for _, sample := range []time.Time{now, now.Add(-time.Hour)} {
+					chunk, e := reopened.Realtime.Plan(sample, 60)
+					if e != nil {
+						t.Fatal(e)
+					}
+					a, e := reopened.StageRealtimeChunk(chunk)
+					if e != nil {
+						t.Fatal("no-op stage", e)
+					}
+					if !bytes.Equal(penSaveRaw(t, reopened), penSaveRaw(t, a)) {
+						t.Fatal("same/backward UTC mutation")
+					}
+				}
+				// 05:59:59 to 06:00:00, one true second, only the next dawn settles shipment exactly once.
+				if tc.name == "before-dawn" && (name == "v9-rich-before-dawn" || name == "legacy-v1-first-careday-minus1") {
+					expect := reopened.ShipmentValue()
+					chunk, e := reopened.Realtime.Plan(now.Add(time.Second), 1)
+					if e != nil || chunk.Minutes != 1 {
+						t.Fatal("dawn boundary", e)
+					}
+					a, e := reopened.StageRealtimeChunk(chunk)
+					if e != nil {
+						t.Fatal("dawn", e)
+					}
+					b, e := we.StageRealtimeChunk(chunk)
+					if e != nil {
+						t.Fatal("web dawn", e)
+					}
+					if a.Coins != reopened.Coins+expect || a.ShipmentValue() != 0 || a.Economy.LastPayment != expect {
+						t.Fatal("dawn amount", a.Coins, reopened.Coins, expect, a.Economy.LastPayment)
+					}
+					if e = SaveRiverObserved(slot, a, &nrev); e != nil {
+						t.Fatal(e)
+					}
+					if e = writer(b); e != nil {
+						t.Fatal(e)
+					}
+					if !bytes.Equal(mem.primary, penSaveFileBytes(t, slot)) {
+						t.Fatal("dawn record parity")
+					}
+				}
+				// Save a candidate copy to be opened by the *old exact* reader.
+				if tc.name == "before-dawn" {
+					if e = os.WriteFile(filepath.Join(out, name+".json"), committed, 0600); e != nil {
+						t.Fatal(e)
+					}
+				}
+				t.Logf("MIGRATION_PASS %s %s raw=%x migrated=%x", name, tc.name, sha256.Sum256(raw), sha256.Sum256(committed))
+			})
+		}
+	}
+	fmt.Println("A2 independent migration matrix completed")
+}
