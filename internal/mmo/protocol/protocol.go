@@ -27,7 +27,7 @@ const (
 	MaxTownJoinBodyBytes   = 1024
 	MaxMoveMessageBytes    = 256
 	MaxSnapshotBytes       = 16 * 1024 * 1024
-	MaxRequestIDBytes      = 128
+	MaxRequestIDBytes      = 36
 	MaxChannelIDBytes      = 128
 	MaxUsernameBytes       = 128
 	MaxPasswordBytes       = 1024
@@ -57,9 +57,9 @@ type RefreshRequest struct {
 	RefreshToken string `json:"refresh_token" required:"true"`
 }
 
-// LogoutRequest is used when the refresh token is supplied for session
-// revocation. Authentication and session ownership are enforced by the server.
-type LogoutRequest = RefreshRequest
+// LogoutRequest carries no credentials. The bearer session is identified and
+// revoked by the server; this endpoint accepts an empty body or JSON {} only.
+type LogoutRequest struct{}
 
 type AuthResponse struct {
 	AccessToken      string    `json:"access_token"`

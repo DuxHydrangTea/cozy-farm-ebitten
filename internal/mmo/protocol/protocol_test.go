@@ -60,7 +60,7 @@ func TestAuthStrictJSON(t *testing.T) {
 }
 func TestCommandTypeAndBounds(t *testing.T) {
 	command := func(typ, payload string) string {
-		return fmt.Sprintf(`{"request_id":"r1","expected_revision":0,"type":%q,"payload":%s}`, typ, payload)
+		return fmt.Sprintf(`{"request_id":"123e4567-e89b-42d3-a456-426614174000","expected_revision":0,"type":%q,"payload":%s}`, typ, payload)
 	}
 	for _, v := range []struct {
 		typ, payload string
@@ -111,9 +111,9 @@ func TestCommandTypeAndBounds(t *testing.T) {
 		}
 	}
 	for _, b := range []string{
-		`{"request_id":"r1","type":"water","payload":{"row":0,"col":0}}`,
-		`{"request_id":"r1","expected_revision":null,"type":"water","payload":{"row":0,"col":0}}`,
-		`{"request_id":"r1","expected_revision":-1,"type":"water","payload":{"row":0,"col":0}}`,
+		`{"request_id":"123e4567-e89b-42d3-a456-426614174000","type":"water","payload":{"row":0,"col":0}}`,
+		`{"request_id":"123e4567-e89b-42d3-a456-426614174000","expected_revision":null,"type":"water","payload":{"row":0,"col":0}}`,
+		`{"request_id":"123e4567-e89b-42d3-a456-426614174000","expected_revision":-1,"type":"water","payload":{"row":0,"col":0}}`,
 		`{"request_id":"r\u0000","expected_revision":0,"type":"water","payload":{"row":0,"col":0}}`,
 	} {
 		if _, err := DecodeCommand(strings.NewReader(b)); ErrorCodeOf(err) != CodeInvalidRequest {
@@ -197,3 +197,85 @@ func TestDecoderLimitsAndNoPartialAssignment(t *testing.T) {
 type errReader struct{}
 
 func (errReader) Read([]byte) (int, error) { return 0, errors.New("internal I/O detail") }
+
+func TestCommandIDCanonicalUUIDv4(t *testing.T) {
+	for _, tc := range []struct {
+		id    string
+		valid bool
+	}{
+		{"123e4567-e89b-42d3-a456-426614174000", true},
+		{"00000000-0000-4000-8000-000000000000", true},
+		{"123e4567-e89b-42d3-b456-426614174000", true},
+		{"00000000-0000-0000-0000-000000000000", false},
+		{"123e4567-e89b-12d3-a456-426614174000", false},
+		{"123e4567-e89b-42d3-c456-426614174000", false},
+		{"123E4567-E89B-42D3-A456-426614174000", false},
+		{"123e4567e89b42d3a456426614174000", false},
+		{"123e4567-e89b-42d3-a456-42661417400g", false},
+		{"r1", false}, {"", false}, {"+123e4567-e89b-42d3-a456-426614174000", false},
+	} {
+		b := fmt.Sprintf(`{"request_id":%q,"expected_revision":0,"type":"water","payload":{"row":0,"col":0}}`, tc.id)
+		r, err := DecodeCommand(strings.NewReader(b))
+		if tc.valid {
+			if err != nil || r.RequestID != tc.id || r.ExpectedRevision != 0 {
+				t.Fatalf("%q: %v %+v", tc.id, err, r)
+			}
+		} else if ErrorCodeOf(err) != CodeInvalidRequest {
+			t.Fatalf("%q accepted or wrong code: %v", tc.id, err)
+		}
+	}
+	for _, b := range []string{`{"expected_revision":0,"type":"water","payload":{"row":0,"col":0}}`, `{"request_id":null,"expected_revision":0,"type":"water","payload":{"row":0,"col":0}}`} {
+		if _, err := DecodeCommand(strings.NewReader(b)); ErrorCodeOf(err) != CodeInvalidRequest {
+			t.Fatal(err)
+		}
+	}
+	if ch, err := DecodeJoin(strings.NewReader(`{"channel_id":"town-01"}`)); err != nil || ch.ChannelID != "town-01" {
+		t.Fatal(ch, err)
+	}
+}
+
+func TestLogoutEmptyBodyOrObjectOnly(t *testing.T) {
+	for _, b := range []string{"", "{}", " { } \n"} {
+		if _, err := DecodeLogout(strings.NewReader(b)); err != nil {
+			t.Fatalf("%q: %v", b, err)
+		}
+	}
+	if _, err := DecodeLogout(nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range []string{" ", "null", "[]", "{}{}", "{} null", `{"refresh_token":"secret"}`, `{"account_id":"a"}`} {
+		if _, err := DecodeLogout(strings.NewReader(b)); ErrorCodeOf(err) != CodeInvalidJSON {
+			t.Fatalf("%q: %v", b, err)
+		}
+	}
+	if _, err := DecodeLogout(strings.NewReader(strings.Repeat(" ", MaxAuthBodyBytes+1))); ErrorCodeOf(err) != CodeRequestTooLarge {
+		t.Fatal(err)
+	}
+}
+
+func TestUnpairedEscapedSurrogatesRejected(t *testing.T) {
+	for _, b := range []string{
+		`{"username":"d\ud800","password":"p"}`,
+		`{"username":"d\uDC00","password":"p"}`,
+		`{"username":"d\uD83D\u0041","password":"p"}`,
+		`{"username":"d\uD83D\uD83D","password":"p"}`,
+		`{"username":"d\uD83D\\uDE00","password":"p"}`,
+		`{"username":"d","password":"\udfff"}`,
+		`{"username":"d","password":"p","\ud800":1}`,
+	} {
+		if _, err := DecodeRegister(strings.NewReader(b)); ErrorCodeOf(err) != CodeInvalidJSON {
+			t.Fatalf("%s: %v", b, err)
+		}
+	}
+	for _, tc := range []struct{ body, want string }{
+		{`{"username":"d\uD83D\uDE00","password":"p"}`, "d😀"},
+		{`{"username":"\\ud800","password":"p"}`, `\ud800`},
+		{`{"username":"d\\\uD83D\uDE00","password":"p"}`, "d\\😀"},
+		{`{"username":"\uFFFD","password":"p"}`, "�"},
+	} {
+		r, err := DecodeRegister(strings.NewReader(tc.body))
+		if err != nil || r.Username != tc.want {
+			t.Fatalf("%s: %+v %v", tc.body, r, err)
+		}
+	}
+}
