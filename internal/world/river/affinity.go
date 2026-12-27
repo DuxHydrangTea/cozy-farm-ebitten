@@ -119,6 +119,9 @@ type AffinityView struct {
 }
 
 func (s *State) ResidentAffinity(id string, subtick int) AffinityView {
+	return s.ResidentAffinityAt(id, LegacyTownPoseTime(subtick))
+}
+func (s *State) ResidentAffinityAt(id string, clock TownPoseTime) AffinityView {
 	p, ok := AffinityProfile(id)
 	if !ok || s == nil {
 		return AffinityView{}
@@ -126,12 +129,12 @@ func (s *State) ResidentAffinity(id string, subtick int) AffinityView {
 	rec := s.affinityRecord(id)
 	day := careDay(s.Minutes)
 	v := AffinityView{ID: id, Name: ResidentOrderName(id), Role: p.Role, Hint: p.Hint, Met: s.ResidentMet(id), Score: rec.Score,
-		TalkToday: rec.Talked && rec.LastTalkDay == day, GiftToday: rec.Gifted && rec.LastGiftDay == day, Nearby: s.NearbyAffinityResident(subtick) == id}
+		TalkToday: rec.Talked && rec.LastTalkDay == day, GiftToday: rec.Gifted && rec.LastGiftDay == day, Nearby: s.NearbyAffinityResidentAt(clock) == id}
 	if v.Met {
 		v.Likes = append([]FarmItem(nil), p.Likes[:]...)
 	}
 	if s.InTown() {
-		f := s.TownLife(subtick, false)
+		f := s.TownLifeAt(clock, false)
 		for i := 0; i < f.Count; i++ {
 			if f.Actors[i].ID == id && f.Actors[i].Opacity == 1 {
 				v.Hint = p.Hint + " · hiện ở phố"
@@ -167,11 +170,14 @@ func (s *State) ReadAffinityStory(id string, milestone int) bool {
 // Counter identity is the actual staffed front-counter interaction used by
 // trading. An ambient actor must be the same current reachable greeting target.
 func (s *State) NearbyAffinityResident(subtick int) string {
+	return s.NearbyAffinityResidentAt(LegacyTownPoseTime(subtick))
+}
+func (s *State) NearbyAffinityResidentAt(clock TownPoseTime) string {
 	if s == nil || !s.InTown() || s.NearTravel() {
 		return ""
 	}
 	if id := s.nearbyCounterResident(); id != "" {
-		f := s.TownLife(subtick, false)
+		f := s.TownLifeAt(clock, false)
 		if !f.Enabled {
 			return id
 		}
@@ -183,7 +189,7 @@ func (s *State) NearbyAffinityResident(subtick int) string {
 		}
 		return ""
 	}
-	return s.NearbyResidentGreeting(subtick)
+	return s.NearbyResidentGreetingAt(clock)
 }
 func (s *State) recordAffinityTalk(id string) {
 	if _, ok := AffinityProfile(id); !ok || !s.ResidentMet(id) {
@@ -287,10 +293,13 @@ type AffinityReceipt struct {
 }
 
 func (s *State) PreviewAffinityGift(id string, item FarmItem, subtick int) (*AffinityGiftTicket, error) {
+	return s.PreviewAffinityGiftAt(id, item, LegacyTownPoseTime(subtick))
+}
+func (s *State) PreviewAffinityGiftAt(id string, item FarmItem, clock TownPoseTime) (*AffinityGiftTicket, error) {
 	if s == nil || s.Economy == nil || !s.ResidentMet(id) {
 		return nil, ErrAffinityUnmet
 	}
-	if s.NearbyAffinityResident(subtick) != id {
+	if s.NearbyAffinityResidentAt(clock) != id {
 		return nil, ErrAffinityReach
 	}
 	rec := s.affinityRecord(id)
@@ -313,12 +322,15 @@ func (s *State) PreviewAffinityGift(id string, item FarmItem, subtick int) (*Aff
 	return &AffinityGiftTicket{owner: s, economy: s.Economy, progress: s.Economy.Affinity, rec: rec, minute: s.Minutes, tx: t, q: AffinityGiftQuote{id, item, rec.Score, after, after - rec.Score, s.BagQty(item), value == 5}}, nil
 }
 func (s *State) CommitAffinityGift(t *AffinityGiftTicket, subtick int) (AffinityReceipt, error) {
+	return s.CommitAffinityGiftAt(t, LegacyTownPoseTime(subtick))
+}
+func (s *State) CommitAffinityGiftAt(t *AffinityGiftTicket, clock TownPoseTime) (AffinityReceipt, error) {
 	if t == nil {
 		return AffinityReceipt{}, ErrEconomyStale
 	}
 	defer t.Cancel()
 	if s == nil || s != t.owner || s.Economy != t.economy || s.Economy.Affinity != t.progress || s.Minutes != t.minute ||
-		s.affinityRecord(t.q.ResidentID) != t.rec || !s.ResidentMet(t.q.ResidentID) || s.NearbyAffinityResident(subtick) != t.q.ResidentID {
+		s.affinityRecord(t.q.ResidentID) != t.rec || !s.ResidentMet(t.q.ResidentID) || s.NearbyAffinityResidentAt(clock) != t.q.ResidentID {
 		return AffinityReceipt{}, ErrEconomyStale
 	}
 	ev, err := s.CommitEconomyTransaction(t.tx)
@@ -369,10 +381,13 @@ func (s *State) applyAffinityOrder(fulfilled ResidentOrderFulfilled, ev EconomyE
 
 // Useful for QA and UI routing: never grants points or moves the player.
 func (s *State) AffinityResidentPosition(id string, subtick int) (world.Vec, bool) {
+	return s.AffinityResidentPositionAt(id, LegacyTownPoseTime(subtick))
+}
+func (s *State) AffinityResidentPositionAt(id string, clock TownPoseTime) (world.Vec, bool) {
 	if s == nil || !s.InTown() {
 		return world.Vec{}, false
 	}
-	f := s.TownLife(subtick, false)
+	f := s.TownLifeAt(clock, false)
 	for i := 0; i < f.Count; i++ {
 		a := f.Actors[i]
 		if a.ID == id && a.Opacity == 1 {

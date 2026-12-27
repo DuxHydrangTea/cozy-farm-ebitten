@@ -9,12 +9,25 @@ import (
 // Each authored phase has a closed tour in active-slot time. At a pause
 // boundary the sampled foot is exactly a waypoint, never halfway along a leg.
 func townPhasedPose(a TownLifeActor, w *c.TownWalk, minute, t int, home world.Vec) TownLifeActor {
+	return townPhasedPoseAt(a, w, minute, t, TownLifeTicksPerMinute, home)
+}
+
+func townPhasedPoseAt(a TownLifeActor, w *c.TownWalk, minute, t, perMinute int, home world.Vec) TownLifeActor {
 	for i := range w.Phases {
 		p := &w.Phases[i]
 		if minute < p.Hours[0] || minute >= p.Hours[1] {
 			continue
 		}
-		seg, phase, ok := p.Sample(t, w.Slot)
+		// Same authored closed tours and 6s slot schedule; only the
+		// real-time bounds expand from 2s to 60s per farm minute.
+		start := c.TownPhaseStart((p.Hours[0]+1)*perMinute, w.Slot)
+		end := c.TownLifeActive((p.Hours[1]-1)*perMinute, w.Slot)
+		elapsed := c.TownLifeActive(t, w.Slot) - start
+		if p.Period() <= 0 || elapsed < 0 || elapsed >= (end-start)/p.Period()*p.Period() {
+			return a
+		}
+		phase := elapsed % p.Period()
+		seg, ok := p.SegmentAt(phase)
 		if !ok {
 			return a
 		}

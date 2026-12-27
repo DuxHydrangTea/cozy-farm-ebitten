@@ -74,6 +74,9 @@ func residentOrderExists(id string) bool {
 // interactions. Ambient speech and sampling this projection are read-only.
 // Shop counters and the exit retain priority; do not steal their input.
 func (s *State) NearbyResidentGreeting(subtick int) string {
+	return s.NearbyResidentGreetingAt(LegacyTownPoseTime(subtick))
+}
+func (s *State) NearbyResidentGreetingAt(clock TownPoseTime) string {
 	if s == nil || !s.InTown() || s.TownVisit.Zone != activeTownID() || s.NearTravel() {
 		return ""
 	}
@@ -81,7 +84,7 @@ func (s *State) NearbyResidentGreeting(subtick int) string {
 	if service != "" {
 		return ""
 	}
-	f := s.TownLife(subtick, false)
+	f := s.TownLifeAt(clock, false)
 	if !f.Enabled {
 		return s.NearbyResident()
 	}
@@ -116,7 +119,10 @@ func (s *State) recordResidentMeeting(id string) bool {
 // GreetResident is the explicit E/X action; callers must not call on render or
 // an ambient bubble. Returns actual resident identity even when already met.
 func (s *State) GreetResident(subtick int) (id string, first bool) {
-	id = s.NearbyResidentGreeting(subtick)
+	return s.GreetResidentAt(LegacyTownPoseTime(subtick))
+}
+func (s *State) GreetResidentAt(clock TownPoseTime) (id string, first bool) {
+	id = s.NearbyResidentGreetingAt(clock)
 	if id != "" {
 		first = s.recordResidentMeeting(id)
 		s.recordAffinityTalk(id)

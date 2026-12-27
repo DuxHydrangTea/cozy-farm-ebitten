@@ -331,7 +331,7 @@ func (g *riverGame) drawTownFrameWithGarden(screen *e.Image, phase r.GardenPhase
 	g.drawTownGround(t, ox, oy)
 	g.drawGardenGround(base, soil, ox, oy)
 	t = visual
-	animals := g.s.TownAnimals(g.frame % r.TownLifeTicksPerMinute)
+	animals := g.s.TownAnimalsAt(g.townPoseTime())
 	g.drawWaterYards(base, animals, ox, oy)
 	g.drawFishingStand(base, ox, oy)
 	night := float32(math.Min(1, math.Max(0, math.Cos(g.s.Hour()*math.Pi/12)*2+.25)))
@@ -342,7 +342,7 @@ func (g *riverGame) drawTownFrameWithGarden(screen *e.Image, phase r.GardenPhase
 	op.GeoM.Scale(2, 2)
 	op.GeoM.Translate(-float64(cam.x%2), -float64(cam.y%2))
 	lampLighting := riverLampLighting{screen: screen, scene: op, night: night, dim: float32(g.s.Clouds()) * .18}
-	life := g.s.TownLife(g.frame%r.TownLifeTicksPerMinute, !g.townModalOpen() && !g.debugCollision)
+	life := g.s.TownLifeAt(g.townPoseTime(), !g.townModalOpen() && !g.debugCollision)
 	layerList := townYardLayers(townActorLayers(t, cam.py/2, life), animals)
 	if g.wind.active() {
 		for _, f := range t.Fixtures {
@@ -570,7 +570,7 @@ func (g *riverGame) drawTownWorldHUD(dst *e.Image, t *c.TownSpec) {
 	g.drawTownNotice(dst)
 	g.drawGardenCeremonyNotice(dst)
 	a := g.townActionCaption()
-	active := g.s.NearTravel() || g.s.NearbyVenue() != "" || g.s.NearbyResident() != "" || g.s.NearbyResidentGreeting(g.frame%r.TownLifeTicksPerMinute) != ""
+	active := g.s.NearTravel() || g.s.NearbyVenue() != "" || g.s.NearbyResident() != "" || g.s.NearbyResidentGreetingAt(g.townPoseTime()) != ""
 	btn := townWorldButtons()
 	keys := [3]string{g.riverHint("E", "X"), g.riverHint("I", "Menu"), g.riverHint("F4", "LT")}
 	labels := [3]string{a, "Túi", "Bản đồ"}
