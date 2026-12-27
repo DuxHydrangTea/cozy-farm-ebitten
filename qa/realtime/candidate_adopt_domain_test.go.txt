@@ -1,0 +1,32 @@
+package save
+
+import (
+	rt "cozyfarm.local/golang/internal/realtime"
+	r "cozyfarm.local/golang/internal/world/river"
+	"testing"
+	"time"
+)
+
+func TestMaiRealtimeAdoptDomain(t *testing.T) {
+	s := r.New()
+	s.Player = r.FarmTownGate().Center()
+	if !s.TryTravel() {
+		t.Fatal("town")
+	}
+	s.Player = r.At(32, 119).Center()
+	ok, e := s.FishingIntroduce(true, r.FishingInput{Facing: r.FishNorth}, func() (uint64, error) { return 1234, nil }, func(v *r.State) error { return v.Validate() })
+	if !ok || e != nil {
+		t.Fatal(ok, e)
+	}
+	candidate, e := s.StageRealtimeMigration(time.Date(2026, 12, 27, 13, 0, 0, 0, time.UTC), rt.Vietnam, r.DefaultRealtimeProductionRules())
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, rod, e := candidate.FishingStatus(); e != nil || !rod {
+		t.Fatal("candidate already invalid", rod, e)
+	}
+	*s = *candidate // exact installRealtimeCandidate operation at integrated c09f766
+	if _, rod, e := s.FishingStatus(); e != nil || !rod {
+		t.Fatalf("adopted owner rod=%t err=%v", rod, e)
+	}
+}

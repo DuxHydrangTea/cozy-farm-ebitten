@@ -1,0 +1,48 @@
+package desktop
+
+import (
+	r "cozyfarm.local/golang/internal/world/river"
+	"testing"
+	"time"
+)
+
+func maiIntroActualRod(t *testing.T, s *r.State) {
+	t.Helper()
+	s.Player = r.FarmTownGate().Center()
+	if !s.TryTravel() {
+		t.Fatal("town portal")
+	}
+	s.Player = r.At(32, 119).Center()
+	in := r.FishingInput{Facing: r.FishNorth}
+	ok, e := s.FishingIntroduce(true, in, func() (uint64, error) { return 1234, nil }, func(v *r.State) error { return v.Validate() })
+	if !ok || e != nil {
+		t.Fatal("actual rod introduction", ok, e)
+	}
+}
+func TestMaiRealtimeDesktopAdoptFishingOwner(t *testing.T) {
+	for _, mode := range []string{"legacy-migration", "offline-catch-up"} {
+		t.Run(mode, func(t *testing.T) {
+			g, clock := newRealtimeAdapterTest(t)
+			writer := func(_ string, s *r.State) error { return s.Validate() }
+			if mode == "legacy-migration" {
+				maiIntroActualRod(t, g.s)
+			} else {
+				if g.stepRiverRealtime(writer) {
+					t.Fatal(g.realtimeView())
+				}
+				maiIntroActualRod(t, g.s)
+				clock.Advance(2 * time.Minute)
+			}
+			if g.stepRiverRealtime(writer) {
+				t.Fatal("migration/catchup failed", g.realtimeView())
+			}
+			_, rod, e := g.s.FishingStatus()
+			if e != nil || !rod {
+				t.Fatalf("adopted State lost fishing ownership: rod=%t err=%v", rod, e)
+			}
+			if e = g.s.Validate(); e != nil {
+				t.Fatalf("next observed native save would be rejected: %v", e)
+			}
+		})
+	}
+}
