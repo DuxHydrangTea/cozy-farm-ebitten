@@ -328,11 +328,8 @@ func (g *riverGame) riverObjectWithLamp(o r.Object, ox, oy int, alpha float32, l
 		blitRiver(g.view, img, x-r.Tile/2+target.Min.X, y-r.Tile+target.Min.Y, alpha)
 		return
 	case shape == "fence":
-		mask := riverRailMask(o.Foot, func(p r.Cell) bool {
-			i := g.s.Index(p)
-			return i >= 0 && r.JoinsRail(g.s.Objects[i].Kind)
-		})
-		im = g.railArt(r.FenceTile(mask))
+		g.drawRiverFence(o.Foot, x-r.Tile/2, y-r.Tile, alpha)
+		return
 	case o.Kind == r.Bloom:
 		im = cutRiver(im, int(r.Hash(o.Foot.ID())%4)*16, 32, 16, 16)
 	}
