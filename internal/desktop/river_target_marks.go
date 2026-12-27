@@ -27,6 +27,9 @@ func (g *riverGame) riverWaterPreviewIsWide() bool {
 
 func (g *riverGame) riverFarmCardTip(f r.Plot) string {
 	if f.Growth < 1 {
+		if g.riverRealClockActive() {
+			return g.riverRealtimeCropETA(f)
+		}
 		return farmRemaining(f.Timing().WetDaysLeft, g.s.DebugGrowth)
 	}
 	if g.tool == r.Reap && !g.s.CanCarry(r.ProduceItem(f.Crop), 1) {

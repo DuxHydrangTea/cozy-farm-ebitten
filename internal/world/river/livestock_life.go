@@ -85,7 +85,19 @@ func livestockFacing(a, b world.Vec) string {
 	return "south"
 }
 
+// LivestockPoseAt retains the authored legacy/QA cadence of two play
+// seconds per simulated minute.
 func (s *State) LivestockPoseAt(index, slot int, frac float64) (LivestockPose, bool) {
+	return s.livestockPoseClock(index, slot, frac, 2)
+}
+
+// LivestockPoseAtRealtime projects the current settled calendar minute plus
+// continuous real seconds within that minute. It never advances the farm
+// clock and uses the same safe territory, weather and daylight constraints.
+func (s *State) LivestockPoseAtRealtime(index, slot int, secondWithinMinute float64) (LivestockPose, bool) {
+	return s.livestockPoseClock(index, slot, secondWithinMinute/60, 60)
+}
+func (s *State) livestockPoseClock(index, slot int, frac, secondsPerMinute float64) (LivestockPose, bool) {
 	if s == nil || index < 0 || index >= len(s.Objects) || math.IsNaN(frac) || math.IsInf(frac, 0) {
 		return LivestockPose{}, false
 	}
@@ -117,14 +129,14 @@ func (s *State) LivestockPoseAt(index, slot int, frac float64) (LivestockPose, b
 	if !ter.valid {
 		return LivestockPose{}, false
 	}
-	// One simulation minute per 120 ticks at 60 TPS. The fixed per-ID
-	// episode length and phase offset allow O(1) lookup at any saved minute.
+	// The fixed per-ID real-second episode length and phase offset allow O(1)
+	// lookup at any saved minute, with the selected clock cadence.
 	// Every episode starts and ends at the same home, even if next spoke
 	// changes or weather/daylight flips. No replay, random mutation or clocks.
 	seed := livestockHash(uint64(o.Herd[slot].ID))
 	period := 8.0 + 2.0*livestockUnit(seed+1)
 	offset := period * livestockUnit(seed+2)
-	clock := (float64(s.Minutes)+min(1, max(0, frac)))*2 + offset
+	clock := (float64(s.Minutes)+min(1, max(0, frac)))*secondsPerMinute + offset
 	episode := uint64(math.Floor(clock / period))
 	t := math.Mod(clock, period)
 	key := livestockHash(seed ^ episode)
@@ -132,8 +144,8 @@ func (s *State) LivestockPoseAt(index, slot int, frac float64) (LivestockPose, b
 	// Evaluate a fixed weather/daylight anchor for the whole episode. The
 	// deterministic forecast of its endpoint is identical before/after a
 	// weather transition, so a leg cannot start or vanish mid-episode.
-	startMinute := int(math.Floor((float64(episode)*period - offset) / 2))
-	endMinute := int(math.Floor(((float64(episode)+1)*period - offset) / 2))
+	startMinute := int(math.Floor((float64(episode)*period - offset) / secondsPerMinute))
+	endMinute := int(math.Floor(((float64(episode)+1)*period - offset) / secondsPerMinute))
 	if s.livestockRestEpisode(startMinute, endMinute) {
 		return LivestockPose{Position: ter.home, Facing: facing, Action: LivestockIdle, Elapsed: t}, true
 	}
@@ -186,7 +198,8 @@ func (s *State) livestockDwell(p world.Vec, facing string, t float64, key uint64
 	return LivestockPose{Position: p, Facing: facing, Action: action, Elapsed: t}
 }
 
-// The episode is less than five game minutes long. Copy and forecast the
+// The episode is at most five legacy game minutes and under one realtime
+// minute. Copy and forecast the
 // weather cursor only to that fixed endpoint; phase jumps cost O(transitions)
 // and never mutate the world's seed. Require the entire episode in daylight.
 func (s *State) livestockRestEpisode(startMinute, endMinute int) bool {

@@ -404,6 +404,7 @@ func (g *riverGame) Draw(screen *e.Image) {
 		frame := e.NewImage(1280, 720)
 		g.drawRiverFrame(frame)
 		g.drawOriginalDiscoveryFX(frame)
+		g.drawRiverRealtimeStatus(frame)
 		p.err = p.write(frame)
 		p.done = true
 		screen.DrawImage(frame, nil)
@@ -412,6 +413,7 @@ func (g *riverGame) Draw(screen *e.Image) {
 	}
 	g.drawRiverFrame(screen)
 	g.drawOriginalDiscoveryFX(screen)
+	g.drawRiverRealtimeStatus(screen)
 }
 
 // Night keeps ground and props at their normal ambience. The actor retains

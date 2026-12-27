@@ -198,14 +198,22 @@ func (g *riverGame) drawTreeShop(dst *e.Image) {
 		}
 		g.drawTreeShopIcon(dst, sp.ID, x+39, y+37)
 		u.fitLabel(dst, x+75, y+10, 370, sp.Name, 22, bark)
-		u.fitLabel(dst, x+75, y+43, 370, fmt.Sprintf("%d xu · Kho giống: %d · %d ngày", sp.UnitPrice, g.s.TreeStock(sp.ID), sp.GrowDays), 16, farmMuted)
+		detail := fmt.Sprintf("%d xu · Kho giống: %d · %d ngày", sp.UnitPrice, g.s.TreeStock(sp.ID), sp.GrowDays)
+		if g.riverRealClockActive() {
+			detail = fmt.Sprintf("%d xu · Kho giống: %d · %s", sp.UnitPrice, g.s.TreeStock(sp.ID), realtimeDuration(g.s.TreeGrowMinutes(sp.ID)))
+		}
+		u.fitLabel(dst, x+75, y+43, 370, detail, 16, farmMuted)
 	}
 	q, err := g.treeShopQuote(p.quantity)
 	sp, ok := p.treeSpecies()
 	if ok {
 		g.drawTreeShopIcon(dst, sp.ID, 689, 246)
 		u.fitLabel(dst, 723, 225, 379, sp.Name, 25, bark)
-		u.fitLabel(dst, 662, 276, 444, fmt.Sprintf("Lớn sau %d bình minh · %d gỗ khi chặt", sp.GrowDays, sp.WoodYield), 18, farmMuted)
+		detail := fmt.Sprintf("Lớn sau %d bình minh · %d gỗ khi chặt", sp.GrowDays, sp.WoodYield)
+		if g.riverRealClockActive() {
+			detail = fmt.Sprintf("Lớn sau %s · %d gỗ khi chặt", realtimeDuration(g.s.TreeGrowMinutes(sp.ID)), sp.WoodYield)
+		}
+		u.fitLabel(dst, 662, 276, 444, detail, 18, farmMuted)
 		limit := g.treeShopLimit()
 		u.fitLabel(dst, 662, 311, 444, fmt.Sprintf("Mua tối đa: %d · Đang chọn: %d", limit, p.quantity), 20, accent)
 		for _, v := range []struct {

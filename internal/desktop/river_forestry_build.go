@@ -202,6 +202,12 @@ func (g *riverGame) forestTreeDetails(v r.TreeView) string {
 	if v.Stage == r.TreeMature {
 		stage = "Trưởng thành"
 	}
+	if g.riverRealClockActive() {
+		if v.Stage != r.TreeMature {
+			return fmt.Sprintf("%s · Còn %s · giờ thực", stage, realtimeDuration(v.MatureMinute-g.s.Minutes))
+		}
+		return fmt.Sprintf("%s · %d nhát · %d gỗ", stage, v.HitsRemaining, v.WoodYield)
+	}
 	plantDay := -1
 	if v.PlantedMinute >= 360 {
 		plantDay = (v.PlantedMinute - 360) / r.Day
@@ -228,7 +234,11 @@ func (g *riverGame) drawForestryCatalog(dst *e.Image) {
 		}
 		ui.fitLabel(dst, 88, y+4, 143, sp.Name, 17, cream)
 		ui.label(dst, 237, y+4, fmt.Sprint(g.s.TreeStock(sp.ID)), 15, cream)
-		ui.fitLabel(dst, 88, y+26, 177, fmt.Sprintf("%d ngày · %d gỗ", sp.GrowDays, sp.WoodYield), 14, maize)
+		details := fmt.Sprintf("%d ngày · %d gỗ", sp.GrowDays, sp.WoodYield)
+		if g.riverRealClockActive() {
+			details = fmt.Sprintf("%s · %d gỗ", realtimeDuration(g.s.TreeGrowMinutes(sp.ID)), sp.WoodYield)
+		}
+		ui.fitLabel(dst, 88, y+26, 177, details, 14, maize)
 	}
 	sp := g.forestSpecies()
 	if v, ok := riverTreeStageVisual(sp.ID, 2); ok {

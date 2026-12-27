@@ -19,14 +19,30 @@ type RiverRecordBackend interface {
 	CompareAndSwap(observed, next, newLegacy []byte) error
 }
 
+// RiverRealtimeRecordBackend is optional for legacy backends. The extended
+// CAS must preserve both backup fields and reject any differing existing
+// realtime backup before atomically writing the primary.
+type RiverRealtimeRecordBackend interface {
+	RiverRecordBackend
+	ReadRealtime() (primary, legacy, realtime []byte, err error)
+	CompareAndSwapRealtime(observed, next, newLegacy, newRealtime []byte) error
+}
+
 // OpenRiverRecord validates an observed browser snapshot without writing. An
 // inaccessible, corrupt, or orphaned-backup slot is never treated as new.
 func OpenRiverRecord(store RiverRecordBackend) (*river.State, func(*river.State) error, error) {
-	raw, backup, err := store.Read()
+	var raw, backup, realtime []byte
+	var err error
+	extended, hasRealtime := store.(RiverRealtimeRecordBackend)
+	if hasRealtime {
+		raw, backup, realtime, err = extended.ReadRealtime()
+	} else {
+		raw, backup, err = store.Read()
+	}
 	if err != nil {
 		return nil, nil, err
 	}
-	if len(raw) > RiverRecordLimit || len(backup) > RiverRecordLimit || (raw == nil && backup != nil) {
+	if len(raw) > RiverRecordLimit || len(backup) > RiverRecordLimit || len(realtime) > RiverRecordLimit || (raw == nil && (backup != nil || realtime != nil)) {
 		return nil, nil, fmt.Errorf("%w: invalid browser save record", ErrProtected)
 	}
 	s := river.New()
@@ -57,8 +73,30 @@ func OpenRiverRecord(store RiverRecordBackend) (*river.State, func(*river.State)
 				return fmt.Errorf("%w: invalid browser migration backup: %v", ErrProtected, err)
 			}
 		}
-		if err := store.CompareAndSwap(observed, data, newLegacy); err != nil {
+		newRealtime, err := needRealtimeBackup(observed, state.Version)
+		if err != nil {
 			return err
+		}
+		var archive []byte
+		if newRealtime {
+			if !hasRealtime {
+				return fmt.Errorf("%w: browser backend cannot archive pre-realtime primary", ErrProtected)
+			}
+			if realtime != nil && !bytes.Equal(realtime, observed) {
+				return fmt.Errorf("%w: browser pre-realtime backup differs", ErrProtected)
+			}
+			archive = observed // passed even on exact retry, enforcing backend CAS
+		}
+		if hasRealtime {
+			err = extended.CompareAndSwapRealtime(observed, data, newLegacy, archive)
+		} else {
+			err = store.CompareAndSwap(observed, data, newLegacy)
+		}
+		if err != nil {
+			return err
+		}
+		if archive != nil {
+			realtime = archive
 		}
 		if newLegacy != nil {
 			backup = newLegacy

@@ -73,6 +73,9 @@ func (g *riverGame) riverPlacementPrompt() string {
 }
 
 func (g *riverGame) riverSleepPrompt() string {
+	if g.riverRealClockActive() {
+		return g.riverRealtimeSleepHint()
+	}
 	return g.riverHint(riverSleepHint, "Hướng vào cửa nhà rồi bấm X để ngủ đến 06:00.")
 }
 
@@ -167,10 +170,27 @@ func (g *riverGame) riverHelpBack() riverControl {
 
 // Preserve multiline help's fixed grid; each row carries its own real binding.
 func (g *riverGame) riverHelpLines(keyboard []string) []string {
-	if !g.inputHints.pad {
-		return keyboard
+	lines := keyboard
+	if g.inputHints.pad {
+		lines = riverPadHelp[:]
 	}
-	return riverPadHelp[:]
+	if !g.riverRealClockActive() {
+		return lines
+	}
+	out := append([]string(nil), lines...)
+	for i, line := range out {
+		switch line {
+		case riverFarmHelpKeyboard[6]:
+			out[i] = "I mở túi. F2 mở sổ nông vụ. E ở nhà để nghỉ, không tua giờ; cạnh giếng để châm nước."
+		case riverFarmHelpKeyboard[9]:
+			out[i] = "E mở chuồng: nạp máng, thu hàng. Chuồng sản xuất theo mẻ; giao hàng 06:00 giờ thực."
+		case riverPadHelp[10]:
+			out[i] = "X ở cửa nhà để nghỉ, không tua giờ; cạnh giếng hoặc mặt nước để châm bình."
+		case riverPadHelp[11]:
+			out[i] = "X mở chuồng: nạp máng, thu hàng. Chuồng sản xuất theo mẻ; giao hàng 06:00 giờ thực."
+		}
+	}
+	return out
 }
 
 var riverPadHelp = [...]string{

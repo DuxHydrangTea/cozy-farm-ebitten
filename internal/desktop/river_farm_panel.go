@@ -1107,7 +1107,7 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 		c := p.pick
 		u.fitLabel(dst, 764, 254, 346, c.Name(), 27, bark)
 		u.fitLabel(dst, 764, 297, 350, fmt.Sprintf("Đang có %d hạt   ·   Bán %d xu / quả", s.BagQty(r.SeedItem(c)), r.ProduceItem(c).Price()), 17, bark)
-		u.fitLabel(dst, 764, 323, 349, farmCropTiming(c), 15, farmMuted)
+		u.fitLabel(dst, 764, 323, 349, g.riverRealtimeCropSchedule(c), 15, farmMuted)
 	case farmShipping:
 		id := p.item
 		u.fitLabel(dst, 763, 253, 344, farmName(id), 26, bark)

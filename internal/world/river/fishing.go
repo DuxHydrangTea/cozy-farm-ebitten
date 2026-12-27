@@ -69,11 +69,12 @@ type FishingCatch struct {
 // canonical State by its owner adapter. Active casts aren't restored, but
 // their consumed CastSerial is: quitting can't reroll the same attempt.
 type FishingProgress struct {
-	Rod           bool            `json:"rod,omitempty"`
-	CastSerial    uint64          `json:"castSerial,omitempty"`
-	CooldownUntil map[string]int  `json:"cooldownUntil,omitempty"`
-	Discovered    map[string]bool `json:"discovered,omitempty"`
-	Pending       *FishingCatch   `json:"pending,omitempty"`
+	Rod              bool             `json:"rod,omitempty"`
+	CastSerial       uint64           `json:"castSerial,omitempty"`
+	CooldownUntil    map[string]int   `json:"cooldownUntil,omitempty"`
+	CooldownUntilUTC map[string]int64 `json:"cooldownUntilUtc,omitempty"`
+	Discovered       map[string]bool  `json:"discovered,omitempty"`
+	Pending          *FishingCatch    `json:"pending,omitempty"`
 }
 
 type FishingInput struct {
@@ -214,12 +215,20 @@ func newFishingAuthority(owner *State, seed uint64, cfg FishingConfig, saved Fis
 		}
 		f.items[species], used[item] = item, true
 	}
-	if len(tags) != len(covered) || len(saved.CooldownUntil) > len(f.spots) || len(saved.Discovered) > len(ids) ||
+	if len(tags) != len(covered) || len(saved.CooldownUntil) > len(f.spots) || len(saved.CooldownUntilUTC) > len(f.spots) || len(saved.Discovered) > len(ids) ||
 		!saved.Rod && saved.CastSerial != 0 ||
-		saved.CastSerial == 0 && (len(saved.CooldownUntil) != 0 || len(saved.Discovered) != 0 || saved.Pending != nil) {
+		saved.CastSerial == 0 && (len(saved.CooldownUntil) != 0 || len(saved.CooldownUntilUTC) != 0 || len(saved.Discovered) != 0 || saved.Pending != nil) {
 		return nil, ErrFishingConfig
 	}
 	for id, until := range saved.CooldownUntil {
+		if _, ok := f.spots[id]; !ok || until <= 0 {
+			return nil, ErrFishingConfig
+		}
+	}
+	if owner.RealtimeRules == nil && len(saved.CooldownUntilUTC) != 0 || owner.RealtimeRules != nil && len(saved.CooldownUntil) != 0 {
+		return nil, ErrFishingConfig
+	}
+	for id, until := range saved.CooldownUntilUTC {
 		if _, ok := f.spots[id]; !ok || until <= 0 {
 			return nil, ErrFishingConfig
 		}
@@ -232,7 +241,7 @@ func newFishingAuthority(owner *State, seed uint64, cfg FishingConfig, saved Fis
 	if p := saved.Pending; p != nil {
 		spot, ok := f.spots[p.Spot]
 		if p.CastID == 0 || p.CastID != saved.CastSerial || p.Quantity != 1 || !ok ||
-			!f.speciesAt(p.Species, spot.Tag) || saved.CooldownUntil[p.Spot] == 0 {
+			!f.speciesAt(p.Species, spot.Tag) || !saved.hasCooldownProof(owner, p.Spot) {
 			return nil, ErrFishingConfig
 		}
 		f.phase = FishingPending
@@ -254,6 +263,12 @@ func copyFishingProgress(p FishingProgress) FishingProgress {
 		Rod: p.Rod, CastSerial: p.CastSerial, Pending: copyFishingCatch(p.Pending),
 		CooldownUntil: make(map[string]int, len(p.CooldownUntil)),
 		Discovered:    make(map[string]bool, len(p.Discovered)),
+	}
+	if len(p.CooldownUntilUTC) > 0 {
+		out.CooldownUntilUTC = make(map[string]int64, len(p.CooldownUntilUTC))
+		for id, utc := range p.CooldownUntilUTC {
+			out.CooldownUntilUTC[id] = utc
+		}
 	}
 	for id, minute := range p.CooldownUntil {
 		out.CooldownUntil[id] = minute
@@ -345,11 +360,11 @@ func (f *fishingSession) Cast(s *State, spotID string, target Cell, input Fishin
 		return ErrFishingSpot
 	}
 	if mode > FishingEasy || tick < 0 || tick > math.MaxInt64-fishingMaxAttemptTicks ||
-		f.clockSet && tick <= f.tick || s.Minutes < 0 || s.Minutes > math.MaxInt-spot.CooldownMinutes ||
+		f.clockSet && tick <= f.tick || s.Minutes < 0 || !s.fishingCooldownClockValid(spot) ||
 		s.Phase < 0 || s.Phase >= len(weatherDuration) || f.progress.CastSerial == math.MaxUint64 {
 		return ErrFishingClock
 	}
-	if s.Minutes < f.progress.CooldownUntil[spotID] {
+	if f.progress.coolingDown(s, spotID) {
 		return ErrFishingCooldown
 	}
 	serial := f.progress.CastSerial + 1
@@ -474,12 +489,12 @@ func (f *fishingSession) Advance(s *State, tick int64, input FishingInput) error
 
 func (f *fishingSession) land(s *State) error {
 	a := &f.attempt
-	if s.Minutes > math.MaxInt-a.spot.CooldownMinutes || !fishingCastClear(s, a.spot, a.target) {
+	if !s.fishingCooldownClockValid(a.spot) || !fishingCastClear(s, a.spot, a.target) {
 		f.Cancel()
 		return ErrFishingSpot
 	}
 	f.progress.Pending = &FishingCatch{CastID: f.progress.CastSerial, Spot: a.spot.ID, Species: a.species, Quantity: 1}
-	f.progress.CooldownUntil[a.spot.ID] = s.Minutes + a.spot.CooldownMinutes
+	f.progress.setCooldown(s, a.spot)
 	f.phase, f.attempt = FishingPending, fishingAttempt{}
 	return nil
 }

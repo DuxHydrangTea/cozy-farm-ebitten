@@ -38,6 +38,19 @@ func (g *riverGame) riverLivestockPose(index, slot int) (r.LivestockPose, bool) 
 	if g.s == nil {
 		return r.LivestockPose{}, false
 	}
+	active, second := g.realtimeVisualSecond()
+	return g.riverLivestockPoseWithClock(index, slot, active, second)
+}
+
+// Call this with the frame's accepted realtime snapshot. The legacy path
+// deliberately ignores second so old scripted QA keeps the same cadence.
+func (g *riverGame) riverLivestockPoseWithClock(index, slot int, realtime bool, second float64) (r.LivestockPose, bool) {
+	if g.s == nil {
+		return r.LivestockPose{}, false
+	}
+	if realtime {
+		return g.s.LivestockPoseAtRealtime(index, slot, second)
+	}
 	return g.s.LivestockPoseAt(index, slot, float64(g.frame%120)/120)
 }
 func (g *riverGame) queueRiverLivestock(index int, o r.Object, ox, oy, width, height int, add func(int, func())) {

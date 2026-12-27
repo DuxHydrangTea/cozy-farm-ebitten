@@ -30,7 +30,7 @@ func cloneFishingSave(saved *FishingSave) *FishingSave {
 
 func fishingProgressEqual(a, b FishingProgress) bool {
 	return a.Rod == b.Rod && a.CastSerial == b.CastSerial &&
-		maps.Equal(a.CooldownUntil, b.CooldownUntil) && maps.Equal(a.Discovered, b.Discovered) &&
+		maps.Equal(a.CooldownUntil, b.CooldownUntil) && maps.Equal(a.CooldownUntilUTC, b.CooldownUntilUTC) && maps.Equal(a.Discovered, b.Discovered) &&
 		(a.Pending == nil && b.Pending == nil || a.Pending != nil && b.Pending != nil && *a.Pending == *b.Pending)
 }
 
@@ -52,6 +52,9 @@ func validateFishingSave(owner *State, saved *FishingSave, cfg FishingConfig, ap
 		if until > owner.Minutes && until-owner.Minutes > 10 {
 			return ErrFishingConfig
 		}
+	}
+	if err := owner.validateRealtimeFishingCooldowns(saved.Progress); err != nil {
+		return err
 	}
 	_, err := newFishingAuthority(owner, saved.Seed, cfg, saved.Progress, approvedItems)
 	return err

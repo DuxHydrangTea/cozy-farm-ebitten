@@ -38,6 +38,10 @@ func (p riverMouseSleepPress) sameTarget(q riverMouseSleepPress) bool {
 }
 
 func (g *riverGame) riverSleepDawnReached(day int) {
+	if g.riverRealClockActive() {
+		g.say(riverRealtimeSleepNotice)
+		return
+	}
 	if e := g.s.Economy; e.LastPaidDay == day && e.LastPayment > 0 {
 		g.say(fmt.Sprintf("06:00 · Đã nhận %d xu. Bấm lại nếu muốn ngủ tới sáng mai.", e.LastPayment))
 		return

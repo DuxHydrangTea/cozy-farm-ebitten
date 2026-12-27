@@ -79,6 +79,7 @@ type FairEntry struct {
 }
 type FairInstance struct {
 	Day                int
+	LegacyClosed       bool `json:"legacyClosed,omitempty"`
 	Entries            []FairEntry
 	SubmittedOrder     bool
 	Claimed2, Claimed4 bool
@@ -92,8 +93,14 @@ func (f FairInstance) Score() int {
 	}
 	return n
 }
+func (f FairInstance) calendarPhase(minute int) FairPhase {
+	if f.LegacyClosed {
+		return FairClosed
+	}
+	return FairPhaseAt(f.Day, minute)
+}
 func (f FairInstance) Phase(minute int) FairPhase {
-	p := FairPhaseAt(f.Day, minute)
+	p := f.calendarPhase(minute)
 	if p != FairClosed {
 		return p
 	}
@@ -139,10 +146,10 @@ func (f *ProduceFair) Valid() bool {
 		return false
 	}
 	for day, x := range f.Instances {
-		if day != x.Day || !x.valid() || FairPhaseAt(day, f.LastMinute) == FairUpcoming {
+		if day != x.Day || !x.valid() || x.LegacyClosed && day > FairCalendarDay(f.LastMinute) || x.calendarPhase(f.LastMinute) == FairUpcoming {
 			return false
 		}
-		if FairPhaseAt(day, f.LastMinute) == FairOpen {
+		if x.calendarPhase(f.LastMinute) == FairOpen {
 			for _, entry := range x.Entries {
 				if entry.Returned {
 					return false
@@ -165,7 +172,7 @@ func (f *ProduceFair) Advance(s *State) ([]EconomyEvent, error) {
 		return nil, nil
 	}
 	day := FairCalendarDay(f.LastMinute)
-	closing := FairPhaseAt(day, f.LastMinute) == FairOpen && FairPhaseAt(day, s.Minutes) == FairClosed
+	closing := f.Instance(day).calendarPhase(f.LastMinute) == FairOpen && f.Instance(day).calendarPhase(s.Minutes) == FairClosed
 	f.LastMinute = s.Minutes
 	bumpMarketRevision(&f.Revision)
 	if !closing {
@@ -208,7 +215,7 @@ func (f *ProduceFair) QuoteEntry(s *State, item FarmItem) (*MarketTicket, error)
 		return nil, ErrMarketUnavailable
 	}
 	day := FairCalendarDay(s.Minutes)
-	if FairPhaseAt(day, s.Minutes) != FairOpen {
+	if f.Instance(day).calendarPhase(s.Minutes) != FairOpen {
 		return nil, ErrMarketUnavailable
 	}
 	x := f.Instance(day)
@@ -225,7 +232,7 @@ func (f *ProduceFair) QuoteEntry(s *State, item FarmItem) (*MarketTicket, error)
 	return marketTicket(s, f, f.Revision, EconomyTransaction{Inputs: []ItemAmount{{item, 1}}, EventKind: EventEscrow, SourceID: x.ID() + fmt.Sprintf("/entry/%d", len(x.Entries))}, fairEnter, len(x.Entries), 1, 0, day, item)
 }
 func (f *ProduceFair) QuoteReturn(s *State, day, slot int) (*MarketTicket, error) {
-	if !f.synchronized(s) || FairPhaseAt(day, s.Minutes) != FairClosed {
+	if !f.synchronized(s) || f.Instance(day).calendarPhase(s.Minutes) != FairClosed {
 		return nil, ErrMarketUnavailable
 	}
 	x := f.Instance(day)
@@ -241,7 +248,7 @@ func (f *ProduceFair) QuoteSpecialOrder(s *State) (*MarketTicket, error) {
 	}
 	day := FairCalendarDay(s.Minutes)
 	x := f.Instance(day)
-	if FairPhaseAt(day, s.Minutes) != FairOpen || x.SubmittedOrder {
+	if f.Instance(day).calendarPhase(s.Minutes) != FairOpen || x.SubmittedOrder {
 		return nil, ErrMarketUnavailable
 	}
 	return marketTicket(s, f, f.Revision, EconomyTransaction{Inputs: FairSpecialOrder(), CoinDelta: fairOrderReward, EventKind: EventOrderFulfilled, SourceID: x.ID() + "/special"}, fairDeliver, 0, 0, 0, day, 0)
@@ -253,7 +260,7 @@ func (f *ProduceFair) QuoteReward(s *State, day, threshold int) (*MarketTicket, 
 		return nil, ErrMarketUnavailable
 	}
 	x := f.Instance(day)
-	phase := FairPhaseAt(day, s.Minutes)
+	phase := x.calendarPhase(s.Minutes)
 	if phase != FairOpen && phase != FairClosed || x.Score() < threshold {
 		return nil, ErrMarketUnavailable
 	}

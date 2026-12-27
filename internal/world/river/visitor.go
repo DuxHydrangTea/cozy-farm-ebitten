@@ -48,7 +48,8 @@ func (s *State) VisitorRoute() []Cell {
 // than spreading tiny fractions of a tile over four game hours (which made
 // Mira walk in place), reserve real walking windows around 07/09, 11/13,
 // and 15/17, with idle dwell at each endpoint. One game minute is two
-// seconds of active play. Weather still shortens how far she ventures.
+// seconds of legacy active play, or sixty in realtime. Weather still
+// shortens how far she ventures.
 type VisitorPose struct {
 	Position world.Vec
 	Facing   string
@@ -56,7 +57,18 @@ type VisitorPose struct {
 	Column   int
 }
 
+// VisitorAnimation preserves the legacy accelerated fixture clock.
 func (s *State) VisitorAnimation(route []Cell, frac float64) VisitorPose {
+	return s.visitorAnimationClock(route, frac, 2)
+}
+
+// VisitorAnimationRealtime keeps the three calendar trips but walks them at
+// the same native pixel/real second gait as legacy play. For the same settled
+// calendar minute the caller supplies continuous seconds within that minute.
+func (s *State) VisitorAnimationRealtime(route []Cell, secondWithinMinute float64) VisitorPose {
+	return s.visitorAnimationClock(route, secondWithinMinute/60, 60)
+}
+func (s *State) visitorAnimationClock(route []Cell, frac, secondsPerMinute float64) VisitorPose {
 	if len(route) == 0 {
 		return VisitorPose{Facing: "south"}
 	}
@@ -66,8 +78,11 @@ func (s *State) VisitorAnimation(route []Cell, frac float64) VisitorPose {
 		}
 		return route[i].Center()
 	}
+	if math.IsNaN(frac) || math.IsInf(frac, 0) {
+		frac = 0
+	}
 	minutes := float64(s.Minutes%Day) + max(0, min(1, frac))
-	idle := int(minutes*120/20) % 6 // 3 fps breathing/blink, paused with clock
+	idle := int(minutes*secondsPerMinute*3) % 6 // 3 fps breathing/blink, paused with clock
 	pose := VisitorPose{Position: node(0), Facing: "south", Column: idle}
 	if len(route) == 1 || minutes < 360 || minutes >= 1080 {
 		return pose
@@ -100,7 +115,7 @@ func (s *State) VisitorAnimation(route []Cell, frac float64) VisitorPose {
 	}
 	// About 40 logical pixels/s for normal routes; cap only enormous
 	// player-authored detours so that outward and return windows cannot overlap.
-	duration := max(1./120, min(100, distance/80))
+	duration := max(1./(secondsPerMinute*60), min(100, distance/(40*secondsPerMinute)))
 	cycle := math.Mod(minutes-360, 240)
 	outStart, outEnd := 60-duration/2, 60+duration/2
 	backStart, backEnd := 180-duration/2, 180+duration/2

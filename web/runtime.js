@@ -280,10 +280,10 @@ function saveBytes(bytes, nullable) {
 }
 
 function saveRecord(value) {
-  if (value === undefined) return {primary: null, legacy: null};
+  if (value === undefined) return {primary: null, legacy: null, realtimeBackup: null};
   if (!value || typeof value !== "object") throw failure("protected", "Invalid browser save record.");
   const primary = saveBytes(value.primary, false);
-  return {primary, legacy: saveBytes(value.legacy, true)};
+  return {primary, legacy: saveBytes(value.legacy, true), realtimeBackup: saveBytes(value.realtimeBackup === undefined ? null : value.realtimeBackup, true)};
 }
 
 function equalBytes(a, b) {
@@ -302,19 +302,26 @@ export async function saveStore(indexedDB, namespace) {
         try { done(saveRecord(req.result)); } catch (error) { abort(error); }
       };
     }),
-    save: (observed, next, newLegacy) => transaction(db, store, "readwrite", (table, done, abort) => {
+    save: (observed, next, newLegacy, newRealtime = null) => transaction(db, store, "readwrite", (table, done, abort) => {
       const req = table.get(key);
       req.onsuccess = () => {
         try {
           saveBytes(observed, true);
           saveBytes(next, false);
           saveBytes(newLegacy, true);
+          saveBytes(newRealtime, true);
           const old = saveRecord(req.result);
           if (!equalBytes(old.primary, observed)) {
             abort(failure("conflict", "This farm changed in another tab. Reload before saving."));
             return;
           }
-          table.put({primary: next, legacy: old.legacy ?? newLegacy}, key);
+          if (newRealtime !== null && (!equalBytes(newRealtime, observed) ||
+              (old.realtimeBackup !== null && !equalBytes(old.realtimeBackup, newRealtime)))) {
+            abort(failure("protected", "Pre-realtime backup differs from the observed farm."));
+            return;
+          }
+          table.put({primary: next, legacy: old.legacy ?? newLegacy,
+            realtimeBackup: old.realtimeBackup ?? newRealtime}, key);
         } catch (error) { abort(error); }
       };
     }),

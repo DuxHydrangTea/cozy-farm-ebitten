@@ -69,9 +69,10 @@ type ResidentOrderOffer struct {
 }
 
 type ResidentOrderBook struct {
-	Initialized bool
-	Day         int
-	Offers      []ResidentOrderOffer
+	Initialized   bool
+	RealtimeCarry bool `json:"realtimeCarry,omitempty"` // initial -1→0 alignment preserves historic offer IDs
+	Day           int
+	Offers        []ResidentOrderOffer
 }
 
 func residentOrderID(templateID string, day int) string {
@@ -180,12 +181,12 @@ func (b ResidentOrderBook) Validate(nowDay int) error {
 		return fmt.Errorf("invalid care day")
 	}
 	if !b.Initialized {
-		if b.Day != 0 || len(b.Offers) != 0 {
+		if b.Day != 0 || b.RealtimeCarry || len(b.Offers) != 0 {
 			return fmt.Errorf("uninitialized resident orders have progress")
 		}
 		return nil
 	}
-	if b.Day < -1 || b.Day > nowDay || len(b.Offers) > ResidentOrderSlots {
+	if b.Day < -1 || b.Day > nowDay || len(b.Offers) > ResidentOrderSlots || b.RealtimeCarry && b.Day != 0 {
 		return fmt.Errorf("invalid resident order book day/size")
 	}
 	ids, templates, residents := map[string]bool{}, map[string]bool{}, map[string]bool{}
@@ -193,7 +194,7 @@ func (b ResidentOrderBook) Validate(nowDay int) error {
 		reward, ok := residentOrderReward(o.Needs, o.PremiumPercent, o.BonusCoins)
 		if !ok || reward != o.RewardCoins || !validResidentRewardItem(o.RewardItem) || !validResidentOrderKey(o.TemplateID) || !validResidentOrderKey(o.ResidentID) ||
 			o.CycleDay < -1 || o.CycleDay > b.Day || o.ID != residentOrderID(o.TemplateID, o.CycleDay) || len(o.ID) > 128 ||
-			ids[o.ID] || templates[o.TemplateID] || residents[o.ResidentID] || (o.CycleDay < b.Day && !o.Pinned && !o.Fulfilled) || (o.Pinned && o.Fulfilled) {
+			ids[o.ID] || templates[o.TemplateID] || residents[o.ResidentID] || (o.CycleDay < b.Day && !o.Pinned && !o.Fulfilled && !(b.RealtimeCarry && o.CycleDay == -1 && b.Day == 0)) || (o.Pinned && o.Fulfilled) {
 			return fmt.Errorf("invalid resident order offer %q", o.ID)
 		}
 		ids[o.ID], templates[o.TemplateID], residents[o.ResidentID] = true, true, true

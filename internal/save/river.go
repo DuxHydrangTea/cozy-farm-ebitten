@@ -1,6 +1,7 @@
 package save
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,8 @@ import (
 var ErrRiverSaveConflict = errors.New("River progress changed since it was loaded")
 
 const riverLegacySuffix = ".pre-farm-economy.bak"
+const riverRealtimeSuffix = ".pre-realtime-v10.bak"
+const preRealtimeVersion = 10 // river.RealtimeSaveVersion
 
 // RiverRevision is tied to one absolute save path and the raw bytes observed
 // there, before any in-memory migration. Its zero value cannot authorize a save.
@@ -172,8 +175,22 @@ func saveRiver(path string, s *river.State, observed *RiverRevision) error {
 			return err
 		}
 	}
+	realtimeBackup, err := needRealtimeBackup(old, s.Version)
+	if err != nil {
+		return err
+	}
+	if realtimeBackup {
+		if err := checkRealtimeBackup(root, name, old); err != nil {
+			return err
+		}
+	}
 	if s.LegacyEconomyLoaded && old != nil {
 		if err := backupLegacyRiver(root, name, old); err != nil {
+			return err
+		}
+	}
+	if realtimeBackup {
+		if err := backupRealtimeRiver(root, name, old); err != nil {
 			return err
 		}
 	}
@@ -188,11 +205,13 @@ func saveRiver(path string, s *river.State, observed *RiverRevision) error {
 }
 
 func checkRiverBackupForMissingPrimary(root *os.Root, name string) error {
-	if _, err := root.Lstat(name + riverLegacySuffix); !errors.Is(err, os.ErrNotExist) {
-		if err != nil {
-			return err
+	for _, suffix := range []string{riverLegacySuffix, riverRealtimeSuffix} {
+		if _, err := root.Lstat(name + suffix); !errors.Is(err, os.ErrNotExist) {
+			if err != nil {
+				return err
+			}
+			return fmt.Errorf("%w: River progress missing but migration backup exists", ErrProtected)
 		}
-		return fmt.Errorf("%w: River progress missing but migration backup exists", ErrProtected)
 	}
 	return nil
 }
@@ -283,6 +302,64 @@ func backupLegacyRiver(root *os.Root, name string, raw []byte) error {
 	}
 	if closeErr := f.Close(); err == nil {
 		err = closeErr
+	}
+	if err != nil {
+		_ = root.Remove(dst)
+	}
+	return err
+}
+
+// Inspect the actual persisted version, not the migrated in-memory snapshot.
+// Existing legacy primary must decode before it can be archived or replaced.
+func needRealtimeBackup(raw []byte, nextVersion int) (bool, error) {
+	if raw == nil || nextVersion < preRealtimeVersion {
+		return false, nil
+	}
+	var v struct{ Version int }
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return false, fmt.Errorf("%w: invalid pre-realtime primary: %v", ErrProtected, err)
+	}
+	if v.Version >= preRealtimeVersion {
+		return false, nil
+	}
+	if _, err := decodeRiver(raw); err != nil {
+		return false, fmt.Errorf("%w: invalid pre-realtime primary: %v", ErrProtected, err)
+	}
+	return true, nil
+}
+
+func checkRealtimeBackup(root *os.Root, name string, raw []byte) error {
+	backup, err := readRiverAt(root, name+riverRealtimeSuffix)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil || !bytes.Equal(backup, raw) {
+		return fmt.Errorf("%w: pre-realtime backup differs from current legacy primary", ErrProtected)
+	}
+	return nil
+}
+
+// Back up the exact observed bytes before publishing V10. The writer lease
+// covers this exclusive creation and the primary replacement. An identical
+// prior backup is a safe interrupted-publish retry, never a reason to rotate.
+func backupRealtimeRiver(root *os.Root, name string, raw []byte) error {
+	dst := name + riverRealtimeSuffix
+	f, err := root.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if errors.Is(err, os.ErrExist) {
+		return checkRealtimeBackup(root, name, raw)
+	}
+	if err != nil {
+		return err
+	}
+	n, err := f.Write(raw)
+	if err == nil && n != len(raw) {
+		err = io.ErrShortWrite
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	if e := f.Close(); err == nil {
+		err = e
 	}
 	if err != nil {
 		_ = root.Remove(dst)
