@@ -111,7 +111,7 @@ func warehouseCategory(id r.FarmItem) int {
 		}
 	}
 	switch id {
-	case r.EggItem, r.MilkItem, r.CommonFishItem, r.RiverFishItem, r.RareFishItem:
+	case r.EggItem, r.MilkItem, r.CommonFishItem, r.RiverFishItem, r.RareFishItem, r.HoneyItem:
 		return 2
 	case r.FlourItem, r.CheeseItem, r.BerryJamItem, r.FruitJuiceItem, r.OmeletteItem, r.BreadItem, r.SaladItem, r.CookedFishItem, r.FruitTartItem:
 		return 3
