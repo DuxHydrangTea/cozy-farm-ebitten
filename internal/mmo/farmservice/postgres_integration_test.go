@@ -211,6 +211,23 @@ func TestPostgresServiceAuthoritativeTransaction(t *testing.T) {
 			t.Fatal(err)
 		}
 		lease, initial := openTest(t, svc, owner, farmID, "pg-cadence-a")
+		// A real durable lookup must precede a generation tombstone even
+		// when ARM has not arrived yet; cancel cannot change DB state.
+		cancelled := toolReq(900, initial.Revision, "sow", `{"row":59,"col":94,"crop_id":0}`)
+		beforeCancel, _ := stateAt(t, dbRepo, owner, farmID)
+		if out, err := svc.CancelAction(ctx, owner, farmID, "pg-cadence-a", lease, cancelled); err != nil || out.Ack == nil || out.Ack.Phase != protocol.ActionCancelled || out.Ack.Generation != lease.generation {
+			t.Fatal("PG absent cancel tombstone", out, err)
+		}
+		if out, err := svc.ArmAction(ctx, owner, farmID, "pg-cadence-a", lease, cancelled); err != nil || out.Ack == nil || out.Ack.Phase != protocol.ActionCancelled || out.Receipt != nil {
+			t.Fatal("PG late arm", out, err)
+		}
+		if out, err := svc.ReleaseAction(ctx, owner, farmID, "pg-cadence-a", lease, cancelled); err != nil || out.Ack == nil || out.Ack.Phase != protocol.ActionCancelled {
+			t.Fatal("PG late release", out, err)
+		}
+		afterCancel, _ := stateAt(t, dbRepo, owner, farmID)
+		if afterCancel.Revision != beforeCancel.Revision || !bytes.Equal(afterCancel.Data, beforeCancel.Data) {
+			t.Fatal("PG cancel changed snapshot")
+		}
 		req := toolReq(901, initial.Revision, "sow", `{"row":59,"col":94,"crop_id":0}`)
 		armTest(t, svc, lease, req)
 		releaseTest(t, svc, lease, req)

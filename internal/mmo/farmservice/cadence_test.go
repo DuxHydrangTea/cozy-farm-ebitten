@@ -256,7 +256,7 @@ func TestToolCadenceRollbackHandoffAndClock(t *testing.T) {
 	armTest(t, s, a, req)
 	b, _ := openTest(t, s, owner, farmID, "b")
 	out, err := s.StatusAction(ctx, owner, farmID, "b", b, req)
-	if err != nil || out.Ack == nil || out.Ack.Phase != protocol.ActionCancelled {
+	if err != nil || out.Ack == nil || out.Ack.Phase != protocol.ActionNotPending {
 		t.Fatal("handoff pending", out, err)
 	}
 	if len(s.RunDueActions(ctx, 1)) != 0 {
@@ -407,5 +407,95 @@ func TestToolCadenceChargeMeasuredAtReleaseNotWorkerDelay(t *testing.T) {
 	_, final := stateAt(t, repo, owner, farmID)
 	if final.Can != 99-body.Affected {
 		t.Fatal("charged water inventory", final.Can, body)
+	}
+}
+
+func TestToolCadenceLateArmCancellationAndBoundedLease(t *testing.T) {
+	ctx := context.Background()
+	s, repo, clock := testCadence(t, nil)
+	l, _ := openTest(t, s, owner, farmID, "a")
+	req := toolReq(500, 0, "sow", `{"row":59,"col":94,"crop_id":0}`)
+	assertPhase := func(out ActionOutcome, err error, phase protocol.ActionPhase, generation uint64) {
+		t.Helper()
+		if err != nil || out.Receipt != nil || out.Ack == nil || out.Ack.Phase != phase || out.Ack.Generation != generation {
+			t.Fatalf("expected %s/%d, got %+v %v", phase, generation, out.Ack, err)
+		}
+	}
+	out, err := s.StatusAction(ctx, owner, farmID, "a", l, req)
+	assertPhase(out, err, protocol.ActionNotPending, 0)
+	out, err = s.CancelAction(ctx, owner, farmID, "a", MovementLease{}, req)
+	assertPhase(out, err, protocol.ActionNotPending, 0)
+	out, err = s.CancelAction(ctx, owner, farmID, "a", l, req)
+	assertPhase(out, err, protocol.ActionCancelled, l.generation)
+	changed := req
+	changed.Payload = json.RawMessage(`{"row":59,"col":95,"crop_id":0}`)
+	if _, err = s.CancelAction(ctx, owner, farmID, "a", l, changed); !errors.Is(err, storage.ErrRequestConflict) {
+		t.Fatal("changed tombstone", err)
+	}
+	// Verify exact tombstones survive beyond the former 32-entry eviction.
+	for i := 1; i < MaxToolTombstones-1; i++ {
+		q := toolReq(500+i, 0, "sow", `{"row":59,"col":94,"crop_id":0}`)
+		out, err = s.CancelAction(ctx, owner, farmID, "a", l, q)
+		assertPhase(out, err, protocol.ActionCancelled, l.generation)
+	}
+	out, err = s.ArmAction(ctx, owner, farmID, "a", l, req)
+	assertPhase(out, err, protocol.ActionCancelled, l.generation)
+	out, err = s.ReleaseAction(ctx, owner, farmID, "a", l, req)
+	assertPhase(out, err, protocol.ActionCancelled, l.generation)
+	reserved := toolReq(900, 0, "sow", `{"row":59,"col":94,"crop_id":0}`)
+	armTest(t, s, l, reserved)
+	overflow := toolReq(901, 0, "sow", `{"row":59,"col":94,"crop_id":0}`)
+	if _, err = s.CancelAction(ctx, owner, farmID, "a", l, overflow); !errors.Is(err, ErrActionLeaseExhausted) {
+		t.Fatal("absent cancel consumed pending retirement slot", err)
+	}
+	out, err = s.CancelAction(ctx, owner, farmID, "a", l, reserved)
+	assertPhase(out, err, protocol.ActionCancelled, l.generation)
+	if _, err = s.ArmAction(ctx, owner, farmID, "a", l, overflow); !errors.Is(err, ErrActionLeaseExhausted) {
+		t.Fatal("full history allowed new arm", err)
+	}
+	out, err = s.CancelAction(ctx, owner, farmID, "a", l, req)
+	assertPhase(out, err, protocol.ActionCancelled, l.generation)
+	out, err = s.ArmAction(ctx, owner, farmID, "a", l, req)
+	assertPhase(out, err, protocol.ActionCancelled, l.generation)
+	if repo.commits != 0 || len(s.RunDueActions(ctx, 64)) != 0 {
+		t.Fatal("cancelled UUID mutated farm")
+	}
+	// Reconnect on same session. Old header must be mapped to its old (or
+	// zero) lease by transport; never attach the new opaque lease to it.
+	next, _ := openTest(t, s, owner, farmID, "a")
+	if next.generation == l.generation {
+		t.Fatal("reused generation")
+	}
+	if _, err = s.ArmAction(ctx, owner, farmID, "a", l, req); !errors.Is(err, storage.ErrForbidden) {
+		t.Fatal("delayed old-generation arm accepted", err)
+	}
+	out, err = s.ReleaseAction(ctx, owner, farmID, "a", l, req)
+	assertPhase(out, err, protocol.ActionNotPending, 0)
+	out, err = s.CancelAction(ctx, owner, farmID, "a", l, overflow)
+	assertPhase(out, err, protocol.ActionNotPending, 0)
+	armTest(t, s, next, overflow)
+	if _, err = s.ReleaseAction(ctx, owner, farmID, "a", l, overflow); !errors.Is(err, storage.ErrForbidden) {
+		t.Fatal("old generation released successor pending", err)
+	}
+	releaseTest(t, s, next, overflow)
+	i, _ := domain.PrepareToolIntent(overflow)
+	clock.Advance(i.ImpactDelay())
+	done := s.RunDueActions(ctx, 1)
+	if len(done) != 1 || done[0].Err != nil || done[0].Receipt == nil || repo.commits != 1 {
+		t.Fatal("new generation unavailable", done)
+	}
+	out, err = s.ArmAction(ctx, owner, farmID, "a", l, overflow)
+	if err != nil || out.Receipt == nil || !out.Receipt.Replayed || !bytes.Equal(out.Receipt.Response, done[0].Receipt.Response) {
+		t.Fatal("old-generation durable replay failed", err)
+	}
+	// A newly constructed process chooses a fresh unpredictable generation
+	// range instead of restarting a deterministic 1.. counter.
+	restarted, err := NewWithCadence(repo, clock, CadenceOptions{MonotonicNow: clock.Now, ImpactGate: func(_ context.Context, _, _, _ string, run func() error) error { return run() }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterRestart, _ := openTest(t, restarted, owner, farmID, "a")
+	if afterRestart.generation == l.generation || afterRestart.generation == next.generation {
+		t.Fatal("process restart reused lease generation")
 	}
 }

@@ -68,15 +68,27 @@ receipt hashes remain unchanged for M1 commands.
   determines result). A fresh move before impact cancels; after due, movement
   is held. Stop is allowed. A bounded ten-second arm or five-second dispatch
   timeout cancels safely. Logout/mode exit/handoff cancels the pending
-  action, not a committed receipt. Recent canceled IDs are kept in the
-  bounded actor history; after restart query old ID before explicit new arm.
+  action, not a committed receipt. A cancel for an absent UUID on the exact
+  live lease records a canonical intent tombstone and returns cancelled.
+  Late ARM/release cannot revive it; changed intent conflicts. At most
+  256 cancellation tombstones per live generation (one slot reserved
+  for pending), never evicted. At capacity, new ARM/absent cancel returns
+  ErrActionLeaseExhausted: reconnect to invalidate the old generation.
+  Successful receipts are durable and need no tombstone. A new lease
+  starts fresh history; the server's generation counter has a randomized
+  process start to prevent predictable header reuse after restart.
 - `StatusAction` performs the owner/hash/base receipt lookup under the
   farm lock. Same-account exact committed receipt is recoverable across
   session/generation/process restart, even in cooldown, without consuming
   pose or recovery. Pending timing is only available to the exact active
   lease. `not_pending`/cancelled indicates durable lookup found no receipt
-  and no matching worker can later execute; storage failure is unresolved,
-  never a terminal absence. Do not auto-re-arm/release upon reconnect.
+  and no matching worker can later execute. However, not_pending is not
+  proof against a delayed HTTP ARM on the same live generation: confirm
+  cancelled with exact-generation CancelAction or invalidate that lease.
+  Storage failure is unresolved, never a terminal absence. Do not
+  auto-re-arm/release upon reconnect. Transport binds arm/release/cancel
+  to exact canonical uint64 generation header and server-owned lease;
+  missing/mismatched generation uses zero lease for durable lookup only.
 - `ActionOutcome` is a strict union: **Ack** or **Receipt**. Ack is
   `protocol.FarmActionAck` with type farm_action_ack, request_id,
   generation:uint64, phase armed/scheduled/cancelled/not_pending,

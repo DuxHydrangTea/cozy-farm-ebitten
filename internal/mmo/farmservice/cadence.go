@@ -2,6 +2,8 @@ package farmservice
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"time"
@@ -16,14 +18,15 @@ const (
 	MaxToolArmTime       = 10 * time.Second
 	MaxToolDispatchDelay = 5 * time.Second
 	MaxDueToolsPerRun    = 64
-	retiredTools         = 32
+	MaxToolTombstones    = 256 // per live lease; never evict
 )
 
 var (
-	ErrCadenceRequired  = errors.New("tool action requires server cadence")
-	ErrActionBusy       = errors.New("another tool action is pending")
-	ErrActionNotPending = errors.New("tool action not pending")
-	errProbeOnly        = errors.New("receipt probe: no mutation")
+	ErrCadenceRequired      = errors.New("tool action requires server cadence")
+	ErrActionBusy           = errors.New("another tool action is pending")
+	ErrActionNotPending     = errors.New("tool action not pending")
+	ErrActionLeaseExhausted = errors.New("tool cancellation history full; open a new movement lease")
+	errProbeOnly            = errors.New("receipt probe: no mutation")
 )
 
 // ImpactGate must synchronously acquire the authenticated account/mode gate,
@@ -59,6 +62,13 @@ func NewWithCadence(repo storage.FarmRepository, clock realtime.ClockSource, opt
 	if opt.MonotonicNow == nil {
 		opt.MonotonicNow = time.Now
 	}
+	// A process restart must not reuse the previous HTTP generation header.
+	// Randomize the counter's starting point (63 bits entropy, ample headroom).
+	var seed [8]byte
+	if _, err := rand.Read(seed[:]); err != nil {
+		return nil, err
+	}
+	s.movement.generation.Store(binary.BigEndian.Uint64(seed[:]) >> 1)
 	s.cadence = &cadenceRuntime{store, opt.MonotonicNow, opt.ImpactGate}
 	return s, nil
 }
@@ -85,32 +95,37 @@ type pendingAction struct {
 	held                         time.Duration
 	claimed                      bool
 }
-type retiredAction struct {
-	id   string
-	hash [32]byte
-}
 
+// Each armed intent reserves a retirement slot. A delayed cancel for an
+// absent intent cannot consume that slot. Committed receipts do not need
+// tombstones: durable owner/hash lookup wins before the lease checks.
+func (a *movementActor) tombstone(i domain.ToolIntent) {
+	if a.retired == nil {
+		a.retired = make(map[string][32]byte)
+	}
+	a.retired[i.ID()] = i.Hash()
+}
 func (a *movementActor) retirePending() {
 	if a.pending == nil {
 		return
 	}
-	i := a.pending.intent
-	a.retired[a.retiredNext%retiredTools] = retiredAction{i.ID(), i.Hash()}
-	a.retiredNext = (a.retiredNext + 1) % retiredTools
+	a.tombstone(a.pending.intent)
 	a.pending = nil
 	a.stop()
 }
 func (a *movementActor) retiredStatus(i domain.ToolIntent) (bool, error) {
-	for _, x := range a.retired {
-		if x.id != i.ID() {
-			continue
-		}
-		if x.hash != i.Hash() {
-			return false, storage.ErrRequestConflict
-		}
-		return true, nil
+	hash, ok := a.retired[i.ID()]
+	if ok && hash != i.Hash() {
+		return false, storage.ErrRequestConflict
 	}
-	return false, nil
+	return ok, nil
+}
+func (a *movementActor) hasTombstoneRoom() bool {
+	used := len(a.retired)
+	if a.pending != nil {
+		used++
+	}
+	return used < MaxToolTombstones
 }
 func (a *movementActor) observeCadence(now time.Time) error {
 	if now.IsZero() || !a.cadenceLast.IsZero() && now.Before(a.cadenceLast) {
@@ -239,6 +254,9 @@ func (s *Service) ArmAction(ctx context.Context, owner, farm, session string, le
 				existing = true
 				return reject(errProbeOnly)
 			}
+			if !a.hasTombstoneRoom() {
+				return reject(ErrActionLeaseExhausted)
+			}
 			if now.Before(a.recoveryUntil) {
 				return reject(&storage.ActionCooldownError{RetryAt: s.clock.Now().UTC().Add(a.recoveryUntil.Sub(now))})
 			}
@@ -357,13 +375,30 @@ func (s *Service) actionLookup(ctx context.Context, owner, farm, session string,
 		}
 		return s.ack(i, pendingPhase(p), a.lease.generation, p, now), nil
 	}
-	if retired, err := a.retiredStatus(i); err != nil {
-		return ActionOutcome{}, err
-	} else if retired {
-		return s.ack(i, protocol.ActionCancelled, a.lease.generation, nil, now), nil
+	// Only the exact live generation can establish or confirm a tombstone.
+	// Missing/old generation may recover a durable receipt but cannot mutate
+	// this lease. If another current worker has this UUID, the branch above
+	// refuses to return a misleading absence to an old generation.
+	if samePrincipal(lease, owner, farm, session) && e.matches(lease, s.movement.tick.Load()) {
+		if retired, err := a.retiredStatus(i); err != nil {
+			return ActionOutcome{}, err
+		} else if retired {
+			return s.ack(i, protocol.ActionCancelled, a.lease.generation, nil, now), nil
+		}
+		if op == "cancel" {
+			if ctx.Err() != nil {
+				return ActionOutcome{}, ctx.Err()
+			}
+			if !a.hasTombstoneRoom() {
+				return ActionOutcome{}, ErrActionLeaseExhausted
+			}
+			a.tombstone(i)
+			return s.ack(i, protocol.ActionCancelled, a.lease.generation, nil, now), nil
+		}
 	}
-	// A different pending ID cannot execute this intent. No durable receipt
-	// was found, and a worker must reacquire this same lock and exact UUID.
+	// No durable receipt and no matching worker, but a delayed HTTP ARM can
+	// still arrive on the same live generation. Client must confirm cancel
+	// (or invalidate its prior lease) before abandoning that UUID.
 	return s.ack(i, protocol.ActionNotPending, 0, nil, now), nil
 }
 func (s *Service) ReleaseAction(ctx context.Context, owner, farm, session string, lease MovementLease, req protocol.ToolActionRequest) (ActionOutcome, error) {
@@ -520,7 +555,8 @@ func (s *Service) commitDueAction(ctx context.Context, l MovementLease, i domain
 		done.Err = err
 		return done
 	}
-	a.retirePending()
+	a.pending = nil
+	a.stop()
 	if !rec.Replayed {
 		// Recovery begins no earlier than actual successful impact commit.
 		// The durable UTC policy is committed with the receipt and survives

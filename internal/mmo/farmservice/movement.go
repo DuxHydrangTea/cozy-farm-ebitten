@@ -63,8 +63,7 @@ type movementActor struct {
 	seq, lastInput, lastTouch, dirtySince uint64
 	moving, expired, suspended            bool
 	pending                               *pendingAction
-	retired                               [retiredTools]retiredAction
-	retiredNext                           int
+	retired                               map[string][32]byte
 	recoveryUntil, cadenceLast            time.Time
 }
 
@@ -265,15 +264,12 @@ func (s *Service) OpenMovement(ctx context.Context, owner, farm, session string)
 	if snap.OwnerID != owner || snap.FarmID != farm {
 		return MovementLease{}, FarmPose{}, storage.ErrForbidden
 	}
-	var retired [retiredTools]retiredAction
-	var retiredNext int
 	var recoveryUntil, cadenceLast time.Time
 	if e.actor != nil {
 		if e.actor.lease.owner != owner {
 			return MovementLease{}, FarmPose{}, storage.ErrForbidden
 		}
 		e.actor.retirePending()
-		retired, retiredNext = e.actor.retired, e.actor.retiredNext
 		recoveryUntil, cadenceLast = e.actor.recoveryUntil, e.actor.cadenceLast
 		if e.actor.rev != snap.Revision {
 			e.actor = nil
@@ -320,7 +316,7 @@ func (s *Service) OpenMovement(ctx context.Context, owner, farm, session string)
 	}
 	tick := s.movement.tick.Load()
 	l := MovementLease{owner, farm, session, generation}
-	e.actor = &movementActor{lease: l, view: v, pos: v.Player, rev: read.Snapshot.Revision, direction: protocol.DirectionStop, facing: protocol.DirectionDown, lastTouch: tick, lastInput: tick, retired: retired, retiredNext: retiredNext, recoveryUntil: recoveryUntil, cadenceLast: cadenceLast}
+	e.actor = &movementActor{lease: l, view: v, pos: v.Player, rev: read.Snapshot.Revision, direction: protocol.DirectionStop, facing: protocol.DirectionDown, lastTouch: tick, lastInput: tick, recoveryUntil: recoveryUntil, cadenceLast: cadenceLast}
 	return l, e.actor.pose(tick), nil
 }
 
