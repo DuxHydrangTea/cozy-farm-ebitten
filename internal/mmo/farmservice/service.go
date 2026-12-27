@@ -25,15 +25,16 @@ const (
 )
 
 type Service struct {
-	repo  storage.FarmRepository
-	clock realtime.ClockSource
+	repo        storage.FarmRepository
+	clock       realtime.ClockSource
+	readCursors *readCursorMemo
 }
 
 func New(repo storage.FarmRepository, clock realtime.ClockSource) (*Service, error) {
 	if repo == nil || clock == nil {
 		return nil, storage.ErrInvalid
 	}
-	return &Service{repo: repo, clock: clock}, nil
+	return &Service{repo: repo, clock: clock, readCursors: newReadCursorMemo(readCursorCapacity)}, nil
 }
 
 func fromSnapshot(s storage.Snapshot) domain.Farm {
@@ -83,12 +84,12 @@ func (s *Service) Read(ctx context.Context, ownerID, farmID string) (ReadResult,
 		if snap.OwnerID != ownerID || snap.FarmID != farmID {
 			return ReadResult{}, storage.ErrForbidden
 		}
-		state, err := domain.DecodeContext(ctx, fromSnapshot(snap))
+		cursor, err := s.validatedReadCursor(ctx, snap)
 		if err != nil {
 			return ReadResult{}, err
 		}
 		finish := perf.Start(ctx, perf.FarmPlan)
-		plan, err := state.Realtime.Plan(observed, domain.MaxSyncMinutes)
+		plan, err := cursor.Plan(observed, domain.MaxSyncMinutes)
 		finish()
 		if err != nil {
 			return ReadResult{}, err

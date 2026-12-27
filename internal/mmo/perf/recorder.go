@@ -43,6 +43,9 @@ const (
 	StorageCommit
 	HTTPJSONEncode
 	HTTPHandler
+	FarmCursorHash
+	FarmCursorHit
+	FarmCursorMiss
 	stageCount
 )
 
@@ -54,6 +57,7 @@ var stageNames = [stageCount]string{
 	"storage.get_farm_lookup", "storage.snapshot_validate", "storage.snapshot_copy", "storage.apply",
 	"storage.begin", "storage.row_lock", "storage.receipt_lookup", "storage.mutate",
 	"storage.snapshot_update", "storage.receipt_insert", "storage.commit", "http.json_encode", "http.handler",
+	"farm.cursor_hash", "farm.cursor_hit", "farm.cursor_miss",
 }
 
 const bucketCount = 14
