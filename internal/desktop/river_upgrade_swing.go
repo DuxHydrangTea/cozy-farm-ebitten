@@ -41,8 +41,8 @@ func (g *riverGame) lockRiverUpgradeSwing(action actors.Action) riverUpgradeSwin
 		}
 		return a
 	}
-	if action == actors.Chop && g.s.ToolUpgrades.Axe == 1 {
-		if i := g.s.Index(g.aim); i >= 0 {
+	if action == actors.Chop {
+		if i := g.s.Index(g.aim); i >= 0 && (g.s.ToolUpgrades.Axe == 1 || g.s.Objects[i].PlantedTree != nil) {
 			a.tree = g.s.Objects[i]
 			return a
 		}
@@ -66,7 +66,7 @@ func (g *riverGame) impactRiverUpgrade(a riverUpgradeSwing) {
 }
 
 func sameRiverUpgradeTree(a, b r.Object) bool {
-	return a.IsTree() && b.IsTree() && a.Kind == b.Kind && a.Foot == b.Foot &&
+	return plantedSwingID(a) == plantedSwingID(b) && a.IsTree() && b.IsTree() && a.Kind == b.Kind && a.Foot == b.Foot &&
 		a.SubRow == b.SubRow && a.SubCol == b.SubCol && a.TypeID == b.TypeID &&
 		a.ChopDamage == b.ChopDamage
 }
@@ -82,4 +82,11 @@ func (g *riverGame) useRiverTool(level int) int {
 		}
 	}
 	return n
+}
+
+func plantedSwingID(o r.Object) uint64 {
+	if o.PlantedTree != nil {
+		return o.PlantedTree.ID
+	}
+	return 0
 }

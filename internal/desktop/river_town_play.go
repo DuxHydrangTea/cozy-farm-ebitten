@@ -302,6 +302,12 @@ func (g *riverGame) updateTown(f *riverSaveFrame) error {
 	}
 	if g.townTrade.open {
 		g.velocity = world.Vec{}
+		// F5 has already captured the pre-purchase state; never execute a
+		// tree-shop confirmation in that same handled save frame.
+		if f.handled && g.townTrade.trees {
+			g.interruptTreeShopInput()
+			return nil
+		}
 		g.tickTownTrade()
 		return nil
 	}

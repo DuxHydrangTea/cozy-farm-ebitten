@@ -17,6 +17,9 @@ type riverTownTradePanel struct {
 	index, quantity, pressed      int
 	ticket                        *r.TownTradeTicket
 	message                       string
+	trees                         bool
+	treeIndex                     int
+	treeTicket                    *r.TreeTicket
 }
 
 func (g *riverGame) openTownTrade(mode r.TownTradeMode) bool {
@@ -24,6 +27,7 @@ func (g *riverGame) openTownTrade(mode r.TownTradeMode) bool {
 		return false
 	}
 	g.townTrade.ticket.Cancel()
+	g.townTrade.treeTicket.Cancel()
 	g.townTrade = riverTownTradePanel{open: true, mode: mode, quantity: 1, items: g.s.TownTradeItems(mode)}
 	resident := g.s.NearbyAffinityResident(g.affinityTick())
 	before := g.s.ResidentAffinity(resident, g.affinityTick()).Score
@@ -58,7 +62,7 @@ func (p *riverTownTradePanel) item() r.FarmItem {
 func (g *riverGame) townTradeChoose(id r.FarmItem) bool {
 	p := &g.townTrade
 	at := slices.Index(p.items, id)
-	if !p.open || p.reviewing || at < 0 {
+	if !p.open || p.trees || p.reviewing || at < 0 {
 		return false
 	}
 	p.index, p.quantity, p.pressed, p.message = at, 1, 0, ""
@@ -66,6 +70,9 @@ func (g *riverGame) townTradeChoose(id r.FarmItem) bool {
 }
 func (g *riverGame) townTradeQty(qty int) bool {
 	p := &g.townTrade
+	if p.trees {
+		return g.treeShopQty(qty)
+	}
 	if !p.open || p.reviewing || p.item() < 0 {
 		return false
 	}
@@ -79,6 +86,9 @@ func (g *riverGame) townTradeQty(qty int) bool {
 }
 func (g *riverGame) townTradeReview() bool {
 	p := &g.townTrade
+	if p.trees {
+		return g.treeShopReview()
+	}
 	if !p.open || p.reviewing || p.item() < 0 {
 		return false
 	}
@@ -96,6 +106,9 @@ func (g *riverGame) townTradeReview() bool {
 }
 func (g *riverGame) townTradeConfirm() bool {
 	p := &g.townTrade
+	if p.trees {
+		return g.treeShopConfirm()
+	}
 	if !p.open || !p.reviewing || p.ticket == nil {
 		return false
 	}
@@ -123,6 +136,15 @@ func (g *riverGame) townTradeConfirm() bool {
 func (g *riverGame) townTradeBack() {
 	p := &g.townTrade
 	p.ticket.Cancel()
+	p.treeTicket.Cancel()
+	if p.trees {
+		if p.reviewing {
+			g.interruptTreeShopInput()
+			return
+		}
+		g.toggleTreeShop()
+		return
+	}
 	if p.reviewing {
 		p.reviewing, p.confirmFocus, p.ticket, p.pressed = false, false, nil, 0
 		p.message = "Đã hủy phiếu. Xu và túi giữ nguyên."
@@ -144,6 +166,14 @@ func (g *riverGame) townTradeNav(dx, dy int) {
 		}
 		return
 	}
+	if p.trees {
+		delta := dy
+		if delta == 0 {
+			delta = dx
+		}
+		g.treeShopChoose(p.treeIndex + delta)
+		return
+	}
 	if len(p.items) == 0 {
 		return
 	}
@@ -162,7 +192,7 @@ func (g *riverGame) townTradeNav(dx, dy int) {
 }
 func (g *riverGame) townTradePage(d int) {
 	p := &g.townTrade
-	if !p.open || p.reviewing || len(p.items) == 0 {
+	if !p.open || p.reviewing || p.trees || len(p.items) == 0 {
 		return
 	}
 	pages := (len(p.items) + townPageSize - 1) / townPageSize
@@ -197,7 +227,9 @@ const (
 	ttReview
 	ttCancel
 	ttConfirm
-	ttCell = 50
+	ttTrees
+	ttTreeCell = 200
+	ttCell     = 50
 )
 
 func townCellBox(i int) box { return box{125 + i%2*238, 224 + i/2*87, 225, 73} }
@@ -205,6 +237,8 @@ func townControlBox(id int) box {
 	switch id {
 	case ttBack:
 		return box{1052, 114, 103, 38}
+	case ttTrees:
+		return box{409, 168, 176, 42}
 	case ttPrev:
 		return box{123, 498, 105, 40}
 	case ttNext:
@@ -230,6 +264,12 @@ func townControlBox(id int) box {
 }
 func (g *riverGame) townTradeHit(x, y int) int {
 	p := &g.townTrade
+	if p.trees {
+		return g.treeShopHit(x, y)
+	}
+	if !p.reviewing && p.mode == r.TownBuy && townControlBox(ttTrees).contains(x, y) {
+		return ttTrees
+	}
 	if p.reviewing {
 		for _, id := range []int{ttCancel, ttConfirm} {
 			if townControlBox(id).contains(x, y) {
@@ -281,6 +321,8 @@ func (g *riverGame) townTradePointer(x, y int, down, up bool) {
 	switch hit {
 	case ttBack, ttCancel:
 		g.townTradeBack()
+	case ttTrees:
+		g.toggleTreeShop()
 	case ttConfirm:
 		g.townTradeConfirm()
 	case ttReview:
@@ -298,8 +340,16 @@ func (g *riverGame) townTradePointer(x, y int, down, up bool) {
 	case ttFive:
 		g.townTradeQty(5)
 	case ttMax:
-		g.townTradeQty(r.BagSlots * r.StackLimit)
+		if p.trees {
+			g.townTradeQty(r.MaxTreeStock)
+		} else {
+			g.townTradeQty(r.BagSlots * r.StackLimit)
+		}
 	default:
+		if p.trees && hit >= ttTreeCell {
+			g.treeShopChoose(hit - ttTreeCell)
+			return
+		}
 		if hit >= ttCell {
 			g.townTradeChoose(p.items[hit-ttCell])
 		}
@@ -312,6 +362,7 @@ func (g *riverGame) tickTownTrade() {
 	}
 	if g.s == nil || !g.s.InTown() || g.s.NearbyTownService() != p.mode.Service() {
 		p.ticket.Cancel()
+		p.treeTicket.Cancel()
 		*p = riverTownTradePanel{}
 		return
 	}
@@ -323,6 +374,10 @@ func (g *riverGame) tickTownTrade() {
 		return
 	}
 	key := inpututil.IsKeyJustPressed
+	if !p.reviewing && p.mode == r.TownBuy && (key(e.KeyTab) || farmPadTap(e.StandardGamepadButtonLeftStick)) {
+		g.toggleTreeShop()
+		return
+	}
 	if key(e.KeyEscape) || farmPadTap(e.StandardGamepadButtonRightRight) || inpututil.IsMouseButtonJustPressed(e.MouseButtonRight) {
 		g.townTradeBack()
 		return
@@ -358,7 +413,11 @@ func (g *riverGame) tickTownTrade() {
 			g.townTradeQty(p.quantity + 1)
 			return
 		case key(e.KeyEnd) || farmPadTap(e.StandardGamepadButtonRightTop):
-			g.townTradeQty(r.BagSlots * r.StackLimit)
+			if p.trees {
+				g.townTradeQty(r.MaxTreeStock)
+			} else {
+				g.townTradeQty(r.BagSlots * r.StackLimit)
+			}
 			return
 		case key(e.Key1):
 			g.townTradeQty(1)

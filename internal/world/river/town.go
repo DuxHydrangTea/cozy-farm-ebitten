@@ -165,6 +165,7 @@ func (s *State) TryTravel() bool {
 		}
 		s.Player = back
 		s.TownVisit = nil
+		s.treeZoneEpoch++
 		s.setZoneVersion()
 		return true
 	}
@@ -186,6 +187,7 @@ func (s *State) TryTravel() bool {
 	// as a farm position and overwriting this journey on save.
 	s.TownVisit = &TownVisit{Zone: t.ID, Content: rivercontent.Active().Digest(), FarmReturn: back}
 	s.Player = target
+	s.treeZoneEpoch++
 	s.setZoneVersion()
 	return true
 }

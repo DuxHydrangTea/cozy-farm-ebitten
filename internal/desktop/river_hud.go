@@ -139,33 +139,38 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int, visitor bool, top riverTo
 			drawRiverTargetMark(dst, x, y, cue)
 		}
 	}
+	g.drawForestryRoot(dst, ox, oy)
 	g.drawFarmFieldHUD(dst, ox, oy, reservedGrid)
 	g.riverStatus(dst)
 	if g.build {
 		panel(22, 112, 267, 419)
-		category := "TRANG TRÍ"
-		if g.kind.Interactive() {
-			category = "CÔNG TRÌNH"
-		} else if g.kind <= r.Gate {
-			category = "CỔNG & RÀO"
-		}
-		ui.label(dst, 40, 125, "KHO   /   "+category, 19, maize)
-		start := g.catalogStart()
-		for row, k := range r.Buildable[start : start+12] {
-			y := float64(160 + row*26)
-			if k == g.kind || g.hoverHUD() == rhRow+row {
-				fill(dst, 33, y-2, 243, 27, trackDark)
+		if g.forestryBuild.active {
+			g.drawForestryCatalog(dst)
+		} else {
+			category := "TRANG TRÍ"
+			if g.kind.Interactive() {
+				category = "CÔNG TRÌNH"
+			} else if g.kind <= r.Gate {
+				category = "CỔNG & RÀO"
 			}
-			ui.label(dst, 44, y, r.Catalog[k].Name, 17, cream)
-			ui.label(dst, 238, y, fmt.Sprint(s.Stock[k]), 16, cream)
+			ui.label(dst, 40, 125, "KHO   /   "+category, 19, maize)
+			start := g.catalogStart()
+			for row, k := range r.Buildable[start : start+12] {
+				y := float64(160 + row*26)
+				if k == g.kind || g.hoverHUD() == rhRow+row {
+					fill(dst, 33, y-2, 243, 27, trackDark)
+				}
+				ui.label(dst, 44, y, r.Catalog[k].Name, 17, cream)
+				ui.label(dst, 238, y, fmt.Sprint(s.Stock[k]), 16, cream)
+			}
+			cost := r.Catalog[g.kind].Cost
+			price := warehouseBuildPriceLine(g.kind)
+			if price == "" {
+				price = fmt.Sprintf("Mua %d xu  •  Tạo %d vật liệu", cost, (cost+1)/2)
+			}
+			ui.fitLabel(dst, 40, 478, 233, price, 15, maize)
+			ui.label(dst, 40, 503, g.riverHint("Cuộn để xem thêm", "LB/RB đổi mẫu"), 15, cream)
 		}
-		cost := r.Catalog[g.kind].Cost
-		price := warehouseBuildPriceLine(g.kind)
-		if price == "" {
-			price = fmt.Sprintf("Mua %d xu  •  Tạo %d vật liệu", cost, (cost+1)/2)
-		}
-		ui.fitLabel(dst, 40, 478, 233, price, 15, maize)
-		ui.label(dst, 40, 503, g.riverHint("Cuộn để xem thêm", "LB/RB đổi mẫu"), 15, cream)
 	}
 	if !g.help {
 		g.riverDock(dst)
@@ -206,7 +211,7 @@ var riverFarmHelpKeyboard = []string{
 	"Cuốc một lần trên cỏ trống, chọn 2 để gieo. G chọn giống (tay cầm: nhấn cần phải).",
 	"Tưới để cây lớn nhanh. Gặt vào túi, chọn Nông vụ (F2) để giao hoặc chế biến.",
 	"I mở túi. F2 / nhấn cần trái mở sổ nông vụ. E ở nhà để ngủ hoặc cạnh giếng để châm nước.",
-	"B   Kho xây dựng. P mua, C chế tạo. Dùng chuột để căn trang trí theo bước 4 px.",
+	"B kho xây dựng · J cây gỗ / cuộn chọn mẫu · P mua, C chế tạo.",
 	"M tại vật thể rồi đi đến nơi mới. Đặt bằng Space / chuột trái. R cất trang trí.",
 	"E ở cửa chuồng: nạp máng, thu hàng, mua thêm. Đồng hồ 06:00 chốt chi trả và sản xuất.",
 	"Phố: F4 tìm ao gần chú Đức để nhận cần (F / Túi). Mua giống và bán nông sản tại chợ.",
@@ -233,6 +238,9 @@ func (g *riverGame) riverHUDText(visitor bool) string {
 	if i := s.Index(g.aim); i >= 0 {
 		o := s.Objects[i]
 		msg = o.DisplayName()
+		if v, ok := s.TreeViewAt(g.aim); ok {
+			msg += " · " + g.forestTreeDetails(v)
+		}
 		if !g.build && g.tool == r.Clear && o.IsTree() {
 			msg += fmt.Sprintf("   •   Rìu: còn %d nhát", s.TreeStrikesRemaining(o))
 		}

@@ -121,6 +121,7 @@ func (k Kind) Natural() bool     { return ObjectSpecFor(k).Has("natural") }
 
 type Animal struct{ ID, Goods int }
 type Object struct {
+	PlantedTree    *PlantedTreeMeta `json:"plantedTree,omitempty"`
 	WarehouseID    uint64           `json:"warehouseId,omitempty"`
 	WarehouseLevel int              `json:"warehouseLevel,omitempty"`
 	Pen            *PenMeta         `json:"pen,omitempty"`
@@ -161,6 +162,7 @@ func (o Object) Solid() bool {
 }
 
 type State struct {
+	Forestry                                     *ForestryState  `json:"forestry,omitempty"`
 	Warehouse                                    *WarehouseState `json:"warehouse,omitempty"`
 	Silo                                         *SiloReserve    `json:"silo,omitempty"`
 	NextPenID                                    uint64          `json:"nextPenId,omitempty"`
@@ -195,6 +197,7 @@ type State struct {
 	Seed                                         uint32
 	grid                                         [Size]int
 	structureEpoch                               uint64
+	treeZoneEpoch                                uint64 // transient: invalidates forestry reviews across successful zone changes
 	surfaceRouteRetries                          map[string]surfaceRouteAttempt
 }
 
@@ -514,6 +517,11 @@ func (s *State) farmRoutes(player world.Vec, verifyPortal bool) string {
 
 // Place temporarily changes only the spatial index and restores it for previews or failures.
 func (s *State) Place(o Object, moving int, commit bool) string {
+	return s.place(o, moving, commit, false)
+}
+
+// forestry is private; only validated TreeAction tickets can enter it.
+func (s *State) place(o Object, moving int, commit, forestry bool) string {
 	if s.InTown() || s.InInterior() {
 		return "Chỉ xây được ở trang trại"
 	}
@@ -521,8 +529,15 @@ func (s *State) Place(o Object, moving int, commit bool) string {
 	if o.Kind == Path {
 		return "Không thể đặt lối đi"
 	}
-	if o.Kind < 0 || o.Kind >= Count || o.Kind.Natural() || moving < -1 || moving >= len(s.Objects) {
+	if o.Kind < 0 || o.Kind >= Count || (o.Kind.Natural() && !forestry) || moving < -1 || moving >= len(s.Objects) {
 		return "Không hợp lệ"
+	}
+	if forestry {
+		if !o.IsTree() || o.PlantedTree == nil || Land(o.Foot) != Grass || moving >= 0 && s.Objects[moving].PlantedTree == nil {
+			return "Dữ liệu cây không hợp lệ"
+		}
+	} else if o.PlantedTree != nil || moving >= 0 && s.Objects[moving].PlantedTree != nil {
+		return "Dùng thao tác cây trồng"
 	}
 	if moving >= 0 {
 		old := s.Objects[moving]
@@ -533,7 +548,7 @@ func (s *State) Place(o Object, moving int, commit bool) string {
 		o = old
 	} else if o.Processing != nil {
 		return "Không thể đặt bản sao trạm chế biến"
-	} else if s.Stock[o.Kind] <= 0 {
+	} else if !forestry && s.Stock[o.Kind] <= 0 {
 		return "Hết vật phẩm"
 	}
 	var warehouseID uint64
@@ -647,7 +662,7 @@ func (s *State) Place(o Object, moving int, commit bool) string {
 			s.Objects = s.Objects[:i]
 		}
 	} else {
-		if moving < 0 {
+		if moving < 0 && !forestry {
 			s.Stock[o.Kind]--
 			if o.Pen != nil {
 				s.NextPenID = o.Pen.ID
@@ -672,7 +687,7 @@ func (s *State) Remove(i int) bool {
 		return false
 	}
 	o := s.Objects[i]
-	if o.Kind.Interactive() {
+	if o.Kind.Interactive() || o.PlantedTree != nil {
 		return false
 	}
 	// Removing a fence can move the hinge of an adjacent open gate. Check
@@ -728,6 +743,7 @@ func (s *State) Validate() error { return s.validate(false) }
 // for old saves whose feet now overlap a quarter-tile-offset prop.
 func (s *State) ValidateLoaded() error {
 	s.resetPenSession()
+	s.treeZoneEpoch++
 	return s.validate(true)
 }
 func (s *State) validate(loading bool) error {
@@ -751,6 +767,9 @@ func (s *State) validate(loading bool) error {
 	}
 	if !s.ToolUpgrades.Valid() {
 		return bad
+	}
+	if err := s.ValidateForestry(); err != nil {
+		return err
 	}
 	if err := s.ValidateWarehouse(); err != nil {
 		return err

@@ -25,8 +25,9 @@ const (
 	rhMap
 	rhRod
 	rhFishMode
-	rhRow     = 30
-	rhPenMode = 50
+	rhRow      = 30
+	rhPenMode  = 50
+	rhTreeMode = 51
 )
 
 type riverControl struct {
@@ -54,7 +55,15 @@ func (g *riverGame) controlsHUD() []riverControl {
 			{rhCancel, box{786, 651, 175, 43}, "Hủy", "Esc"},
 			{rhBuild, box{967, 651, 177, 43}, "Đóng kho", "B"},
 		}
-		if g.kind.Pen() && g.moving < 0 {
+		label := "Cây gỗ"
+		if g.forestryBuild.active {
+			label = "Kho xây dựng"
+			a[0].label, a[1].label = "Tìm cô Liên", "Không chế tạo"
+		}
+		if g.moving < 0 {
+			a = append(a, riverControl{rhTreeMode, box{297, 158, 205, 42}, label, g.riverHint("J", "LB/RB")})
+		}
+		if !g.forestryBuild.active && g.kind.Pen() && g.moving < 0 {
 			label := "Chuồng có sân"
 			if g.penBuild.custom {
 				label = "Sân tự do"
@@ -115,6 +124,12 @@ func (g *riverGame) hitHUD(x, y int) int {
 		return -1
 	}
 	if g.build && (box{22, 112, 267, 419}).contains(x, y) {
+		if g.forestryBuild.active {
+			if y >= 160 && y < 325 {
+				return rhRow + (y-160)/55
+			}
+			return -1
+		}
 		if y >= 158 && y < 470 {
 			return rhRow + (y-158)/26
 		}
@@ -247,6 +262,9 @@ func (g *riverGame) routeMouse(in *riverInput, x, y int, press, down, release bo
 			g.moving = -1
 		}
 		in.build = true
+	case rhTreeMode:
+		in.treeMode = true
+		in.use = false
 	case rhPenMode:
 		in.act = true
 		in.use = false
@@ -267,7 +285,11 @@ func (g *riverGame) routeMouse(in *riverInput, x, y int, press, down, release bo
 		return true, hit
 	default:
 		if hit >= rhRow {
-			g.kind = r.Buildable[g.catalogStart()+hit-rhRow]
+			if g.forestryBuild.active {
+				g.selectForestryRow(hit - rhRow)
+			} else {
+				g.kind = r.Buildable[g.catalogStart()+hit-rhRow]
+			}
 			g.quickActive = 0
 		} else {
 			in.number = hit
@@ -379,6 +401,10 @@ func (g *riverGame) riverDock(dst *e.Image) {
 		}
 		if summary := g.warehouseBuildPreviewSummary(); summary != "" {
 			text = summary
+		}
+		if g.forestryBuild.active {
+			name = g.forestSpecies().Name
+			text = g.forestryDockText()
 		}
 		fill(dst, 135, 613, 1009, 32, deep)
 		g.ui.fitLabel(dst, 150, 617, 978, name+"   •   "+text, 17, paper)

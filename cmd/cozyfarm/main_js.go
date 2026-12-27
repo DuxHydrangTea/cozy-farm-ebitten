@@ -27,6 +27,9 @@ func launch() error {
 		return err
 	}
 	if err := checkLaunchContentArt(c, browserArtRoot); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("%w. Hãy tải lại trang và chọn lại thư mục ảnh đầy đủ của game", err)
+		}
 		return err
 	}
 	if err := r.UseContent(c); err != nil {
