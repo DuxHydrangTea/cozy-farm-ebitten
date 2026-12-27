@@ -4,7 +4,10 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
+	"net"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +17,49 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 )
 
+// parseDisposablePGConfig fails before connecting or creating schemas.
+// Literal loopback only (including every fallback), explicitly designated
+// disposable database, never print input/parse errors containing a DSN.
+func parseDisposablePGConfig(dsn string) (*pgx.ConnConfig, error) {
+	cfg, err := pgx.ParseConfig(dsn)
+	hostOK := func(host string) bool { ip := net.ParseIP(host); return ip != nil && ip.IsLoopback() }
+	if err != nil || cfg == nil || !hostOK(cfg.Host) || !(cfg.Database == "cozyfarm_mmo_dev" || strings.HasSuffix(cfg.Database, "_test")) {
+		return nil, errors.New("refusing non-local/non-dev integration DB")
+	}
+	for _, fb := range cfg.Fallbacks {
+		if fb == nil || !hostOK(fb.Host) {
+			return nil, errors.New("refusing non-local DB fallback")
+		}
+	}
+	return cfg, nil
+}
+
+func TestDisposablePGConfigGuard(t *testing.T) {
+	for _, dsn := range []string{
+		"host=127.0.0.1 dbname=cozyfarm_mmo_dev sslmode=disable",
+		"host=::1 dbname=cozyfarm_cloud_test sslmode=disable",
+		"host=127.0.0.1,::1 dbname=cozyfarm_mmo_dev sslmode=disable",
+	} {
+		if _, err := parseDisposablePGConfig(dsn); err != nil {
+			t.Fatal("valid local disposable rejected", err)
+		}
+	}
+	for _, dsn := range []string{
+		"host=localhost dbname=cozyfarm_mmo_dev",
+		"host=192.0.2.1 dbname=cozyfarm_mmo_dev",
+		"host=127.0.0.1,192.0.2.1 dbname=cozyfarm_mmo_dev sslmode=disable",
+		"host=/tmp dbname=cozyfarm_mmo_dev",
+		"host=127.0.0.1 dbname=postgres",
+		"host=127.0.0.1 dbname=cozyfarm_prod",
+		"host=127.0.0.1 port=bad dbname=cozyfarm_mmo_dev",
+		"postgres://bad:password-placeholder@[broken",
+	} {
+		if cfg, err := parseDisposablePGConfig(dsn); err == nil || cfg != nil || strings.Contains(err.Error(), "password-placeholder") {
+			t.Fatal("unsafe config accepted or echoed")
+		}
+	}
+}
+
 // Set a disposable dev PostgreSQL DSN, never production. Create/drop only
 // our cryptographically random isolated schema; no user data is read.
 func TestPostgresServiceAuthoritativeTransaction(t *testing.T) {
@@ -21,9 +67,9 @@ func TestPostgresServiceAuthoritativeTransaction(t *testing.T) {
 	if dsn == "" {
 		t.Skip("set COZYFARM_MMO_TEST_DSN to disposable PostgreSQL")
 	}
-	cfg, err := pgx.ParseConfig(dsn)
+	cfg, err := parseDisposablePGConfig(dsn)
 	if err != nil {
-		t.Fatal("invalid test DSN")
+		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()

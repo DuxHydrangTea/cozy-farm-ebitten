@@ -1,0 +1,8 @@
+{
+  "username": "qa_example",
+  "farm_name": "Example farm",
+  "save_path": "private-copy.json",
+  "expected_sha256": "replace-with-64-character-sha256-of-source-file",
+  "source_version": 12,
+  "import_id": "example-layout-qa-001"
+}
