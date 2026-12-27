@@ -43,6 +43,13 @@ func TownCollisionRects(yield func(image.Rectangle) bool) {
 	rivercontent.Active().Town.CollisionRects(yield)
 }
 
+// TownSweepClear exposes the exact headless town collision predicate to the
+// authoritative online room service without constructing a private farm State.
+// It does not change positions, the clock, inventory, or any save.
+func TownSweepClear(a, b world.Vec) bool {
+	return townSweep(a, b)
+}
+
 func townSweep(a, b world.Vec) bool {
 	f := currentSole()
 	l, r := min(a.X, b.X)+float64(f.Left), max(a.X, b.X)+float64(f.Right)
