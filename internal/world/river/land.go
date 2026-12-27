@@ -122,6 +122,10 @@ func (k Kind) Pen() bool         { return ObjectSpecFor(k).Has("pen") }
 func (k Kind) Natural() bool     { return ObjectSpecFor(k).Has("natural") }
 
 type Animal struct {
+	LifeStage       AnimalLifeStage `json:"lifeStage,omitempty"`
+	GrowthMeals     int             `json:"growthMeals,omitempty"`
+	MatureMinute    int             `json:"matureMinute,omitempty"`
+	RetireMinute    int             `json:"retireMinute,omitempty"`
 	ID, Goods       int
 	NextReadyMinute int `json:"nextReadyMinute,omitempty"`
 }
@@ -169,6 +173,7 @@ func (o Object) Solid() bool {
 }
 
 type State struct {
+	LivestockLifecycle         bool                     `json:"livestockLifecycle,omitempty"`
 	RealtimeFirstPartialMinute bool                     `json:"realtimeFirstPartialMinute,omitempty"`
 	Realtime                   *realtime.Cursor         `json:"realtime,omitempty"`
 	RealtimeRules              *RealtimeProductionRules `json:"realtimeRules,omitempty"`

@@ -40,7 +40,7 @@ func (g *riverGame) validatePenUIContext() {
 			p.page = min(p.page, g.farmPageCount()-1)
 		}
 	}
-	if p.penTicket != nil {
+	if p.penTicket != nil || p.life.open {
 		i, ok := g.panelPenIndex()
 		if !p.open || p.mode != farmPen || !ok || !g.panelPenInReach(i) || g.help || g.mapOpen || g.saveExit.open || g.inv.open || g.build {
 			p.cancelPenTicket()

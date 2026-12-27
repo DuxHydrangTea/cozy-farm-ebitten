@@ -14,14 +14,19 @@ const (
 	PenWillProduce
 	PenStorageFull
 	PenNotDue
+	PenWillGrow
+	PenWillMature
+	PenWillRetire
+	PenRetired
 )
 
 // PenDawnForecast follows the herd's stable ordering; a full stall is
 // excluded from feeding, so a ration can be used by another animal.
 type PenDawnForecast struct {
-	Status                     [MaxPenHerd]PenDawnStatus
-	Producing, NeedsFeed, Full int
-	Minute, Due                int // realtime only; zero for legacy
+	Status                           [MaxPenHerd]PenDawnStatus
+	Producing, NeedsFeed, Full       int
+	Minute, Due                      int // realtime only; zero for legacy
+	Fed, Growing, Maturing, Retiring int // realtime only; Growing includes Maturing
 }
 
 func (s *State) NextPenDawn(i int) PenDawnForecast {

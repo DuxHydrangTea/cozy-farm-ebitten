@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"errors"
+	"runtime"
 	"time"
 
 	"cozyfarm.local/golang/internal/realtime"
@@ -21,16 +22,19 @@ type riverRealtimeViewState struct {
 }
 
 type riverRealtimeSession struct {
-	clock        realtime.ClockSource
-	runner       *realtime.SessionRunner
-	migrate      func(*r.State, time.Time) (*r.State, error)
-	live         func(*r.State, realtime.Chunk) error
-	liveDirty    bool
-	adopted      bool // blocks the current frame after a committed owner transition
-	visualSecond float64
-	view         riverRealtimeViewState
-	failure      error
-	retryTicks   int // UI retry cadence, never simulation time.
+	upgradeLivestock bool     // native normal play only; injected legacy QA remains V10
+	livestockStaged  *r.State // detached V10 catch-up; primary remains untouched
+	livestockTarget  time.Time
+	clock            realtime.ClockSource
+	runner           *realtime.SessionRunner
+	migrate          func(*r.State, time.Time) (*r.State, error)
+	live             func(*r.State, realtime.Chunk) error
+	liveDirty        bool
+	adopted          bool // blocks the current frame after a committed owner transition
+	visualSecond     float64
+	view             riverRealtimeViewState
+	failure          error
+	retryTicks       int // UI retry cadence, never simulation time.
 }
 
 func (g *riverGame) realtimeView() riverRealtimeViewState { return g.realtimeSession.view }
@@ -46,11 +50,15 @@ func (g *riverGame) realtimeVisualSecond() (bool, float64) {
 // The integration branch enables the provisional QA rules only in a normal
 // play session. The released main branch remains legacy until approved.
 func (g *riverGame) configureRiverRealtime() error {
-	return g.startRiverRealtime(realtime.SystemClock{}, func(s *r.State, now time.Time) (*r.State, error) {
+	err := g.startRiverRealtime(realtime.SystemClock{}, func(s *r.State, now time.Time) (*r.State, error) {
 		return s.StageRealtimeMigration(now, realtime.Vietnam, r.DefaultRealtimeProductionRules())
 	}, func(s *r.State, chunk realtime.Chunk) error {
 		return s.ApplyRealtimeLive(chunk)
 	})
+	if err == nil {
+		g.realtimeSession.upgradeLivestock = runtime.GOOS != "js"
+	}
+	return err
 }
 
 // Start only for actual play sessions. Existing fixture/probe sessions retain
@@ -162,6 +170,67 @@ func (g *riverGame) adoptRealtimeCandidate(candidate *r.State) {
 	g.motionGate, g.motionCloseGate = riverMotionGate{}, riverMotionGate{}
 }
 
+// Upgrade only after legacy V10 production catches up. Each frame stages
+// at most 720 logical minutes on a detached snapshot. No intermediate V10
+// primary is written: the final V11 CAS archives the original observed raw
+// primary and advances the token once. A failed writer leaves the live
+// source untouched, retaining only a disposable candidate for retry.
+func (g *riverGame) stepLivestockUpgrade(write riverSaveWriter) bool {
+	rt := &g.realtimeSession
+	now := rt.clock.Now()
+	if rt.livestockStaged == nil {
+		if g.s.Realtime == nil {
+			staged, err := rt.migrate(g.s, now)
+			if err != nil {
+				return g.realtimeFailure(err)
+			}
+			rt.livestockStaged = staged
+		} else {
+			rt.livestockStaged = g.s
+		}
+		rt.livestockTarget = now
+	}
+	// Rollback during catch-up truncates the pinned observation. The already
+	// settled high-water is retained, never replayed or used to age livestock.
+	if now.Before(rt.livestockTarget) {
+		rt.livestockTarget = now
+	}
+	staged := rt.livestockStaged
+	chunk, err := staged.Realtime.Plan(rt.livestockTarget, 720)
+	if err != nil {
+		return g.realtimeFailure(err)
+	}
+	if chunk.After != chunk.Before {
+		staged, err = staged.StageRealtimeChunk(chunk)
+		if err != nil {
+			return g.realtimeFailure(err)
+		}
+		rt.livestockStaged = staged
+	}
+	rt.view.AppliedUnix = staged.Realtime.AppliedUnix
+	rt.view.ClockBackwards = chunk.ClockBackwards
+	rt.view.RemainingMinutes = chunk.RemainingMinutes
+	rt.view.Syncing = true
+	if chunk.RemainingMinutes > 0 {
+		return true
+	}
+	candidate, err := staged.StageLivestockMigration()
+	if err != nil {
+		return g.realtimeFailure(err)
+	}
+	if err = g.installRealtimeCandidate(candidate, write); err != nil {
+		return g.realtimeFailure(err)
+	}
+	rt.livestockStaged = nil
+	rt.livestockTarget = time.Time{}
+	rt.runner.Reset()
+	rt.view.Syncing = false
+	rt.view.ErrorText = ""
+	rt.failure = nil
+	rt.visualSecond = float64(candidate.Realtime.AppliedUnix % 60)
+	return true // never accept gameplay input on the same owner-transition frame
+}
+
 // stepRiverRealtime runs before every early-return/input branch in Update.
 // Returns true while a catch-up or a failed save needs to block gameplay;
 // no command may interleave with an unsettled observation.
@@ -179,6 +248,9 @@ func (g *riverGame) stepRiverRealtime(write riverSaveWriter) bool {
 	if rt.retryTicks > 0 {
 		rt.retryTicks--
 		return true
+	}
+	if rt.upgradeLivestock && g.s.Version < r.LivestockSaveVersion {
+		return g.stepLivestockUpgrade(write)
 	}
 	if g.s.Realtime == nil {
 		candidate, err := rt.migrate(g.s, rt.clock.Now())

@@ -67,11 +67,43 @@ func (s *State) InitializeRealtimePenTimers(oldMinute int) error {
 func (s *State) ValidateRealtimePenTimers() error {
 	for _, o := range s.Objects {
 		for _, a := range o.Herd {
-			if s.RealtimeRules == nil {
-				if a.NextReadyMinute != 0 {
+			if s.Version < LivestockSaveVersion {
+				if a.LifeStage != 0 || a.GrowthMeals != 0 || a.MatureMinute != 0 || a.RetireMinute != 0 {
 					return errRealtimePenTimer
 				}
-				continue
+				if s.RealtimeRules == nil {
+					if a.NextReadyMinute != 0 {
+						return errRealtimePenTimer
+					}
+					continue
+				}
+			} else {
+				required, life := animalGrowthRequired(o.Kind), animalLifespanMinutes(o.Kind)
+				if s.RealtimeRules == nil || required <= 0 || life <= 0 {
+					return errRealtimePenTimer
+				}
+				switch a.LifeStage {
+				case AnimalJuvenile:
+					if a.GrowthMeals < 0 || a.GrowthMeals >= required || a.MatureMinute != 0 || a.RetireMinute != 0 || a.Goods != 0 {
+						return errRealtimePenTimer
+					}
+				case AnimalAdult, AnimalRetired:
+					expiry, ok := realtimePenDue(a.MatureMinute, life)
+					if !ok || a.MatureMinute > s.Minutes || a.GrowthMeals != required || a.RetireMinute != expiry {
+						return errRealtimePenTimer
+					}
+					if a.LifeStage == AnimalRetired {
+						if a.NextReadyMinute != 0 || a.RetireMinute > s.Minutes {
+							return errRealtimePenTimer
+						}
+						continue
+					}
+					if a.RetireMinute <= s.Minutes {
+						return errRealtimePenTimer
+					}
+				default:
+					return errRealtimePenTimer
+				}
 			}
 			cycle := s.realtimePenCycle(o.Kind)
 			if cycle <= 0 || a.NextReadyMinute <= s.Minutes || int64(a.NextReadyMinute) > math.MaxInt32 || int64(a.NextReadyMinute)-int64(s.Minutes) > int64(cycle)+1 {
@@ -113,6 +145,25 @@ func gcdPen(a, b int) int {
 	return a
 }
 
+// A ration is consumed once whether it produces an adult product or
+// advances juvenile growth. Forecast totals are separate to prevent using
+// the adult-only product count as a feed debit.
+func (s *State) selectRealtimePenMeal(e *realtimePenEntry, j int, a Animal, k Kind) {
+	e.forecast.Fed++
+	if s.Version >= LivestockSaveVersion && a.LifeStage == AnimalJuvenile {
+		e.forecast.Growing++
+		if a.GrowthMeals+1 == animalGrowthRequired(k) {
+			e.forecast.Status[j] = PenWillMature
+			e.forecast.Maturing++
+		} else {
+			e.forecast.Status[j] = PenWillGrow
+		}
+	} else {
+		e.forecast.Status[j] = PenWillProduce
+		e.forecast.Producing++
+	}
+}
+
 // Each exact due minute: local trough first, followed by one ration per
 // covered pen per round from the shared reserve. Full storage consumes
 // nothing; failed attempts still advance their timer. Ordering is stable
@@ -135,32 +186,44 @@ func (s *State) planRealtimePens(minute int) []realtimePenEntry {
 		e.forecast.Minute = minute
 		for j, a := range o.Herd {
 			e.forecast.Status[j] = PenNotDue
+			if s.Version >= LivestockSaveVersion {
+				if a.LifeStage == AnimalRetired {
+					e.forecast.Status[j] = PenRetired
+					continue
+				}
+				// Expiry is itself a scheduled event and wins over a product due
+				// at the same minute; do not even include this animal in feeding.
+				if a.LifeStage == AnimalAdult && a.RetireMinute == minute {
+					e.forecast.Status[j] = PenWillRetire
+					e.forecast.Retiring++
+					continue
+				}
+			}
 			if a.NextReadyMinute == minute {
 				due = append(due, j)
 			}
 		}
-		if len(due) == 0 {
+		if len(due) == 0 && e.forecast.Retiring == 0 {
 			continue
 		}
 		sort.Slice(due, func(a, b int) bool { return o.Herd[due[a]].ID < o.Herd[due[b]].ID })
 		// Exclude full animals from the rotating feed priority.
 		eligible := due[:0]
 		for _, j := range due {
-			if o.Herd[j].Goods >= 3 {
+			if o.Herd[j].Goods >= 3 && !(s.Version >= LivestockSaveVersion && o.Herd[j].LifeStage == AnimalJuvenile) {
 				e.forecast.Status[j] = PenStorageFull
 				e.forecast.Full++
 			} else {
 				eligible = append(eligible, j)
 			}
 		}
-		e.forecast.Due = len(due)
+		e.forecast.Due = len(due) + e.forecast.Retiring
 		if len(eligible) > 0 {
 			start := (minute / cycle) % len(eligible)
 			for j := range eligible {
 				pos := eligible[(start+j)%len(eligible)]
-				if e.forecast.Producing < o.Feed {
-					e.forecast.Status[pos] = PenWillProduce
-					e.forecast.Producing++
+				if e.forecast.Fed < o.Feed {
+					s.selectRealtimePenMeal(&e, pos, o.Herd[pos], o.Kind)
 				} else {
 					e.forecast.Status[pos] = PenNeedsFeed
 					e.forecast.NeedsFeed++
@@ -221,8 +284,8 @@ func (s *State) planRealtimePens(minute int) []realtimePenEntry {
 				continue
 			}
 			pos := e.missing[e.delivered]
-			e.forecast.Status[pos] = PenWillProduce
-			e.forecast.Producing++
+			o := s.Objects[e.index]
+			s.selectRealtimePenMeal(e, pos, o.Herd[pos], o.Kind)
 			e.forecast.NeedsFeed--
 			e.delivered++
 			remaining--
@@ -236,19 +299,37 @@ func (s *State) applyRealtimePenPlan(entries []realtimePenEntry) {
 	for _, e := range entries {
 		o := &s.Objects[e.index]
 		for j := range o.Herd {
-			if o.Herd[j].NextReadyMinute != e.forecast.Minute {
+			a := &o.Herd[j]
+			if e.forecast.Status[j] == PenWillRetire {
+				a.LifeStage = AnimalRetired
+				a.NextReadyMinute = 0
+				continue
+			}
+			if a.NextReadyMinute != e.forecast.Minute {
 				continue
 			}
 			next, ok := realtimePenDue(e.forecast.Minute, e.cycle)
 			if !ok {
 				panic("realtime pen clock overflow: clock must bound Advance")
 			}
-			o.Herd[j].NextReadyMinute = next
-			if e.forecast.Status[j] == PenWillProduce {
-				o.Herd[j].Goods++
+			a.NextReadyMinute = next
+			switch e.forecast.Status[j] {
+			case PenWillProduce:
+				a.Goods++
+			case PenWillGrow:
+				a.GrowthMeals++
+			case PenWillMature:
+				expiry, ok := realtimePenDue(e.forecast.Minute, animalLifespanMinutes(o.Kind))
+				if !ok {
+					panic("realtime livestock lifespan overflow: clock must bound Advance")
+				}
+				a.GrowthMeals++
+				a.LifeStage = AnimalAdult
+				a.MatureMinute = e.forecast.Minute
+				a.RetireMinute = expiry
 			}
 		}
-		o.Feed -= e.forecast.Producing - e.delivered
+		o.Feed -= e.forecast.Fed - e.delivered
 		used += e.delivered
 	}
 	if used > 0 {
@@ -273,8 +354,17 @@ func (s *State) NextPenProductionMinute(i int) int {
 	}
 	next := 0
 	for _, a := range s.Objects[i].Herd {
-		if a.NextReadyMinute > s.Minutes && (next == 0 || a.NextReadyMinute < next) {
-			next = a.NextReadyMinute
+		due := a.NextReadyMinute
+		if s.Version >= LivestockSaveVersion {
+			if a.LifeStage == AnimalRetired {
+				continue
+			}
+			if a.LifeStage == AnimalAdult && a.RetireMinute > 0 && a.RetireMinute < due {
+				due = a.RetireMinute
+			}
+		}
+		if due > s.Minutes && (next == 0 || due < next) {
+			next = due
 		}
 	}
 	return next
@@ -318,6 +408,16 @@ func (s *State) realtimePenForecast(i int) (PenDawnForecast, PenSiloForecast) {
 	next := s.NextPenProductionMinute(i)
 	v := PenSiloForecast{Covered: s.realtimePenCovered(s.Objects[i]), Auto: s.Silo != nil && s.Silo.Auto, Minute: next}
 	var f PenDawnForecast
+	if s.Version >= LivestockSaveVersion && next == 0 {
+		for j, a := range s.Objects[i].Herd {
+			if j >= len(f.Status) {
+				break
+			}
+			if a.LifeStage == AnimalRetired {
+				f.Status[j] = PenRetired
+			}
+		}
+	}
 	for _, e := range s.realtimePenProjection(next) {
 		if e.index == i {
 			f = e.forecast

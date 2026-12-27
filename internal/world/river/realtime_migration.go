@@ -28,10 +28,13 @@ func (s *State) ObserveRealtimeUnix(unix int64) {
 
 func (s *State) validateRealtimeState() error {
 	active := s.Realtime != nil
+	if s.LivestockLifecycle != (s.Version == LivestockSaveVersion) {
+		return ErrRealtimeState
+	}
 	if s.RealtimeFirstPartialMinute && (!active || s.Minutes != s.Realtime.AnchorMinute || s.Realtime.AppliedUnix <= s.Realtime.AnchorUnix) {
 		return ErrRealtimeState
 	}
-	if active != (s.RealtimeRules != nil) || active != (s.Version == RealtimeSaveVersion) {
+	if active != (s.RealtimeRules != nil) || active != (s.Version == RealtimeSaveVersion || s.Version == LivestockSaveVersion) {
 		return ErrRealtimeState
 	}
 	for _, p := range s.Fields {

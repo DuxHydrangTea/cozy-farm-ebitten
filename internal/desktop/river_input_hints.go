@@ -187,10 +187,16 @@ func (g *riverGame) riverHelpLines(keyboard []string) []string {
 			out[i] = "I mở túi. F2 mở sổ nông vụ. E ở nhà để nghỉ, không tua giờ; cạnh giếng để châm nước."
 		case riverFarmHelpKeyboard[9]:
 			out[i] = "E mở chuồng: nạp máng, thu hàng. Chuồng sản xuất theo mẻ; giao hàng 06:00 giờ thực."
+			if g.livestockPanelActive() {
+				out[i] = "E mở chuồng: con non ăn cám để lớn. Con hết tuổi: thu hết sản phẩm rồi cho nghỉ."
+			}
 		case riverPadHelp[10]:
 			out[i] = "X ở cửa nhà để nghỉ, không tua giờ; cạnh giếng hoặc mặt nước để châm bình."
 		case riverPadHelp[11]:
 			out[i] = "X mở chuồng: nạp máng, thu hàng. Chuồng sản xuất theo mẻ; giao hàng 06:00 giờ thực."
+			if g.livestockPanelActive() {
+				out[i] = "X mở chuồng: con non ăn cám để lớn. Con hết tuổi: thu hết sản phẩm rồi cho nghỉ."
+			}
 		}
 	}
 	return out
