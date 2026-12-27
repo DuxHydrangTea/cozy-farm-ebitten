@@ -8,10 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"time"
 
+	"cozyfarm.local/golang/internal/mmo/protocol"
 	"cozyfarm.local/golang/internal/realtime"
 	"cozyfarm.local/golang/internal/world"
 	r "cozyfarm.local/golang/internal/world/river"
@@ -23,7 +23,7 @@ const (
 	// A single transaction may settle at most 12 hours. A larger backlog
 	// is checkpointed by the server in bounded Sync steps before gameplay.
 	MaxSyncMinutes  = 720
-	MaxPayloadBytes = 4096
+	MaxPayloadBytes = protocol.MaxCommandPayloadBytes
 )
 
 var (
@@ -47,9 +47,21 @@ type Command struct {
 	Payload json.RawMessage
 }
 type Result struct {
-	Affected int  `json:"affected"`
-	ItemID   *int `json:"item_id,omitempty"`
-	Quantity int  `json:"quantity,omitempty"`
+	Affected  int                      `json:"affected"`
+	ItemID    *int                     `json:"item_id,omitempty"`
+	Quantity  int                      `json:"quantity,omitempty"`
+	Building  *BuildingResult          `json:"building,omitempty"`
+	Tree      *TreeResult              `json:"tree,omitempty"`
+	Inventory *InventoryResult         `json:"inventory,omitempty"`
+	Livestock *LivestockResult         `json:"livestock,omitempty"`
+	Pen       *PenMutationResult       `json:"pen,omitempty"`
+	Hive      *HiveMutationResult      `json:"hive,omitempty"`
+	Commerce  *TownCommerceResult      `json:"commerce,omitempty"`
+	Social    *SocialResult            `json:"social,omitempty"`
+	Forge     *ForgeMutationResult     `json:"forge,omitempty"`
+	Furniture *FurnitureMutationResult `json:"furniture,omitempty"`
+	Kitchen   *KitchenMutationResult   `json:"kitchen,omitempty"`
+	Service   *ServiceResult           `json:"service,omitempty"`
 }
 type SyncResult struct {
 	Farm             Farm
@@ -122,12 +134,10 @@ func Sync(ctx context.Context, f Farm, observed time.Time) (SyncResult, error) {
 	return syncAt(ctx, f, observed, nil)
 }
 
-// SyncAt installs only a server-swept pose inside the durable transaction,
-// before settling time, so dawn respawns see the authoritative player.
+// SyncAt attaches the already-swept farm pose before realtime settlement.
 func SyncAt(ctx context.Context, f Farm, observed time.Time, pose world.Vec) (SyncResult, error) {
 	return syncAt(ctx, f, observed, &pose)
 }
-
 func syncAt(ctx context.Context, f Farm, observed time.Time, pose *world.Vec) (SyncResult, error) {
 	if err := ctx.Err(); err != nil {
 		return SyncResult{}, err
@@ -169,17 +179,28 @@ func syncAt(ctx context.Context, f Farm, observed time.Time, pose *world.Vec) (S
 // committed together with the immutable request receipt. All failures return
 // no candidate, including invalid gameplay after a tentative catch-up.
 func Execute(ctx context.Context, f Farm, observed time.Time, cmd Command) (Farm, Result, error) {
-	return executeAt(ctx, f, observed, cmd, nil)
-}
-
-func executeAt(ctx context.Context, f Farm, observed time.Time, cmd Command, pose *world.Vec) (Farm, Result, error) {
 	if err := ctx.Err(); err != nil {
 		return Farm{}, Result{}, err
 	}
-	payload, err := decodeCommand(cmd)
+	prepared, err := compileCommand(cmd)
 	if err != nil {
 		return Farm{}, Result{}, err
 	}
+	return executePrepared(ctx, f, observed, prepared)
+}
+
+// executePrepared is the single transaction boundary for all registry actions.
+// The request has already been strictly decoded and normalized; retries never
+// re-read an untrusted RawMessage.
+func executePrepared(ctx context.Context, f Farm, observed time.Time, prepared compiledCommand) (Farm, Result, error) {
+	return executePreparedWithPose(ctx, f, observed, prepared, nil, nil)
+}
+
+func executePreparedWithPose(ctx context.Context, f Farm, observed time.Time, prepared compiledCommand, farm *world.Vec, town *TownCommandPose) (Farm, Result, error) {
+	if err := ctx.Err(); err != nil {
+		return Farm{}, Result{}, err
+	}
+
 	s, err := Decode(f)
 	if err != nil {
 		return Farm{}, Result{}, err
@@ -194,7 +215,10 @@ func executeAt(ctx context.Context, f Farm, observed time.Time, cmd Command, pos
 	if plan.RemainingMinutes != 0 {
 		return Farm{}, Result{}, ErrCatchupRequired
 	}
-	if pose != nil && !s.CommitFarmPose(*pose) {
+	if farm != nil && town != nil {
+		return Farm{}, Result{}, ErrInvalidAction
+	}
+	if farm != nil && !s.CommitFarmPose(*farm) {
 		return Farm{}, Result{}, ErrInvalidAction
 	}
 	if plan.After != plan.Before {
@@ -206,10 +230,24 @@ func executeAt(ctx context.Context, f Farm, observed time.Time, cmd Command, pos
 		}
 	}
 	s.ObserveRealtimeUnix(s.Realtime.AppliedUnix)
-	result, err := applyCommand(s, cmd.Type, payload)
+	var restore func() error
+	if town != nil {
+		restore, err = projectTown(s, *town)
+		if err != nil {
+			return Farm{}, Result{}, err
+		}
+	}
+
+	result, err := prepared.apply(s)
 	if err != nil {
 		return Farm{}, Result{}, err
 	}
+	if restore != nil {
+		if err = restore(); err != nil {
+			return Farm{}, Result{}, err
+		}
+	}
+
 	next, err := encode(ctx, s)
 	if err != nil {
 		return Farm{}, Result{}, err
@@ -222,70 +260,9 @@ type targetPayload struct {
 	CropID   int
 }
 
-// Reject unknown, repeated, missing, non-integer and out-of-range fields.
-// In particular no payload can include a clock, coin, yield, level, or
-// client-assigned player position. Zero is a legitimate row/col/crop ID.
-func decodeCommand(cmd Command) (targetPayload, error) {
-	var p targetPayload
-	if cmd.Type != "sow" && cmd.Type != "water" && cmd.Type != "harvest" {
-		return p, ErrInvalidAction
-	}
-	if len(cmd.Payload) == 0 || len(cmd.Payload) > MaxPayloadBytes {
-		return p, ErrInvalidAction
-	}
-	d := json.NewDecoder(bytes.NewReader(cmd.Payload))
-	tok, err := d.Token()
-	if err != nil || tok != json.Delim('{') {
-		return p, ErrInvalidAction
-	}
-	seen := map[string]bool{}
-	for d.More() {
-		key, err := d.Token()
-		if err != nil {
-			return p, ErrInvalidAction
-		}
-		k, ok := key.(string)
-		if !ok || seen[k] {
-			return p, ErrInvalidAction
-		}
-		seen[k] = true
-		var v *int
-		if err := d.Decode(&v); err != nil || v == nil {
-			return p, ErrInvalidAction
-		}
-		switch k {
-		case "row":
-			p.Row = *v
-		case "col":
-			p.Col = *v
-		case "crop_id":
-			if cmd.Type != "sow" {
-				return p, ErrInvalidAction
-			}
-			p.CropID = *v
-		default:
-			return p, ErrInvalidAction
-		}
-	}
-	tok, err = d.Token()
-	if err != nil || tok != json.Delim('}') {
-		return p, ErrInvalidAction
-	}
-	if _, err = d.Token(); err != io.EOF {
-		return p, ErrInvalidAction
-	}
-	if !seen["row"] || !seen["col"] || cmd.Type == "sow" && !seen["crop_id"] || !r.At(p.Row, p.Col).Valid() {
-		return p, ErrInvalidAction
-	}
-	if cmd.Type == "sow" && (p.CropID < 0 || p.CropID > 255 || !r.Crop(p.CropID).Valid()) {
-		return p, ErrInvalidAction
-	}
-	return p, nil
-}
-
 func applyCommand(s *r.State, kind string, p targetPayload) (Result, error) {
 	q := r.At(p.Row, p.Col)
-	if s.InTown() || s.InInterior() {
+	if !q.Valid() || kind == string(protocol.CommandSow) && !r.Crop(p.CropID).Valid() || s.InTown() || s.InInterior() {
 		return Result{}, ErrInvalidAction
 	}
 	// Same 64 native px pointer reach as offline, but the authoritative

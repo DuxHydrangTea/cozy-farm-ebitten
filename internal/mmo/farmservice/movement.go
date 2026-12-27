@@ -25,7 +25,7 @@ const (
 	MovementStepPixels      = 105.0 / MovementTickHz
 	MovementInputTimeout    = 2 * MovementTickHz
 	MovementLeaseTimeout    = 30 * MovementTickHz
-	MovementCheckpointTicks = 30 * MovementTickHz
+	MovementCheckpointTicks = 28 * MovementTickHz // 2s healthy IO headroom before 30s target
 	MaxMovementFarms        = 1024
 	internalPosePrefix      = "__server_pose:"
 )
@@ -414,7 +414,7 @@ func (s *Service) checkpointLocked(ctx context.Context, e *movementEntry) error 
 }
 
 // CheckpointMovement is called by a separate bounded periodic server worker,
-// not from TickMovement. Dirty poses checkpoint at 30s; expired actors are
+// not from TickMovement. Dirty poses become due at 28s; expired actors are
 // retired only after any dirty pose commits. Errors can be retried by caller.
 func (s *Service) CheckpointMovement(ctx context.Context) (int, error) {
 	var joined error

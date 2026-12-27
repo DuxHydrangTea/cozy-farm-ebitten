@@ -66,8 +66,9 @@ func (a authAdapter) Authenticate(ctx context.Context, token string) (Principal,
 	}
 	return Principal{AccountID: id.AccountID, SessionID: id.SessionID, Username: info.Username, FarmID: info.FarmID}, nil
 }
-func (a authAdapter) Logout(ctx context.Context, token string) error {
-	return mapAuthError(a.service.Logout(ctx, token))
+func (a authAdapter) Logout(ctx context.Context, token string) (RevokedSession, error) {
+	id, err := a.service.LogoutIdentity(ctx, token)
+	return RevokedSession{AccountID: id.AccountID, SessionID: id.SessionID}, mapAuthError(err)
 }
 
 func authResponse(r auth.AuthResult) protocol.AuthResponse {
@@ -109,7 +110,7 @@ func (f farmAdapter) Read(ctx context.Context, p Principal) (protocol.FarmRespon
 	return protocol.FarmResponse{FarmID: r.Snapshot.FarmID, SchemaVersion: r.Snapshot.SchemaVersion, Revision: r.Snapshot.Revision, ServerTime: r.ServerTime.UTC(), LastSimulatedAt: r.Snapshot.LastSimulatedAt.UTC(), Snapshot: json.RawMessage(r.Snapshot.Data)}, nil
 }
 func (f farmAdapter) Command(ctx context.Context, p Principal, req protocol.CommandRequest) ([]byte, error) {
-	r, err := f.service.Command(ctx, p.AccountID, p.FarmID, req.RequestID, req.ExpectedRevision, domain.Command{Type: string(req.Type), Payload: req.Payload})
+	r, err := f.service.CommandForSession(ctx, p.AccountID, p.FarmID, p.SessionID, req.RequestID, req.ExpectedRevision, domain.Command{Type: string(req.Type), Payload: req.Payload})
 	if err != nil {
 		return nil, mapFarmError(err)
 	}
@@ -120,6 +121,8 @@ func mapFarmError(err error) error {
 	switch {
 	case err == nil:
 		return nil
+	case errors.Is(err, storage.ErrUnauthenticated):
+		return protocol.ErrorFor(protocol.CodeUnauthenticated)
 	case errors.Is(err, storage.ErrForbidden):
 		return protocol.ErrorFor(protocol.CodeForbidden)
 	case errors.Is(err, storage.ErrStaleRevision):

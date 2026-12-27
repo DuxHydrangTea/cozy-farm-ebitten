@@ -128,6 +128,10 @@ const townReach = 22.0 // normal one-cell interaction plus a little room at the 
 func townNear(a, b world.Vec) bool {
 	return world.Dist2(a, b) <= townReach*townReach && townEdge(a, b)
 }
+
+// TownPortalReach applies the exact native town portal distance and swept route.
+func TownPortalReach(v world.Vec) bool { return townNear(v, TownExit().Center()) }
+
 func (s *State) NearTravel() bool {
 	if s.InInterior() {
 		return false
@@ -137,7 +141,7 @@ func (s *State) NearTravel() bool {
 	}
 	v := s.Player
 	if s.InTown() {
-		return s.TownVisit.Zone == rivercontent.Active().Town.ID && townNear(v, TownExit().Center())
+		return s.TownVisit.Zone == rivercontent.Active().Town.ID && TownPortalReach(v)
 	}
 	c := FarmTownGate()
 	if world.Dist2(v, c.Center()) > townReach*townReach || !s.contactsFree(v, v) {
