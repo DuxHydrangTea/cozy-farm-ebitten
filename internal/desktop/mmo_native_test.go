@@ -18,7 +18,7 @@ import (
 func mmoTestSnapshot(t *testing.T) client.Farm {
 	t.Helper()
 	s := r.New()
-	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	now := time.Date(2026, 12, 27, 4, 0, 0, 0, time.UTC)
 	a, err := s.StageRealtimeMigration(now, realtime.Vietnam, r.DefaultRealtimeProductionRules())
 	if err != nil {
 		t.Fatal(err)
@@ -118,5 +118,32 @@ func TestMMOErrorCopyDoesNotLeak(t *testing.T) {
 		if strings.Contains(mmoNotice(err), "secret_ABC") {
 			t.Fatal("secret reached UI")
 		}
+	}
+}
+
+func TestMMORejectStaleRevisionAndClearSession(t *testing.T) {
+	g := &mmoShell{auth: client.Auth{AccessToken: "old", FarmID: "qa"}, hasRevision: true, lastRevision: 7, cachedPreview: &riverGame{}}
+	p := &mmoPending{cancel: func() {}, done: make(chan mmoResult, 1)}
+	g.pending = p
+	p.done <- mmoResult{auth: g.auth, loaded: client.Loaded{Farm: client.Farm{FarmID: "qa", Revision: 6}}}
+	g.poll()
+	if g.preview != nil || g.notice == "" || g.lastRevision != 7 || g.auth.AccessToken == "" {
+		t.Fatal("stale revision accepted or session discarded")
+	}
+	g.resetSession()
+	if g.auth.AccessToken != "" || g.cachedPreview != nil || g.preview != nil || g.hasRevision || g.lastRevision != 0 {
+		t.Fatal("session data retained")
+	}
+}
+func TestMMOReconnectErrorButtonsMatchHitBoxes(t *testing.T) {
+	g := &mmoShell{}
+	a, b := g.actionBoxes()
+	if a != mmoRetryErrorBox || b != mmoLogoutErrorBox || a.contains(b.x, b.y) {
+		t.Fatal("invalid reconnect error hit targets")
+	}
+	g.preview = &riverGame{}
+	a, b = g.actionBoxes()
+	if a != mmoRetryBox || b != mmoLogoutBox || a.contains(b.x, b.y) {
+		t.Fatal("invalid loaded hit targets")
 	}
 }

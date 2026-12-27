@@ -20,11 +20,11 @@ func reply(status int, value any) *http.Response {
 }
 func fixtureAuth() Auth {
 	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
-	return Auth{"access", now.Add(time.Minute), "refresh", now.Add(time.Hour), Account{"account", "pink_qa"}, "farm"}
+	return Auth{AccessToken: "access", AccessExpiresAt: now.Add(time.Minute), RefreshToken: "refresh", RefreshExpiresAt: now.Add(time.Hour), Account: Account{ID: "account", Username: "pink_qa"}, FarmID: "farm"}
 }
 func fixtureFarm() Farm {
 	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
-	return Farm{"farm", 12, 1, now, now, json.RawMessage(`{"Version":12}`)}
+	return Farm{FarmID: "farm", SchemaVersion: 12, Revision: 1, ServerTime: now, LastSimulatedAt: now, Snapshot: json.RawMessage(`{"Version":12}`)}
 }
 func mock(t *testing.T, f roundTrip) *HTTP {
 	t.Helper()
@@ -68,7 +68,7 @@ func TestAuthSnapshotAndLogoutContract(t *testing.T) {
 			if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer access" {
 				t.Error("me contract")
 			}
-			return reply(200, Profile{a.Account, a.FarmID, "default"}), nil
+			return reply(200, Profile{Account: a.Account, FarmID: a.FarmID, AppearanceID: "default"}), nil
 		case "/api/v1/farm":
 			if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer access" {
 				t.Error("farm contract")
@@ -125,15 +125,15 @@ func TestFetchRefreshOnceAndIdentity(t *testing.T) {
 						return nil, errors.New("must never display secret")
 					}
 					if scenario == "wrong-profile" {
-						return reply(200, Profile{Account{"wrong", "wrong"}, "farm", "default"}), nil
+						return reply(200, Profile{Account: Account{ID: "wrong", Username: "wrong"}, FarmID: "farm", AppearanceID: "default"}), nil
 					}
 					if scenario == "wrong-farm" {
-						return reply(200, Profile{a.Account, "farm", "default"}), nil
+						return reply(200, Profile{Account: a.Account, FarmID: "farm", AppearanceID: "default"}), nil
 					}
 					if r.Header.Get("Authorization") == "Bearer access" || scenario == "second-401" {
 						return reply(401, nil), nil
 					}
-					return reply(200, Profile{a.Account, "farm", "default"}), nil
+					return reply(200, Profile{Account: a.Account, FarmID: "farm", AppearanceID: "default"}), nil
 				case "/api/v1/farm":
 					f := fixtureFarm()
 					if scenario == "wrong-farm" {

@@ -12,7 +12,9 @@ import (
 	"unicode/utf8"
 
 	"cozyfarm.local/golang/internal/actors"
+	"cozyfarm.local/golang/internal/mmo/auth"
 	"cozyfarm.local/golang/internal/mmo/client"
+	"cozyfarm.local/golang/internal/mmo/protocol"
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
@@ -33,6 +35,9 @@ type mmoShell struct {
 	loaded             client.Loaded
 	pending            *mmoPending
 	preview            *riverGame
+	cachedPreview      *riverGame
+	lastRevision       int64
+	hasRevision        bool
 	notice             string
 	frame              int
 }
@@ -107,22 +112,35 @@ func loadMMO(ctx context.Context, api client.API, a client.Auth) mmoResult {
 	if err != nil {
 		return mmoResult{auth: auth, err: err}
 	}
-	if loaded.Profile.AppearanceID != "default" {
+	if loaded.Profile.AppearanceID != protocol.DefaultAppearanceKey {
 		return mmoResult{auth: auth, err: client.ErrResponse}
 	}
 	state, err := decodeMMOFarm(loaded.Farm)
 	return mmoResult{auth: auth, loaded: loaded, state: state, err: err}
+}
+func (g *mmoShell) resetSession() {
+	g.auth = client.Auth{}
+	g.loaded = client.Loaded{}
+	g.preview = nil
+	g.cachedPreview = nil
+	g.hasRevision = false
+	g.lastRevision = 0
+	g.password = ""
+	g.focus = 0
 }
 func (g *mmoShell) submit() {
 	if g.pending != nil || g.auth.AccessToken != "" {
 		return
 	}
 	name, pw, register := strings.TrimSpace(g.username), g.password, g.register
-	if len(name) < 3 || len(name) > 32 || !validMMOUsername(name) || len(pw) < 12 || len(pw) > 128 || !utf8.ValidString(pw) {
+	if len(name) < 3 || len(name) > 32 || !validMMOUsername(name) || len(pw) < auth.MinPasswordBytes || len(pw) > auth.MaxPasswordBytes || !utf8.ValidString(pw) {
 		g.notice = "Tên 3–32 ký tự (chữ, số, _ hoặc -); mật khẩu 12–128 byte."
 		return
 	}
 	g.password = ""
+	g.hasRevision = false
+	g.lastRevision = 0
+	g.cachedPreview = nil
 	api := g.api
 	g.start(func(ctx context.Context) mmoResult {
 		var a client.Auth
@@ -143,7 +161,11 @@ func (g *mmoShell) reconnect() {
 		return
 	}
 	a, api := g.auth, g.api
-	// Hide the old snapshot while reconnecting. Never play on stale local data.
+	// Hide the old snapshot while reconnecting. Keep renderer assets only
+	// within this same authenticated session; never draw the stale snapshot.
+	if g.preview != nil {
+		g.cachedPreview = g.preview
+	}
 	g.preview = nil
 	g.loaded = client.Loaded{}
 	g.start(func(ctx context.Context) mmoResult { return loadMMO(ctx, api, a) })
@@ -153,11 +175,7 @@ func (g *mmoShell) logout() {
 		return
 	}
 	a, api := g.auth, g.api
-	g.auth = client.Auth{}
-	g.loaded = client.Loaded{}
-	g.preview = nil
-	g.password = ""
-	g.focus = 0
+	g.resetSession()
 	if a.AccessToken == "" {
 		return
 	}
@@ -212,21 +230,45 @@ func (g *mmoShell) poll() {
 		}
 		g.auth = result.auth
 		if result.err != nil {
+			if g.auth.AccessToken == "" {
+				g.resetSession()
+			}
 			g.notice = mmoNotice(result.err)
 			g.preview = nil
 			g.loaded = client.Loaded{}
 			return
 		}
-		// Install a coherent, validated snapshot only on the update thread.
-		p := &riverGame{s: result.state, ui: g.ui, route: result.state.VisitorRoute(), dir: r.At(1, 0), aim: r.At(-1, -1), moving: -1, kind: r.Fence, tool: r.Sow, view: e.NewImage(641, 361), foreground: e.NewImage(641, 361), playerLayer: e.NewImage(64, 64)}
-		if err := p.loadRiver(g.root); err != nil {
-			g.notice = "Không tải được asset nông trại. Kiểm tra thư mục assets."
+		// Reject a stale same-session response; a reconnect must not visually
+		// roll the player's farm back to an older server revision.
+		if g.hasRevision && result.loaded.Farm.Revision < g.lastRevision {
+			g.notice = "Server trả phiên bản cũ. Hãy đồng bộ lại."
 			g.preview = nil
 			g.loaded = client.Loaded{}
 			return
 		}
+		// Install a coherent snapshot only on the update thread. Reuse the
+		// loaded atlas within the same account; clear presentation caches.
+		p := g.cachedPreview
+		if p == nil {
+			p = &riverGame{s: result.state, ui: g.ui, route: result.state.VisitorRoute(), dir: r.At(1, 0), aim: r.At(-1, -1), moving: -1, kind: r.Fence, tool: riverBareHand, view: e.NewImage(641, 361), foreground: e.NewImage(641, 361), playerLayer: e.NewImage(64, 64)}
+			if err := p.loadRiver(g.root); err != nil {
+				g.notice = "Không tải được asset nông trại. Kiểm tra thư mục assets."
+				g.preview = nil
+				g.loaded = client.Loaded{}
+				return
+			}
+		} else {
+			p.adoptRealtimeCandidate(result.state)
+			p.penPathCache = riverPenPathCache{}
+			p.hiveBees = riverHiveBees{}
+			p.hiveBeeSources = nil
+			p.aim = r.At(-1, -1)
+		}
 		g.loaded = result.loaded
 		g.preview = p
+		g.cachedPreview = p
+		g.hasRevision = true
+		g.lastRevision = result.loaded.Farm.Revision
 		g.focus = 0
 	default:
 	}
@@ -239,21 +281,23 @@ var mmoToggleBox = box{526, 480, 480, 46}
 var mmoRetryBox = box{830, 642, 192, 48}
 var mmoLogoutBox = box{1036, 642, 192, 48}
 var mmoCancelBox = box{526, 480, 480, 46}
+var mmoRetryErrorBox = box{526, 404, 232, 54}
+var mmoLogoutErrorBox = box{774, 404, 232, 54}
+
+func (g *mmoShell) actionBoxes() (box, box) {
+	if g.preview == nil {
+		return mmoRetryErrorBox, mmoLogoutErrorBox
+	}
+	return mmoRetryBox, mmoLogoutBox
+}
 
 func mmoAlnum(c rune) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
 }
 func mmoUsernameChar(c rune) bool { return mmoAlnum(c) || c == '_' || c == '-' }
 func validMMOUsername(s string) bool {
-	if len(s) < 3 || len(s) > 32 || !mmoAlnum(rune(s[0])) || !mmoAlnum(rune(s[len(s)-1])) {
-		return false
-	}
-	for _, c := range s {
-		if !mmoUsernameChar(c) {
-			return false
-		}
-	}
-	return true
+	_, err := auth.NormalizeUsername(s)
+	return err == nil
 }
 func appendMMOText(dst string, chars []rune, limit int, password bool) string {
 	for _, c := range chars {
@@ -282,7 +326,7 @@ func (g *mmoShell) Update() error {
 	g.poll()
 	if e.IsWindowBeingClosed() {
 		g.cancel()
-		g.auth = client.Auth{}
+		g.resetSession()
 		return e.Termination
 	}
 	x, y := e.CursorPosition()
@@ -293,20 +337,19 @@ func (g *mmoShell) Update() error {
 	if g.pending != nil {
 		if esc || (click && mmoCancelBox.contains(x, y)) {
 			g.cancel()
-			g.auth = client.Auth{}
-			g.loaded = client.Loaded{}
-			g.preview = nil
+			g.resetSession()
 			g.notice = "Đã hủy yêu cầu. Bạn có thể đăng nhập lại."
 		}
 		return nil
 	}
 	if g.auth.AccessToken != "" {
+		retry, logout := g.actionBoxes()
 		if tab {
 			g.focus = 1 - g.focus
 		}
-		if (click && mmoLogoutBox.contains(x, y)) || esc || (enter && g.focus == 1) {
+		if (click && logout.contains(x, y)) || esc || (enter && g.focus == 1) {
 			g.logout()
-		} else if (click && mmoRetryBox.contains(x, y)) || (enter && g.focus == 0) {
+		} else if (click && retry.contains(x, y)) || (enter && g.focus == 0) {
 			g.reconnect()
 		}
 		return nil
@@ -353,10 +396,10 @@ func (g *mmoShell) Update() error {
 	}
 	if g.focus <= 1 {
 		dst := &g.username
-		limit := 32
+		limit := auth.MaxUsernameBytes
 		if g.focus == 1 {
 			dst = &g.password
-			limit = 128
+			limit = auth.MaxPasswordBytes
 		}
 		*dst = appendMMOText(*dst, e.AppendInputChars(nil), limit, g.focus == 1)
 		ticks := inpututil.KeyPressDuration(e.KeyBackspace)
@@ -378,11 +421,15 @@ func mmoBorder(dst *e.Image, b box, c rgb) {
 }
 func (g *mmoShell) button(dst *e.Image, b box, title string, selected bool) {
 	c := track
-	if selected {
+	if b == mmoSubmitBox || b == mmoRetryBox || b == mmoRetryErrorBox {
 		c = maize
 	}
 	mmoRect(dst, b, c)
-	mmoBorder(dst, b, ink)
+	outline := ink
+	if selected {
+		outline = gold
+	}
+	mmoBorder(dst, b, outline)
 	g.ui.center(dst, float64(b.x+b.w/2), float64(b.y+10), title, 23, ink)
 }
 func (g *mmoShell) input(dst *e.Image, b box, value string, selected bool) {
@@ -398,6 +445,9 @@ func (g *mmoShell) input(dst *e.Image, b box, value string, selected bool) {
 		value = string(rr[1:])
 	}
 	g.ui.label(dst, float64(b.x+12), float64(b.y+8), value, 23, ink)
+	if selected && g.frame%60 < 40 {
+		fill(dst, min(float64(b.x+b.w-10), float64(b.x+15)+g.ui.measure(value, 23)), float64(b.y+9), 2, 30, ink)
+	}
 }
 func (g *mmoShell) noticeLines(dst *e.Image, x, y float64, message string) {
 	const size = 20
@@ -448,7 +498,7 @@ func (g *mmoShell) Draw(screen *e.Image) {
 	border(screen, 242, 112, 244, 508, 2, wood)
 	g.ui.center(screen, 364, 136, "Nông trại riêng", 25, cream)
 	if g.sprites != nil {
-		g.sprites.DrawPlayer(screen, 364, 312, 3, 0, false, float64(g.frame)/60)
+		g.sprites.DrawPlayer(screen, 364, 312, 5, 0, false, float64(g.frame)/60)
 	}
 	g.ui.center(screen, 364, 348, "Nhân vật mặc định", 20, mint)
 	g.ui.center(screen, 364, 393, "Thời gian thực", 19, cream)
@@ -464,9 +514,9 @@ func (g *mmoShell) Draw(screen *e.Image) {
 		g.ui.center(screen, 766, 190, "Chưa tải được nông trại", 28, cream)
 		g.noticeLines(screen, 526, 250, g.notice)
 		g.ui.label(screen, 526, 326, "Không dùng save offline để thay thế.", 20, cream)
-		// These use the same boxes/hit-testing as the loaded preview.
-		g.button(screen, mmoRetryBox, "Kết nối lại", g.focus == 0)
-		g.button(screen, mmoLogoutBox, "Đăng xuất", g.focus == 1)
+		retry, logout := g.actionBoxes()
+		g.button(screen, retry, "Kết nối lại", g.focus == 0)
+		g.button(screen, logout, "Đăng xuất", g.focus == 1)
 		return
 	}
 	title := "Đăng nhập"

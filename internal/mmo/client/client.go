@@ -14,39 +14,21 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"cozyfarm.local/golang/internal/mmo/protocol"
 )
 
 const (
 	// 16 MiB snapshot plus bounded envelope overhead.
-	maxResponse    = 17 << 20
+	maxResponse    = protocol.MaxSnapshotBytes + (1 << 20)
 	requestTimeout = 20 * time.Second
 )
 
-type Account struct {
-	ID       string `json:"id"`
-	Username string `json:"username"`
-}
-type Auth struct {
-	AccessToken      string    `json:"access_token"`
-	AccessExpiresAt  time.Time `json:"access_expires_at"`
-	RefreshToken     string    `json:"refresh_token"`
-	RefreshExpiresAt time.Time `json:"refresh_expires_at"`
-	Account          Account   `json:"account"`
-	FarmID           string    `json:"farm_id"`
-}
-type Profile struct {
-	Account      Account `json:"account"`
-	FarmID       string  `json:"farm_id"`
-	AppearanceID string  `json:"appearance_id"`
-}
-type Farm struct {
-	FarmID          string          `json:"farm_id"`
-	SchemaVersion   int             `json:"schema_version"`
-	Revision        int64           `json:"revision"`
-	ServerTime      time.Time       `json:"server_time"`
-	LastSimulatedAt time.Time       `json:"last_simulated_at"`
-	Snapshot        json.RawMessage `json:"snapshot"`
-}
+// Wire DTO aliases keep transport and server protocol in lockstep.
+type Account = protocol.Account
+type Auth = protocol.AuthResponse
+type Profile = protocol.MeResponse
+type Farm = protocol.FarmResponse
 
 // API is deliberately small. M2 authoritative commands and town sockets
 // will extend the client through their own adapters, not local save writes.
@@ -100,7 +82,7 @@ func New(raw string) (*HTTP, error) {
 
 func (h *HTTP) request(ctx context.Context, method, path, token string, body, out any) error {
 	u := *h.base
-	u.Path = "/api/v1" + path
+	u.Path = path
 	var data io.Reader
 	if body != nil {
 		b, e := json.Marshal(body)
@@ -136,8 +118,8 @@ func (h *HTTP) request(ctx context.Context, method, path, token string, body, ou
 		data, _ := io.ReadAll(io.LimitReader(res.Body, 8193))
 		code := "HTTP_ERROR"
 		if len(data) <= 8192 && json.Unmarshal(data, &env) == nil {
-			switch env.Error.Code {
-			case "UNAUTHENTICATED", "FORBIDDEN", "STALE_REVISION", "REQUEST_CONFLICT", "INVALID_ACTION", "BAG_FULL", "CHANNEL_FULL", "INVALID_CREDENTIALS", "USERNAME_TAKEN", "INVALID_REQUEST", "INVALID_JSON", "REQUEST_TOO_LARGE", "UNAVAILABLE", "RATE_LIMITED", "NOT_FOUND", "INTERNAL":
+			switch protocol.ErrorCode(env.Error.Code) {
+			case protocol.CodeUnauthenticated, protocol.CodeForbidden, protocol.CodeStaleRevision, protocol.CodeRequestConflict, protocol.CodeInvalidAction, protocol.CodeBagFull, protocol.CodeChannelFull, protocol.CodeInvalidCredentials, protocol.CodeUsernameTaken, protocol.CodeInvalidRequest, protocol.CodeInvalidJSON, protocol.CodeRequestTooLarge, protocol.CodeUnavailable, protocol.CodeRateLimited, protocol.CodeNotFound, protocol.CodeInternal:
 				code = env.Error.Code
 			}
 		}
@@ -151,14 +133,6 @@ func (h *HTTP) request(ctx context.Context, method, path, token string, body, ou
 		return ErrResponse
 	}
 	return nil
-}
-
-type credentials struct {
-	Username string `json:"username"`
-	Password string `json:"password"`
-}
-type refreshRequest struct {
-	RefreshToken string `json:"refresh_token"`
 }
 
 func validAuth(a Auth) bool {
@@ -175,16 +149,16 @@ func (h *HTTP) auth(ctx context.Context, path string, body any) (Auth, error) {
 	return a, nil
 }
 func (h *HTTP) Register(ctx context.Context, username, password string) (Auth, error) {
-	return h.auth(ctx, "/auth/register", credentials{username, password})
+	return h.auth(ctx, protocol.RouteRegister, protocol.RegisterRequest{Username: username, Password: password})
 }
 func (h *HTTP) Login(ctx context.Context, username, password string) (Auth, error) {
-	return h.auth(ctx, "/auth/login", credentials{username, password})
+	return h.auth(ctx, protocol.RouteLogin, protocol.RegisterRequest{Username: username, Password: password})
 }
 func (h *HTTP) Refresh(ctx context.Context, token string) (Auth, error) {
-	return h.auth(ctx, "/auth/refresh", refreshRequest{token})
+	return h.auth(ctx, protocol.RouteRefresh, protocol.RefreshRequest{RefreshToken: token})
 }
 func (h *HTTP) Logout(ctx context.Context, a Auth) error {
-	err := h.request(ctx, http.MethodPost, "/auth/logout", a.AccessToken, nil, nil)
+	err := h.request(ctx, http.MethodPost, protocol.RouteLogout, a.AccessToken, nil, nil)
 	if !IsUnauthenticated(err) {
 		return err
 	}
@@ -195,11 +169,11 @@ func (h *HTTP) Logout(ctx context.Context, a Auth) error {
 	if b.Account != a.Account || b.FarmID != a.FarmID {
 		return ErrIdentity
 	}
-	return h.request(ctx, http.MethodPost, "/auth/logout", b.AccessToken, nil, nil)
+	return h.request(ctx, http.MethodPost, protocol.RouteLogout, b.AccessToken, nil, nil)
 }
 func (h *HTTP) Me(ctx context.Context, token string) (Profile, error) {
 	var p Profile
-	if e := h.request(ctx, http.MethodGet, "/me", token, nil, &p); e != nil {
+	if e := h.request(ctx, http.MethodGet, protocol.RouteMe, token, nil, &p); e != nil {
 		return p, e
 	}
 	if p.Account.ID == "" || p.Account.Username == "" || p.FarmID == "" || p.AppearanceID == "" {
@@ -209,7 +183,7 @@ func (h *HTTP) Me(ctx context.Context, token string) (Profile, error) {
 }
 func (h *HTTP) Farm(ctx context.Context, token string) (Farm, error) {
 	var f Farm
-	if e := h.request(ctx, http.MethodGet, "/farm", token, nil, &f); e != nil {
+	if e := h.request(ctx, http.MethodGet, protocol.RouteFarm, token, nil, &f); e != nil {
 		return f, e
 	}
 	raw := bytes.TrimSpace(f.Snapshot)

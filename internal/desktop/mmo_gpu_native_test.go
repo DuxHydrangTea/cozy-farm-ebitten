@@ -105,6 +105,7 @@ func TestMMONativeGPU(t *testing.T) {
 
 type mmoNativeWitness struct {
 	shell                *mmoShell
+	firstPreview         *riverGame
 	out                  string
 	width, height, phase int
 	captured             bool
@@ -144,6 +145,7 @@ func (q *mmoNativeWitness) Update() error {
 			return fmt.Errorf("register/load: %s", g.notice)
 		}
 	case 3:
+		q.firstPreview = g.preview
 		q.fail.Store(true)
 		g.reconnect()
 	case 4:
@@ -162,13 +164,16 @@ func (q *mmoNativeWitness) Update() error {
 		if g.preview == nil {
 			return fmt.Errorf("retry failed: %s", g.notice)
 		}
+		if g.preview != q.firstPreview {
+			return fmt.Errorf("same-session reconnect reloaded renderer")
+		}
 	case 6:
 		g.logout()
 	case 7:
 		if g.pending != nil {
 			return nil
 		}
-		if !q.loggedOut.Load() || g.auth.AccessToken != "" || g.preview != nil {
+		if !q.loggedOut.Load() || g.auth.AccessToken != "" || g.preview != nil || g.cachedPreview != nil {
 			return fmt.Errorf("logout retained farm or failed revoke")
 		}
 	}
@@ -209,12 +214,15 @@ func (q *mmoNativeWitness) Draw(dst *e.Image) {
 	}
 }
 func (q *mmoNativeWitness) write(src *e.Image, name string) error {
-	// Capture the same logical frame using the window's letterbox scale;
+	// Capture the same logical frame using Ebitengine's default filtering and letterbox scale;
 	// 960x600 contains 960x540 content, centered like the live window.
 	target := e.NewImage(q.width, q.height)
 	defer target.Deallocate()
 	s := float64(q.width) / 1280
-	op := &e.DrawImageOptions{Filter: e.FilterNearest}
+	op := &e.DrawImageOptions{}
+	if s < 1 {
+		op.Filter = e.FilterLinear
+	} // Match Ebitengine default final-screen downscale.
 	op.GeoM.Scale(s, s)
 	op.GeoM.Translate(0, (float64(q.height)-720*s)/2)
 	target.DrawImage(src, op)
