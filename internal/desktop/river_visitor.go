@@ -10,12 +10,23 @@ import (
 
 // Rendering and interaction use the same animated position instead of the
 // route's previous cell. At a doorway the building keeps E.
-func (g *riverGame) riverVisitorPose() (pos world.Vec, facing string, walking, present bool) {
-	if len(g.route) == 0 {
-		return
+func (g *riverGame) riverVisitorAnimation() (r.VisitorPose, bool) {
+	if g.s == nil || len(g.route) == 0 {
+		return r.VisitorPose{}, false
 	}
-	pos, facing, walking = g.s.Visitor(g.route, float64(g.frame%120)/120)
-	return pos, facing, walking, true
+	p := g.s.VisitorAnimation(g.route, float64(g.frame%120)/120)
+	if g.ui != nil && g.ui.reduced {
+		p.Column = 0
+		if p.Walking {
+			p.Column = 2 // steady ground-contact pose; position stays exact
+		}
+	}
+	return p, true
+}
+
+func (g *riverGame) riverVisitorPose() (pos world.Vec, facing string, walking, present bool) {
+	p, present := g.riverVisitorAnimation()
+	return p.Position, p.Facing, p.Walking, present
 }
 
 func (g *riverGame) aimedRiverVisitor() bool {
