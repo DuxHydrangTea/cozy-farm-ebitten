@@ -88,9 +88,19 @@ type FarmResponse struct {
 type CommandType string
 
 const (
-	CommandSow     CommandType = "sow"
-	CommandWater   CommandType = "water"
-	CommandHarvest CommandType = "harvest"
+	CommandSow           CommandType = "sow"
+	CommandWater         CommandType = "water"
+	CommandHarvest       CommandType = "harvest"
+	CommandHoe           CommandType = "hoe"
+	CommandClear         CommandType = "clear"
+	CommandRefill        CommandType = "refill"
+	CommandWaterPattern  CommandType = "water_pattern"
+	CommandStrikeSurface CommandType = "strike_surface"
+	CommandPenFeed       CommandType = "pen_feed"
+	CommandPenFeedNext   CommandType = "pen_feed_next"
+	CommandPenCollect    CommandType = "pen_collect"
+	CommandHiveCollect   CommandType = "hive_collect"
+	CommandHiveUpgrade   CommandType = "hive_upgrade"
 )
 
 type CommandRequest struct {
@@ -119,6 +129,30 @@ type TilePayload struct {
 }
 type WaterPayload = TilePayload
 type HarvestPayload = TilePayload
+
+// WaterPatternPayload specifies an owned charge tier, not a footprint or
+// direction. The server derives the cardinal orientation and actual eligible
+// cells from the persisted player and current domain state.
+type WaterPatternPayload struct {
+	Row    int   `json:"row" required:"true"`
+	Col    int   `json:"col" required:"true"`
+	Charge uint8 `json:"charge" required:"true"`
+}
+
+// PenTargetPayload identifies a placed pen by exact foot and persistent ID.
+// Zero is reserved for a genuinely legacy Standard pen with nil metadata.
+type PenTargetPayload struct {
+	Row   int    `json:"row" required:"true"`
+	Col   int    `json:"col" required:"true"`
+	PenID uint64 `json:"pen_id" required:"true"`
+}
+
+// HiveTargetPayload always requires a nonzero persistent hive ID and foot.
+type HiveTargetPayload struct {
+	Row    int    `json:"row" required:"true"`
+	Col    int    `json:"col" required:"true"`
+	HiveID uint64 `json:"hive_id" required:"true"`
+}
 
 type Channel struct {
 	ID       string `json:"id"`

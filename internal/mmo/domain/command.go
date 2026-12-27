@@ -34,28 +34,17 @@ func PrepareCommand(ctx context.Context, observed time.Time, expectedRevision in
 	if expectedRevision < 0 {
 		return PreparedCommand{}, ErrInvalidAction
 	}
-	value, err := decodeCommand(cmd)
+	prepared, err := compileCommand(cmd)
 	if err != nil {
 		return PreparedCommand{}, err
 	}
-	// Canonical JSON of typed data: alternate whitespace/key order is the same
-	// request, but all semantically different actions/revisions differ.
-	body, err := json.Marshal(struct {
-		Version  int    `json:"version"`
-		Revision int64  `json:"revision"`
-		Type     string `json:"type"`
-		Row      int    `json:"row"`
-		Col      int    `json:"col"`
-		CropID   int    `json:"crop_id"`
-	}{1, expectedRevision, cmd.Type, value.Row, value.Col, value.CropID})
+	body, err := prepared.fingerprint(expectedRevision)
 	if err != nil {
 		return PreparedCommand{}, err
 	}
-	// The caller may reuse or change a RawMessage after PrepareCommand returns.
-	// Copy it now: the exact validated arguments and hash must remain aligned.
-	copyCmd := Command{Type: cmd.Type, Payload: append(json.RawMessage(nil), cmd.Payload...)}
+
 	return PreparedCommand{Hash: sha256.Sum256(body), mutate: func(f Farm) (Farm, []byte, error) {
-		next, result, err := Execute(ctx, f, observed, copyCmd)
+		next, result, err := executePrepared(ctx, f, observed, prepared)
 		if err != nil {
 			return Farm{}, nil, err
 		}
