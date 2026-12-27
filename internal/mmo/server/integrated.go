@@ -66,8 +66,9 @@ func (a authAdapter) Authenticate(ctx context.Context, token string) (Principal,
 	}
 	return Principal{AccountID: id.AccountID, SessionID: id.SessionID, Username: info.Username, FarmID: info.FarmID}, nil
 }
-func (a authAdapter) Logout(ctx context.Context, token string) error {
-	return mapAuthError(a.service.Logout(ctx, token))
+func (a authAdapter) Logout(ctx context.Context, token string) (RevokedSession, error) {
+	id, err := a.service.LogoutIdentity(ctx, token)
+	return RevokedSession{AccountID: id.AccountID, SessionID: id.SessionID}, mapAuthError(err)
 }
 
 func authResponse(r auth.AuthResult) protocol.AuthResponse {

@@ -1,0 +1,485 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"hash/fnv"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"cozyfarm.local/golang/internal/mmo/protocol"
+	"cozyfarm.local/golang/internal/mmo/town"
+)
+
+const (
+	townMaxConnections    = 256 // Includes in-flight upgrades; the 100-client dev target fits.
+	townMaxAuthInFlight   = 128
+	townAuthPeriod        = 2 * time.Second
+	townAuthDeadline      = time.Second
+	townWriteDeadline     = time.Second
+	townHeartbeatPeriod   = 10 * time.Second
+	townHeartbeatDeadline = 3 * time.Second
+)
+
+// boundedTownRate holds independent peer/account request budgets. Expired keys
+// are removed at most once a second; a full live map fails closed without
+// evicting an active budget or storing bearer values.
+type boundedTownRate struct {
+	mu               sync.Mutex
+	buckets          map[string]townBudget
+	maxKeys          int
+	perSecond, burst float64
+	swept            time.Time
+}
+type townBudget struct {
+	tokens  float64
+	updated time.Time
+}
+
+func newTownRate(maxKeys int, perSecond, burst float64) *boundedTownRate {
+	return &boundedTownRate{buckets: make(map[string]townBudget), maxKeys: maxKeys, perSecond: perSecond, burst: burst}
+}
+func (r *boundedTownRate) allow(key string, now time.Time) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if now.Sub(r.swept) >= time.Second {
+		for k, b := range r.buckets {
+			if now.Sub(b.updated) >= time.Minute {
+				delete(r.buckets, k)
+			}
+		}
+		r.swept = now
+	}
+	b, exists := r.buckets[key]
+	if !exists {
+		if len(r.buckets) >= r.maxKeys {
+			return false
+		}
+		b = townBudget{tokens: r.burst, updated: now}
+	}
+	b, ok := takeTownToken(b, now, r.perSecond, r.burst)
+	r.buckets[key] = b
+	return ok
+}
+func takeTownToken(b townBudget, now time.Time, perSecond, burst float64) (townBudget, bool) {
+	if elapsed := now.Sub(b.updated).Seconds(); elapsed > 0 {
+		b.tokens = min(burst, b.tokens+elapsed*perSecond)
+		b.updated = now
+	}
+	if b.tokens < 1 {
+		return b, false
+	}
+	b.tokens--
+	return b, true
+}
+
+// TownHTTP wraps the M1 edge without replacing its auth/farm implementations.
+// Construct once per server, pass to HTTPServer (which retains the existing
+// loopback Host/Origin guard), and defer Close at the owning lifecycle edge.
+// It owns no listener, durable storage, or per-frame database work.
+type TownHTTP struct {
+	base                             *Handler
+	service                          *town.Service
+	ctx                              context.Context
+	cancel                           context.CancelFunc
+	peerRate, joinRate, channelsRate *boundedTownRate
+	mu                               sync.Mutex
+	closed                           bool
+	sockets                          map[string]*townSocket
+	slots                            chan struct{}
+	authSlots                        chan struct{}
+	wg                               sync.WaitGroup
+	sessionGates                     [64]sync.Mutex
+}
+type townSocket struct {
+	cancel    context.CancelFunc
+	sessionID string
+}
+
+func NewTownHTTP(parent context.Context, base *Handler, service *town.Service) *TownHTTP {
+	ctx, cancel := context.WithCancel(parent)
+	h := &TownHTTP{
+		base: base, service: service, ctx: ctx, cancel: cancel,
+		// The dev harness may share one loopback IP across 100 clients.
+		peerRate:     newTownRate(2048, 150, 400),
+		joinRate:     newTownRate(8192, 2, 5),
+		channelsRate: newTownRate(8192, 5, 10),
+		sockets:      make(map[string]*townSocket),
+		slots:        make(chan struct{}, townMaxConnections),
+		authSlots:    make(chan struct{}, townMaxAuthInFlight),
+	}
+	if base != nil {
+		copy := *base
+		copy.onLogout = h.logout
+		h.base = &copy
+	}
+	if service != nil {
+		h.wg.Add(1)
+		go func() {
+			defer h.wg.Done()
+			t := time.NewTicker(time.Second / town.TickHz)
+			defer t.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+					service.Tick()
+				}
+			}
+		}()
+	}
+	return h
+}
+
+// Close stops the scheduler and all hijacked connections, then waits for their
+// handlers/readers. net/http shutdown alone does not close hijacked sockets.
+func (h *TownHTTP) Close() {
+	h.mu.Lock()
+	h.closed = true
+	h.cancel()
+	h.mu.Unlock()
+	h.wg.Wait()
+}
+func (h *TownHTTP) beginSocket() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed || h.ctx.Err() != nil {
+		return false
+	}
+	select {
+	case h.slots <- struct{}{}:
+		h.wg.Add(1)
+		return true
+	default:
+		return false
+	}
+}
+func (h *TownHTTP) endSocket() { <-h.slots; h.wg.Done() }
+
+func (h *TownHTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	switch r.URL.Path {
+	case protocol.RouteTownChannels, protocol.RouteTownJoin, protocol.RouteTownWS:
+	default:
+		if h.base != nil {
+			h.base.ServeHTTP(w, r)
+		} else {
+			writeError(w, protocol.CodeUnavailable)
+		}
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if r.URL.RawQuery != "" || r.URL.ForceQuery || r.URL.RawPath != "" {
+		writeError(w, protocol.CodeInvalidRequest)
+		return
+	}
+	// Desktop-only, including same-origin browser requests.
+	if len(r.Header.Values("Origin")) != 0 {
+		writeError(w, protocol.CodeForbidden)
+		return
+	}
+	if h.base == nil || h.base.auth == nil || h.service == nil || h.ctx.Err() != nil {
+		writeError(w, protocol.CodeUnavailable)
+		return
+	}
+	switch r.URL.Path {
+	case protocol.RouteTownJoin:
+		if !method(w, r, http.MethodPost) {
+			return
+		}
+		if !jsonContent(r) {
+			writeError(w, protocol.CodeInvalidRequest)
+			return
+		}
+	default:
+		if !method(w, r, http.MethodGet) {
+			return
+		}
+		if r.ContentLength != 0 || len(r.TransferEncoding) != 0 {
+			writeError(w, protocol.CodeInvalidRequest)
+			return
+		}
+	}
+	now := time.Now()
+	if !h.peerRate.allow(peerIP(r), now) {
+		writeError(w, protocol.CodeRateLimited)
+		return
+	}
+	// Reserve capacity *before* authenticating WS handshakes. Prevent a large
+	// pool of slow auth calls from bypassing the live connection bound.
+	socket := r.URL.Path == protocol.RouteTownWS
+	if socket {
+		if !h.beginSocket() {
+			writeError(w, protocol.CodeUnavailable)
+			return
+		}
+		defer h.endSocket()
+	}
+	select {
+	case h.authSlots <- struct{}{}:
+	default:
+		writeError(w, protocol.CodeUnavailable)
+		return
+	}
+	p, ok := func() (Principal, bool) {
+		defer func() { <-h.authSlots }()
+		authCtx, cancel := context.WithTimeout(r.Context(), requestTimeout)
+		defer cancel()
+		stopOnShutdown := context.AfterFunc(h.ctx, cancel)
+		defer stopOnShutdown()
+		return h.base.principal(w, r.WithContext(authCtx))
+	}()
+	if !ok {
+		return
+	}
+	if h.ctx.Err() != nil {
+		writeError(w, protocol.CodeUnavailable)
+		return
+	}
+	rate := h.joinRate
+	if r.URL.Path == protocol.RouteTownChannels {
+		rate = h.channelsRate
+	}
+	if !rate.allow(p.AccountID, now) {
+		writeError(w, protocol.CodeRateLimited)
+		return
+	}
+	id := town.Identity{AccountID: p.AccountID, SessionID: p.SessionID, DisplayName: p.Username}
+	switch r.URL.Path {
+	case protocol.RouteTownChannels:
+		writeResult(w, http.StatusOK, h.service.Channels(), nil)
+	case protocol.RouteTownJoin:
+		req, err := protocol.DecodeJoin(r.Body)
+		if err != nil {
+			writeBackendError(w, err)
+			return
+		}
+		token, _ := bearer(r)
+		gate := h.sessionGate(id.AccountID)
+		gate.Lock()
+		if err := h.revalidateMutation(r.Context(), p, token); err != nil {
+			gate.Unlock()
+			writeBackendError(w, err)
+			return
+		}
+		res, err := h.service.Join(id, req.ChannelID)
+		gate.Unlock()
+		writeResult(w, http.StatusOK, res, err)
+	case protocol.RouteTownWS:
+		token, _ := bearer(r) // Already strictly validated by the principal edge.
+		h.serveTownSocket(w, r, p, id, token)
+	}
+}
+
+// Fixed-size stripes serialize mutation authorization with the successful logout
+// hook. Rechecking under the stripe prevents a pre-logout authentication result
+// from re-creating a reservation after the hook has released it.
+func (h *TownHTTP) sessionGate(account string) *sync.Mutex {
+	hash := fnv.New32a()
+	_, _ = hash.Write([]byte(account))
+	return &h.sessionGates[hash.Sum32()%uint32(len(h.sessionGates))]
+}
+func (h *TownHTTP) revalidateMutation(ctx context.Context, want Principal, token string) error {
+	if h.ctx.Err() != nil {
+		return protocol.ErrorFor(protocol.CodeUnavailable)
+	}
+	select {
+	case h.authSlots <- struct{}{}:
+	default:
+		return protocol.ErrorFor(protocol.CodeUnavailable)
+	}
+	defer func() { <-h.authSlots }()
+	aCtx, cancel := context.WithTimeout(ctx, townAuthDeadline)
+	defer cancel()
+	stop := context.AfterFunc(h.ctx, cancel)
+	defer stop()
+	p, err := h.base.auth.Authenticate(aCtx, token)
+	if err != nil {
+		return err
+	}
+	if p != want {
+		return protocol.ErrorFor(protocol.CodeUnauthenticated)
+	}
+	return nil
+}
+func (h *TownHTTP) logout(revoked RevokedSession) {
+	if h.service == nil || revoked.AccountID == "" || revoked.SessionID == "" {
+		return
+	}
+	gate := h.sessionGate(revoked.AccountID)
+	gate.Lock()
+	defer gate.Unlock()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.service.RevokeSession(revoked.AccountID, revoked.SessionID)
+	if sock := h.sockets[revoked.AccountID]; sock != nil && sock.sessionID == revoked.SessionID {
+		sock.cancel()
+	}
+}
+
+// Register the new socket in the same critical section as lease replacement.
+// A delayed old cleanup cannot cancel the new lease or remove its registry key.
+func (h *TownHTTP) replaceSocket(id town.Identity, next *townSocket) (town.Lease, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed || h.ctx.Err() != nil {
+		return town.Lease{}, protocol.ErrorFor(protocol.CodeUnavailable)
+	}
+	l, _, err := h.service.Reconnect(id)
+	if err != nil {
+		return town.Lease{}, err
+	}
+	if old := h.sockets[id.AccountID]; old != nil {
+		old.cancel()
+	}
+	h.sockets[id.AccountID] = next
+	return l, nil
+}
+func (h *TownHTTP) releaseSocket(id town.Identity, s *townSocket, l town.Lease) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.sockets[id.AccountID] == s {
+		delete(h.sockets, id.AccountID)
+	}
+	h.service.Disconnect(l)
+}
+
+func (h *TownHTTP) serveTownSocket(w http.ResponseWriter, r *http.Request, p Principal, id town.Identity, token string) {
+	// Only an authenticated, bounded request reaches the maintained upgrader.
+	w.Header().Del("Content-Type")
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
+	if err != nil {
+		return
+	}
+	defer conn.CloseNow()
+	ctx, cancel := context.WithCancel(h.ctx)
+	defer cancel()
+	next := &townSocket{cancel: cancel, sessionID: id.SessionID}
+	gate := h.sessionGate(id.AccountID)
+	gate.Lock()
+	err = h.revalidateMutation(ctx, p, token)
+	var lease town.Lease
+	if err == nil {
+		lease, err = h.replaceSocket(id, next)
+	}
+	gate.Unlock()
+	if err != nil {
+		return
+	}
+	defer h.releaseSocket(id, next, lease)
+	conn.SetReadLimit(protocol.MaxMoveMessageBytes)
+	readerDone := make(chan struct{})
+	go func() {
+		defer close(readerDone)
+		defer cancel()
+		h.readTownInputs(ctx, conn, lease)
+	}()
+	// Close the socket before waiting for its reader on every exit path.
+	defer func() { cancel(); _ = conn.CloseNow(); <-readerDone }()
+
+	h.writeTownSnapshots(ctx, conn, lease, p, token)
+}
+
+func (h *TownHTTP) readTownInputs(ctx context.Context, conn *websocket.Conn, lease town.Lease) {
+	b := townBudget{tokens: 30, updated: time.Now()}
+	for {
+		typ, data, err := conn.Read(ctx)
+		if err != nil {
+			return
+		}
+		if typ != websocket.MessageText {
+			return
+		}
+		var ok bool
+		b, ok = takeTownToken(b, time.Now(), 60, 30)
+		if !ok {
+			return
+		}
+		req, err := protocol.DecodeMove(data)
+		if err != nil {
+			return
+		}
+		err = h.service.ApplyInput(lease, req)
+		if err != nil {
+			// Stale duplicates never refresh movement or connection timers.
+			if protocol.ErrorCodeOf(err) == protocol.CodeRequestConflict {
+				continue
+			}
+			return
+		}
+	}
+}
+func (h *TownHTTP) writeTownSnapshots(ctx context.Context, conn *websocket.Conn, lease town.Lease, principal Principal, token string) {
+	frames := time.NewTicker(time.Second / town.SnapshotHz)
+	revalidate := time.NewTicker(townAuthPeriod)
+	heartbeat := time.NewTicker(townHeartbeatPeriod)
+	defer frames.Stop()
+	defer revalidate.Stop()
+	defer heartbeat.Stop()
+	var last uint64
+	publish := func() bool {
+		snap, err := h.service.Snapshot(lease)
+		if err != nil {
+			return false
+		}
+		if snap.Sequence == last {
+			return true
+		}
+		raw, err := json.Marshal(snap)
+		if err != nil {
+			return false
+		}
+		wctx, cancel := context.WithTimeout(ctx, townWriteDeadline)
+		defer cancel()
+		if conn.Write(wctx, websocket.MessageText, raw) != nil {
+			return false
+		}
+		last = snap.Sequence
+		return true
+	}
+	if !publish() {
+		return
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-frames.C:
+			if !publish() {
+				return
+			}
+		case <-revalidate.C:
+			// Periodic bounded auth, never on a movement or snapshot frame.
+			// Don't revoke a session on an old socket's failed revalidation:
+			// a refresh may have established a new valid lease meanwhile.
+			select {
+			case h.authSlots <- struct{}{}:
+			default:
+				return // No unbounded auth queue or unverified socket.
+			}
+			p, err := func() (Principal, error) {
+				defer func() { <-h.authSlots }()
+				aCtx, cancel := context.WithTimeout(ctx, townAuthDeadline)
+				defer cancel()
+				return h.base.auth.Authenticate(aCtx, token)
+			}()
+			if err != nil || p != principal {
+				return
+			}
+		case <-heartbeat.C:
+			pCtx, cancel := context.WithTimeout(ctx, townHeartbeatDeadline)
+			err := conn.Ping(pCtx)
+			cancel()
+			if err != nil || h.service.Touch(lease) != nil {
+				return
+			}
+		}
+	}
+}
+
+var _ http.Handler = (*TownHTTP)(nil)

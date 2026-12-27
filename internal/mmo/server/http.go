@@ -19,12 +19,15 @@ type Principal struct {
 	AccountID, SessionID, Username, FarmID string
 }
 
+// RevokedSession is returned only after an authenticated, durable logout.
+type RevokedSession struct{ AccountID, SessionID string }
+
 type AuthBackend interface {
 	Register(context.Context, string, protocol.RegisterRequest) (protocol.AuthResponse, error)
 	Login(context.Context, string, protocol.LoginRequest) (protocol.AuthResponse, error)
 	Refresh(context.Context, string, protocol.RefreshRequest) (protocol.AuthResponse, error)
 	Authenticate(context.Context, string) (Principal, error)
-	Logout(context.Context, string) error
+	Logout(context.Context, string) (RevokedSession, error)
 }
 
 type FarmBackend interface {
@@ -35,8 +38,9 @@ type FarmBackend interface {
 }
 
 type Handler struct {
-	auth AuthBackend
-	farm FarmBackend
+	auth     AuthBackend
+	farm     FarmBackend
+	onLogout func(RevokedSession)
 }
 
 func NewHandler(auth AuthBackend, farm FarmBackend) *Handler {
@@ -119,9 +123,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeError(w, protocol.CodeUnauthenticated)
 			return
 		}
-		if err := h.auth.Logout(ctx, token); err != nil {
+		revoked, err := h.auth.Logout(ctx, token)
+		if err != nil {
 			writeBackendError(w, err)
 			return
+		}
+		if h.onLogout != nil {
+			h.onLogout(revoked)
 		}
 		w.WriteHeader(http.StatusNoContent)
 	case protocol.RouteMe:
