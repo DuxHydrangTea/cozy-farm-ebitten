@@ -48,6 +48,10 @@ func NewCadenceTownHTTP(parent context.Context, repo auth.Repository, clock real
 		h.Close()
 		return nil, protocol.ErrorFor(protocol.CodeUnavailable)
 	}
+	if err = h.startFishing(repo, clock); err != nil {
+		h.Close()
+		return nil, err
+	}
 	h.startToolWorkers()
 	return h, nil
 }
@@ -92,10 +96,16 @@ func (h *TownHTTP) impactGate(ctx context.Context, owner, farm, session string, 
 		return storage.ErrUnavailable
 	}
 	defer gate.Unlock()
+	if h.fishingActiveHeld(owner, farm) {
+		return storage.ErrForbidden
+	}
 	if present, _ := h.service.Membership(owner, session); present {
 		return storage.ErrForbidden
 	}
 	p := Principal{AccountID: owner, FarmID: farm, SessionID: session}
+	if present, _ := h.indoorMembership(p); present {
+		return storage.ErrForbidden
+	}
 	sock := h.farmSocketFor(p)
 	if sock == nil || sock.ctx.Err() != nil || sock.p.AccountID != owner || sock.p.FarmID != farm || sock.p.SessionID != session {
 		return storage.ErrForbidden
@@ -131,6 +141,9 @@ func (h *TownHTTP) actionLease(p Principal, r *http.Request) (farmservice.Moveme
 	gen, err := strconv.ParseUint(values[0], 10, 64)
 	if err != nil || gen == 0 || strconv.FormatUint(gen, 10) != values[0] {
 		return zero, protocol.ErrorFor(protocol.CodeInvalidRequest)
+	}
+	if present, _ := h.indoorMembership(p); present {
+		return zero, nil
 	}
 	if present, _ := h.service.Membership(p.AccountID, p.SessionID); present {
 		return zero, nil
@@ -171,6 +184,9 @@ func (h *TownHTTP) serveToolAction(w http.ResponseWriter, r *http.Request, p Pri
 		release()
 		writeBackendError(w, err)
 		return
+	}
+	if h.fishingActiveHeld(p.AccountID, p.FarmID) {
+		lease = farmservice.MovementLease{}
 	}
 	s := h.farmMovement.service
 	var out farmservice.ActionOutcome

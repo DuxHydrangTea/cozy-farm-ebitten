@@ -125,6 +125,7 @@ func (f *farmWireRepo) Apply(ctx context.Context, who, id, req string, rev int64
 type farmWireHarness struct {
 	h                      *TownHTTP
 	repo                   *farmWireRepo
+	clock                  *realtime.FakeClock
 	auth                   *socketAuth
 	p, other               Principal
 	token, alt, otherToken string
@@ -134,7 +135,8 @@ type farmWireHarness struct {
 func farmWireStart(t *testing.T, portal bool) *farmWireHarness {
 	t.Helper()
 	repo := &farmWireRepo{farms: map[string]storage.Snapshot{}, receipts: map[string]farmWireReceipt{}}
-	service, err := farmservice.New(repo, realtime.NewFakeClock(time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)))
+	clock := realtime.NewFakeClock(time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC))
+	service, err := farmservice.New(repo, clock)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +182,7 @@ func farmWireStart(t *testing.T, portal bool) *farmWireHarness {
 		}
 		<-done
 	})
-	return &farmWireHarness{h: h, repo: repo, auth: au, p: a, other: b, token: ta, alt: tc, otherToken: tb, url: "http://" + ln.Addr().String(), ws: "ws://" + ln.Addr().String()}
+	return &farmWireHarness{h: h, repo: repo, clock: clock, auth: au, p: a, other: b, token: ta, alt: tc, otherToken: tb, url: "http://" + ln.Addr().String(), ws: "ws://" + ln.Addr().String()}
 }
 func (q *farmWireHarness) call(t *testing.T, method, path, token, body string, want int) []byte {
 	t.Helper()

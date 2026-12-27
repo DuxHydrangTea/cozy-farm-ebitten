@@ -74,15 +74,21 @@ type ReadResult struct {
 // Merely re-reading within an already-settled minute does not create a
 // database write/revision bump. Durable commands persist exact subminutes.
 func (s *Service) Read(ctx context.Context, ownerID, farmID string) (ReadResult, error) {
+	return s.ReadBeforeSync(ctx, ownerID, farmID, nil)
+}
+
+// ReadBeforeSync invokes the server account-gated cancellation hook only on a
+// new owned sync mutation, not an ordinary read or replay.
+func (s *Service) ReadBeforeSync(ctx context.Context, ownerID, farmID string, beforeSync func()) (ReadResult, error) {
 	e, err := s.movement.acquire(farmID, true, false)
 	if err != nil {
 		return ReadResult{}, err
 	}
 	defer s.movement.release(farmID, e)
-	return s.readLocked(ctx, ownerID, farmID, e)
+	return s.readLocked(ctx, ownerID, farmID, e, beforeSync)
 }
 
-func (s *Service) readLocked(ctx context.Context, ownerID, farmID string, e *movementEntry) (ReadResult, error) {
+func (s *Service) readLocked(ctx context.Context, ownerID, farmID string, e *movementEntry, beforeSync ...func()) (ReadResult, error) {
 	observed := s.clock.Now().UTC()
 	result := ReadResult{ServerTime: observed}
 	for i := 0; i <= maxReadSyncSteps; i++ {
@@ -140,6 +146,9 @@ func (s *Service) readLocked(ctx context.Context, ownerID, farmID string, e *mov
 		receipt, err := s.repo.Apply(ctx, ownerID, farmID, id, snap.Revision, hash, func(before storage.Snapshot) (storage.Snapshot, []byte, error) {
 			if before.OwnerID != ownerID || before.FarmID != farmID {
 				return storage.Snapshot{}, nil, storage.ErrForbidden
+			}
+			if len(beforeSync) > 0 && beforeSync[0] != nil {
+				beforeSync[0]()
 			}
 			var sync domain.SyncResult
 			var err error
@@ -203,8 +212,12 @@ func (s *Service) CommandForSession(ctx context.Context, ownerID, farmID, sessio
 // CommandMode is trusted, server-only admission. Exactly one pose source
 // is selected; no user payload can construct either capability.
 type CommandMode struct {
-	Farm *MovementLease
-	Town *domain.TownCommandPose
+	Farm   *MovementLease
+	Town   *domain.TownCommandPose
+	Indoor *domain.IndoorCommandPose
+	// Called only when the repository mutator has produced a complete
+	// interior candidate. A subsequent error can be an ambiguous commit.
+	IndoorPrepared func()
 }
 type CommandAdmission func(domain.CommandLocation) (CommandMode, error)
 
@@ -251,12 +264,13 @@ func (s *Service) commandForSession(ctx context.Context, ownerID, farmID, sessio
 				}
 			}
 		}
+		var indoorPrepared func()
 		var next domain.Farm
 		var response []byte
 		var err error
 		if admit != nil {
 			loc := prepared.Location()
-			if loc == domain.LocationInterior || loc == domain.LocationUnsupported {
+			if loc == domain.LocationUnsupported {
 				return storage.Snapshot{}, nil, domain.ErrInvalidAction
 			}
 			mode, admitErr := admit(loc)
@@ -264,7 +278,7 @@ func (s *Service) commandForSession(ctx context.Context, ownerID, farmID, sessio
 				return storage.Snapshot{}, nil, admitErr
 			}
 			switch {
-			case mode.Farm != nil && mode.Town == nil && (loc == domain.LocationFarm || loc == domain.LocationJournal):
+			case mode.Farm != nil && mode.Town == nil && mode.Indoor == nil && (loc == domain.LocationFarm || loc == domain.LocationJournal):
 				if !e.matches(*mode.Farm, s.movement.tick.Load()) || e.actor.lease.owner != ownerID || e.actor.lease.session != sessionID || e.actor.lease.farm != farmID {
 					return storage.Snapshot{}, nil, storage.ErrForbidden
 				}
@@ -275,12 +289,18 @@ func (s *Service) commandForSession(ctx context.Context, ownerID, farmID, sessio
 					return storage.Snapshot{}, nil, storage.ErrStaleRevision
 				}
 				next, response, err = prepared.MutateAt(fromSnapshot(before), e.actor.pos)
-			case mode.Town != nil && mode.Farm == nil && (loc == domain.LocationTown || loc == domain.LocationJournal):
+			case mode.Town != nil && mode.Farm == nil && mode.Indoor == nil && (loc == domain.LocationTown || loc == domain.LocationJournal):
 				// Town never publishes a temporary coordinate into the farm actor/cache.
 				if e.actor != nil {
 					return storage.Snapshot{}, nil, storage.ErrForbidden
 				}
 				next, response, err = prepared.MutateTownAt(fromSnapshot(before), *mode.Town)
+			case mode.Indoor != nil && mode.Farm == nil && mode.Town == nil && loc == domain.LocationInterior && mode.IndoorPrepared != nil:
+				if e.actor != nil {
+					return storage.Snapshot{}, nil, storage.ErrForbidden
+				}
+				next, response, err = prepared.MutateInteriorAt(fromSnapshot(before), *mode.Indoor)
+				indoorPrepared = mode.IndoorPrepared
 			default:
 				return storage.Snapshot{}, nil, storage.ErrForbidden
 			}
@@ -308,6 +328,9 @@ func (s *Service) commandForSession(ctx context.Context, ownerID, farmID, sessio
 			return storage.Snapshot{}, nil, err
 		}
 		candidate = withFarm(before, next)
+		if indoorPrepared != nil {
+			indoorPrepared()
+		}
 		return candidate, envelope, nil
 	})
 	if err != nil {

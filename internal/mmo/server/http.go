@@ -44,7 +44,8 @@ type Handler struct {
 	logoutWithGate    func(context.Context, string) error
 	farmAdmission     func(context.Context, Principal, string, bool) (func(), error)
 	farmAuthAdmission func(*http.Request) (func(), error)
-	farmCommandMode   func(context.Context, Principal, protocol.CommandRequest) ([]byte, error)
+	farmCommandMode   func(context.Context, Principal, protocol.CommandRequest, uint64) ([]byte, error)
+	farmReadMode      func(context.Context, Principal) (protocol.FarmResponse, error)
 }
 
 func NewHandler(auth AuthBackend, farm FarmBackend) *Handler {
@@ -158,7 +159,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeBackendError(w, err)
 			return
 		}
-		res, err := h.farm.Read(ctx, p)
+		var res protocol.FarmResponse
+		if h.farmReadMode != nil {
+			res, err = h.farmReadMode(ctx, p)
+		} else {
+			res, err = h.farm.Read(ctx, p)
+		}
 		done()
 		if err == nil {
 			if res.FarmID != p.FarmID || res.Revision < 0 {
@@ -190,7 +196,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		var res []byte
 		if h.farmCommandMode != nil {
-			res, err = h.farmCommandMode(ctx, p, req)
+			gen, headerErr := generationHeader(r, protocol.IndoorGenerationHeader)
+			if headerErr != nil {
+				done()
+				writeBackendError(w, headerErr)
+				return
+			}
+			res, err = h.farmCommandMode(ctx, p, req, gen)
 		} else {
 			res, err = h.farm.Command(ctx, p, req)
 		}

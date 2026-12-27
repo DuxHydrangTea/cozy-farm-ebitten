@@ -406,6 +406,12 @@ func (s *Service) Touch(l Lease) error {
 // ApplyInput retains only the latest valid direction, not a queue. No number
 // of requests can earn more than one fixed movement step per server tick.
 func (s *Service) ApplyInput(l Lease, req protocol.MoveRequest) error {
+	return s.ApplyInputBeforeMotion(l, req, nil)
+}
+
+// ApplyInputBeforeMotion invokes only a local cancellation callback before
+// accepting a fresh non-stop direction; no IO or room lock may be taken by it.
+func (s *Service) ApplyInputBeforeMotion(l Lease, req protocol.MoveRequest, before func()) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a, err := s.leaseActor(l)
@@ -422,6 +428,9 @@ func (s *Service) ApplyInput(l Lease, req protocol.MoveRequest) error {
 	}
 	if req.Seq <= a.lastSeq {
 		return protocol.ErrorFor(protocol.CodeRequestConflict)
+	}
+	if req.Direction != protocol.DirectionStop && before != nil {
+		before()
 	}
 	a.lastSeq = req.Seq
 	a.lastInput = s.tick

@@ -94,12 +94,17 @@ type TownHTTP struct {
 	wg                               sync.WaitGroup
 	sessionGates                     [1024]sync.Mutex
 	farmMovement                     *farmMovementHTTP
+	fishing                          *fishingHTTP
+	indoor                           *indoorHTTP
+	indoorEntryBlocked               func(owner, farm string) bool
 }
 type townSocket struct {
 	ctx       context.Context
 	lease     town.Lease
 	cancel    context.CancelFunc
 	sessionID string
+	p         Principal
+	token     string
 }
 
 func NewTownHTTP(parent context.Context, base *Handler, service *town.Service) *TownHTTP {
@@ -167,7 +172,7 @@ func (h *TownHTTP) endSocket() { <-h.slots; h.wg.Done() }
 
 func (h *TownHTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
-	case protocol.RouteTownChannels, protocol.RouteTownJoin, protocol.RouteTownWS, protocol.RouteFarmWS, protocol.RouteTownLeave, protocol.RouteFarmActionArm, protocol.RouteFarmActionRelease, protocol.RouteFarmActionStatus, protocol.RouteFarmActionCancel:
+	case protocol.RouteTownChannels, protocol.RouteTownJoin, protocol.RouteTownWS, protocol.RouteFarmWS, protocol.RouteTownLeave, protocol.RouteFarmActionArm, protocol.RouteFarmActionRelease, protocol.RouteFarmActionStatus, protocol.RouteFarmActionCancel, protocol.RouteFishingAction, protocol.RouteFishingStart, protocol.RouteFishingInput, protocol.RouteFishingStatus, protocol.RouteFishingClose, protocol.RouteIndoorEnter, protocol.RouteIndoorLeave, protocol.RouteIndoorWS:
 	default:
 		if h.base != nil {
 			h.base.ServeHTTP(w, r)
@@ -192,11 +197,27 @@ func (h *TownHTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, protocol.CodeUnavailable)
 		return
 	}
+	if indoorPath(r.URL.Path) && h.indoor == nil {
+		writeError(w, protocol.CodeUnavailable)
+		return
+	}
 	if (r.URL.Path == protocol.RouteFarmWS || r.URL.Path == protocol.RouteTownLeave || isToolActionPath(r.URL.Path)) && h.farmMovement == nil {
 		writeError(w, protocol.CodeUnavailable)
 		return
 	}
+	if isFishingPath(r.URL.Path) && h.fishing == nil {
+		writeError(w, protocol.CodeUnavailable)
+		return
+	}
 	switch r.URL.Path {
+	case protocol.RouteFishingAction, protocol.RouteFishingStart, protocol.RouteFishingInput, protocol.RouteFishingStatus, protocol.RouteFishingClose:
+		if !method(w, r, http.MethodPost) {
+			return
+		}
+		if !jsonContent(r) {
+			writeError(w, protocol.CodeInvalidRequest)
+			return
+		}
 	case protocol.RouteFarmActionArm, protocol.RouteFarmActionRelease, protocol.RouteFarmActionStatus, protocol.RouteFarmActionCancel:
 		if !method(w, r, http.MethodPost) {
 			return
@@ -213,7 +234,7 @@ func (h *TownHTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !method(w, r, http.MethodPost) {
 			return
 		}
-	case protocol.RouteTownJoin:
+	case protocol.RouteTownJoin, protocol.RouteIndoorEnter, protocol.RouteIndoorLeave:
 		if !method(w, r, http.MethodPost) {
 			return
 		}
@@ -237,7 +258,7 @@ func (h *TownHTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	// Reserve capacity *before* authenticating WS handshakes. Prevent a large
 	// pool of slow auth calls from bypassing the live connection bound.
-	socket := r.URL.Path == protocol.RouteTownWS || r.URL.Path == protocol.RouteFarmWS
+	socket := r.URL.Path == protocol.RouteTownWS || r.URL.Path == protocol.RouteFarmWS || r.URL.Path == protocol.RouteIndoorWS
 	if socket {
 		if !h.beginSocket() {
 			writeError(w, protocol.CodeUnavailable)
@@ -264,6 +285,10 @@ func (h *TownHTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if h.ctx.Err() != nil {
 		writeError(w, protocol.CodeUnavailable)
+		return
+	}
+	if isFishingPath(r.URL.Path) {
+		h.serveFishing(w, r, p)
 		return
 	}
 	if isToolActionPath(r.URL.Path) {
@@ -328,6 +353,11 @@ func (h *TownHTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+	case protocol.RouteIndoorEnter, protocol.RouteIndoorLeave:
+		h.serveIndoorTransition(w, r, p)
+	case protocol.RouteIndoorWS:
+		token, _ := bearer(r)
+		h.serveIndoorSocket(w, r, p, token)
 	case protocol.RouteFarmWS:
 		token, _ := bearer(r)
 		h.serveFarmSocket(w, r, p, token)
@@ -432,6 +462,7 @@ func (h *TownHTTP) logout(revoked RevokedSession) {
 // Caller holds the account gate. Never hold the global room/socket lock
 // during durable auth revoke or farm checkpoint IO.
 func (h *TownHTTP) logoutLocked(revoked RevokedSession) {
+	h.cancelFishingSessionHeld(revoked.AccountID, revoked.SessionID)
 	h.mu.Lock()
 	if h.service != nil {
 		h.service.RevokeSession(revoked.AccountID, revoked.SessionID)
@@ -443,6 +474,7 @@ func (h *TownHTTP) logoutLocked(revoked RevokedSession) {
 	if h.farmMovement != nil {
 		h.cancelFarmSession(revoked)
 	}
+	h.cancelIndoorSession(revoked)
 }
 
 // Register the new socket in the same critical section as lease replacement.
@@ -458,6 +490,7 @@ func (h *TownHTTP) replaceSocket(id town.Identity, next *townSocket) (town.Lease
 		return town.Lease{}, err
 	}
 	if old := h.sockets[id.AccountID]; old != nil {
+		h.cancelFishingSocketHeld(id.AccountID, old.sessionID, nil, old)
 		old.cancel()
 	}
 	next.lease = l
@@ -465,6 +498,12 @@ func (h *TownHTTP) replaceSocket(id town.Identity, next *townSocket) (town.Lease
 	return l, nil
 }
 func (h *TownHTTP) releaseSocket(id town.Identity, s *townSocket, l town.Lease) {
+	if h.fishing != nil {
+		gate := h.sessionGate(id.AccountID)
+		gate.Lock()
+		defer gate.Unlock()
+		h.cancelFishingSocketHeld(id.AccountID, id.SessionID, nil, s)
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.sockets[id.AccountID] == s {
@@ -474,21 +513,32 @@ func (h *TownHTTP) releaseSocket(id town.Identity, s *townSocket, l town.Lease) 
 }
 
 func (h *TownHTTP) serveTownSocket(w http.ResponseWriter, r *http.Request, p Principal, id town.Identity, token string) {
+	if present, _ := h.indoorMembership(p); present {
+		writeError(w, protocol.CodeForbidden)
+		return
+	}
 	// Only an authenticated, bounded request reaches the maintained upgrader.
 	w.Header().Del("Content-Type")
-	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
+	opts := &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled}
+	if h.fishing != nil {
+		opts.Subprotocols = []string{protocol.FishingTownSubprotocol}
+	}
+	conn, err := websocket.Accept(w, r, opts)
 	if err != nil {
 		return
 	}
 	defer conn.CloseNow()
 	ctx, cancel := context.WithCancel(h.ctx)
 	defer cancel()
-	next := &townSocket{ctx: ctx, cancel: cancel, sessionID: id.SessionID}
+	next := &townSocket{ctx: ctx, cancel: cancel, sessionID: id.SessionID, p: p, token: token}
 	gate := h.sessionGate(id.AccountID)
 	if !gate.TryLock() {
 		return
 	}
 	err = h.revalidateMutation(ctx, p, token)
+	if present, _ := h.indoorMembership(p); present && err == nil {
+		err = protocol.ErrorFor(protocol.CodeForbidden)
+	}
 	var lease town.Lease
 	if err == nil {
 		lease, err = h.replaceSocket(id, next)
@@ -498,12 +548,24 @@ func (h *TownHTTP) serveTownSocket(w http.ResponseWriter, r *http.Request, p Pri
 		return
 	}
 	defer h.releaseSocket(id, next, lease)
+	if conn.Subprotocol() == protocol.FishingTownSubprotocol {
+		raw, _ := json.Marshal(struct {
+			Type       string `json:"type"`
+			Generation uint64 `json:"generation"`
+		}{"town_fishing_lease", lease.Generation()})
+		wctx, stop := context.WithTimeout(ctx, townWriteDeadline)
+		e := conn.Write(wctx, websocket.MessageText, raw)
+		stop()
+		if e != nil {
+			return
+		}
+	}
 	conn.SetReadLimit(protocol.MaxMoveMessageBytes)
 	readerDone := make(chan struct{})
 	go func() {
 		defer close(readerDone)
 		defer cancel()
-		h.readTownInputs(ctx, conn, lease)
+		h.readTownInputs(ctx, conn, lease, next)
 	}()
 	// Close the socket before waiting for its reader on every exit path.
 	defer func() { cancel(); _ = conn.CloseNow(); <-readerDone }()
@@ -511,7 +573,7 @@ func (h *TownHTTP) serveTownSocket(w http.ResponseWriter, r *http.Request, p Pri
 	h.writeTownSnapshots(ctx, conn, lease, p, token)
 }
 
-func (h *TownHTTP) readTownInputs(ctx context.Context, conn *websocket.Conn, lease town.Lease) {
+func (h *TownHTTP) readTownInputs(ctx context.Context, conn *websocket.Conn, lease town.Lease, sock *townSocket) {
 	b := townBudget{tokens: 30, updated: time.Now()}
 	for {
 		typ, data, err := conn.Read(ctx)
@@ -530,7 +592,18 @@ func (h *TownHTTP) readTownInputs(ctx context.Context, conn *websocket.Conn, lea
 		if err != nil {
 			return
 		}
-		err = h.service.ApplyInput(lease, req)
+		if h.fishing != nil {
+			gate := h.sessionGate(sock.p.AccountID)
+			gate.Lock()
+			if sock.ctx.Err() != nil {
+				gate.Unlock()
+				return
+			}
+			err = h.service.ApplyInputBeforeMotion(lease, req, func() { h.cancelFishingSocketHeld(sock.p.AccountID, sock.sessionID, nil, sock) })
+			gate.Unlock()
+		} else {
+			err = h.service.ApplyInput(lease, req)
+		}
 		if err != nil {
 			// Stale duplicates never refresh movement or connection timers.
 			if protocol.ErrorCodeOf(err) == protocol.CodeRequestConflict {

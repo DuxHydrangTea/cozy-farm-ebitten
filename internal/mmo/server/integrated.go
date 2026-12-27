@@ -127,6 +127,10 @@ func (f farmAdapter) Command(ctx context.Context, p Principal, req protocol.Comm
 }
 
 func mapFarmError(err error) error {
+	var api *protocol.ErrorBody
+	if errors.As(err, &api) {
+		return protocol.ErrorFor(api.Code)
+	}
 	switch {
 	case err == nil:
 		return nil

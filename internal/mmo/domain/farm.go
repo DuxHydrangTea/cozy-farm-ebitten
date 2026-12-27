@@ -193,10 +193,10 @@ func Execute(ctx context.Context, f Farm, observed time.Time, cmd Command) (Farm
 // The request has already been strictly decoded and normalized; retries never
 // re-read an untrusted RawMessage.
 func executePrepared(ctx context.Context, f Farm, observed time.Time, prepared compiledCommand) (Farm, Result, error) {
-	return executePreparedWithPose(ctx, f, observed, prepared, nil, nil)
+	return executePreparedWithPose(ctx, f, observed, prepared, nil, nil, nil)
 }
 
-func executePreparedWithPose(ctx context.Context, f Farm, observed time.Time, prepared compiledCommand, farm *world.Vec, town *TownCommandPose) (Farm, Result, error) {
+func executePreparedWithPose(ctx context.Context, f Farm, observed time.Time, prepared compiledCommand, farm *world.Vec, town *TownCommandPose, indoor *IndoorCommandPose) (Farm, Result, error) {
 	if err := ctx.Err(); err != nil {
 		return Farm{}, Result{}, err
 	}
@@ -215,7 +215,7 @@ func executePreparedWithPose(ctx context.Context, f Farm, observed time.Time, pr
 	if plan.RemainingMinutes != 0 {
 		return Farm{}, Result{}, ErrCatchupRequired
 	}
-	if farm != nil && town != nil {
+	if (farm != nil && (town != nil || indoor != nil)) || (town != nil && indoor != nil) {
 		return Farm{}, Result{}, ErrInvalidAction
 	}
 	if farm != nil && !s.CommitFarmPose(*farm) {
@@ -233,9 +233,11 @@ func executePreparedWithPose(ctx context.Context, f Farm, observed time.Time, pr
 	var restore func() error
 	if town != nil {
 		restore, err = projectTown(s, *town)
-		if err != nil {
-			return Farm{}, Result{}, err
-		}
+	} else if indoor != nil {
+		restore, err = projectIndoor(s, *indoor)
+	}
+	if err != nil {
+		return Farm{}, Result{}, err
 	}
 
 	result, err := prepared.apply(s)

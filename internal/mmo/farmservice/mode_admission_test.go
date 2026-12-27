@@ -58,7 +58,7 @@ func TestCommandModeAdmissionAfterReceiptOwnerAndCAS(t *testing.T) {
 		t.Fatal("town action consumed active farm actor", err)
 	}
 	interior := domain.Command{Type: "furniture_buy", Payload: json.RawMessage(`{"decor":"rug"}`)}
-	if _, err = s.CommandForMode(ctx, owner, farmID, "session-a", "disabled-interior", 1, interior, rejectAdmission); !errors.Is(err, domain.ErrInvalidAction) {
+	if _, err = s.CommandForMode(ctx, owner, farmID, "session-a", "disabled-interior", 1, interior, func(domain.CommandLocation) (CommandMode, error) { return CommandMode{Farm: &newer}, nil }); !errors.Is(err, storage.ErrForbidden) {
 		t.Fatal("disabled interior admitted", err)
 	}
 	allowCurrent := func(loc domain.CommandLocation) (CommandMode, error) { return CommandMode{Farm: &newer}, nil }

@@ -324,6 +324,12 @@ func (s *Service) OpenMovement(ctx context.Context, owner, farm, session string)
 // not determine speed. New direction replaces the previous input, never
 // accrues displacement. Repeated/out-of-order sequence does not refresh it.
 func (s *Service) MoveInput(l MovementLease, seq uint64, d protocol.Direction) error {
+	return s.MoveInputBeforeMotion(l, seq, d, nil)
+}
+
+// MoveInputBeforeMotion invokes the local account-gated cancellation only
+// for an accepted fresh non-stop input, before direction mutation.
+func (s *Service) MoveInputBeforeMotion(l MovementLease, seq uint64, d protocol.Direction, before func()) error {
 	if seq == 0 || !validDirection(d) {
 		return storage.ErrInvalid
 	}
@@ -341,6 +347,9 @@ func (s *Service) MoveInput(l MovementLease, seq uint64, d protocol.Direction) e
 	}
 	if seq <= a.seq {
 		return nil
+	}
+	if d != protocol.DirectionStop && before != nil {
+		before()
 	}
 	a.seq = seq
 	tick := s.movement.tick.Load()
