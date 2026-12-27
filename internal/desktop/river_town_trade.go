@@ -68,6 +68,18 @@ func (g *riverGame) townTradeChoose(id r.FarmItem) bool {
 	p.index, p.quantity, p.pressed, p.message = at, 1, 0, ""
 	return true
 }
+func (g *riverGame) townTradePreset() int {
+	if g.s.UnitEconomyActive() && !g.townTrade.trees {
+		return max(10, g.s.ItemYield(g.townTrade.item()))
+	}
+	return 5
+}
+func (g *riverGame) townTradeMax() int {
+	if g.townTrade.trees {
+		return r.MaxTreeStock
+	}
+	return g.s.QuoteTownTrade(g.townTrade.mode, g.townTrade.item(), 1).Limit
+}
 func (g *riverGame) townTradeQty(qty int) bool {
 	p := &g.townTrade
 	if p.trees {
@@ -338,12 +350,12 @@ func (g *riverGame) townTradePointer(x, y int, down, up bool) {
 	case ttOne:
 		g.townTradeQty(1)
 	case ttFive:
-		g.townTradeQty(5)
+		g.townTradeQty(g.townTradePreset())
 	case ttMax:
 		if p.trees {
 			g.townTradeQty(r.MaxTreeStock)
 		} else {
-			g.townTradeQty(r.BagSlots * r.StackLimit)
+			g.townTradeQty(g.townTradeMax())
 		}
 	default:
 		if p.trees && hit >= ttTreeCell {
@@ -416,14 +428,14 @@ func (g *riverGame) tickTownTrade() {
 			if p.trees {
 				g.townTradeQty(r.MaxTreeStock)
 			} else {
-				g.townTradeQty(r.BagSlots * r.StackLimit)
+				g.townTradeQty(g.townTradeMax())
 			}
 			return
 		case key(e.Key1):
 			g.townTradeQty(1)
 			return
 		case key(e.Key5):
-			g.townTradeQty(5)
+			g.townTradeQty(g.townTradePreset())
 			return
 		}
 	}

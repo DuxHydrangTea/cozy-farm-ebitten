@@ -184,7 +184,7 @@ func (g *riverGame) drawTreeShop(dst *e.Image) {
 	u.label(dst, 125, 176, "Giống cây gỗ", 23, accent)
 	g.drawTradeButton(dst, ttTrees, "Hạt giống · Tab", false, true, accent)
 	u.label(dst, 661, 176, "Kho giống cây riêng", 23, accent)
-	for i, sp := range r.TreeCatalog() {
+	for i, sp := range g.s.TreeCatalog() {
 		b := treeShopRow(i)
 		x, y := float64(b.x), float64(b.y)
 		bg, edge := invLight, farmLine

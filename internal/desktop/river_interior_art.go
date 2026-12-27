@@ -295,7 +295,7 @@ func (g *riverGame) drawInteriorFrame(dst *e.Image) {
 				interiorDrawImage(dst, im, int(x+4), int(y+(h-float64(im.Bounds().Dy()))/2), 1, 1)
 			}
 			u.fitLabel(dst, x+58, y+4, w-66, d.Name, 18, bark)
-			u.fitLabel(dst, x+58, y+27, w-66, fmt.Sprintf("%d xu · kho %d", d.Price, g.s.InteriorStock(d.ID)), 15, farmMuted)
+			u.fitLabel(dst, x+58, y+27, w-66, fmt.Sprintf("%d xu · kho %d", g.s.CoinScale(d.Price), g.s.InteriorStock(d.ID)), 15, farmMuted)
 		}
 		u.fitLabel(dst, 700, 416, 518, p.previewReason, 16, func() rgb {
 			if p.previewOK {

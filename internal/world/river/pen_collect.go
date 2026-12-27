@@ -30,15 +30,15 @@ func (s *State) PenCollection(i int) PenCollectPlan {
 	if s.Economy == nil || s.Economy.Bag == nil {
 		return p
 	}
-	freeSlots := BagSlots - usedSlots(s.Economy.Bag)
+	freeSlots := BagSlots - s.UsedBagSlots()
 	if freeSlots < 0 {
 		return p
 	}
 
 	have := s.BagQty(p.Item)
-	p.ProductToBag = min(p.ProductOnHand, farmStackRoom(have, freeSlots))
-	freeSlots -= slotCount(have+p.ProductToBag) - slotCount(have)
-	p.LegacyToBag = min(p.LegacyOnHand, farmStackRoom(s.BagQty(LegacyItem), freeSlots))
+	p.ProductToBag = min(p.ProductOnHand, s.ItemStackRoom(p.Item, have, freeSlots))
+	freeSlots -= s.ItemSlotCount(p.Item, have+p.ProductToBag) - s.ItemSlotCount(p.Item, have)
+	p.LegacyToBag = min(p.LegacyOnHand, s.ItemStackRoom(LegacyItem, s.BagQty(LegacyItem), freeSlots))
 	return p
 }
 

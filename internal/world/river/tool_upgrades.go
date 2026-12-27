@@ -90,6 +90,25 @@ func (c ToolUpgradeCatalog) Offer(progress ToolProgress, tool UpgradeToolID) (To
 	return ToolUpgradeOffer{Tool: tool, Tier: 1, Price: price}, nil
 }
 
+// ToolUpgradeOffer converts the authored base catalog at the state boundary.
+// Preview, commit, and UI all use this exact projection. A custom authored
+// price outside portable bounds fails without panicking or debiting stock.
+func (s *State) ToolUpgradeOffer(progress ToolProgress, catalog ToolUpgradeCatalog, tool UpgradeToolID) (ToolUpgradeOffer, error) {
+	if s == nil {
+		return ToolUpgradeOffer{}, ErrToolUpgradeInvalid
+	}
+	offer, err := catalog.Offer(progress, tool)
+	if err != nil {
+		return ToolUpgradeOffer{}, err
+	}
+	v, err := s.ScaleCoinChecked(offer.Price.Coins)
+	if err != nil {
+		return ToolUpgradeOffer{}, err
+	}
+	offer.Price.Coins = v
+	return offer, nil
+}
+
 // ToolUpgradeTicket is transient and bound to both the economy and tool
 // progress that were previewed. Copies share the underlying single-use intent.
 type ToolUpgradeTicket struct {
@@ -121,7 +140,7 @@ func (s *State) PreviewToolUpgrade(progress *ToolProgress, catalog ToolUpgradeCa
 	if !atBlacksmith {
 		return nil, ErrToolUpgradeUnavailable
 	}
-	offer, err := catalog.Offer(*progress, tool)
+	offer, err := s.ToolUpgradeOffer(*progress, catalog, tool)
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +169,7 @@ func (s *State) CommitToolUpgrade(progress *ToolProgress, catalog ToolUpgradeCat
 		t.Cancel()
 		return EconomyEvent{}, ErrToolUpgradeUnavailable
 	}
-	offer, err := catalog.Offer(*progress, t.offer.Tool)
+	offer, err := s.ToolUpgradeOffer(*progress, catalog, t.offer.Tool)
 	if err != nil || offer != t.offer {
 		t.Cancel()
 		return EconomyEvent{}, ErrToolUpgradeStale

@@ -52,13 +52,13 @@ func OpenRiverRecord(store RiverRecordBackend) (*river.State, func(*river.State)
 			return nil, nil, fmt.Errorf("%w: invalid browser save: %v", ErrProtected, err)
 		}
 		if s.Version >= preLivestockVersion {
-			return nil, nil, fmt.Errorf("%w: V11 needs desktop livestock backup", ErrProtected)
+			return nil, nil, fmt.Errorf("%w: V11/V12 need native desktop migration backups", ErrProtected)
 		}
 	}
 	observed := bytes.Clone(raw)
 	write := func(state *river.State) error {
 		if state == nil || state.Version >= preLivestockVersion {
-			return fmt.Errorf("%w: browser backend cannot publish V11 livestock backup", ErrProtected)
+			return fmt.Errorf("%w: browser backend cannot publish V11/V12 migration backups", ErrProtected)
 		}
 		if err := state.Validate(); err != nil {
 			return err

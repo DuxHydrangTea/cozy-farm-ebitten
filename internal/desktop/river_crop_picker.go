@@ -243,7 +243,7 @@ func (g *riverGame) drawCropPicker(dst *e.Image) {
 			detail += fmt.Sprintf("  ·  Ô %d", slot)
 		}
 		if owned == 0 {
-			detail = fmt.Sprintf("Hết hạt · Quầy %d xu", r.SeedPrice(k))
+			detail = fmt.Sprintf("Hết hạt · Quầy %d xu", g.s.SeedUnitPrice(k))
 		}
 		g.ui.fitLabel(dst, x+46, y+34, w-53, detail, 14, bark)
 	}

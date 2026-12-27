@@ -1,0 +1,22 @@
+# Economy units V12 — sản lượng, mệnh giá và di trú
+
+**ECONOMY V12 | Plan/spec — triển khai trên main d2b7668**
+Phạm vi: tăng sản lượng thực từng đơn vị cho 28 cây, gà/bò/ong, xu ×100; giữ sức mua, thời gian, số lượt/chi phí cám và cơ chế V11. Không thêm lợn/giống mới, không thêm art, không deploy web.
+
+**Bảng yield cố định (đơn vị/lần thu):**
+Lúa mì 100; cà chua 50; cà rốt/cà rốt trắng 20; cà tím 20; ngô 80; bí ngô 10; bắp cải 20; dưa leo 30; ớt 60; ớt chuông đỏ/vàng/xanh 20; dưa hấu 10; hướng dương 100; tỏi 30; khoai tây 50; dâu tây 60; củ dền 20; hành tây 30; tỏi tây 20; nho 60; quả mọng tím/đỏ 80; táo/đào/lê 30; anh đào 100. Giá lẻ = giá bán cũ ×100/yield, tất cả chia hết; gà 10 trứng ×50, bò 20 sữa ×40, ong mỗi con +10 mật ×40. Những tài nguyên khác, hạt, cám, wood/stone/ore/cá và món đã chế biến giữ số lượng cũ; giá xu ×100. Mỗi ô gieo 1 hạt, thu đúng yield; không tăng số lần thu/timer.
+
+**Quy tắc tiền & kho:**
+- Mọi khoản giá phí/thu/thưởng/tiền hiện có ×100, bao gồm xây/upgrade/tools/shop, vật phẩm, giao hàng/đơn hàng/garden/stall/fair/legacy batch; giá lẻ hàng thu hoạch như trên, có thể bán/gửi/rút từng đơn vị. Không làm đổi xác suất/số lượt, wood/cám, capacity công trình.
+- Giữ 36 ô túi; mỗi stack của raw crop/egg/milk/honey = 99 × hệ số yield của item; item khác stack99. Sức chứa/mốc giới hạn lưu trữ và ledger tăng tương ứng có kiểm tràn (không silent clamp), số ô dùng tương đương. Kho chuồng max 3 yield/con, giữ hàng lẻ và thu một phần theo túi; nếu không đủ chỗ cho cả lần sản xuất thì bỏ lượt, không trừ cám. Tổ ong cap8/12/18 ×10, mỗi ong +10; xử lý cap như V11.
+- Thu cây cần đủ chỗ cho cả yield; full bag không reset cây/khấu trừ. Công thức, nhiệm vụ, quà/tặng và đổi hạt dùng hệ số của từng input/output theo item, batch giữ nguyên. Ví dụ 100 lúa → 3 cám, 20 sữa → 1 phô mai, 1 lô nông sản → 2 hạt. Fair entry dùng 1 lô để số điểm không inflation. Collection milestone đếm lượt/điểm cũ, không vô tình thưởng 100 lần một lượt.
+- Với stall: giữ số hàng/tiền earned và các sale ID, thời điểm, tổng tiền cũ ×100; lịch sử có giá lẻ không chia hết (do markup làm tròn) hiển thị theo lô lịch sử có marker, không tái tạo payout/rounding. Slot chưa bán chuyển đủ số lượng, đóng stall để người chơi xem lại giá lẻ theo quy tắc mới (làm tròn markup trên giá lẻ); không thất thoát hàng. Capacity/cadence bán hàng công bằng theo lô cũ tương đương.
+
+**Save V12:**
+- Bắt buộc marker/version rõ, sẵn sàng đọc V1–V11 như trước. Reconcile backlog theo đúng luật V11 trước khi nâng; nếu V1–V10 lần lượt đi qua V10/V11 rồi V12, cấp trọn lifetime như trước. Chuyển chính xác: ví, tiền đang chờ, lịch sử nhận tiền, escrow/stock/bag/shipping/slot, goods chuồng/hive, yêu cầu/reward/processing pending/receipt theo hệ số item; giữ ID, timer, progress, seed, flags/claim, vị trí và tài nguyên khác. Không ghi save thật phục vụ QA. Backup bất biến pre-V12 exact observed bytes (riêng V10,V11), CAS một lần, reader cũ từ chối V12 không ghi đè. Kiểm tra tính toán bằng int64 trước cast bound portable; nếu dữ liệu bất thường/tràn thì fail closed không reset/ghi.
+- State-aware API/legacy: `UnitEconomySaveVersion=12`, `s.UnitEconomyActive()`, `s.CoinScale(base int) int`, `s.ItemYield(item FarmItem) int` (1 legacy/khác), `s.ItemPrice(item FarmItem) int`, `s.SeedUnitPrice(c Crop) int`, `s.ItemStackLimit(item FarmItem) int`, `s.AmountUnits(ItemAmount) ItemAmount` cho recipe/legacy quantity. APIs không tự scale coin/quantity đã là V12. Chỉ scale ở boundary, tuyệt đối không nhân hai lần. Pauli chốt chữ ký chính xác có validation & báo ngay.
+- UI dùng API state-aware, không còn hardcode 99/3/giá cũ. Hiển thị unit bán, yield/giá/lô, số lớn dễ đọc, quote thật. Merge gate: exact old→new wallet+stock purchasing power, 1:1 offline, partial bag/stall receipt/queued job, purchase/harvest/reap/rebuy, legacy no writes, stress 10k plots/300 animals, desktop Windows native 960/1280 + CI, reviewer độc lập. Không merge lane riêng phá tương thích; ghép atomic candidate.
+
+## Hợp đồng tích hợp
+
+Các helper migration gọi trên candidate detached đã đánh dấu V12, đúng một lần, trước ValidateLoaded cuối: MigrateUnitCommerce (receipt/stall), MigrateUnitEconomyRecipesAndOrders (recipe/order), MigrateUnitCollection (collection), helper L2 chuồng/ong. L1 sở hữu wallet/LastPayment/bag/shipping/warehouse; không chuyển cùng field hai lần. Cấu hình và validators cũ duy trì cho các save V11 trở xuống khi reconcile backlog. Sau khi thành công, native writer tạo backup nguyên byte trước V12 dưới writer lease và CAS; không chỉnh hồ sơ gốc để thử.

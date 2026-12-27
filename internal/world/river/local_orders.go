@@ -55,10 +55,14 @@ func (s *State) LocalOrder() LocalOrderOffer {
 		}
 	}
 	spec := localOrderCatalog[serial%len(localOrderCatalog)]
+	lines := append([]LocalOrderLine(nil), spec.lines...)
+	for i, line := range lines {
+		lines[i] = LocalOrderLine(s.AmountUnits(ItemAmount(line)))
+	}
 	return LocalOrderOffer{
 		Sequence:  serial,
-		Lines:     append([]LocalOrderLine(nil), spec.lines...),
-		Reward:    spec.reward,
+		Lines:     lines,
+		Reward:    s.CoinScale(spec.reward),
 		Available: ready,
 	}
 }
@@ -69,8 +73,8 @@ func (s *State) CanFulfillLocalOrder(sequence int) bool {
 }
 
 func (s *State) canFulfillLocalOrder(offer LocalOrderOffer, sequence int) bool {
-	const maxInt = int(^uint(0) >> 1)
-	if !offer.Available || offer.Sequence != sequence || offer.Reward <= 0 || len(offer.Lines) == 0 || s.Coins > maxInt-offer.Reward {
+	limit := s.CoinBalanceLimit()
+	if !offer.Available || offer.Sequence != sequence || offer.Reward <= 0 || len(offer.Lines) == 0 || s.Coins > limit-offer.Reward {
 		return false
 	}
 	var seen [FarmItemCount]bool

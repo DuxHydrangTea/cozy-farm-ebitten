@@ -25,6 +25,15 @@ func TreeCatalog() []TreeSpecies {
 	}
 }
 
+// TreeCatalog is a state-aware UI projection; only purchase currency changes.
+func (s *State) TreeCatalog() []TreeSpecies {
+	out := TreeCatalog()
+	for i := range out {
+		out[i].UnitPrice = s.CoinScale(out[i].UnitPrice)
+	}
+	return out
+}
+
 func treeSpecies(id string) (TreeSpecies, bool) {
 	for _, v := range TreeCatalog() {
 		if v.ID != id {
@@ -228,7 +237,8 @@ func (s *State) QuoteTreeAction(req TreeActionRequest) (TreeQuote, error) {
 		return fail("Loài cây không hợp lệ")
 	}
 	q.Species = sp
-	q.UnitPrice = sp.UnitPrice
+	q.UnitPrice = s.CoinScale(sp.UnitPrice)
+	q.Species.UnitPrice = q.UnitPrice
 	q.StockBefore = s.TreeStock(id)
 	q.StockAfter = q.StockBefore
 	spec, _ := c.Active().Trees.Lookup(id)
@@ -242,10 +252,10 @@ func (s *State) QuoteTreeAction(req TreeActionRequest) (TreeQuote, error) {
 			return fail("Đứng trước quầy cô Liên")
 		}
 		q.Venue = s.NearbyVenue()
-		if req.Quantity < 1 || req.Quantity > MaxTreeStock-q.StockBefore || req.Quantity > s.Coins/sp.UnitPrice || s.Economy.TransactionSeq == math.MaxUint64 {
+		if req.Quantity < 1 || req.Quantity > MaxTreeStock-q.StockBefore || req.Quantity > s.Coins/q.UnitPrice || s.Economy.TransactionSeq == math.MaxUint64 {
 			return fail("Thiếu xu hoặc kho giống đã đầy")
 		}
-		q.Total = req.Quantity * sp.UnitPrice
+		q.Total = req.Quantity * q.UnitPrice
 		q.CoinsAfter -= q.Total
 		q.StockAfter += req.Quantity
 	case TreePlace:

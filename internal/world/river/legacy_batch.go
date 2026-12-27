@@ -1,6 +1,9 @@
 package river
 
-import "cozyfarm.local/golang/internal/world"
+import (
+	"cozyfarm.local/golang/internal/world"
+	"math"
+)
 
 const (
 	legacyBatchCost      = 2
@@ -42,7 +45,10 @@ func (s *State) PlanLegacyBatch(i int) LegacyBatchPlan {
 		State: LegacyBatchIdle, Cost: legacyBatchCost, Stored: o.Stored,
 		Near: !s.InTown() && door.Valid() && world.Dist2(door.Center(), s.Player) <= 25*25,
 	}
-	const maxInt = int(^uint(0) >> 1)
+	maxInt := math.MaxInt
+	if s.UnitEconomyActive() {
+		maxInt = math.MaxInt32
+	}
 	if o.Work > 0 {
 		p.State = LegacyBatchRunning
 		// Work counts clock-hour crossings, not hours elapsed since pressing
@@ -57,8 +63,9 @@ func (s *State) PlanLegacyBatch(i int) LegacyBatchPlan {
 	}
 	if o.Stored > 0 {
 		p.State = LegacyBatchReady
-		if o.Stored <= maxInt/legacyBatchUnitPrice {
-			p.Value = o.Stored * legacyBatchUnitPrice
+		price := s.CoinScale(legacyBatchUnitPrice)
+		if o.Stored <= maxInt/price {
+			p.Value = o.Stored * price
 			p.CanSell = p.Near && s.Coins <= maxInt-p.Value
 		}
 	}

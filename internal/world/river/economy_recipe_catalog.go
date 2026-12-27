@@ -7,6 +7,7 @@ type RecipeDefinition struct {
 	ID, StationKind, IconKey  string
 	Inputs, Outputs           []ItemAmount
 	DurationMinutes, MaxBatch int
+	UnitEconomy               bool
 }
 
 const WorkshopStationKind = "workshop"
@@ -21,4 +22,14 @@ func WorkshopRecipeDefinition(index int) (RecipeDefinition, bool) {
 	ids := [FarmRecipeCount]string{"grain_ration", "grain_flour", "dairy_cheese"}
 	info, _ := FarmItemInfo(r.Output)
 	return RecipeDefinition{ID: ids[index], StationKind: WorkshopStationKind, IconKey: info.IconKey, Inputs: []ItemAmount{{r.Input, r.InputUnits}}, Outputs: []ItemAmount{{r.Output, r.OutputUnits}}, MaxBatch: MaxFarmBatchSize}, true
+}
+
+// State-aware recipe definition for UI and new executable jobs. Legacy
+// callers keep the authored lot quantities through the original function.
+func (s *State) WorkshopRecipeDefinition(index int) (RecipeDefinition, bool) {
+	d, ok := WorkshopRecipeDefinition(index)
+	if !ok {
+		return d, false
+	}
+	return s.unitRecipeDefinition(d), true
 }

@@ -59,12 +59,12 @@ func (g *riverGame) kitchenSelect(i int) {
 	for _, slot := range catalog[i].Ingredients {
 		item := slot.Allowed[0]
 		for _, a := range slot.Allowed {
-			if g.s.BagQty(a) >= needed[a]+slot.Units*p.batch {
+			if g.s.BagQty(a) >= needed[a]+g.s.AmountUnits(r.ItemAmount{Item: a, Quantity: slot.Units * p.batch}).Quantity {
 				item = a
 				break
 			}
 		}
-		needed[item] += slot.Units * p.batch
+		needed[item] += g.s.AmountUnits(r.ItemAmount{Item: item, Quantity: slot.Units * p.batch}).Quantity
 		p.choices = append(p.choices, item)
 	}
 }
@@ -78,7 +78,7 @@ func (g *riverGame) kitchenNeed(c r.CookingCandidate, index int, item r.FarmItem
 			n += c.Ingredients[i].Units
 		}
 	}
-	return n * p.batch
+	return g.s.AmountUnits(r.ItemAmount{Item: item, Quantity: n * p.batch}).Quantity
 }
 
 func (g *riverGame) kitchenLock(c r.CookingCandidate) string {
@@ -487,7 +487,7 @@ func (g *riverGame) drawKitchen(dst *e.Image) {
 		}
 		for _, a := range j.Outputs {
 			g.farmIcon(dst, a.Item, 350, y+12)
-			u.label(dst, 380, y, fmt.Sprintf("%s ×%d · giá %d xu", a.Item.Name(), a.Quantity, a.Item.Price()*a.Quantity), 22, farmGreen)
+			u.label(dst, 380, y, fmt.Sprintf("%s ×%d · giá %d xu", a.Item.Name(), a.Quantity, g.s.ItemPrice(a.Item)*a.Quantity), 22, farmGreen)
 			y += 38
 		}
 		if !t.Collecting() {

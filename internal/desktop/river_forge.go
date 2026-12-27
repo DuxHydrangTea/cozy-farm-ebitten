@@ -304,7 +304,7 @@ func (g *riverGame) drawForge(dst *e.Image) {
 	}
 	t := forgeTools[p.selected]
 	u.fitLabel(dst, 326, 298, 626, t.benefit, 20, bark)
-	price, err := r.DefaultToolUpgradeCatalog().Offer(g.s.ToolUpgrades, t.id)
+	price, err := g.s.ToolUpgradeOffer(g.s.ToolUpgrades, r.DefaultToolUpgradeCatalog(), t.id)
 	if p.ticket != nil {
 		price, err = p.ticket.Offer(), nil
 	}

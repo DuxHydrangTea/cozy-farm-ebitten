@@ -14,10 +14,10 @@ func (s *State) BagSpace(item FarmItem) FarmBagSpace {
 	if s == nil || s.Economy == nil {
 		return FarmBagSpace{}
 	}
-	used := usedSlots(s.Economy.Bag)
+	used := s.UsedBagSlots()
 	room := 0
 	if item.valid() && used <= BagSlots {
-		room = farmStackRoom(s.BagQty(item), BagSlots-used)
+		room = s.ItemRoom(item)
 	}
 	return FarmBagSpace{UsedSlots: used, ItemRoom: room}
 }

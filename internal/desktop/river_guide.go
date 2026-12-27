@@ -47,7 +47,7 @@ func (g *riverGame) guideCue() riverGuideCue {
 			return riverGuideCue{guideDawn, 5, "Chờ chuyến hàng 06:00", fmt.Sprintf("Dự kiến nhận %d xu.", value), "Có thể ngủ tại cửa nhà (E)."}
 		}
 		for item, qty := range s.Economy.Bag {
-			if qty > 0 && item.Price() > 0 {
+			if qty > 0 && s.ItemPrice(item) > 0 {
 				return riverGuideCue{guideShip, 5, "Giao nông sản", "Mở Nông vụ (F2) → Giao hàng.", "Chọn món rồi bấm Gửi 1 hoặc Gửi tất cả."}
 			}
 		}

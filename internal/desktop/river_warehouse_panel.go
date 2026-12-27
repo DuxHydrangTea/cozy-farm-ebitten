@@ -197,11 +197,15 @@ func warehouseReason(q r.WarehouseQuote) string {
 		return "Giao dịch không còn hợp lệ."
 	}
 }
-func warehouseSlots(n int) int {
+func warehouseSlots(n int, caps ...int) int {
+	limit := r.StackLimit
+	if len(caps) > 0 && caps[0] > 0 {
+		limit = caps[0]
+	}
 	if n <= 0 {
 		return 0
 	}
-	return 1 + (n-1)/r.StackLimit
+	return 1 + (n-1)/limit
 }
 func (g *riverGame) warehouseButtons() []farmButton {
 	p := &g.warehousePanel
@@ -596,7 +600,7 @@ func (g *riverGame) drawWarehousePanel(dst *e.Image) {
 			border(dst, 765, 309, 395, 58, 1, farmLine)
 			u.fitLabel(dst, 776, 316, 373, fmt.Sprintf("%s %d %s · Không mất phí", label, q.Quantity, q.Item.Name()), 18, farmGreen)
 			u.label(dst, 776, 342, "Kho chung, không kho gỗ.", 17, farmMuted)
-			bagAfter := bag.UsedSlots - warehouseSlots(q.Bag) + warehouseSlots(q.BagAfter)
+			bagAfter := bag.UsedSlots - warehouseSlots(q.Bag, s.ItemStackLimit(q.Item)) + warehouseSlots(q.BagAfter, s.ItemStackLimit(q.Item))
 			u.fitLabel(dst, 771, 382, 380, fmt.Sprintf("Túi: %d -> %d món", q.Bag, q.BagAfter), 19, bark)
 			u.fitLabel(dst, 771, 413, 380, fmt.Sprintf("Kho: %d -> %d món", q.Stored, q.StoredAfter), 19, bark)
 			u.fitLabel(dst, 771, 444, 380, fmt.Sprintf("Túi: %d -> %d / %d ô", bag.UsedSlots, bagAfter, r.BagSlots), 17, bark)
@@ -619,7 +623,7 @@ func (g *riverGame) drawWarehousePanel(dst *e.Image) {
 				u.fitLabel(dst, 776, 342, 373, msg, 18, bark)
 			} else {
 				u.fitLabel(dst, 771, 313, 380, fmt.Sprintf("Chuyển tối đa %d", m), 19, farmGreen)
-				u.fitLabel(dst, 771, 342, 380, "Mỗi ô chứa 99 cùng loại.", 18, farmMuted)
+				u.fitLabel(dst, 771, 342, 380, fmt.Sprintf("Mỗi ô chứa %d cùng loại.", s.ItemStackLimit(p.selected)), 18, farmMuted)
 			}
 			u.center(dst, 961, 453, fmt.Sprint(p.amount), 25, bark)
 			g.drawWarehouseUpgradeSummary(dst)

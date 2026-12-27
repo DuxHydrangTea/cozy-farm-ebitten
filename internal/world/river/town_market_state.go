@@ -64,6 +64,7 @@ func (s *State) EnterTownMarket(mode MarketMode) bool {
 	case MarketStallMode:
 		if s.Economy.PlayerStall == nil {
 			s.Economy.PlayerStall = NewPlayerStall(s.Minutes, s.Seed^0x795160ad)
+			s.Economy.PlayerStall.UnitEconomy = s.UnitEconomyActive()
 		}
 		return s.Economy.PlayerStall.synchronized(s)
 	case MarketFairMode:
@@ -189,7 +190,7 @@ func (s *State) PreviewTownMarket(req MarketRequest) (*TownMarketTicket, error) 
 			if m.IsOpen || req.Slot < 0 || req.Slot >= StallSlotCount || m.Slots[req.Slot].Quantity <= 0 {
 				return nil, ErrMarketSlot
 			}
-			price, ok := StallUnitPrice(m.Slots[req.Slot].Item, req.Percent)
+			price, ok := s.StallUnitPrice(m.Slots[req.Slot].Item, req.Percent)
 			if !ok {
 				return nil, ErrMarketSlot
 			}

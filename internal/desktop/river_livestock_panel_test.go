@@ -125,3 +125,59 @@ func TestLivestockPanelExpiryCopy(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestUnitV12LivestockPanelPurchaseCollectRetire(t *testing.T) {
+	g, i := livestockPanelFixture(t)
+	g.s.Objects[i].Herd[0].Goods = 3
+	s, err := g.s.StageUnitEconomyMigration()
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.s = s
+	g.openFarmPanel(farmPen, i)
+	if !g.livestockPanelActive() || s.Objects[i].Herd[0].Goods != 30 {
+		t.Fatal("V12 lifecycle not active")
+	}
+	before := s.Coins
+	farmClick(t, g, fAct+2)
+	farmClick(t, g, fAct+2)
+	if len(s.Objects[i].Herd) != 3 || s.Coins != before-3600 {
+		t.Fatal("V12 buy", s.Coins, s.Objects[i].Herd)
+	}
+	farmClick(t, g, fLifeCard+2)
+	if v, _, ok := g.lifeDetail(); !ok || v.Stage != r.AnimalJuvenile {
+		t.Fatal("V12 juvenile detail", v)
+	}
+	g.farmActivate(fClose)
+	target := time.Unix(s.Realtime.AppliedUnix+int64(14*r.Day)*60, 0)
+	chunk, err := s.Realtime.Plan(target, 14*r.Day)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err = s.StageRealtimeChunk(chunk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.s = s
+	g.openFarmPanel(farmPen, i)
+	first := s.Objects[i].Herd[0].ID
+	farmClick(t, g, fLifeCard)
+	if v, _, ok := g.lifeDetail(); !ok || v.ID != first || v.Stage != r.AnimalRetired || v.Goods != 30 || g.lifeDetailButtons()[0].enabled {
+		t.Fatal("V12 retired goods protection", v)
+	}
+	g.farmActivate(fClose)
+	farmClick(t, g, fAct+1)
+	if s.BagQty(r.EggItem) < 30 {
+		t.Fatal("V12 collection failed")
+	}
+	farmClick(t, g, fLifeCard)
+	farmClick(t, g, fLifeRetire)
+	if g.farmPanel.focus != fLifeCancel || g.farmPanel.life.ticket == nil {
+		t.Fatal("V12 retirement confirmation")
+	}
+	g.farmNavigate(1, 0)
+	g.farmActivate(g.farmPanel.focus)
+	if len(s.Objects[i].Herd) != 2 || s.Objects[i].Herd[0].ID == first {
+		t.Fatal("V12 retirement failed")
+	}
+}

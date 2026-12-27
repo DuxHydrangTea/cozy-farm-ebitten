@@ -55,6 +55,7 @@ type ResidentOrderEligibility struct {
 type ResidentOrderNeed struct {
 	Item                FarmItem
 	Quantity, UnitPrice int
+	LegacyLotPrice      int `json:"legacyLotPrice,omitempty"`
 }
 
 // Terms are frozen at generation, including the unit prices and reward.
@@ -70,6 +71,7 @@ type ResidentOrderOffer struct {
 
 type ResidentOrderBook struct {
 	Initialized   bool
+	UnitEconomy   bool `json:"unitEconomy,omitempty"`
 	RealtimeCarry bool `json:"realtimeCarry,omitempty"` // initial -1→0 alignment preserves historic offer IDs
 	Day           int
 	Offers        []ResidentOrderOffer
@@ -147,7 +149,7 @@ func residentOrderTerms(t ResidentOrderTemplate, day int, price func(FarmItem) i
 		if !n.Item.valid() {
 			return ResidentOrderOffer{}, fmt.Errorf("invalid item in %s", t.ID)
 		}
-		o.Needs = append(o.Needs, ResidentOrderNeed{n.Item, n.Quantity, price(n.Item)})
+		o.Needs = append(o.Needs, ResidentOrderNeed{Item: n.Item, Quantity: n.Quantity, UnitPrice: price(n.Item)})
 	}
 	if len(o.ID) > 128 {
 		return ResidentOrderOffer{}, fmt.Errorf("resident offer ID too long")
@@ -176,7 +178,11 @@ func residentOrderTemplateEligible(t ResidentOrderTemplate, e ResidentOrderEligi
 // Validate checks a decoded snapshot without refreshing or mutating it. A
 // retired catalog entry may survive while pinned, but its stored terms must
 // remain internally consistent. Game code should reject invalid save data.
-func (b ResidentOrderBook) Validate(nowDay int) error {
+func (b ResidentOrderBook) Validate(nowDay int, states ...*State) error {
+	s := recipeUnitState(states)
+	if b.UnitEconomy != (b.Initialized && s != nil && s.UnitEconomyActive()) {
+		return fmt.Errorf("invalid resident economy denomination")
+	}
 	if nowDay < -1 {
 		return fmt.Errorf("invalid care day")
 	}
@@ -191,8 +197,8 @@ func (b ResidentOrderBook) Validate(nowDay int) error {
 	}
 	ids, templates, residents := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, o := range b.Offers {
-		reward, ok := residentOrderReward(o.Needs, o.PremiumPercent, o.BonusCoins)
-		if !ok || reward != o.RewardCoins || !validResidentRewardItem(o.RewardItem) || !validResidentOrderKey(o.TemplateID) || !validResidentOrderKey(o.ResidentID) ||
+		reward, ok := residentOrderRewardFor(s, o)
+		if !ok || reward != o.RewardCoins || !validResidentRewardItemFor(s, o.RewardItem) || !validResidentOrderKey(o.TemplateID) || !validResidentOrderKey(o.ResidentID) ||
 			o.CycleDay < -1 || o.CycleDay > b.Day || o.ID != residentOrderID(o.TemplateID, o.CycleDay) || len(o.ID) > 128 ||
 			ids[o.ID] || templates[o.TemplateID] || residents[o.ResidentID] || (o.CycleDay < b.Day && !o.Pinned && !o.Fulfilled && !(b.RealtimeCarry && o.CycleDay == -1 && b.Day == 0)) || (o.Pinned && o.Fulfilled) {
 			return fmt.Errorf("invalid resident order offer %q", o.ID)
@@ -210,11 +216,12 @@ type residentOrderCandidate struct {
 // Advance rotates at most once per care day. Previous fulfilled/unpinned
 // offers disappear, pinned offers occupy a slot until delivery/unpin. There is
 // no catch-up reward or extra draw when several days were skipped.
-func (b *ResidentOrderBook) Advance(day int, farmSeed uint64, catalog []ResidentOrderTemplate, elig ResidentOrderEligibility, price func(FarmItem) int) error {
+func (b *ResidentOrderBook) Advance(day int, farmSeed uint64, catalog []ResidentOrderTemplate, elig ResidentOrderEligibility, price func(FarmItem) int, states ...*State) error {
+	s := recipeUnitState(states)
 	if b == nil {
 		return fmt.Errorf("nil resident order book")
 	}
-	if err := b.Validate(day); err != nil {
+	if err := b.Validate(day, s); err != nil {
 		return err
 	}
 	if b.Initialized && b.Day == day {
@@ -223,7 +230,7 @@ func (b *ResidentOrderBook) Advance(day int, farmSeed uint64, catalog []Resident
 	if elig.ResidentExists == nil || len(catalog) > 1024 {
 		return fmt.Errorf("missing resident registry or oversized catalog")
 	}
-	next := ResidentOrderBook{Initialized: true, Day: day}
+	next := ResidentOrderBook{Initialized: true, Day: day, UnitEconomy: s != nil && s.UnitEconomyActive()}
 	usedTemplates, usedResidents := map[string]bool{}, map[string]bool{}
 	for _, o := range b.Offers {
 		if o.Pinned && !o.Fulfilled {
@@ -235,6 +242,9 @@ func (b *ResidentOrderBook) Advance(day int, farmSeed uint64, catalog []Resident
 	var candidates []residentOrderCandidate
 	for _, t := range catalog {
 		o, err := residentOrderTerms(t, day, price)
+		if err == nil && next.UnitEconomy {
+			o, err = s.scaleResidentOffer(o)
+		}
 		if err != nil {
 			return err
 		}
@@ -266,7 +276,7 @@ func (b *ResidentOrderBook) Advance(day int, farmSeed uint64, catalog []Resident
 		next.Offers = append(next.Offers, chosen.offer)
 		candidates = slices.DeleteFunc(candidates, func(c residentOrderCandidate) bool { return c.template.ResidentID == chosen.template.ResidentID })
 	}
-	if err := next.Validate(day); err != nil {
+	if err := next.Validate(day, s); err != nil {
 		return err
 	}
 	*b = next
@@ -348,9 +358,9 @@ func residentOrderTransaction(o ResidentOrderOffer) ResidentOrderTransaction {
 
 // canInteract is the resolved board or NPC interaction, not a wall-clock
 // deadline. The adapter may use a central board independent of NPC routines.
-func (b *ResidentOrderBook) Quote(id string, nowDay int, canInteract bool, wallet ResidentOrderWallet) (ResidentOrderQuote, bool) {
+func (b *ResidentOrderBook) Quote(id string, nowDay int, canInteract bool, wallet ResidentOrderWallet, states ...*State) (ResidentOrderQuote, bool) {
 	i := b.find(id)
-	if i < 0 || wallet == nil || b.Day != nowDay || b.Validate(nowDay) != nil {
+	if i < 0 || wallet == nil || b.Day != nowDay || b.Validate(nowDay, states...) != nil {
 		return ResidentOrderQuote{}, false
 	}
 	o := b.Offers[i]
@@ -383,8 +393,8 @@ type ResidentOrderFulfilled struct {
 // Fulfill never trusts a caller's reward/requirements. Recompute the quote
 // from the book and current bag, reject any stale or edited preview, then
 // dispatch the current transaction. Status advances only on commit success.
-func (b *ResidentOrderBook) Fulfill(q ResidentOrderQuote, nowDay int, canInteract bool, wallet ResidentOrderWallet) (ResidentOrderFulfilled, bool) {
-	current, ok := b.Quote(q.OfferID, nowDay, canInteract, wallet)
+func (b *ResidentOrderBook) Fulfill(q ResidentOrderQuote, nowDay int, canInteract bool, wallet ResidentOrderWallet, states ...*State) (ResidentOrderFulfilled, bool) {
+	current, ok := b.Quote(q.OfferID, nowDay, canInteract, wallet, states...)
 	if !ok || !q.Ready || !current.Ready || q.BoardDay != current.BoardDay || !slices.Equal(q.Have, current.Have) || !residentOrderSameOffer(q.Offer, current.Offer) {
 		return ResidentOrderFulfilled{}, false
 	}

@@ -169,3 +169,27 @@ func TestHivePanelCancelAndUpgradeAtRealDoor(t *testing.T) {
 		t.Fatal("close")
 	}
 }
+
+func TestHiveLevelLegendUnitEconomy(t *testing.T) {
+	s := r.New()
+	s.Version = 11
+	for _, tc := range []struct {
+		level        int
+		legacy, unit string
+	}{
+		{1, "Cấp 1: 3 ong / 8 mật", "Cấp 1: 3 ong / 80 mật"},
+		{2, "Cấp 2: 5 ong / 12 mật", "Cấp 2: 5 ong / 120 mật"},
+		{3, "Cấp 3: 7 ong / 18 mật", "Cấp 3: 7 ong / 180 mật"},
+	} {
+		s.UnitEconomy = false
+		s.Version = 11
+		if got := hiveLevelLegend(s, tc.level); got != tc.legacy {
+			t.Fatalf("V11 level %d: %q", tc.level, got)
+		}
+		s.UnitEconomy = true
+		s.Version = r.UnitEconomySaveVersion
+		if got := hiveLevelLegend(s, tc.level); got != tc.unit {
+			t.Fatalf("V12 level %d: %q", tc.level, got)
+		}
+	}
+}

@@ -33,13 +33,32 @@ func TownUnitPrice(m TownTradeMode, i FarmItem) int {
 	}
 	return 0
 }
+
+// TownUnitPrice returns the price in the current economy's units.
+func (s *State) TownUnitPrice(m TownTradeMode, i FarmItem) int {
+	if s == nil || !s.UnitEconomyActive() {
+		return TownUnitPrice(m, i)
+	}
+	switch m {
+	case TownBuy:
+		if i == RationItem {
+			return s.CoinScale(FeedUnitPrice)
+		}
+		if i.valid() && i >= seedBase && i < seedBase+FarmItem(cropCount) {
+			return s.SeedUnitPrice(Crop(i - seedBase))
+		}
+	case TownSell:
+		return s.ItemPrice(i)
+	}
+	return 0
+}
 func (s *State) TownTradeItems(m TownTradeMode) []FarmItem {
 	if s == nil || s.Economy == nil || s.Economy.Bag == nil || !s.InTown() || m.Service() == "" || s.NearbyTownService() != m.Service() {
 		return nil
 	}
 	out := make([]FarmItem, 0, 32)
 	for i := FarmItem(0); i < FarmItemCount; i++ {
-		if TownUnitPrice(m, i) > 0 && (m == TownBuy || s.BagQty(i) > 0) {
+		if s.TownUnitPrice(m, i) > 0 && (m == TownBuy || s.BagQty(i) > 0) {
 			out = append(out, i)
 		}
 	}
@@ -59,7 +78,7 @@ func (q TownTradeQuote) Ready() bool {
 	return q.Reason == "" && q.Quantity > 0 && q.Unit > 0 && q.Total > 0
 }
 func (s *State) QuoteTownTrade(m TownTradeMode, i FarmItem, wanted int) TownTradeQuote {
-	q := TownTradeQuote{Mode: m, Item: i, Unit: TownUnitPrice(m, i)}
+	q := TownTradeQuote{Mode: m, Item: i, Unit: s.TownUnitPrice(m, i)}
 	if s == nil || s.Economy == nil || s.Economy.Bag == nil {
 		q.Reason = "Túi nông sản chưa sẵn sàng."
 		return q
@@ -78,7 +97,7 @@ func (s *State) QuoteTownTrade(m TownTradeMode, i FarmItem, wanted int) TownTrad
 		q.Reason = "Mặt hàng này không giao dịch ở đây."
 		return q
 	}
-	if s.Coins < 0 || q.BagBefore < 0 {
+	if s.Coins < 0 || s.Coins > s.CoinBalanceLimit() || q.BagBefore < 0 {
 		q.Reason = "Số dư không hợp lệ."
 		return q
 	}
@@ -99,8 +118,7 @@ func (s *State) QuoteTownTrade(m TownTradeMode, i FarmItem, wanted int) TownTrad
 			return q
 		}
 	case TownSell:
-		const maxInt = int(^uint(0) >> 1)
-		q.Limit = min(q.BagBefore, (maxInt-s.Coins)/q.Unit)
+		q.Limit = min(q.BagBefore, (s.CoinBalanceLimit()-s.Coins)/q.Unit)
 		if q.Limit <= 0 {
 			if q.BagBefore == 0 {
 				q.Reason = "Trong túi không còn món này."
@@ -111,7 +129,12 @@ func (s *State) QuoteTownTrade(m TownTradeMode, i FarmItem, wanted int) TownTrad
 		}
 	}
 	q.Quantity = min(wanted, q.Limit)
-	q.Total = q.Quantity * q.Unit
+	var ok bool
+	q.Total, ok = checkedCommerceProduct(q.Quantity, q.Unit, s.CoinBalanceLimit())
+	if !ok {
+		q.Reason = "Giá trị giao dịch vượt giới hạn."
+		return q
+	}
 	if m == TownBuy {
 		q.WalletAfter -= q.Total
 		q.BagAfter += q.Quantity

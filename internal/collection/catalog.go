@@ -75,11 +75,25 @@ func v1Reward(category string, tier int) Reward {
 
 // MilestoneReward is the single payout policy for snapshots and projections.
 func MilestoneReward(id string) (Reward, bool) {
+	return MilestoneRewardForSchema(SchemaVersion, id)
+}
+
+// MilestoneRewardForSchema keeps the old journal payout contract available
+// while an observed V1–V11 farm settles; only a V12 journal uses new coins.
+func MilestoneRewardForSchema(schema int, id string) (Reward, bool) {
 	category, tier, ok := milestoneParts(id)
-	if !ok {
+	if !ok || schema != 0 && schema != SchemaVersion && schema != UnitSchemaVersion {
 		return Reward{}, false
 	}
-	return v1Reward(category, tier), true
+	return rewardForSchema(schema, category, tier), true
+}
+
+func rewardForSchema(schema int, category string, tier int) Reward {
+	r := v1Reward(category, tier)
+	if schema == UnitSchemaVersion {
+		r.Coins *= 100
+	}
+	return r
 }
 
 var (

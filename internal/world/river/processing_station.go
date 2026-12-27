@@ -37,6 +37,13 @@ func TimedRecipe(kind int, c Crop) (RecipeDefinition, bool) {
 	info, _ := FarmItemInfo(out)
 	return RecipeDefinition{ID: fmt.Sprintf("%s:%d", prefix, c), StationKind: TimedProcessingStationKind, IconKey: info.IconKey, Inputs: []ItemAmount{{ProduceItem(c), 2}}, Outputs: []ItemAmount{{out, 1}}, DurationMinutes: duration, MaxBatch: MaxFarmBatchSize}, true
 }
+func (s *State) TimedRecipe(kind int, c Crop) (RecipeDefinition, bool) {
+	d, ok := TimedRecipe(kind, c)
+	if !ok {
+		return d, false
+	}
+	return s.unitRecipeDefinition(d), true
+}
 func (o Object) timedProcessingStation() bool { return o.Kind == Mill || o.Kind == Windmill }
 func (s *State) ProcessingStationNear(i int) bool {
 	if s == nil || s.InTown() || i < 0 || i >= len(s.Objects) || !s.Objects[i].timedProcessingStation() {
@@ -79,7 +86,7 @@ func (s *State) PreviewStationStart(i, kind int, c Crop, batch int) (*StationSta
 	if !s.ProcessingStationNear(i) {
 		return nil, ErrProcessingStale
 	}
-	def, ok := TimedRecipe(kind, c)
+	def, ok := s.TimedRecipe(kind, c)
 	if !ok {
 		return nil, ErrProcessingRecipe
 	}
@@ -90,7 +97,7 @@ func (s *State) PreviewStationStart(i, kind int, c Crop, batch int) (*StationSta
 		if s.NextProcessingStationID == ^uint64(0) {
 			return nil, ErrProcessingStale
 		}
-		q = &ProcessingQueue{StationID: fmt.Sprintf("station:%d", s.NextProcessingStationID+1)}
+		q = &ProcessingQueue{StationID: fmt.Sprintf("station:%d", s.NextProcessingStationID+1), UnitEconomy: s.UnitEconomyActive()}
 	}
 	t, err := q.PreviewStart(s, def, batch)
 	if err != nil {
@@ -179,7 +186,7 @@ func (s *State) validateProcessingStations() error {
 			continue
 		}
 		id, err := strconv.ParseUint(strings.TrimPrefix(q.StationID, "station:"), 10, 64)
-		if !o.timedProcessingStation() || !q.Valid() || err != nil || id == 0 || id > s.NextProcessingStationID || q.StationID != fmt.Sprintf("station:%d", id) || seen[id] {
+		if !o.timedProcessingStation() || !q.Valid(s) || err != nil || id == 0 || id > s.NextProcessingStationID || q.StationID != fmt.Sprintf("station:%d", id) || seen[id] {
 			return fmt.Errorf("invalid processing station")
 		}
 		seen[id] = true
@@ -189,9 +196,9 @@ func (s *State) validateProcessingStations() error {
 			matched := false
 			for kind := 0; kind < 2; kind++ {
 				for _, crop := range TimedRecipeCrops(kind) {
-					d, _ := TimedRecipe(kind, crop)
+					d, _ := s.TimedRecipe(kind, crop)
 					if j.RecipeID == d.ID && len(j.Inputs) == 1 && len(j.Outputs) == 1 && j.Inputs[0].Item == d.Inputs[0].Item && j.Outputs[0].Item == d.Outputs[0].Item {
-						matched = true
+						matched = !s.UnitEconomyActive() || (j.Inputs[0].Quantity%s.ItemYield(j.Inputs[0].Item) == 0 && j.Outputs[0].Quantity%s.ItemYield(j.Outputs[0].Item) == 0)
 					}
 				}
 			}

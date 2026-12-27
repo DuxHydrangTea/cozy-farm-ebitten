@@ -132,11 +132,11 @@ func PlanCookingCandidate(s *State, id CookingID, choices []FarmItem, batch int,
 		return CookingPreview{}, ErrCookingBag
 	}
 	for item, n := range s.Economy.Bag {
-		if !item.Valid() || n < 0 || n > BagSlots*StackLimit {
+		if !item.Valid() || n < 0 || int64(n) > int64(BagSlots)*int64(s.ItemStackLimit(item)) {
 			return CookingPreview{}, ErrCookingBag
 		}
 	}
-	if usedSlots(s.Economy.Bag) > BagSlots {
+	if recipeUsedSlots(s, s.Economy.Bag) > BagSlots {
 		return CookingPreview{}, ErrCookingBag
 	}
 	lines := make([]ItemAmount, len(choices))
@@ -151,20 +151,22 @@ func PlanCookingCandidate(s *State, id CookingID, choices []FarmItem, batch int,
 		if !allowed || !item.Valid() {
 			return CookingPreview{}, ErrCookingChoice
 		}
-		lines[i] = ItemAmount{Item: item, Quantity: c.Ingredients[i].Units * batch}
+		lines[i] = s.AmountUnits(ItemAmount{Item: item, Quantity: c.Ingredients[i].Units * batch})
 	}
-	aggregated, err := aggregateAmounts(lines)
+	aggregated, err := recipeAggregateAmounts(s, lines)
 	if err != nil {
 		return CookingPreview{}, err
 	}
-	p := CookingPreview{ID: id, Batch: batch, OutputUnits: c.OutputUnits * batch, DurationMinutes: c.DurationMinutes * batch, ProposedSaleValue: c.ProposedUnitPrice * c.OutputUnits * batch, CanSupply: true}
+	product, _ := KitchenProduct(id)
+	output := s.AmountUnits(ItemAmount{product, c.OutputUnits * batch}).Quantity
+	p := CookingPreview{ID: id, Batch: batch, OutputUnits: output, DurationMinutes: c.DurationMinutes * batch, ProposedSaleValue: s.CoinScale(c.ProposedUnitPrice) * c.OutputUnits * batch, CanSupply: true}
 	for _, line := range aggregated {
 		have := s.BagQty(line.Item)
-		if have < 0 || have > BagSlots*StackLimit {
+		if have < 0 || int64(have) > int64(BagSlots)*int64(s.ItemStackLimit(line.Item)) {
 			return CookingPreview{}, ErrCookingBag
 		}
 		p.Inputs = append(p.Inputs, CookingInputPreview{line.Item, line.Quantity, have})
-		p.RawValue += line.Item.Price() * line.Quantity
+		p.RawValue += s.ItemPrice(line.Item) * line.Quantity
 		if have < line.Quantity {
 			p.CanSupply = false
 		}

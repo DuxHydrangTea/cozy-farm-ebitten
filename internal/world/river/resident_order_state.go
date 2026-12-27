@@ -24,7 +24,7 @@ const residentOrderMaxMet = 256
 
 var ErrResidentOrderStale = errors.New("resident order preview expired")
 
-func (p *ResidentOrderProgress) validate(day int) error {
+func (p *ResidentOrderProgress) validate(day int, states ...*State) error {
 	if p == nil {
 		return nil
 	}
@@ -39,7 +39,7 @@ func (p *ResidentOrderProgress) validate(day int) error {
 			return fmt.Errorf("invalid met resident %q", id)
 		}
 	}
-	if err := p.Book.Validate(day); err != nil {
+	if err := p.Book.Validate(day, states...); err != nil {
 		return err
 	}
 	for _, o := range p.Book.Offers {
@@ -186,7 +186,7 @@ func (s *State) RefreshResidentOrders() error {
 		return nil
 	}
 	day := s.EconomyClock().DawnDay
-	if err := p.validate(day); err != nil {
+	if err := p.validate(day, s); err != nil {
 		return err
 	}
 	catalog := DefaultResidentOrderTemplates()
@@ -216,7 +216,7 @@ func (s *State) RefreshResidentOrders() error {
 	if !p.Book.Initialized && !slices.ContainsFunc(catalog, func(t ResidentOrderTemplate) bool { return residentOrderTemplateEligible(t, elig) }) {
 		return nil
 	}
-	return p.Book.Advance(day, p.RotationSeed, catalog, elig, residentOrderBasePrice)
+	return p.Book.Advance(day, p.RotationSeed, catalog, elig, residentOrderBasePrice, s)
 }
 func (s *State) ResidentOffers() []ResidentOrderOffer {
 	if s == nil || s.Economy == nil || s.Economy.ResidentOrders == nil {
@@ -229,7 +229,7 @@ func (s *State) PinResidentOffer(id string, pinned bool) bool {
 		return false
 	}
 	b := &s.Economy.ResidentOrders.Book
-	if b.Day != s.EconomyClock().DawnDay || s.Economy.ResidentOrders.validate(b.Day) != nil {
+	if b.Day != s.EconomyClock().DawnDay || s.Economy.ResidentOrders.validate(b.Day, s) != nil {
 		return false
 	}
 	return b.Pin(id, pinned)
@@ -305,11 +305,11 @@ func (w *residentOrderEconomyWallet) CommitResidentOrder(tx ResidentOrderTransac
 		return false
 	}
 	want := residentEconomyTransaction(tx)
-	in, err := aggregateAmounts(want.Inputs)
+	in, err := recipeAggregateAmounts(w.s, want.Inputs)
 	if err != nil {
 		return false
 	}
-	out, err := aggregateAmounts(want.Outputs)
+	out, err := recipeAggregateAmounts(w.s, want.Outputs)
 	if err != nil {
 		return false
 	}
@@ -351,10 +351,10 @@ func (s *State) residentDeliveryQuote(id string, w *residentOrderEconomyWallet) 
 		return ResidentOrderQuote{}, "Chưa có đơn cư dân."
 	}
 	p := s.Economy.ResidentOrders
-	if p.validate(s.EconomyClock().DawnDay) != nil {
+	if p.validate(s.EconomyClock().DawnDay, s) != nil {
 		return ResidentOrderQuote{}, "Dữ liệu đơn chưa hợp lệ; không giao dịch."
 	}
-	q, ok := p.Book.Quote(id, s.EconomyClock().DawnDay, s.residentOrderDeliveryAt(id), w)
+	q, ok := p.Book.Quote(id, s.EconomyClock().DawnDay, s.residentOrderDeliveryAt(id), w, s)
 	if !ok {
 		return q, "Đơn đã đổi; hãy xem bảng lại."
 	}
@@ -407,7 +407,7 @@ func (s *State) CommitResidentDelivery(d *ResidentOrderDelivery) (EconomyEvent, 
 		return EconomyEvent{}, ErrResidentOrderStale
 	}
 	w := &residentOrderEconomyWallet{s: s, ticket: d.ticket}
-	fulfilled, ok := d.progress.Book.Fulfill(d.quote, s.EconomyClock().DawnDay, s.residentOrderDeliveryAt(d.quote.Offer.ID), w)
+	fulfilled, ok := d.progress.Book.Fulfill(d.quote, s.EconomyClock().DawnDay, s.residentOrderDeliveryAt(d.quote.Offer.ID), w, s)
 	if !ok {
 		return EconomyEvent{}, ErrResidentOrderStale
 	}

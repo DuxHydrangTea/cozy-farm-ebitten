@@ -177,6 +177,9 @@ func collectionCatalog(natureReady bool) collection.Catalog {
 
 func (s *State) collectionSnapshot() collection.State {
 	if s.Collection == nil {
+		if s.UnitEconomyActive() {
+			return collection.State{Schema: collection.UnitSchemaVersion}
+		}
 		return collection.State{}
 	}
 	return *s.Collection
@@ -186,10 +189,52 @@ func (s *State) validateCollectionState() error {
 	if s.Collection == nil {
 		return nil
 	}
-	if s.Collection.Schema != collection.SchemaVersion || s.Collection.LastMinute > s.Minutes || s.Collection.HistoricalDisplayDay != 0 && (s.RealtimeRules == nil || s.Realtime == nil || s.Version != RealtimeSaveVersion && s.Version != LivestockSaveVersion || s.Collection.HistoricalDisplayDay > s.Minutes/Day+2) {
+	schema := collection.SchemaVersion
+	if s.UnitEconomyActive() {
+		schema = collection.UnitSchemaVersion
+	}
+	if s.Collection.Schema != schema || s.Collection.LastMinute > s.Minutes || s.Collection.HistoricalDisplayDay != 0 && (s.RealtimeRules == nil || s.Realtime == nil || s.Version != RealtimeSaveVersion && s.Version != LivestockSaveVersion && !s.UnitEconomyActive() || s.Collection.HistoricalDisplayDay > s.Minutes/Day+2) {
 		return collection.ErrState
 	}
 	return liveCollection.all.ValidateState(*s.Collection)
+}
+
+// MigrateUnitCollection runs on a detached, already-marked V12 State. The
+// old journal's quantity denotes physical units acquired, so known acquired
+// item IDs are converted by the same factor as actual stock. Unique discovery
+// counts, claimed status and chronology are never scaled. Stable unknown IDs
+// are retained as-is, since their old unit meaning cannot be inferred.
+func (s *State) MigrateUnitCollection() error {
+	if s == nil || !s.UnitEconomyActive() {
+		return collection.ErrState
+	}
+	if s.Collection == nil {
+		return nil
+	}
+	if err := liveCollection.all.ValidateState(*s.Collection); err != nil {
+		return err
+	}
+	next, err := s.Collection.MigrateUnits(func(id string) uint64 {
+		row, ok := liveCollection.byID[id]
+		if !ok || row.item < 0 {
+			return 1
+		}
+		n := s.ItemYield(row.item)
+		if n < 1 {
+			return 0
+		}
+		return uint64(n)
+	})
+	if err != nil {
+		return err
+	}
+	old := s.Collection
+	s.Collection = &next
+	if err = s.validateCollectionState(); err != nil {
+		s.Collection = old
+		return err
+	}
+	return nil
 }
 
 // Only trusted world producer paths use this helper. It is not an exported
@@ -284,8 +329,11 @@ func (s *State) CollectionGroups(natureReady bool) []CollectionGroupView {
 		}
 		for _, pct := range []int{25, 50, 100} {
 			id := fmt.Sprintf("%s:%d", g.id, pct)
-			reward, _ := collection.MilestoneReward(id)
+			reward, _ := collection.MilestoneRewardForSchema(old.Schema, id)
 			m, earned := old.Milestones[id]
+			if earned {
+				reward = m.Reward
+			}
 			v.Milestones = append(v.Milestones, CollectionMilestoneView{ID: id, Percent: pct, Required: (p.Total*pct + 99) / 100, Coins: reward.Coins, Earned: earned, Claimed: earned && m.Claimed})
 		}
 		out = append(out, v)

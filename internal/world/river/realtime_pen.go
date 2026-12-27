@@ -210,7 +210,7 @@ func (s *State) planRealtimePens(minute int) []realtimePenEntry {
 		// Exclude full animals from the rotating feed priority.
 		eligible := due[:0]
 		for _, j := range due {
-			if o.Herd[j].Goods >= 3 && !(s.Version >= LivestockSaveVersion && o.Herd[j].LifeStage == AnimalJuvenile) {
+			if o.Herd[j].Goods > s.PenGoodsCapacity(o.Kind)-s.PenGoodsYield(o.Kind) && !(s.Version >= LivestockSaveVersion && o.Herd[j].LifeStage == AnimalJuvenile) {
 				e.forecast.Status[j] = PenStorageFull
 				e.forecast.Full++
 			} else {
@@ -315,7 +315,7 @@ func (s *State) applyRealtimePenPlan(entries []realtimePenEntry) {
 			a.NextReadyMinute = next
 			switch e.forecast.Status[j] {
 			case PenWillProduce:
-				a.Goods++
+				a.Goods += s.PenGoodsYield(o.Kind)
 			case PenWillGrow:
 				a.GrowthMeals++
 			case PenWillMature:

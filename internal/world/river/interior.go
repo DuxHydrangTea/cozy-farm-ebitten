@@ -76,6 +76,8 @@ func interiorDoor(r *rc.InteriorRoom) world.Vec {
 // the same selector as validation so older writers cannot erase progress.
 func (s *State) requiredZoneVersion() int {
 	switch {
+	case s.UnitEconomy:
+		return UnitEconomySaveVersion
 	case s.LivestockLifecycle:
 		return LivestockSaveVersion
 	case s.Realtime != nil || s.RealtimeRules != nil:
@@ -492,9 +494,9 @@ func (s *State) PreviewInterior(req InteriorRequest) (*InteriorTicket, error) {
 				return nil, ErrInteriorStock
 			}
 			quote.StockAfter = quote.StockBefore + 1
-			quote.Price = d.Price
+			quote.Price = s.CoinScale(d.Price)
 			var err error
-			econ, err = s.PreviewEconomyTransaction(EconomyTransaction{CoinDelta: -d.Price, EventKind: EventTransaction, SourceID: "interior:buy:" + d.ID})
+			econ, err = s.PreviewEconomyTransaction(EconomyTransaction{CoinDelta: -quote.Price, EventKind: EventTransaction, SourceID: "interior:buy:" + d.ID})
 			if err != nil {
 				return nil, err
 			}

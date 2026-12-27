@@ -22,6 +22,7 @@ var (
 type ProcessingQueue struct {
 	StationID       string
 	RealtimeRebased bool `json:"realtimeRebased,omitempty"`
+	UnitEconomy     bool `json:"unitEconomy,omitempty"`
 	NextID          uint64
 	Jobs            []ProcessingJob
 }
@@ -68,8 +69,9 @@ func (q *ProcessingQueue) Snapshot() []ProcessingJob {
 	}
 	return cloneProcessingQueue(q).Jobs
 }
-func (q *ProcessingQueue) Valid() bool {
-	if q == nil {
+func (q *ProcessingQueue) Valid(states ...*State) bool {
+	s := recipeUnitState(states)
+	if q == nil || q.UnitEconomy != (s != nil && s.UnitEconomyActive()) {
 		return false
 	}
 	if len(q.StationID) == 0 || len(q.StationID) > 64 || len(q.Jobs) > ProcessingQueueCapacity {
@@ -83,7 +85,7 @@ func (q *ProcessingQueue) Valid() bool {
 		prevReady = -Day
 	}
 	for _, j := range q.Jobs {
-		if j.ID == 0 || j.ID <= prior || j.ID > q.NextID || len(j.RecipeID) == 0 || len(j.RecipeID) > 64 || j.Batch < 1 || j.Batch > MaxFarmBatchSize || j.StartMinute < minStart || j.ReadyMinute <= j.StartMinute || j.StartMinute < prevReady || !validJobAmounts(j.Inputs) || !validJobAmounts(j.Outputs) {
+		if j.ID == 0 || j.ID <= prior || j.ID > q.NextID || len(j.RecipeID) == 0 || len(j.RecipeID) > 64 || j.Batch < 1 || j.Batch > MaxFarmBatchSize || j.StartMinute < minStart || j.ReadyMinute <= j.StartMinute || j.StartMinute < prevReady || !validJobAmounts(j.Inputs, s) || !validJobAmounts(j.Outputs, s) {
 			return false
 		}
 		prior = j.ID
@@ -91,22 +93,23 @@ func (q *ProcessingQueue) Valid() bool {
 	}
 	return true
 }
-func validJobAmounts(lines []ItemAmount) bool {
-	v, err := aggregateAmounts(lines)
+func validJobAmounts(lines []ItemAmount, states ...*State) bool {
+	v, err := recipeAggregateAmounts(recipeUnitState(states), lines)
 	return err == nil && len(v) > 0 && reflect.DeepEqual(v, lines)
 }
-func batchProcessingAmounts(lines []ItemAmount, batch int) ([]ItemAmount, error) {
+func batchProcessingAmounts(lines []ItemAmount, batch int, states ...*State) ([]ItemAmount, error) {
+	s := recipeUnitState(states)
 	if len(lines) == 0 {
 		return nil, ErrProcessingRecipe
 	}
 	scaled := make([]ItemAmount, len(lines))
 	for i, a := range lines {
-		if a.Quantity <= 0 || a.Quantity > BagSlots*StackLimit/batch {
+		if a.Quantity <= 0 || batch <= 0 || int64(a.Quantity) > int64(BagSlots)*int64(recipeStackLimit(s, a.Item))/int64(batch) {
 			return nil, ErrProcessingRecipe
 		}
 		scaled[i] = ItemAmount{a.Item, a.Quantity * batch}
 	}
-	return aggregateAmounts(scaled)
+	return recipeAggregateAmounts(s, scaled)
 }
 
 // Start and collect tickets are one-shot through their underlying economy
@@ -138,13 +141,13 @@ func (q *ProcessingQueue) PreviewStart(s *State, r RecipeDefinition, batch int) 
 			}
 		}
 	}
-	if q == nil || !q.Valid() || s == nil || !q.processingContextOK(s) || s.Minutes < 0 || q.NextID == ^uint64(0) {
+	if q == nil || !q.Valid(s) || s == nil || !q.processingContextOK(s) || s.Minutes < 0 || q.NextID == ^uint64(0) {
 		return nil, ErrProcessingStale
 	}
 	if len(q.Jobs) >= ProcessingQueueCapacity {
 		return nil, ErrProcessingFull
 	}
-	if r.StationKind != TimedProcessingStationKind || len(r.ID) == 0 || len(r.ID) > 64 || r.IconKey == "" || r.DurationMinutes <= 0 || r.MaxBatch < 1 || r.MaxBatch > MaxFarmBatchSize || batch < 1 || batch > r.MaxBatch {
+	if r.UnitEconomy != s.UnitEconomyActive() || r.StationKind != TimedProcessingStationKind || len(r.ID) == 0 || len(r.ID) > 64 || r.IconKey == "" || r.DurationMinutes <= 0 || r.MaxBatch < 1 || r.MaxBatch > MaxFarmBatchSize || batch < 1 || batch > r.MaxBatch {
 		return nil, ErrProcessingRecipe
 	}
 	const maxInt = int(^uint(0) >> 1)
@@ -158,11 +161,11 @@ func (q *ProcessingQueue) PreviewStart(s *State, r RecipeDefinition, batch int) 
 	if r.DurationMinutes > (maxInt-start)/batch {
 		return nil, ErrProcessingRecipe
 	}
-	in, err := batchProcessingAmounts(r.Inputs, batch)
+	in, err := batchProcessingAmounts(r.Inputs, batch, s)
 	if err != nil {
 		return nil, err
 	}
-	out, err := batchProcessingAmounts(r.Outputs, batch)
+	out, err := batchProcessingAmounts(r.Outputs, batch, s)
 	if err != nil {
 		return nil, err
 	}
@@ -171,7 +174,7 @@ func (q *ProcessingQueue) PreviewStart(s *State, r RecipeDefinition, batch int) 
 	}
 	slots := 0
 	for _, a := range out {
-		slots += slotCount(a.Quantity)
+		slots += recipeSlotCount(s, a.Item, a.Quantity)
 	}
 	if slots > BagSlots {
 		return nil, ErrEconomyCapacity
@@ -185,7 +188,7 @@ func (q *ProcessingQueue) PreviewStart(s *State, r RecipeDefinition, batch int) 
 	return &ProcessingStartTicket{q, cloneProcessingQueue(q), j, ticket}, nil
 }
 func (q *ProcessingQueue) CommitStart(s *State, t *ProcessingStartTicket) (EconomyEvent, error) {
-	if t == nil || t.queue != q || !q.Valid() || !reflect.DeepEqual(cloneProcessingQueue(q), t.before) || s == nil || !q.processingContextOK(s) || s.Minutes > t.job.StartMinute {
+	if t == nil || t.queue != q || !q.Valid(s) || !reflect.DeepEqual(cloneProcessingQueue(q), t.before) || s == nil || !q.processingContextOK(s) || s.Minutes > t.job.StartMinute {
 		return EconomyEvent{}, ErrProcessingStale
 	}
 	e, err := s.CommitEconomyTransaction(t.economy)
@@ -210,7 +213,7 @@ func (t *ProcessingCollectTicket) Cancel() {
 	}
 }
 func (q *ProcessingQueue) PreviewCollect(s *State, jobID uint64) (*ProcessingCollectTicket, error) {
-	if q == nil || !q.Valid() || s == nil || !q.processingContextOK(s) {
+	if q == nil || !q.Valid(s) || s == nil || !q.processingContextOK(s) {
 		return nil, ErrProcessingStale
 	}
 	for _, j := range q.Jobs {
@@ -229,7 +232,7 @@ func (q *ProcessingQueue) PreviewCollect(s *State, jobID uint64) (*ProcessingCol
 	return nil, ErrProcessingStale
 }
 func (q *ProcessingQueue) CommitCollect(s *State, t *ProcessingCollectTicket) (EconomyEvent, error) {
-	if t == nil || t.queue != q || !q.Valid() || s == nil || !q.processingContextOK(s) || !reflect.DeepEqual(cloneProcessingQueue(q), t.before) {
+	if t == nil || t.queue != q || !q.Valid(s) || s == nil || !q.processingContextOK(s) || !reflect.DeepEqual(cloneProcessingQueue(q), t.before) {
 		return EconomyEvent{}, ErrProcessingStale
 	}
 	for i, j := range q.Jobs {

@@ -267,7 +267,7 @@ func (s *State) SiloView(i int) SiloView {
 	}
 	v.DepositMax = max(0, min(v.Bag, v.Capacity-v.Reserve))
 	if s.Economy != nil && s.Economy.Bag != nil {
-		room := farmStackRoom(v.Bag, max(0, BagSlots-usedSlots(s.Economy.Bag)))
+		room := s.ItemStackRoom(RationItem, v.Bag, max(0, BagSlots-s.UsedBagSlots()))
 		v.WithdrawMax = max(0, min(room, v.Reserve))
 	}
 	if s.RealtimeRules != nil {

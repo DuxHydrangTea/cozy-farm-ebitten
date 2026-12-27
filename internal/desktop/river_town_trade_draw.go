@@ -58,7 +58,7 @@ func (g *riverGame) drawTownTrade(dst *e.Image) {
 			}
 			g.farmIcon(dst, id, x+30, y+37)
 			u.fitLabel(dst, x+57, y+12, 158, id.Name(), 19, bark)
-			u.fitLabel(dst, x+57, y+43, 158, fmt.Sprintf("%d xu  ·  Túi: %d", r.TownUnitPrice(p.mode, id), g.s.BagQty(id)), 15, farmMuted)
+			u.fitLabel(dst, x+57, y+43, 158, fmt.Sprintf("%d xu  ·  Túi: %d", g.s.TownUnitPrice(p.mode, id), g.s.BagQty(id)), 15, farmMuted)
 		}
 		g.drawTradeButton(dst, ttPrev, "‹ Trước", false, start > 0, accent)
 		g.drawTradeButton(dst, ttNext, "Sau ›", false, start+townPageSize < len(p.items), accent)
@@ -77,7 +77,7 @@ func (g *riverGame) drawTownTrade(dst *e.Image) {
 			caption string
 			enabled bool
 		}{
-			{ttDown, "−", q.Quantity > 1}, {ttOne, "×1", q.Limit > 0}, {ttFive, "×5", q.Limit > 0}, {ttMax, "Tối đa", q.Limit > 0}, {ttUp, "+", q.Quantity < q.Limit}} {
+			{ttDown, "−", q.Quantity > 1}, {ttOne, "×1", q.Limit > 0}, {ttFive, fmt.Sprintf("×%d", g.townTradePreset()), q.Limit > 0}, {ttMax, "Tối đa", q.Limit > 0}, {ttUp, "+", q.Quantity < q.Limit}} {
 			g.drawTradeButton(dst, v.id, v.caption, false, v.enabled, accent)
 		}
 		if q.Ready() {

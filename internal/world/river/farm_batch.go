@@ -55,18 +55,18 @@ func (s *State) planFarmExchange(r FarmRecipe, batches int) FarmBatchPlan {
 		return FarmBatchPlan{}
 	}
 	bag := s.Economy.Bag
-	p := FarmBatchPlan{Input: r.Input, Output: r.Output, Need: r.InputUnits * batches, Give: r.OutputUnits * batches, Have: bag[r.Input]}
+	p := FarmBatchPlan{Input: r.Input, Output: r.Output, Need: s.AmountUnits(ItemAmount{r.Input, r.InputUnits}).Quantity * batches, Give: s.AmountUnits(ItemAmount{r.Output, r.OutputUnits}).Quantity * batches, Have: bag[r.Input]}
 	if p.Have < p.Need {
 		p.Status = FarmBatchNeedInput
 		return p
 	}
 	out := bag[r.Output]
 	afterInput := p.Have - p.Need
-	p.SlotsAfter = usedSlots(bag) - slotCount(p.Have) + slotCount(afterInput)
+	p.SlotsAfter = recipeUsedSlots(s, bag) - recipeSlotCount(s, r.Input, p.Have) + recipeSlotCount(s, r.Input, afterInput)
 	if r.Input == r.Output {
 		out = afterInput
 	}
-	p.SlotsAfter += slotCount(out+p.Give) - slotCount(out)
+	p.SlotsAfter += recipeSlotCount(s, r.Output, out+p.Give) - recipeSlotCount(s, r.Output, out)
 	if p.SlotsAfter > BagSlots {
 		p.Status = FarmBatchNoSpace
 	} else {

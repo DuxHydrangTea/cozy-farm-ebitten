@@ -22,9 +22,10 @@ func (g *riverGame) inGreenhouseSeedPanel() bool {
 
 func (g *riverGame) greenhouseSeedHint() string {
 	p := g.farmPanel
-	switch g.s.PlanGreenhouseSeed(p.object, p.pick).Status {
+	q := g.s.PlanGreenhouseSeed(p.object, p.pick)
+	switch q.Status {
 	case r.FarmBatchNeedInput:
-		return "Cần 1 nông sản đúng giống trong túi; không lấy hàng đang giao."
+		return fmt.Sprintf("Cần %d nông sản đúng giống trong túi; không lấy hàng đang giao.", q.Need)
 	case r.FarmBatchNoSpace:
 		return "Không vừa 2 hạt trong túi; nông sản vẫn được giữ nguyên."
 	case r.FarmBatchReady:
@@ -40,7 +41,7 @@ func (g *riverGame) drawGreenhouseSeedDetails(dst *e.Image) {
 	u := g.ui
 	u.fitLabel(dst, 764, 254, 346, p.pick.Name(), 27, bark)
 	u.fitLabel(dst, 764, 295, 350, fmt.Sprintf("Có %d nông sản   ·   Có %d hạt", quote.Have, g.s.BagQty(r.SeedItem(p.pick))), 17, bark)
-	u.fitLabel(dst, 764, 322, 349, fmt.Sprintf(riverGreenhouseSeedCopy, r.GreenhouseSeedOutput), 15, farmMuted)
+	u.fitLabel(dst, 764, 322, 349, fmt.Sprintf("%d nông sản cho %d hạt cùng giống · 0 xu", quote.Need, quote.Give), 15, farmMuted)
 	g.drawLegacyBatchStatus(dst, 466)
 }
 
@@ -57,7 +58,7 @@ func (g *riverGame) greenhouseSeedAction(i int) {
 		}
 		if !p.confirm || p.greenhouseCrop != p.pick {
 			p.confirm, p.greenhouseCrop = true, p.pick
-			p.message = fmt.Sprintf("Xác nhận dùng 1 × %s để nhận %d hạt cùng giống.", p.pick.Name(), quote.Give)
+			p.message = fmt.Sprintf("Xác nhận dùng %d × %s để nhận %d hạt cùng giống.", quote.Need, p.pick.Name(), quote.Give)
 			return
 		}
 		p.confirm = false
@@ -65,7 +66,7 @@ func (g *riverGame) greenhouseSeedAction(i int) {
 			p.message = g.greenhouseSeedHint()
 			return
 		}
-		p.message = fmt.Sprintf("Đã dùng 1 × %s; nhận %d hạt cùng giống.", p.pick.Name(), quote.Give)
+		p.message = fmt.Sprintf("Đã dùng %d × %s; nhận %d hạt cùng giống.", quote.Need, p.pick.Name(), quote.Give)
 		if s.PlanGreenhouseSeed(p.object, p.pick).Status != r.FarmBatchReady {
 			p.focus = fCell + int(p.pick)%8
 		}

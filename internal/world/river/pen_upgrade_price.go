@@ -44,3 +44,17 @@ func PenUpgradePrice(kind Kind, targetLevel int) (PenActionCost, bool) {
 	netPerDay := max(0, price-FeedUnitPrice)
 	return PenActionCost{Coins: max(0, 4*(days*netPerDay-animalPrice)), Wood: wood, Stone: stone}, true
 }
+
+// State-aware purchase projections retain the authored V1–V11 base values
+// and scale currency only. The tier formula uses the legacy bundle margin,
+// never the V12 single-unit price; materials are unchanged.
+func (s *State) PenAnimalPrice(kind Kind) int {
+	return s.CoinScale(PenAnimalPrice(kind))
+}
+func (s *State) PenUpgradePrice(kind Kind, targetLevel int) (PenActionCost, bool) {
+	cost, ok := PenUpgradePrice(kind, targetLevel)
+	if ok {
+		cost.Coins = s.CoinScale(cost.Coins)
+	}
+	return cost, ok
+}

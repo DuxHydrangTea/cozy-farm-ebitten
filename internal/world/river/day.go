@@ -1,6 +1,7 @@
 package river
 
 import (
+	"fmt"
 	"math"
 	"slices"
 
@@ -242,7 +243,8 @@ func (s *State) Targets(t Tool, p, dir Cell, level int) []Target {
 				case Reap:
 					if ok && f.Planted && f.Growth >= 1 {
 						status = Ready
-						if !s.CanCarry(ProduceItem(f.Crop), 1) {
+						item := ProduceItem(f.Crop)
+						if !s.CanCarry(item, s.ItemYield(item)) {
 							status = BagFull
 						}
 					}
@@ -370,8 +372,9 @@ func (s *State) Use(t Tool, p, dir Cell, level int) int {
 			s.Can--
 		case Reap:
 			item := ProduceItem(f.Crop) // original crop before annual reset
-			next, err := s.planCollectionAcquisition(collection.Harvest, []ItemAmount{{item, 1}})
-			if err != nil || !s.exchange(0, 0, item, 1) {
+			qty := s.ItemYield(item)
+			next, err := s.planCollectionAcquisition(collection.Harvest, []ItemAmount{{item, qty}})
+			if err != nil || !s.exchange(0, 0, item, qty) {
 				n--
 				continue
 			}
@@ -414,12 +417,8 @@ func (s *State) Acquire(k Kind, craft bool) string {
 	if (k == Silo || k == Shed) && (s.Stock[k] < 0 || s.Stock[k] == int(^uint(0)>>1)) {
 		return "Kho xây dựng đã đầy"
 	}
-	cost := Catalog[k].Cost
-	if k == Shed {
-		cost = WarehouseBuildPrice
-	}
+	cost := s.BuildCost(k, craft)
 	if craft {
-		cost = (cost + 1) / 2
 		if s.Wood < cost {
 			return "Thiếu vật liệu • Dùng 5 để dọn cây, đá"
 		}
@@ -447,10 +446,11 @@ func (s *State) Upgrade() string {
 	if s.Level == 4 {
 		return "Bình đã đạt cấp tối đa"
 	}
-	if s.Coins < 25 {
-		return "Cần 25 xu"
+	price := s.CoinScale(25)
+	if s.Coins < price {
+		return fmt.Sprintf("Cần %d xu", price)
 	}
-	s.Coins -= 25
+	s.Coins -= price
 	s.Level++
 	s.Can = s.Capacity()
 	return "Đã nâng cấp bình"

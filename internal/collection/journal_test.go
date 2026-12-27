@@ -211,7 +211,7 @@ func TestSnapshotAndCatalogValidation(t *testing.T) {
 		}
 	}
 	c := mustCatalog(t, e)
-	invalid := []State{{Schema: 2}, {Schema: 1, Cursor: 1, LastMinute: 0, Discoveries: map[string]Discovery{"ok": {FirstDay: 2, Quantity: 1}}}, {Schema: 1, Cursor: 1, LastMinute: 1, Discoveries: map[string]Discovery{"crop.wheat": {FirstDay: 0, Quantity: 0}}}}
+	invalid := []State{{Schema: UnitSchemaVersion + 1}, {Schema: 1, Cursor: 1, LastMinute: 0, Discoveries: map[string]Discovery{"ok": {FirstDay: 2, Quantity: 1}}}, {Schema: 1, Cursor: 1, LastMinute: 1, Discoveries: map[string]Discovery{"crop.wheat": {FirstDay: 0, Quantity: 0}}}}
 	for _, s := range invalid {
 		if err := s.Validate(); !errors.Is(err, ErrState) {
 			t.Fatal(s, err)
