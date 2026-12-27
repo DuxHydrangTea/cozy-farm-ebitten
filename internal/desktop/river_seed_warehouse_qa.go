@@ -58,8 +58,8 @@ func (g *riverGame) prepareRiverSeedWarehouseQA(path string, buy bool) (save.Riv
 	if err := qaApproachRiverDoor(g, shed); err != nil {
 		return revision, err
 	}
-	if !g.inv.open || !g.inv.warehouse {
-		return revision, fmt.Errorf("river-debug: genuine warehouse interaction did not open storage")
+	if err := qaOpenLegacyWoodFromWarehouse(g, shed); err != nil {
+		return revision, err
 	}
 	g.invAction(invMax)
 	g.invAction(invConfirm)
@@ -81,6 +81,9 @@ func (g *riverGame) prepareRiverSeedWarehouseQA(path string, buy bool) (save.Riv
 	}
 	g.farmActivate(fClose)
 	if err := qaApproachRiverDoor(g, shed); err != nil {
+		return revision, err
+	}
+	if err := qaOpenLegacyWoodFromWarehouse(g, shed); err != nil {
 		return revision, err
 	}
 	g.invAction(invShedTab)
@@ -118,4 +121,31 @@ func (g *riverGame) prepareRiverSeedWarehouseQA(path string, buy bool) (save.Riv
 		return revision, fmt.Errorf("river-debug: did not recover wheat via the exact existing no-grant route")
 	}
 	return revision, nil
+}
+
+// E opens the shared warehouse first. Exercise the exact visible Gỗ button,
+// then keep the existing guarded local wood-ledger transaction path.
+func qaOpenLegacyWoodFromWarehouse(g *riverGame, shed int) error {
+	if !g.warehousePanel.open || !g.warehousePanelValid() || g.warehousePanel.index != shed || g.inv.open {
+		return fmt.Errorf("river-debug: genuine warehouse interaction did not open the addressed shared storage")
+	}
+	for _, b := range g.warehouseButtons() {
+		if b.id != whWood || !b.enabled {
+			continue
+		}
+		hit := g.warehouseHit(b.b.x+b.b.w/2, b.b.y+b.b.h/2)
+		if hit != whWood {
+			return fmt.Errorf("river-debug: Gỗ button not hit at visible center")
+		}
+		g.activateWarehouse(hit)
+		if g.warehousePanel.open || !g.inv.open || !g.inv.warehouse {
+			return fmt.Errorf("river-debug: genuine warehouse Gỗ button did not open legacy storage")
+		}
+		ref, ok := g.s.InventoryShedRef(shed)
+		if !ok || g.inv.ref != ref {
+			return fmt.Errorf("river-debug: legacy storage addressed another shed")
+		}
+		return nil
+	}
+	return fmt.Errorf("river-debug: Gỗ button unavailable")
 }

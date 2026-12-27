@@ -377,6 +377,9 @@ func (g *riverGame) riverDock(dst *e.Image) {
 			name = r.Catalog[g.buildingReturn.quote.Kind()].Name
 			text = "Chờ thu hồi · Chọn lại ô viền vàng"
 		}
+		if summary := g.warehouseBuildPreviewSummary(); summary != "" {
+			text = summary
+		}
 		fill(dst, 135, 613, 1009, 32, deep)
 		g.ui.fitLabel(dst, 150, 617, 978, name+"   •   "+text, 17, paper)
 	}

@@ -71,12 +71,12 @@ type ObjectDocument struct {
 	Gate           GateSpec              `json:"gate"`
 }
 
-// These are serialized legacy SKU numbers (including the 26-slot stock
-// array), not a registry of modern tree types or a list of collision shapes.
-var legacyObjectIDs = [...]string{
+// These serialized SKU numbers are append-only. Slots 0–25 are the legacy
+// stock array; slots added afterward require an appropriate save version.
+var stableObjectIDs = [...]string{
 	"house", "shed", "well", "barn", "coop", "glass", "mill", "windmill", "stall",
 	"fence", "gate", "path", "bloom", "bench", "lamp", "oak", "birch", "spruce", "rock", "weed",
-	"barrel", "planter", "hay", "scarecrow", "sign", "picnic",
+	"barrel", "planter", "hay", "scarecrow", "sign", "picnic", "silo",
 }
 
 func objInterval(n, lo, hi int) bool { return n >= lo && n <= hi }
@@ -87,8 +87,8 @@ func validateObjects(d *ObjectDocument) error {
 	if d.Version != 1 {
 		return fmt.Errorf("objects.version: unsupported %d", d.Version)
 	}
-	if len(d.Objects) != len(legacyObjectIDs) {
-		return fmt.Errorf("objects: expected %d stable legacy slots; add tree types to the tree document", len(legacyObjectIDs))
+	if len(d.Objects) != len(stableObjectIDs) {
+		return fmt.Errorf("objects: expected %d stable object slots; add tree types to the tree document", len(stableObjectIDs))
 	}
 	if len(d.Sprites) < 1 || len(d.Sprites) > 2048 {
 		return fmt.Errorf("sprites: expected 1..2048 entries")
@@ -139,8 +139,8 @@ func validateObjects(d *ObjectDocument) error {
 		}
 	}
 	for i, o := range d.Objects {
-		if o.Slot != i || o.ID != legacyObjectIDs[i] {
-			return fmt.Errorf("objects[%d]: stable slot must be %d (%s)", i, i, legacyObjectIDs[i])
+		if o.Slot != i || o.ID != stableObjectIDs[i] {
+			return fmt.Errorf("objects[%d]: stable slot must be %d (%s)", i, i, stableObjectIDs[i])
 		}
 		if !utf8.ValidString(o.Name) || strings.TrimSpace(o.Name) == "" || len(o.Name) > 128 || !objInterval(o.Width, 1, 31) || !objInterval(o.Depth, 1, 31) || !objInterval(o.Cost, 0, 1000000) || !objInterval(o.BuildMinRow, 0, 32) || !objInterval(o.SortY, -256, 256) || !objInterval(o.DrawShift[0], -256, 256) || !objInterval(o.DrawShift[1], -256, 256) {
 			return fmt.Errorf("objects[%d]: invalid label, size, cost or draw registration", i)

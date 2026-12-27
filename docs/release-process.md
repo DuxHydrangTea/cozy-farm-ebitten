@@ -82,8 +82,9 @@ vị trí của nhân vật:
 | 4 | Có dữ liệu thiện cảm cư dân |
 | 5 | Có dữ liệu vườn cộng đồng |
 | 6 | Có dữ liệu chuồng bền vững (ID, chế độ, cấp hoặc bộ đếm ID chuồng) |
+| 7 | Có dữ liệu kho chung hoặc silo bền vững, kể cả mẫu đã mua/chế tạo chưa đặt |
 
-V3–V6 không hạ phiên bản khi ra khỏi nội thất, về trại hay lưu lại.
+V3–V7 không hạ phiên bản khi ra khỏi nội thất, về trại hay lưu lại.
 V1/V2 có thể đổi theo khu vực khi chưa có tính năng bền vững cao hơn,
 nhưng cùng số Version **không** bảo đảm tương thích với EXE cũ:
 vật phẩm, công việc đang chế biến, sổ, giao dịch và trường dữ liệu mới
@@ -94,6 +95,7 @@ bao gồm mua một con trong chuồng Standard cũ, xây Custom, chuyển đổ
 hoặc nâng cấp. Mở, xem trước, hủy và thao tác thất bại không nâng phiên bản.
 Khi lần đầu lưu V6, game không tự tạo một bản backup V5 riêng; giữ bản sao
 trước nâng cấp và giữ bản dựng V6 để sửa tiến nếu cần.
+V7 bắt đầu ngay khi mua/chế mẫu kho hoặc silo thành công, hoặc giao dịch kho chung thành công. Xem trước/hủy/thất bại không nâng phiên bản; chỉ đặt kho/silo mới tăng sức chứa. Marker V7 không mất khi kho trống hoặc mẫu được thu hồi. Gỗ Stored riêng tại từng kho cũ được giữ nguyên. Bản V6 phải từ chối V7, kể cả khi chưa xây. Giữ bản sao trước nâng cấp; không hạ Version.
 
 Nếu cần quay lại EXE cũ, giữ nguyên hồ sơ hiện tại và bản sao gốc.
 Chỉ thử một bản sao của backup **trước khi nâng cấp**, tương thích
@@ -107,7 +109,7 @@ hoặc ghi tiến độ người chơi):
 
 - [ ] Bản hiện tại mở các fixture v1–v6 hợp lệ; lưu và đọc lại ở trại/phố/nội thất,
   giữ vật phẩm, job, thiện cảm, nội thất, vườn, sổ, giao dịch và dữ liệu chuồng đã có.
-- [ ] Đi lại giữa các khu không làm v3–v6 giảm Version; EXE trước tính năng
+- [ ] Đi lại giữa các khu không làm v3–v7 giảm Version; EXE trước tính năng
   tương ứng từ chối fixture phiên bản cao hơn trước mọi ghi. So SHA256
   của fixture trước/sau thử mở để chứng minh không mất dữ liệu.
 - [ ] Fixture V5 riêng có vườn cộng đồng và chuồng Standard chưa có ID: mở,
@@ -117,6 +119,7 @@ hoặc ghi tiến độ người chơi):
   từ chối trước khi ghi, so SHA256 file chính/các backup trước và sau; không
   đổi tên Version hoặc thay hồ sơ thực. Trên web dùng profile QA cách ly,
   không xóa dữ liệu site; kiểm tra xung đột giữa tab cũ và tab mới.
+- [ ] Fixture V6: kiểm tra mẫu kho/silo chưa đặt sau F5 là V7, giá trả đúng, sức chứa chưa tăng; mở lại giữ nguyên mẫu và xu/gỗ. V6 từ chối trước mọi ghi, kiểm SHA file/backup. Kiểm tra kho chung, gỗ riêng, silo cám, di dời/thu hồi, và hai tab CAS.
 - [ ] Hai phiên hợp tác (desktop hoặc hai tab web): phiên cũ nhận xung đột
   khi bản mới đã lưu, không ghi đè; reload thấy đúng tiến độ mới.
 - [ ] Windows: ghi rõ **PASS / FAIL / CHƯA CHẠY** cho chơi thử tương tác

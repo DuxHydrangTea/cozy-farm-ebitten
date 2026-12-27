@@ -83,6 +83,7 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int, visitor bool, top riverTo
 		return x, y
 	}
 	g.drawPenBuildOverlay(dst, ox, oy)
+	g.drawSiloBuildCoverage(dst, ox, oy)
 	if g.riverBuildingReturnPending() {
 		tile(g.buildingReturn.aim, gold)
 	} else if g.build {
@@ -159,7 +160,11 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int, visitor bool, top riverTo
 			ui.label(dst, 238, y, fmt.Sprint(s.Stock[k]), 16, cream)
 		}
 		cost := r.Catalog[g.kind].Cost
-		ui.fitLabel(dst, 40, 478, 233, fmt.Sprintf("Mua %d xu  •  Tạo %d vật liệu", cost, (cost+1)/2), 15, maize)
+		price := warehouseBuildPriceLine(g.kind)
+		if price == "" {
+			price = fmt.Sprintf("Mua %d xu  •  Tạo %d vật liệu", cost, (cost+1)/2)
+		}
+		ui.fitLabel(dst, 40, 478, 233, price, 15, maize)
 		ui.label(dst, 40, 503, g.riverHint("Cuộn để xem thêm", "LB/RB đổi mẫu"), 15, cream)
 	}
 	if !g.help {
@@ -237,21 +242,31 @@ func (g *riverGame) riverHUDText(visitor bool) string {
 			}
 		}
 		if o.Kind == r.Shed {
-			msg += fmt.Sprintf("    •    %d vật liệu", o.Stored)
+			v := s.WarehouseView(i)
+			msg = fmt.Sprintf("Kho Cấp %d · Kho chung %d/%d ô · %d gỗ tại kho", v.Level, v.Used, v.Capacity, v.StoredWood)
 		}
 	}
 	if !g.build {
 		if i := s.Nearby(g.aim); i >= 0 {
 			o := s.Objects[i]
 			action := [9]string{"Ngủ đến 06:00", "Mở kho", "Châm nước", "Mở bảng chuồng bò", "Mở bảng chuồng gà", "Mở Nhà kính", "Chế biến", "Chế biến", "Mở thùng giao hàng"}
-			msg = g.riverHint("E", "X") + "    " + r.Catalog[o.Kind].Name + "    •    " + action[o.Kind]
+			if o.Kind == r.Silo {
+				msg = g.riverHint("E", "X") + "    •    Mở silo cám"
+			} else if o.Kind >= 0 && int(o.Kind) < len(action) {
+				msg = g.riverHint("E", "X") + "    " + r.Catalog[o.Kind].Name + "    •    " + action[o.Kind]
+			}
 			if o.Kind == r.House && s.NearInteriorEntrance() && g.interiorArtReady {
 				msg = g.riverHint("E vào nhà · Nhấp Tương tác để ngủ", "X vào nhà · Đứng cạnh cửa và hướng vào để ngủ")
 			} else if o.Kind == r.House && !riverSleepAim(o, g.aim) {
 				msg = g.riverSleepPrompt()
 			}
 			if o.Kind == r.Shed {
-				msg += fmt.Sprintf("    (%d)", o.Stored)
+				v := s.WarehouseView(i)
+				if v.Near {
+					msg = fmt.Sprintf("%s · Mở kho Cấp %d · Kho chung %d/%d ô", g.riverHint("E", "X"), v.Level, v.Used, v.Capacity)
+				} else {
+					msg = "Đến gần đúng cửa kho"
+				}
 			}
 		}
 	}
@@ -278,6 +293,9 @@ func (g *riverGame) riverHUDText(visitor bool) string {
 				msg += g.riverHint("   •   Nhấp / Space để đập", "   •   A để đập")
 			}
 		}
+	}
+	if summary := g.siloPreviewSummary(); summary != "" {
+		msg = summary
 	}
 	if prompt := g.riverBuildingReturnPrompt(); prompt != "" {
 		msg = prompt

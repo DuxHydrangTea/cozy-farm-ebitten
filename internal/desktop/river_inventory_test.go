@@ -83,8 +83,12 @@ func TestRiverInventoryOnShedAndBag(t *testing.T) {
 	if err := g.stepRiver(riverInput{act: true}, 0, 0, false); err != nil {
 		t.Fatal(err)
 	}
-	if !g.inv.open || !g.inv.warehouse || s.Wood != old {
-		t.Fatal("shed opened without transfer")
+	if !g.warehousePanel.open || g.inv.open || s.Wood != old || s.Warehouse != nil {
+		t.Fatal("E must open shared warehouse without transfer or migration")
+	}
+	g.activateWarehouse(whWood)
+	if g.warehousePanel.open || !g.inv.open || !g.inv.warehouse || s.Wood != old {
+		t.Fatal("Gỗ must open original local ledger without transfer")
 	}
 	g.invAction(invClose)
 	g.openRiverBag()
@@ -145,7 +149,7 @@ func TestRiverInventoryAmbiguousShedDoesNotAutoTransfer(t *testing.T) {
 	if err := g.stepRiver(riverInput{act: true}, 0, 0, false); err != nil {
 		t.Fatal(err)
 	}
-	if g.inv.open || s.Wood != 12 || s.Objects[idx].Stored != 0 || g.msg != "Không thể mở kho • Không xác định được kho này" {
+	if g.inv.open || g.warehousePanel.open || s.Warehouse != nil || s.Wood != 12 || s.Objects[idx].Stored != 0 || g.msg != "Không thể mở kho • Không xác định được kho này" {
 		t.Fatal("ambiguous shed fell through to legacy auto-transfer")
 	}
 }

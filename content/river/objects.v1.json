@@ -26,7 +26,8 @@
     {"id": "hay", "slot": 22, "name": "Rơm", "width": 1, "depth": 1, "cost": 2, "flags": ["decor"], "sprite": "hay", "draw_shift": [0, 0], "sort_y": 8, "build_min_row": 0, "ground": "hay-base"},
     {"id": "scarecrow", "slot": 23, "name": "Bù nhìn", "width": 1, "depth": 1, "cost": 8, "flags": ["decor"], "sprite": "straw", "draw_shift": [0, 0], "sort_y": 8, "build_min_row": 0, "ground": "stake"},
     {"id": "sign", "slot": 24, "name": "Biển chỉ đường", "width": 1, "depth": 1, "cost": 5, "flags": ["decor"], "sprite": "sign", "draw_shift": [0, 0], "sort_y": 8, "build_min_row": 0, "ground": "stake"},
-    {"id": "picnic", "slot": 25, "name": "Thảm picnic", "width": 3, "depth": 3, "cost": 8, "flags": ["decor"], "sprite": "picnic", "draw_shift": [0, 0], "sort_y": 8, "build_min_row": 0, "ground": "clear"}
+    {"id": "picnic", "slot": 25, "name": "Thảm picnic", "width": 3, "depth": 3, "cost": 8, "flags": ["decor"], "sprite": "picnic", "draw_shift": [0, 0], "sort_y": 8, "build_min_row": 0, "ground": "clear"},
+    {"id":"silo","slot":26,"name":"Silo cám","width":3,"depth":2,"cost":120,"flags":["interactive"],"sprite":"silo","draw_shift":[0,0],"sort_y":8,"build_min_row":5,"ground":"silo-base"}
   ],
   "ground_profiles": {
     "clear": {"kind": "none"},
@@ -35,6 +36,7 @@
     "joined-fence": {"kind": "fence"},
     "open-gate": {"kind": "gate"},
     "house-base": {"kind": "rects", "boxes": [[-32, -40, 32, 6]]},
+    "silo-base": {"kind":"rects","boxes":[[-15,-11,15,-2],[-14,-2,14,-1],[-13,-1,13,0],[-11,0,11,1],[-8,1,8,2],[-5,2,5,3]]},
     "shed-base": {"kind": "rects", "boxes": [[-32, -40, 32, 7]]},
     "stall-base": {"kind": "rects", "boxes": [[-21, -24, 21, 7]]},
     "bench-base": {"kind": "rects", "boxes": [[-21, -5, 6, 2]]},
@@ -59,6 +61,7 @@
     {"id": "young", "path": "Trees/Medium_Oak_Tree.png", "source": [32, 0, 32, 48]},
     {"id": "fruit", "path": "Trees/Big_Fruit_Tree.png", "source": [34, 7, 27, 46]},
     {"id": "house", "path": "Buildings/Buildings/Houses/Wood/House_1_Wood_Base_Red.png", "source": [13, 1, 70, 114]},
+    {"id":"silo","path":"Buildings/Buildings/Unique_Buildings/Silo/Silo.png","source":[0,0,48,80]},
     {"id": "shed", "path": "Buildings/Buildings/Unique_Buildings/Shed/Shed_Base_Red.png", "source": [13, 6, 70, 92]},
     {"id": "well", "path": "Outdoor decoration/Well.png", "source": [0, 0, 32, 48]},
     {"id": "barn", "path": "Buildings/Buildings/Unique_Buildings/Barn/Barn_Base_Red.png", "source": [13, 14, 102, 116]},

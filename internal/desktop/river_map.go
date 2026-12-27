@@ -56,10 +56,11 @@ var riverMapHome = rgb{253, 231, 154, 255}
 var riverMapWell = rgb{181, 234, 253, 255}
 var riverMapPen = rgb{251, 164, 110, 255}
 var riverMapShed = rgb{223, 188, 239, 255}
+var riverMapSilo = rgb{162, 231, 177, 255}
 
 func riverMapMarkers(s *r.State) []riverMapMarker {
 	markers := make([]riverMapMarker, 0, 8)
-	for _, o := range s.Objects {
+	for i, o := range s.Objects {
 		var name string
 		var ink rgb
 		switch o.Kind {
@@ -72,7 +73,11 @@ func riverMapMarkers(s *r.State) []riverMapMarker {
 		case r.Coop:
 			name, ink = "Chuồng gà", riverMapPen
 		case r.Shed:
-			name, ink = "Kho", riverMapShed
+			markers = append(markers, riverMapMarker{name: warehouseMapMarkerText(s, i), pos: o.Door().Center(), target: o.Door(), ink: riverMapShed})
+			continue
+		case r.Silo:
+			markers = append(markers, riverMapMarker{name: "Silo cám", pos: o.Door().Center(), target: o.Door(), ink: riverMapSilo})
+			continue
 		default:
 			continue
 		}
