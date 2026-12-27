@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"cozyfarm.local/golang/internal/mmo/domain"
+	"cozyfarm.local/golang/internal/mmo/protocol"
 	"cozyfarm.local/golang/internal/mmo/storage"
 	"cozyfarm.local/golang/internal/realtime"
 )
@@ -27,6 +28,7 @@ type Service struct {
 	repo     storage.FarmRepository
 	clock    realtime.ClockSource
 	movement *movementRegistry
+	cadence  *cadenceRuntime
 }
 
 func New(repo storage.FarmRepository, clock realtime.ClockSource) (*Service, error) {
@@ -213,6 +215,20 @@ func (s *Service) CommandForSession(ctx context.Context, ownerID, farmID, sessio
 		if before.OwnerID != ownerID || before.FarmID != farmID {
 			return storage.Snapshot{}, nil, storage.ErrForbidden
 		}
+
+		if s.CadenceEnabled() {
+			if protocol.IsTimedTool(cmd.Type) {
+				return storage.Snapshot{}, nil, ErrCadenceRequired
+			}
+			if e.actor != nil && e.actor.pending != nil {
+				if err := e.actor.observeCadence(s.cadence.now()); err != nil {
+					return storage.Snapshot{}, nil, err
+				}
+				if e.actor.pending != nil {
+					return storage.Snapshot{}, nil, ErrActionBusy
+				}
+			}
+		}
 		var next domain.Farm
 		var response []byte
 		var err error
@@ -255,7 +271,7 @@ func (s *Service) CommandForSession(ctx context.Context, ownerID, farmID, sessio
 		if e.actor != nil && e.actor.lease.owner == ownerID && e.actor.lease.session == sessionID &&
 			!errors.Is(err, storage.ErrStaleRevision) &&
 			!errors.Is(err, storage.ErrRequestConflict) && !errors.Is(err, storage.ErrForbidden) &&
-			!errors.Is(err, storage.ErrInvalid) && !errors.Is(err, domain.ErrInvalidAction) &&
+			!errors.Is(err, storage.ErrInvalid) && !errors.Is(err, ErrCadenceRequired) && !errors.Is(err, ErrActionBusy) && !errors.Is(err, storage.ErrClockBackwards) && !errors.Is(err, domain.ErrInvalidAction) &&
 			!errors.Is(err, domain.ErrBagFull) && !errors.Is(err, domain.ErrCatchupRequired) &&
 			!errors.Is(err, domain.ErrClockBackwards) {
 			e.actor.suspend()
