@@ -50,7 +50,7 @@ func TestPlacement(t *testing.T) {
 		t.Fatal(m)
 	}
 	i := len(s.Objects) - 1
-	s.Objects[i].Herd = []Animal{{1, 2}, {2, 1}, {3, 0}, {4, 0}}
+	s.Objects[i].Herd = []Animal{{ID: 1, Goods: 2}, {ID: 2, Goods: 1}, {ID: 3}, {ID: 4}}
 	if m := try(Barn, At(62, 113), i); m != "" {
 		t.Fatal(m)
 	}

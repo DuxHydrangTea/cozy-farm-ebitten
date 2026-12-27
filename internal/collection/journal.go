@@ -31,12 +31,16 @@ type Milestone struct {
 // snapshots by the caller. Zero denotes an old/no-journal save, without any
 // reconstructed history. Stored but temporarily unknown IDs survive reload.
 type State struct {
-	Schema      int                  `json:"schema"`
-	Cursor      uint64               `json:"cursor"`
-	LastMinute  int                  `json:"lastMinute"`
-	Discoveries map[string]Discovery `json:"discoveries,omitempty"`
-	Milestones  map[string]Milestone `json:"milestones,omitempty"`
-	ObservedOn  map[string]int       `json:"observedOn,omitempty"`
+	Schema     int    `json:"schema"`
+	Cursor     uint64 `json:"cursor"`
+	LastMinute int    `json:"lastMinute"`
+	// HistoricalDisplayDay preserves monotone labels after V10 aligns a
+	// pre-dawn legacy save back to the previous calendar date. Nonzero only
+	// while the most recent committed event displays one day behind history.
+	HistoricalDisplayDay int                  `json:"historicalDisplayDay,omitempty"`
+	Discoveries          map[string]Discovery `json:"discoveries,omitempty"`
+	Milestones           map[string]Milestone `json:"milestones,omitempty"`
+	ObservedOn           map[string]int       `json:"observedOn,omitempty"`
 }
 
 func (s State) clone() State {
@@ -53,8 +57,11 @@ func (s State) Validate() error {
 		len(s.Discoveries) > maxRecords || len(s.Milestones) > maxRecords*3 || len(s.ObservedOn) > maxRecords {
 		return ErrState
 	}
+	if s.HistoricalDisplayDay != 0 && s.HistoricalDisplayDay != displayDay(s.LastMinute)+1 {
+		return ErrState
+	}
 	if s.Cursor == 0 {
-		if s.LastMinute != 0 || len(s.Discoveries)+len(s.Milestones)+len(s.ObservedOn) != 0 {
+		if s.LastMinute != 0 || s.HistoricalDisplayDay != 0 || len(s.Discoveries)+len(s.Milestones)+len(s.ObservedOn) != 0 {
 			return ErrState
 		}
 		return nil
@@ -65,16 +72,17 @@ func (s State) Validate() error {
 	// Historical category evidence is persisted independently of the current
 	// catalog so removing/temporarily hiding rows doesn't invalidate rewards.
 	// At most three milestone IDs can refer to one category.
+	historyDay := max(displayDay(s.LastMinute), s.HistoricalDisplayDay)
 	daysByCategory := map[string][]int{}
 	for id, d := range s.Discoveries {
-		if !stableID(id) || !stableID(d.Category) || d.FirstDay < 1 || d.FirstDay > displayDay(s.LastMinute) || d.Quantity == 0 {
+		if !stableID(id) || !stableID(d.Category) || d.FirstDay < 1 || d.FirstDay > historyDay || d.Quantity == 0 {
 			return ErrState
 		}
 		daysByCategory[d.Category] = append(daysByCategory[d.Category], d.FirstDay)
 	}
 	for id, m := range s.Milestones {
 		category, i, ok := milestoneParts(id)
-		if !ok || m.EarnedDay < 1 || m.EarnedDay > displayDay(s.LastMinute) ||
+		if !ok || m.EarnedDay < 1 || m.EarnedDay > historyDay ||
 			m.Reward != v1Reward(category, i) || m.TotalAtEarn < 1 || m.TotalAtEarn > maxRecords ||
 			m.EarnedCount < threshold(m.TotalAtEarn, milestonePercents[i]) || m.EarnedCount > m.TotalAtEarn {
 			return ErrState
@@ -189,6 +197,13 @@ func (c Catalog) ApplyCommitted(s State, e Event) (State, Outcome, error) {
 	newCategories := map[string]bool{}
 	next := s.clone()
 	next.Schema, next.Cursor, next.LastMinute = SchemaVersion, e.Sequence, e.Minute
+	// Keep discovery/milestone labels monotone; observation budgets still
+	// use actual 06:00 care-day below. Retire the temporary anchor at the
+	// next committed event on or after the matching calendar date.
+	labelDay := max(displayDay(e.Minute), s.HistoricalDisplayDay)
+	if displayDay(e.Minute) >= next.HistoricalDisplayDay {
+		next.HistoricalDisplayDay = 0
+	}
 	if next.Discoveries == nil {
 		next.Discoveries = make(map[string]Discovery)
 	}
@@ -196,7 +211,7 @@ func (c Catalog) ApplyCommitted(s State, e Event) (State, Outcome, error) {
 		d, known := s.Discoveries[id]
 		if !known {
 			d.Category = c.activeByID[id].Category
-			d.FirstDay = displayDay(e.Minute)
+			d.FirstDay = labelDay
 			outcome.NewEntries = append(outcome.NewEntries, id)
 			newCategories[c.activeByID[id].Category] = true
 		}
@@ -233,7 +248,7 @@ func (c Catalog) ApplyCommitted(s State, e Event) (State, Outcome, error) {
 			if next.Milestones == nil {
 				next.Milestones = make(map[string]Milestone)
 			}
-			next.Milestones[id] = Milestone{EarnedDay: displayDay(e.Minute), EarnedCount: after.Discovered,
+			next.Milestones[id] = Milestone{EarnedDay: labelDay, EarnedCount: after.Discovered,
 				TotalAtEarn: after.Total, Reward: v1Reward(category, i)}
 			outcome.NewMilestones = append(outcome.NewMilestones, id)
 		}

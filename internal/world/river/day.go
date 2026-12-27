@@ -9,10 +9,12 @@ import (
 )
 
 type Plot struct {
-	Moist, Growth float64
-	Planted       bool
-	Crop          Crop `json:"crop,omitempty"`
-	Bare          bool // Missing in older saves, whose plots are already tilled.
+	OrchardPicked             bool `json:"orchardPicked,omitempty"`
+	FirstRealtimeGrowthMinute int  `json:"firstRealtimeGrowthMinute,omitempty"`
+	Moist, Growth             float64
+	Planted                   bool
+	Crop                      Crop `json:"crop,omitempty"`
+	Bare                      bool // Missing in older saves, whose plots are already tilled.
 }
 
 // CanUproot is the shared Clear check for annual crops, never orchard trees.
@@ -31,6 +33,9 @@ func (s *State) Rain() float64     { return s.weather().rain() }
 func (s *State) Clouds() float64   { return s.weather().clouds() }
 func GrowthRate(m float64) float64 { return .25 + .75*min(1, max(0, m/60)) }
 func (s *State) Advance(minutes int) {
+	if s.RealtimeRules != nil {
+		minutes = min(minutes, max(0, s.RealtimeRules.MaxLogicalMinute()-s.Minutes))
+	}
 	if minutes > 0 && s.Hives != nil {
 		// Portable absolute timer limit. Stop only at the last representable
 		// active-hive minute, rather than wrapping a future due time on WASM.
@@ -49,27 +54,36 @@ func (s *State) Advance(minutes int) {
 	}
 	w := s.weather()
 	for range minutes {
-		// A dry, clear 24-hour cycle averages exactly 40 points of evaporation.
-		loss := 40.0 / Day * (1 - .35*math.Cos(2*math.Pi*s.Hour()/24)) * (1 - .45*w.clouds())
-		rain := w.rain()
-		for id, p := range s.Fields {
-			if p.Bare {
-				continue
-			}
-			if p.Planted && p.Growth < 1 {
-				for range max(1, min(120, s.DebugGrowth)) {
-					p.growMinute()
-					if p.Growth >= 1 {
-						break
+		partial := s.consumeRealtimeFirstPartialMinute()
+		if !partial {
+			// A dry, clear 24-hour cycle averages exactly 40 points of evaporation.
+			loss := 40.0 / Day * (1 - .35*math.Cos(2*math.Pi*s.Hour()/24)) * (1 - .45*w.clouds())
+			rain := w.rain()
+			for id, p := range s.Fields {
+				if p.Bare {
+					continue
+				}
+				if p.Planted && p.Growth < 1 && s.realtimeGrowthAllowed(&p) {
+					for range max(1, min(120, s.DebugGrowth)) {
+						s.GrowCropMinute(&p)
+						if p.Growth >= 1 {
+							break
+						}
 					}
 				}
+				p.Moist = min(100, max(0, p.Moist+rain*.8-loss))
+				s.Fields[id] = p
 			}
-			p.Moist = min(100, max(0, p.Moist+rain*.8-loss))
-			s.Fields[id] = p
 		}
 		s.Minutes++
-		w.advance()
-		s.Phase, s.Remaining, s.Seed = w.phase, w.remaining, w.seed
+		if s.RealtimeRules != nil {
+			s.settleRealtimePensMinute()
+			s.settleRealtimeLegacyWork()
+		}
+		if !partial {
+			w.advance()
+			s.Phase, s.Remaining, s.Seed = w.phase, w.remaining, w.seed
+		}
 		if s.Minutes%Day == 360 {
 			s.settleRiverDawn()
 		}
@@ -102,23 +116,32 @@ func (s *State) advanceDenseFields(minutes int) {
 	w := s.weather()
 	growth := max(1, min(120, s.DebugGrowth))
 	for range minutes {
-		loss := 40.0 / Day * (1 - .35*math.Cos(2*math.Pi*s.Hour()/24)) * (1 - .45*w.clouds())
-		rain := w.rain()
-		for i := range dense {
-			p := &dense[i].p
-			if p.Planted && p.Growth < 1 {
-				for range growth {
-					p.growMinute()
-					if p.Growth >= 1 {
-						break
+		partial := s.consumeRealtimeFirstPartialMinute()
+		if !partial {
+			loss := 40.0 / Day * (1 - .35*math.Cos(2*math.Pi*s.Hour()/24)) * (1 - .45*w.clouds())
+			rain := w.rain()
+			for i := range dense {
+				p := &dense[i].p
+				if p.Planted && p.Growth < 1 && s.realtimeGrowthAllowed(p) {
+					for range growth {
+						s.GrowCropMinute(p)
+						if p.Growth >= 1 {
+							break
+						}
 					}
 				}
+				p.Moist = min(100, max(0, p.Moist+rain*.8-loss))
 			}
-			p.Moist = min(100, max(0, p.Moist+rain*.8-loss))
 		}
 		s.Minutes++
-		w.advance()
-		s.Phase, s.Remaining, s.Seed = w.phase, w.remaining, w.seed
+		if s.RealtimeRules != nil {
+			s.settleRealtimePensMinute()
+			s.settleRealtimeLegacyWork()
+		}
+		if !partial {
+			w.advance()
+			s.Phase, s.Remaining, s.Seed = w.phase, w.remaining, w.seed
+		}
 		if s.Minutes%Day == 360 {
 			s.settleRiverDawn()
 		}
@@ -133,6 +156,9 @@ func (s *State) advanceDenseFields(minutes int) {
 }
 
 func (s *State) advanceWorkshopHour() {
+	if s.RealtimeRules != nil {
+		return
+	}
 	for i := range s.Objects {
 		o := &s.Objects[i]
 		if o.Work > 0 {
@@ -300,6 +326,8 @@ func (s *State) Use(t Tool, p, dir Cell, level int) int {
 		case Clear:
 			if f.CanUproot() {
 				f.Planted, f.Crop, f.Growth = false, CropWheat, 0
+				f.OrchardPicked = false
+				f.FirstRealtimeGrowthMinute = 0
 				s.Fields[id] = f // Preserve moisture and the prepared soil for a new seed.
 				continue
 			}
@@ -333,6 +361,10 @@ func (s *State) Use(t Tool, p, dir Cell, level int) int {
 				continue
 			}
 			f.Planted, f.Crop, f.Growth = true, s.SelectedCrop, 0
+			f.OrchardPicked = false
+			if s.RealtimeRules != nil {
+				f.FirstRealtimeGrowthMinute = s.Minutes + 2
+			}
 		case Pour:
 			f.Moist = 100
 			s.Can--
@@ -345,8 +377,14 @@ func (s *State) Use(t Tool, p, dir Cell, level int) int {
 			}
 			if f.Crop.Orchard() {
 				f.Growth = orchardFruitingStart
+				if s.RealtimeRules != nil {
+					f.OrchardPicked = true
+					f.FirstRealtimeGrowthMinute = s.Minutes + 2
+				}
 			} else {
 				f.Planted, f.Crop, f.Growth = false, CropWheat, 0
+				f.OrchardPicked = false
+				f.FirstRealtimeGrowthMinute = 0
 			}
 			s.Harvest++
 			if s.Harvest == 3 {
@@ -512,4 +550,15 @@ func (p Plot) valid() bool {
 		(!p.Bare || !p.Planted && p.Growth == 0 && p.Moist == 0) &&
 		p.Moist >= 0 && p.Moist <= 100 &&
 		p.Growth >= 0 && p.Growth <= 1
+}
+
+// Do not invent a full biological/weather minute from the initial partial
+// minute after explicit migration. Calendar deadlines still advance at the
+// real minute boundary. This durable guard is consumed once, not per reload.
+func (s *State) consumeRealtimeFirstPartialMinute() bool {
+	if s.RealtimeRules == nil || !s.RealtimeFirstPartialMinute {
+		return false
+	}
+	s.RealtimeFirstPartialMinute = false
+	return true
 }

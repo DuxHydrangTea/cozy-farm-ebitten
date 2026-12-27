@@ -20,9 +20,10 @@ var (
 // integration owner's durable identity; the queue never uses a slice index.
 // Inputs are consumed at start; outputs are held in immutable job snapshots.
 type ProcessingQueue struct {
-	StationID string
-	NextID    uint64
-	Jobs      []ProcessingJob
+	StationID       string
+	RealtimeRebased bool `json:"realtimeRebased,omitempty"`
+	NextID          uint64
+	Jobs            []ProcessingJob
 }
 type ProcessingJob struct {
 	ID                       uint64
@@ -76,8 +77,13 @@ func (q *ProcessingQueue) Valid() bool {
 	}
 	var prior uint64
 	prevReady := -1
+	minStart := 0
+	if q.RealtimeRebased {
+		minStart = -Day
+		prevReady = -Day
+	}
 	for _, j := range q.Jobs {
-		if j.ID == 0 || j.ID <= prior || j.ID > q.NextID || len(j.RecipeID) == 0 || len(j.RecipeID) > 64 || j.Batch < 1 || j.Batch > MaxFarmBatchSize || j.StartMinute < 0 || j.ReadyMinute <= j.StartMinute || j.StartMinute < prevReady || !validJobAmounts(j.Inputs) || !validJobAmounts(j.Outputs) {
+		if j.ID == 0 || j.ID <= prior || j.ID > q.NextID || len(j.RecipeID) == 0 || len(j.RecipeID) > 64 || j.Batch < 1 || j.Batch > MaxFarmBatchSize || j.StartMinute < minStart || j.ReadyMinute <= j.StartMinute || j.StartMinute < prevReady || !validJobAmounts(j.Inputs) || !validJobAmounts(j.Outputs) {
 			return false
 		}
 		prior = j.ID
@@ -143,6 +149,9 @@ func (q *ProcessingQueue) PreviewStart(s *State, r RecipeDefinition, batch int) 
 	}
 	const maxInt = int(^uint(0) >> 1)
 	start := s.Minutes
+	if s.RealtimeRules != nil {
+		start++
+	} // next complete real minute, never mature early
 	if len(q.Jobs) > 0 {
 		start = max(start, q.Jobs[len(q.Jobs)-1].ReadyMinute)
 	}

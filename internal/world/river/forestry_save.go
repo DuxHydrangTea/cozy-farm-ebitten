@@ -30,6 +30,8 @@ type PlantedTreeMeta struct {
 	PlantedMinute int    `json:"plantedMinute"`
 	MidDawn       int    `json:"midDawn"`
 	MatureDawn    int    `json:"matureDawn"`
+	MidMinute     int    `json:"midMinute,omitempty"`
+	MatureMinute  int    `json:"matureMinute,omitempty"`
 }
 
 // ValidateForestry is a pure load/write invariant check. Call the same
@@ -76,18 +78,24 @@ func (s *State) ValidateForestry() error {
 		// The old clock is an int; bound persisted thresholds by the largest
 		// minute representable on both 32-bit WASM and 64-bit native. Use
 		// comparisons rather than arithmetic on untrusted timestamps.
-		if p.PlantedMinute < 0 || p.PlantedMinute > s.Minutes ||
-			p.PlantedMinute > math.MaxInt32 ||
-			p.MidDawn <= careDay(p.PlantedMinute) ||
-			p.MatureDawn <= p.MidDawn ||
-			p.MatureDawn > careDay(math.MaxInt32) {
+		if p.PlantedMinute < 0 || p.PlantedMinute > s.Minutes || p.PlantedMinute > math.MaxInt32 {
 			return fmt.Errorf("%w: mốc sinh trưởng tại %v", bad, o.Foot)
+		}
+		if s.RealtimeRules == nil {
+			if p.MidMinute != 0 || p.MatureMinute != 0 || p.MidDawn <= careDay(p.PlantedMinute) ||
+				p.MatureDawn <= p.MidDawn || p.MatureDawn > careDay(math.MaxInt32) {
+				return fmt.Errorf("%w: mốc sinh trưởng tại %v", bad, o.Foot)
+			}
+		} else if p.MidMinute <= 0 || p.MatureMinute <= p.MidMinute || p.MatureMinute > math.MaxInt32 ||
+			p.MatureMinute <= p.PlantedMinute || p.MidDawn < 0 || p.MatureDawn <= p.MidDawn ||
+			int64(p.MatureMinute)-int64(s.Minutes) > int64(s.TreeGrowMinutes(o.TypeID))+1 {
+			return fmt.Errorf("%w: mốc sinh trưởng thời gian thật tại %v", bad, o.Foot)
 		}
 		// Young/mid-stage trees are removed by their single legal hit, with
 		// no output. Mature trees persist damage 0..2, independently of
 		// the current axe tier; an upgrade must never invalidate a save.
 		if o.ChopDamage < 0 || o.ChopDamage >= ForestryMatureBaseHits ||
-			(careDay(s.Minutes) < p.MatureDawn && o.ChopDamage != 0) {
+			(s.TreeStage(*o) != TreeMature && o.ChopDamage != 0) {
 			return fmt.Errorf("%w: sát thương không hợp lệ tại %v", bad, o.Foot)
 		}
 		if seen == nil {
