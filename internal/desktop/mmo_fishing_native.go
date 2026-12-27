@@ -33,6 +33,32 @@ type mmoFishingIntent struct {
 	action *protocol.FishingActionRequest
 	start  *protocol.FishingStartRequest
 }
+
+// Status retries are local read reconciliation, never new gameplay input.
+// The key is the exact already-live owner/auth/socket/handle/base/mode.
+type mmoFishingStatusKey struct {
+	scope  mmoFishingScope
+	handle protocol.FishingHandleRequest
+	base   int64
+	mode   string
+}
+type mmoFishingStatusRetry struct {
+	key           mmoFishingStatusKey
+	failures      int
+	due, deadline time.Time
+}
+
+const (
+	mmoFishStatusRetryDelay  = 100 * time.Millisecond
+	mmoFishStatusRetryWindow = 500 * time.Millisecond
+	mmoFishStatusMaxAttempts = 3
+)
+
+func fishingStatusTransient(err error) bool {
+	var h *client.Error
+	return errors.As(err, &h) && ((h.Status == http.StatusServiceUnavailable && h.Code == string(protocol.CodeUnavailable)) || (h.Status == http.StatusTooManyRequests && h.Code == string(protocol.CodeRateLimited)))
+}
+
 type mmoFishingRuntime struct {
 	open            bool
 	scope           mmoFishingScope
@@ -45,9 +71,11 @@ type mmoFishingRuntime struct {
 	neutral         bool
 	held, sentDown  bool
 	pressQueued     time.Time
+	statusRelease   bool // actual release observed during stale status, never a queued down
 	mouseArmed      bool
 	nextSeq         uint64
 	nextStatus      time.Time
+	statusRetry     mmoFishingStatusRetry
 	startRevision   int64
 	handle          *protocol.FishingHandleRequest
 	view            *protocol.FishingView
@@ -55,23 +83,24 @@ type mmoFishingRuntime struct {
 	cancelFresh     *atomic.Bool
 }
 type mmoFishingResult struct {
-	kind     string
-	owner    mmoCommandOwner
-	original client.Auth
-	scope    mmoFishingScope
-	receipt  *client.FishingReceipt
-	handle   *protocol.FishingHandleRequest
-	status   client.FishingStatusResult
-	down     bool
-	accepted bool
-	err      error
-	noPost   bool
-	replay   bool
-	read     bool
-	auth     client.Auth
-	loaded   client.Loaded
-	state    *r.State
-	readErr  error
+	kind      string
+	owner     mmoCommandOwner
+	original  client.Auth
+	scope     mmoFishingScope
+	receipt   *client.FishingReceipt
+	handle    *protocol.FishingHandleRequest
+	status    client.FishingStatusResult
+	statusKey mmoFishingStatusKey
+	down      bool
+	accepted  bool
+	err       error
+	noPost    bool
+	replay    bool
+	read      bool
+	auth      client.Auth
+	loaded    client.Loaded
+	state     *r.State
+	readErr   error
 }
 
 func mmoFishingFacing(d protocol.Direction) r.FishingFacing {
@@ -404,11 +433,34 @@ func (g *mmoShell) fishRuntimeAction(kind string, down bool) bool {
 	h := *f.handle
 	base, mode := f.startRevision, f.mode
 	prior := f.view
-	if kind != "close" && !g.fishingLive(q) {
+	if kind != "close" && (f.closeRequested || g.inputFocusBlocked || !g.fishingLive(q)) {
 		return false
+	}
+	if kind != "close" && f.statusRetry.failures != 0 && !time.Now().Before(f.statusRetry.deadline) {
+		f.statusRetry = mmoFishingStatusRetry{}
+		f.closeRequested = true
+		return false
+	}
+	statusKey := mmoFishingStatusKey{scope: q, handle: h, base: base, mode: mode}
+	var statusDeadline time.Time
+	if kind == "status" && f.statusRetry.failures != 0 {
+		retry := f.statusRetry
+		now := time.Now()
+		if retry.key != statusKey || !now.Before(retry.deadline) || retry.failures >= mmoFishStatusMaxAttempts {
+			f.statusRetry = mmoFishingStatusRetry{}
+			f.closeRequested = true
+			return false
+		}
+		if now.Before(retry.due) {
+			return false
+		}
+		statusDeadline = retry.deadline
 	}
 	seq := f.nextSeq
 	if kind == "input" {
+		if down && f.statusRetry.failures != 0 {
+			return false
+		}
 		if seq >= 1<<63-1 {
 			return false
 		}
@@ -421,8 +473,21 @@ func (g *mmoShell) fishRuntimeAction(kind string, down bool) bool {
 		case "input":
 			out.accepted, out.err = api.FishingInput(ctx, a.AccessToken, q.lease, protocol.FishingInputRequest{StartRequestID: h.StartRequestID, Generation: h.Generation, Seq: seq, Down: down})
 		case "status":
-			out.status, out.err = api.FishingStatus(ctx, a.AccessToken, q.lease, h, base, mode, prior)
-			if out.status.Receipt != nil {
+			out.statusKey = statusKey
+			query := ctx
+			var cancel context.CancelFunc
+			if !statusDeadline.IsZero() {
+				query, cancel = context.WithDeadline(ctx, statusDeadline)
+			}
+			out.status, out.err = api.FishingStatus(query, a.AccessToken, q.lease, h, base, mode, prior)
+			if cancel != nil {
+				cancel()
+			}
+			// Error envelopes cannot create a receipt, view or reward.
+			if out.err == nil && ((out.status.View == nil) == (out.status.Receipt == nil)) {
+				out.err = client.ErrResponse
+			}
+			if out.err == nil && out.status.Receipt != nil {
 				out.receipt = out.status.Receipt
 				fishReadResult(ctx, out, baseAPI, a)
 			}
@@ -490,8 +555,10 @@ func (g *mmoShell) finishFishing(out *mmoFishingResult) {
 			f.held = false
 			f.sentDown = false
 			f.pressQueued = time.Time{}
+			f.statusRelease = false
 			f.mouseArmed = false
 			f.nextStatus = time.Time{}
+			f.statusRetry = mmoFishingStatusRetry{}
 			f.message = "Chờ cá cắn · thả Space trước khi kéo"
 			f.confirm = ""
 			if !g.fishingLive(f.scope) {
@@ -521,12 +588,52 @@ func (g *mmoShell) finishFishing(out *mmoFishingResult) {
 			f.closeRequested = true
 		} else {
 			f.sentDown = out.down
+			if !out.down {
+				f.statusRelease = false
+			}
 		}
 		return
 	}
 	if out.kind == "status" {
+		current := f.handle != nil && out.statusKey == (mmoFishingStatusKey{scope: f.scope, handle: *f.handle, base: f.startRevision, mode: f.mode})
 		if out.err != nil {
+			// Only read-only status rejection with an exact recognized
+			// transient code is eligible; never retry input/start/close.
+			now := time.Now()
+			retry := f.statusRetry
+			if current && f.open && !f.closeRequested && !g.inputFocusBlocked && g.fishingLive(f.scope) && fishingStatusTransient(out.err) {
+				if retry.failures == 0 {
+					retry = mmoFishingStatusRetry{key: out.statusKey, deadline: now.Add(mmoFishStatusRetryWindow)}
+				}
+				retry.failures++
+				retry.due = now.Add(mmoFishStatusRetryDelay)
+				if retry.key == out.statusKey && retry.failures < mmoFishStatusMaxAttempts && retry.due.Before(retry.deadline) {
+					f.statusRetry = retry
+					f.nextStatus = retry.due
+					// A queued press before a rejected status is not a
+					// new physical edge. Keep genuine held/release state.
+					f.pressQueued = time.Time{}
+					if f.held && !f.sentDown {
+						f.neutral = false
+					}
+					if !f.held && f.sentDown {
+						f.statusRelease = true
+					}
+					return
+				}
+			}
+			f.statusRetry = mmoFishingStatusRetry{}
 			f.closeRequested = true
+			return
+		}
+		f.statusRetry = mmoFishingStatusRetry{}
+		if !current {
+			// Never display a stale view or rearm a replaced handle.
+			// A genuine landed receipt still supplied its floor above.
+			f.closeRequested = true
+			if out.receipt != nil {
+				g.fishInstall(out)
+			}
 			return
 		}
 		if out.status.View != nil {
@@ -543,6 +650,7 @@ func (g *mmoShell) finishFishing(out *mmoFishingResult) {
 		f.neutral = false
 		f.held = false
 		f.sentDown = false
+		f.statusRelease = false
 		if q, _, ok := g.fishingScopeFresh(); ok {
 			f.scope = q
 		} else {
@@ -579,6 +687,44 @@ func (f *mmoFishingRuntime) physicalDown() bool {
 		f.mouseArmed = mmoFishActionBox.contains(x, y)
 	}
 	return raw.Keyboard || raw.Pad || f.mouseArmed
+}
+
+// Observe the actual physical edge. A status failure makes the displayed
+// phase stale, so a new press observed during the retry window is discarded
+// and must be released before a later press can arm. An accepted previous
+// down must still be released when the player actually releases, even when
+// a subsequent press during the stale window is intentionally ignored.
+func (f *mmoFishingRuntime) observeFishingPhysical(held bool, now time.Time) bool {
+	edge := held && !f.held
+	f.held = held
+	if !held {
+		f.neutral = true
+		f.pressQueued = time.Time{}
+	}
+	if f.handle != nil {
+		if f.statusRetry.failures != 0 {
+			f.pressQueued = time.Time{}
+			if held && !f.sentDown {
+				f.neutral = false
+			}
+			if !held && f.sentDown {
+				f.statusRelease = true
+			}
+		} else if edge && f.neutral && !f.sentDown && !f.statusRelease {
+			f.pressQueued = now
+		}
+	}
+	return edge
+}
+func (f *mmoFishingRuntime) physicalFishingInput(held bool, now time.Time) (down, ready bool) {
+	if f.sentDown && (f.statusRelease || !held) {
+		return false, true
+	}
+	if f.statusRetry.failures != 0 {
+		return false, false
+	}
+	freshEdge := held && !f.sentDown && !f.pressQueued.IsZero() && now.Sub(f.pressQueued) <= 150*time.Millisecond
+	return true, f.neutral && freshEdge
 }
 func mmoFishCloseClick() bool {
 	x, y := e.CursorPosition()
@@ -625,7 +771,12 @@ func (g *mmoShell) updateMMOFishing(inputReady bool, now time.Time) bool {
 	if f.handle != nil && !g.fishingLive(f.scope) {
 		f.closeRequested = true
 	}
+	if f.statusRetry.failures != 0 && !time.Now().Before(f.statusRetry.deadline) && g.pending == nil {
+		f.statusRetry = mmoFishingStatusRetry{}
+		f.closeRequested = true
+	}
 	if f.closeRequested {
+		f.statusRetry = mmoFishingStatusRetry{}
 		if g.pending == nil {
 			if f.handle != nil {
 				g.fishRuntimeAction("close", false)
@@ -638,22 +789,13 @@ func (g *mmoShell) updateMMOFishing(inputReady bool, now time.Time) bool {
 		return true
 	}
 	held := f.physicalDown()
-	edge := held && !f.held
-	f.held = held
-	if !held {
-		f.neutral = true
-		f.pressQueued = time.Time{}
-	}
+	edge := f.observeFishingPhysical(held, now)
 	if f.handle != nil {
-		if edge && f.neutral && !f.sentDown {
-			f.pressQueued = now
-		}
 		if g.pending != nil {
 			return true
 		}
-		freshEdge := held && !f.sentDown && !f.pressQueued.IsZero() && now.Sub(f.pressQueued) <= 150*time.Millisecond
-		if f.neutral && (freshEdge || (!held && f.sentDown)) {
-			if g.fishRuntimeAction("input", held) {
+		if down, ready := f.physicalFishingInput(held, now); ready {
+			if g.fishRuntimeAction("input", down) {
 				f.pressQueued = time.Time{}
 				return true
 			}
