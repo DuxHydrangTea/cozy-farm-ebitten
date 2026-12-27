@@ -17,7 +17,9 @@ var ErrRiverSaveConflict = errors.New("River progress changed since it was loade
 
 const riverLegacySuffix = ".pre-farm-economy.bak"
 const riverRealtimeSuffix = ".pre-realtime-v10.bak"
-const preRealtimeVersion = 10 // river.RealtimeSaveVersion
+const riverLivestockSuffix = ".pre-livestock-v11.bak"
+const preLivestockVersion = 11 // river.LivestockSaveVersion
+const preRealtimeVersion = 10  // river.RealtimeSaveVersion
 
 // RiverRevision is tied to one absolute save path and the raw bytes observed
 // there, before any in-memory migration. Its zero value cannot authorize a save.
@@ -179,6 +181,15 @@ func saveRiver(path string, s *river.State, observed *RiverRevision) error {
 	if err != nil {
 		return err
 	}
+	livestockBackup, err := needLivestockBackup(old, s.Version)
+	if err != nil {
+		return err
+	}
+	if livestockBackup {
+		if err = checkExactRiverBackup(root, name+riverLivestockSuffix, old); err != nil {
+			return err
+		}
+	}
 	if realtimeBackup {
 		if err := checkRealtimeBackup(root, name, old); err != nil {
 			return err
@@ -194,6 +205,11 @@ func saveRiver(path string, s *river.State, observed *RiverRevision) error {
 			return err
 		}
 	}
+	if livestockBackup {
+		if err := writeExactRiverBackup(root, name+riverLivestockSuffix, old); err != nil {
+			return err
+		}
+	}
 	if err := replace(root, name, data); err != nil {
 		return err
 	}
@@ -205,7 +221,7 @@ func saveRiver(path string, s *river.State, observed *RiverRevision) error {
 }
 
 func checkRiverBackupForMissingPrimary(root *os.Root, name string) error {
-	for _, suffix := range []string{riverLegacySuffix, riverRealtimeSuffix} {
+	for _, suffix := range []string{riverLegacySuffix, riverRealtimeSuffix, riverLivestockSuffix} {
 		if _, err := root.Lstat(name + suffix); !errors.Is(err, os.ErrNotExist) {
 			if err != nil {
 				return err

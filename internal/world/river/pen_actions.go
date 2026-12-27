@@ -29,6 +29,8 @@ const (
 	PenActionStock
 	PenActionCounterLimit
 	PenActionNeedsSpace
+	PenActionNotRetired
+	PenActionGoodsRemaining
 )
 
 // PenActionQuote is comparable and does not contain mutable aliases or a
@@ -273,6 +275,9 @@ func (s *State) CommitPenAction(t *PenActionTicket) (PenActionQuote, error) {
 		a := Animal{ID: s.NextAnimal}
 		if s.RealtimeRules != nil {
 			a.NextReadyMinute, _ = realtimePenDue(s.Minutes, s.realtimePenCycle(o.Kind)+1)
+			if s.Version >= LivestockSaveVersion {
+				a.LifeStage = AnimalJuvenile
+			}
 		}
 		o.Herd = append(o.Herd, a)
 	}
