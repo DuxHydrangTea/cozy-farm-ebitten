@@ -115,6 +115,7 @@ type riverGame struct {
 	miningReleaseDenied                         bool // interrupted held gesture cannot release on a surface node
 	effects                                     []fieldEffect
 	swing                                       *toolSwing
+	mmoPoseOnly                                 bool // render-only server cadence pose; no gesture/reward FX
 	stride, idle                                float64
 	route                                       []r.Cell
 	ui                                          *Game
