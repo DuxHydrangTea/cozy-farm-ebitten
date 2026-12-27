@@ -1,0 +1,212 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strconv"
+	"time"
+
+	"cozyfarm.local/golang/internal/mmo/auth"
+	"cozyfarm.local/golang/internal/mmo/farmservice"
+	"cozyfarm.local/golang/internal/mmo/protocol"
+	"cozyfarm.local/golang/internal/mmo/storage"
+	"cozyfarm.local/golang/internal/mmo/town"
+	"cozyfarm.local/golang/internal/realtime"
+)
+
+func isToolActionPath(path string) bool {
+	switch path {
+	case protocol.RouteFarmActionArm, protocol.RouteFarmActionRelease, protocol.RouteFarmActionStatus, protocol.RouteFarmActionCancel:
+		return true
+	default:
+		return false
+	}
+}
+
+// NewCadenceTownHTTP is the authenticated M2 development constructor. The
+// mandatory impact gate is installed before any workers start or a listener
+// is opened. The legacy NewIntegratedHandler remains a separate M1 test path.
+func NewCadenceTownHTTP(parent context.Context, repo auth.Repository, clock realtime.ClockSource, opts auth.ServiceOptions, rooms *town.Service) (*TownHTTP, error) {
+	var h *TownHTTP
+	base, err := newIntegratedHandler(repo, clock, opts, &farmservice.CadenceOptions{
+		ImpactGate: func(ctx context.Context, owner, farm, session string, run func() error) error {
+			if h == nil {
+				return storage.ErrUnavailable
+			}
+			return h.impactGate(ctx, owner, farm, session, run)
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	h, err = NewFarmTownHTTP(parent, base, rooms)
+	if err != nil {
+		return nil, err
+	}
+	if !h.farmMovement.service.CadenceEnabled() {
+		h.Close()
+		return nil, protocol.ErrorFor(protocol.CodeUnavailable)
+	}
+	h.startToolWorkers()
+	return h, nil
+}
+
+// Fixed worker count, no queued ticks: a due scan cannot spawn tasks.
+// Start only after the complete authenticated mode edge is initialized.
+func (h *TownHTTP) startToolWorkers() {
+	const workers = 4
+	h.wg.Add(workers)
+	for range workers {
+		go h.runToolWorker()
+	}
+}
+
+func (h *TownHTTP) runToolWorker() {
+	defer h.wg.Done()
+	ticker := time.NewTicker(time.Second / farmservice.MovementTickHz)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-h.ctx.Done():
+			return
+		case <-ticker.C:
+			ctx, stop := context.WithTimeout(h.ctx, 3*time.Second)
+			// Terminal result is recovered by authenticated status using its
+			// own UUID and immutable intent; no extra socket result queue.
+			h.farmMovement.service.RunDueActions(ctx, 2)
+			stop()
+		}
+	}
+}
+
+// Called outside the farm lock. Account gate orders impact with logout,
+// portal handoff and every admitted command. The core reacquires its own
+// lock and rechecks exact lease and pending generation inside run.
+func (h *TownHTTP) impactGate(ctx context.Context, owner, farm, session string, run func() error) error {
+	if h.ctx.Err() != nil || ctx.Err() != nil || run == nil {
+		return storage.ErrUnavailable
+	}
+	gate := h.sessionGate(owner)
+	if !gate.TryLock() {
+		return storage.ErrUnavailable
+	}
+	defer gate.Unlock()
+	if present, _ := h.service.Membership(owner, session); present {
+		return storage.ErrForbidden
+	}
+	p := Principal{AccountID: owner, FarmID: farm, SessionID: session}
+	sock := h.farmSocketFor(p)
+	if sock == nil || sock.ctx.Err() != nil || sock.p.AccountID != owner || sock.p.FarmID != farm || sock.p.SessionID != session {
+		return storage.ErrForbidden
+	}
+	if err := h.revalidateMutation(ctx, sock.p, sock.token); err != nil {
+		switch protocol.ErrorCodeOf(err) {
+		case protocol.CodeUnauthenticated:
+			return storage.ErrUnauthenticated
+		case protocol.CodeForbidden:
+			return storage.ErrForbidden
+		default:
+			return storage.ErrUnavailable
+		}
+	}
+	if sock.ctx.Err() != nil {
+		return storage.ErrForbidden
+	}
+	return run()
+}
+
+// The client echo is only a correlation check. Absence or mismatch yields
+// a zero lease, which can recover an already committed owner receipt but
+// cannot arm, release, or cancel an action for a replacement connection.
+func (h *TownHTTP) actionLease(p Principal, r *http.Request) (farmservice.MovementLease, error) {
+	var zero farmservice.MovementLease
+	values := r.Header.Values(protocol.FarmGenerationHeader)
+	if len(values) == 0 {
+		return zero, nil
+	}
+	if len(values) != 1 {
+		return zero, protocol.ErrorFor(protocol.CodeInvalidRequest)
+	}
+	gen, err := strconv.ParseUint(values[0], 10, 64)
+	if err != nil || gen == 0 || strconv.FormatUint(gen, 10) != values[0] {
+		return zero, protocol.ErrorFor(protocol.CodeInvalidRequest)
+	}
+	if present, _ := h.service.Membership(p.AccountID, p.SessionID); present {
+		return zero, nil
+	}
+	sock := h.farmSocketFor(p)
+	if sock == nil || sock.ctx.Err() != nil || sock.p != p || sock.generation != gen {
+		return zero, nil
+	}
+	return sock.lease, nil
+}
+
+func (h *TownHTTP) serveToolAction(w http.ResponseWriter, r *http.Request, p Principal) {
+	req, err := protocol.DecodeToolAction(r.Body)
+	if err != nil {
+		writeBackendError(w, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
+	defer cancel()
+	stopOnShutdown := context.AfterFunc(h.ctx, cancel)
+	defer stopOnShutdown()
+	token, _ := bearer(r)
+	done, err := h.admitFarmHTTP(ctx, p, token, true)
+	if err != nil {
+		writeBackendError(w, err)
+		return
+	}
+	released := false
+	release := func() {
+		if !released {
+			released = true
+			done()
+		}
+	}
+	defer release()
+	lease, err := h.actionLease(p, r)
+	if err != nil {
+		release()
+		writeBackendError(w, err)
+		return
+	}
+	s := h.farmMovement.service
+	var out farmservice.ActionOutcome
+	switch r.URL.Path {
+	case protocol.RouteFarmActionArm:
+		out, err = s.ArmAction(ctx, p.AccountID, p.FarmID, p.SessionID, lease, req)
+	case protocol.RouteFarmActionRelease:
+		out, err = s.ReleaseAction(ctx, p.AccountID, p.FarmID, p.SessionID, lease, req)
+	case protocol.RouteFarmActionStatus:
+		out, err = s.StatusAction(ctx, p.AccountID, p.FarmID, p.SessionID, lease, req)
+	case protocol.RouteFarmActionCancel:
+		out, err = s.CancelAction(ctx, p.AccountID, p.FarmID, p.SessionID, lease, req)
+	default:
+		err = storage.ErrInvalid
+	}
+	release() // never hold the account gate while writing to an HTTP peer
+	if err != nil {
+		var cooldown *storage.ActionCooldownError
+		if errors.As(err, &cooldown) && cooldown != nil && !cooldown.RetryAt.IsZero() {
+			generic := protocol.ErrorFor(protocol.CodeActionCooldown)
+			writeJSON(w, http.StatusConflict, protocol.ToolCooldownResponse{Error: protocol.ToolCooldownBody{
+				Code: generic.Code, Message: generic.Message, RetryAt: cooldown.RetryAt.UTC(),
+			}})
+			return
+		}
+		writeBackendError(w, mapFarmError(err))
+		return
+	}
+	if out.Ack != nil && out.Receipt == nil {
+		writeJSON(w, http.StatusOK, out.Ack)
+		return
+	}
+	if out.Ack == nil && out.Receipt != nil && validObject(out.Receipt.Response, protocol.MaxSnapshotBytes) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(out.Receipt.Response)
+		return
+	}
+	writeError(w, protocol.CodeInternal)
+}

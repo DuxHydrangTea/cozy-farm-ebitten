@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"cozyfarm.local/golang/internal/mmo/domain"
+	"cozyfarm.local/golang/internal/mmo/protocol"
 	"cozyfarm.local/golang/internal/mmo/storage"
 	"cozyfarm.local/golang/internal/realtime"
 )
@@ -27,6 +28,7 @@ type Service struct {
 	repo     storage.FarmRepository
 	clock    realtime.ClockSource
 	movement *movementRegistry
+	cadence  *cadenceRuntime
 }
 
 func New(repo storage.FarmRepository, clock realtime.ClockSource) (*Service, error) {
@@ -195,6 +197,28 @@ func (s *Service) Command(ctx context.Context, ownerID, farmID, requestID string
 // across authenticated sessions without using the active pose. HTTP transport
 // must call this method when M2 is active.
 func (s *Service) CommandForSession(ctx context.Context, ownerID, farmID, sessionID, requestID string, expectedRevision int64, cmd domain.Command) (storage.Receipt, error) {
+	return s.commandForSession(ctx, ownerID, farmID, sessionID, requestID, expectedRevision, cmd, nil)
+}
+
+// CommandMode is trusted, server-only admission. Exactly one pose source
+// is selected; no user payload can construct either capability.
+type CommandMode struct {
+	Farm *MovementLease
+	Town *domain.TownCommandPose
+}
+type CommandAdmission func(domain.CommandLocation) (CommandMode, error)
+
+// CommandForMode is the actual combined MMO transport edge. Admission is
+// invoked inside the NEW mutation callback only, after the repository has
+// checked owner, existing receipt/replay/conflict and expected revision.
+func (s *Service) CommandForMode(ctx context.Context, ownerID, farmID, sessionID, requestID string, expectedRevision int64, cmd domain.Command, admit CommandAdmission) (storage.Receipt, error) {
+	if admit == nil || sessionID == "" {
+		return storage.Receipt{}, storage.ErrUnauthenticated
+	}
+	return s.commandForSession(ctx, ownerID, farmID, sessionID, requestID, expectedRevision, cmd, admit)
+}
+func (s *Service) commandForSession(ctx context.Context, ownerID, farmID, sessionID, requestID string, expectedRevision int64, cmd domain.Command, admit CommandAdmission) (storage.Receipt, error) {
+
 	if requestID == "" || strings.HasPrefix(requestID, internalPosePrefix) || strings.HasPrefix(requestID, internalSyncPrefix) || expectedRevision < 0 || expectedRevision == math.MaxInt64 {
 		return storage.Receipt{}, storage.ErrInvalid
 	}
@@ -213,10 +237,54 @@ func (s *Service) CommandForSession(ctx context.Context, ownerID, farmID, sessio
 		if before.OwnerID != ownerID || before.FarmID != farmID {
 			return storage.Snapshot{}, nil, storage.ErrForbidden
 		}
+
+		if s.CadenceEnabled() {
+			if protocol.IsTimedTool(cmd.Type) {
+				return storage.Snapshot{}, nil, ErrCadenceRequired
+			}
+			if e.actor != nil && e.actor.pending != nil {
+				if err := e.actor.observeCadence(s.cadence.now()); err != nil {
+					return storage.Snapshot{}, nil, err
+				}
+				if e.actor.pending != nil {
+					return storage.Snapshot{}, nil, ErrActionBusy
+				}
+			}
+		}
 		var next domain.Farm
 		var response []byte
 		var err error
-		if e.actor != nil {
+		if admit != nil {
+			loc := prepared.Location()
+			if loc == domain.LocationInterior || loc == domain.LocationUnsupported {
+				return storage.Snapshot{}, nil, domain.ErrInvalidAction
+			}
+			mode, admitErr := admit(loc)
+			if admitErr != nil {
+				return storage.Snapshot{}, nil, admitErr
+			}
+			switch {
+			case mode.Farm != nil && mode.Town == nil && (loc == domain.LocationFarm || loc == domain.LocationJournal):
+				if !e.matches(*mode.Farm, s.movement.tick.Load()) || e.actor.lease.owner != ownerID || e.actor.lease.session != sessionID || e.actor.lease.farm != farmID {
+					return storage.Snapshot{}, nil, storage.ErrForbidden
+				}
+				if e.actor.suspended {
+					return storage.Snapshot{}, nil, storage.ErrUnavailable
+				}
+				if e.actor.rev != before.Revision {
+					return storage.Snapshot{}, nil, storage.ErrStaleRevision
+				}
+				next, response, err = prepared.MutateAt(fromSnapshot(before), e.actor.pos)
+			case mode.Town != nil && mode.Farm == nil && (loc == domain.LocationTown || loc == domain.LocationJournal):
+				// Town never publishes a temporary coordinate into the farm actor/cache.
+				if e.actor != nil {
+					return storage.Snapshot{}, nil, storage.ErrForbidden
+				}
+				next, response, err = prepared.MutateTownAt(fromSnapshot(before), *mode.Town)
+			default:
+				return storage.Snapshot{}, nil, storage.ErrForbidden
+			}
+		} else if e.actor != nil {
 			// Apply verifies ownership and returns account-scoped receipts
 			// before invoking this mutation. Only a NEW command requires
 			// the active movement session; a retry never consumes its pose.
@@ -255,7 +323,7 @@ func (s *Service) CommandForSession(ctx context.Context, ownerID, farmID, sessio
 		if e.actor != nil && e.actor.lease.owner == ownerID && e.actor.lease.session == sessionID &&
 			!errors.Is(err, storage.ErrStaleRevision) &&
 			!errors.Is(err, storage.ErrRequestConflict) && !errors.Is(err, storage.ErrForbidden) &&
-			!errors.Is(err, storage.ErrInvalid) && !errors.Is(err, domain.ErrInvalidAction) &&
+			!errors.Is(err, storage.ErrInvalid) && !errors.Is(err, ErrCadenceRequired) && !errors.Is(err, ErrActionBusy) && !errors.Is(err, storage.ErrClockBackwards) && !errors.Is(err, domain.ErrInvalidAction) &&
 			!errors.Is(err, domain.ErrBagFull) && !errors.Is(err, domain.ErrCatchupRequired) &&
 			!errors.Is(err, domain.ErrClockBackwards) {
 			e.actor.suspend()
