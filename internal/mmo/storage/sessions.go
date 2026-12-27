@@ -61,6 +61,23 @@ func (p *Postgres) SessionByID(ctx context.Context, id string) (Session, error) 
 	return scanSession(p.db.QueryRowContext(ctx, "SELECT "+sessionColumns+" FROM sessions WHERE session_id = $1", id))
 }
 
+// SessionByRefreshDigest is a read-only lookup for auth service preflight.
+// Rotation itself still checks expiry/revocation atomically, so a concurrent
+// refresh between profile read and rotation cannot be replayed.
+func (p *Postgres) SessionByRefreshDigest(ctx context.Context, digest [32]byte) (Session, error) {
+	if p == nil || p.db == nil || ctx == nil {
+		return Session{}, ErrInvalid
+	}
+	if !validRefreshDigest(digest) {
+		return Session{}, ErrUnauthenticated
+	}
+	s, e := scanSession(p.db.QueryRowContext(ctx, "SELECT "+sessionColumns+" FROM sessions WHERE refresh_digest=$1", digest[:]))
+	if errors.Is(e, ErrNotFound) {
+		return Session{}, ErrUnauthenticated
+	}
+	return s, e
+}
+
 // RotateRefresh consumes a live refresh digest and replaces it in exactly one
 // atomic UPDATE. Concurrent attempts with the same old digest serialize under
 // PostgreSQL row locks; only the winner can receive the returned session.

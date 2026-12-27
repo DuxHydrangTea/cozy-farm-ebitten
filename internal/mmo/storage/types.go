@@ -66,6 +66,7 @@ type AccountRepository interface {
 type SessionRepository interface {
 	CreateSession(context.Context, Session) error
 	SessionByID(context.Context, string) (Session, error)
+	SessionByRefreshDigest(context.Context, [32]byte) (Session, error)
 	RotateRefresh(ctx context.Context, oldDigest, newDigest [32]byte, now, expiresAt time.Time) (Session, error)
 	RevokeSession(ctx context.Context, ownerID, sessionID string, now time.Time) error
 }
