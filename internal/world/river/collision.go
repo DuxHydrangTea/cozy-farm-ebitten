@@ -51,6 +51,9 @@ func (s *State) freeBounds(l, rr, t, bb float64, rev groundRevision) bool {
 }
 
 func (s *State) freeBoundsExceptSurface(l, rr, t, bb float64, rev groundRevision, except string) bool {
+	return s.freeBoundsExceptObjectAndSurface(l, rr, t, bb, rev, except, -1)
+}
+func (s *State) freeBoundsExceptObjectAndSurface(l, rr, t, bb float64, rev groundRevision, except string, exceptObject int) bool {
 	if !(l >= 0 && t >= 0 && rr < Cols*Tile && bb < Rows*Tile) {
 		return false
 	}
@@ -68,7 +71,7 @@ func (s *State) freeBoundsExceptSurface(l, rr, t, bb float64, rev groundRevision
 				return false
 			}
 			i := s.grid[p.ID()] - 1
-			if i < 0 || i == last {
+			if i < 0 || i == last || i == exceptObject {
 				continue
 			}
 			last = i

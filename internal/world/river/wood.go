@@ -37,6 +37,15 @@ func (o Object) RemainingStrikes() int {
 	return max(1, p.Hits-o.ChopDamage)
 }
 func (s *State) TreeStrikesRemaining(o Object) int {
+	if o.PlantedTree != nil {
+		if !IsPlantableTreeSpecies(o.TypeID) {
+			return 0
+		}
+		if s.plantedStage(o) != TreeMature {
+			return 1
+		}
+		return s.ToolUpgrades.AxeStrikesRemaining(ForestryMatureBaseHits, o.ChopDamage)
+	}
 	p, ok := o.harvestProfile()
 	if !ok {
 		return 0
@@ -47,6 +56,16 @@ func (s *State) TreeStrikesRemaining(o Object) int {
 func (s *State) canStrikeTree(i int) bool {
 	o := s.Objects[i]
 	p, ok := o.harvestProfile()
+	if o.PlantedTree != nil {
+		sp, valid := treeSpecies(o.TypeID)
+		if !valid || !s.canReachPlantedTree(i) {
+			return false
+		}
+		if s.plantedStage(o) != TreeMature {
+			return true
+		}
+		p.Hits, p.Yield = ForestryMatureBaseHits, sp.WoodYield
+	}
 	if !ok || s.InTown() || world.Dist2(s.Player, o.Anchor()) > 28*28 {
 		return false
 	}
@@ -59,6 +78,14 @@ func (s *State) strikeTree(i int) bool {
 	}
 	o := s.Objects[i]
 	p, _ := o.harvestProfile()
+	if o.PlantedTree != nil {
+		if s.plantedStage(o) != TreeMature {
+			s.detachObject(i)
+			return true
+		}
+		sp, _ := treeSpecies(o.TypeID)
+		p.Hits, p.Yield = ForestryMatureBaseHits, sp.WoodYield
+	}
 	if s.ToolUpgrades.AxeStrikesRemaining(p.Hits, o.ChopDamage) > 1 {
 		s.Objects[i].ChopDamage++
 		return true
