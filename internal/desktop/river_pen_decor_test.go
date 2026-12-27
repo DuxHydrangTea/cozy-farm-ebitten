@@ -610,15 +610,34 @@ func TestRiverPenGrassRimDoesNotRequireNeighborPlacement(t *testing.T) {
 	}
 	before, _ := json.Marshal(s)
 	for _, q := range status.TroughCells {
-		if r.Land(q) != r.Grass || g.customPenPathCell(status, i, q) || !g.penPathGrassRim(o, i, q) {
+		if r.Land(q) != r.Grass || g.customPenPathCell(status, i, q) || !g.penPathGrassRim(o, i, o.Door(), q) {
 			t.Fatalf("neighbor trough cannot be painted but must still expose the lane rim: %v", q)
 		}
 	}
-	if g.penPathGrassRim(o, i, o.Foot) {
+	if g.penPathGrassRim(o, i, o.Door(), o.Foot) {
 		t.Fatal("actual house door must retain a flush threshold")
 	}
 	after, _ := json.Marshal(s)
 	if !bytes.Equal(before, after) {
 		t.Fatal("rim lookup changed state")
+	}
+}
+
+func TestRiverPenHouseThresholdUsesNativeDrawShift(t *testing.T) {
+	s := r.New()
+	g := &riverGame{s: s}
+	for i, o := range s.Objects {
+		if !o.Kind.Pen() || o.IsCustomPen() {
+			continue
+		}
+		p := penHouseThreshold(o)
+		q := p.Add(-1, 0)
+		if p != o.Foot.Add(-3, 0) || !g.standardPenPathCell(o, i, p) || g.penPathGrassRim(o, i, p, q) {
+			t.Fatalf("standard door needs flush, eligible native threshold %v %v", o.Kind, p)
+		}
+		side := p.Add(0, 1)
+		if r.Land(side) == r.Grass && !g.penPathGrassRim(o, i, p, side) {
+			t.Fatalf("side rim suppressed near doorway %v", side)
+		}
 	}
 }

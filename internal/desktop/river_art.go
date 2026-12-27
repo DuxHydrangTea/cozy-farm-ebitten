@@ -113,6 +113,7 @@ func riverRenderSources(reg *rivercontent.Registry) ([]artSource, error) {
 }
 
 func (g *riverGame) loadRiver(path string) error {
+	g.penPathCache = riverPenPathCache{}
 	g.wind.init(rivercontent.Active())
 	sources, err := riverRenderSources(rivercontent.Active())
 	if err != nil {
@@ -128,6 +129,7 @@ func (g *riverGame) loadRiver(path string) error {
 		return err
 	}
 	g.artSourcePaths = map[string]string{}
+	var penRimSources riverPenRimSources
 	for _, a := range sources {
 		sourcePath := a.name
 		f, err := root.Open(sourcePath)
@@ -174,6 +176,7 @@ func (g *riverGame) loadRiver(path string) error {
 		src := e.NewImageFromImage(im)
 		g.art[a.key] = src.SubImage(image.Rect(a.x, a.y, a.x+a.w, a.y+a.h)).(*e.Image)
 		g.artSourcePaths[a.key] = sourcePath
+		penRimSources.remember(a.key, im, image.Rect(a.x, a.y, a.x+a.w, a.y+a.h))
 		if a.key == "dock" {
 			dock := rivercontent.Active().Terrain.Dock
 			if len(dock.Trim) > 0 {
@@ -189,6 +192,7 @@ func (g *riverGame) loadRiver(path string) error {
 			g.art["lampNight"] = cutRiver(src, 32, 0, 16, 48)
 		}
 	}
+	g.loadRiverPenRimAtlas(penRimSources)
 	if !g.hiveBeeAtlas.bind(g.art["hive.bees"]) {
 		return fmt.Errorf("sai kích thước hình ong: cần 64×32 hive.bees")
 	}
@@ -487,6 +491,9 @@ func (g *riverGame) drawFarmScene(screen *e.Image, cam riverCamera, width, heigh
 	// no cached previous aim, and no tracing work on unselected terrain.
 	var tileTrace riverTileSourceTrace
 	inspectTile := !export && g.riverTileGridVisible() && g.aim.Valid()
+	customPenStatus := g.customPenRenderStatus()
+	penPathPlans := g.penPathPlans(customPenStatus)
+	penRoadJoins := g.penRoadJoins(customPenStatus, penPathPlans)
 	for row := oy / 16; row <= min(r.Rows-1, (oy+height)/16); row++ {
 		for col := ox / 16; col <= min(r.Cols-1, (ox+width)/16); col++ {
 			p := r.At(row, col)
@@ -494,7 +501,7 @@ func (g *riverGame) drawFarmScene(screen *e.Image, cam riverCamera, width, heigh
 			if inspectTile && p == g.aim {
 				trace = &tileTrace
 			}
-			g.ground(p, col*16-ox, row*16-oy, trace)
+			g.ground(p, col*16-ox, row*16-oy, trace, penRoadJoins)
 		}
 	}
 	// The lower wood overhang crosses into water cells. All animated water and
@@ -508,9 +515,8 @@ func (g *riverGame) drawFarmScene(screen *e.Image, cam riverCamera, width, heigh
 	if inspectTile {
 		soilTrace = &tileTrace.soil
 	}
-	g.drawRiverPenGroundInView(ox, oy, width, height)
-	customPenStatus := g.customPenRenderStatus()
-	g.drawCustomPenGroundInView(customPenStatus, ox, oy, width, height)
+	g.drawRiverPenGroundInView(ox, oy, width, height, penPathPlans)
+	g.drawCustomPenGroundInView(customPenStatus, ox, oy, width, height, penPathPlans)
 	g.fieldsInView(ox, oy, width, height, soilTrace)
 	if !export {
 		g.drawFishingStand(base, ox, oy)
