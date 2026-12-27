@@ -31,6 +31,7 @@ func main() {
 
 func run() error {
 	listen := flag.String("listen", "127.0.0.1:8080", "local loopback HTTP listen address")
+	perfJSON := flag.Bool("perf-json", false, "write aggregate dev HTTP performance JSON to stdout on graceful shutdown")
 	flag.Parse()
 	if flag.NArg() != 0 || !loopbackAddress(*listen) {
 		return errors.New("MMO dev server requires an explicit loopback IP:port")
@@ -66,7 +67,13 @@ func run() error {
 		return errors.New("could not open the local HTTP listener")
 	}
 	defer ln.Close()
-	srv := server.HTTPServer(*listen, handler)
+	var observed http.Handler = handler
+	var diagnostics *devDiagnostics
+	if *perfJSON {
+		diagnostics = newDevDiagnostics(db)
+		observed = diagnostics.wrap(observed)
+	}
+	srv := server.HTTPServer(*listen, observed)
 	log.Printf("Cozy Farm MMO development server on %s (loopback only)", ln.Addr())
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(ln) }()
@@ -82,6 +89,11 @@ func run() error {
 		if err := srv.Shutdown(shutdown); err != nil {
 			_ = srv.Close()
 			return errors.New("HTTP server shutdown timed out")
+		}
+		if diagnostics != nil {
+			if err := diagnostics.report(os.Stdout, db); err != nil {
+				return errors.New("could not write development performance report")
+			}
 		}
 		return nil
 	}

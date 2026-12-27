@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"cozyfarm.local/golang/internal/mmo/perf"
 	"cozyfarm.local/golang/internal/mmo/storage"
 )
 
@@ -205,7 +206,9 @@ func (s *Service) acquireKDF(ctx context.Context) bool {
 func (s *Service) releaseKDF() { <-s.kdfSlots }
 
 func (s *Service) profile(ctx context.Context, account storage.Account) (Profile, error) {
+	finish := perf.Start(ctx, perf.AuthFarmIdentity)
 	farmID, err := s.repo.FarmIDByOwner(ctx, account.ID)
+	finish()
 	if err != nil || farmID == "" {
 		return Profile{}, ErrUnavailable
 	}
@@ -215,7 +218,10 @@ func (s *Service) profile(ctx context.Context, account storage.Account) (Profile
 // Profile fetches no credential material into the returned value. The
 // caller must authenticate the account ID before using this read method.
 func (s *Service) Profile(ctx context.Context, accountID string) (Profile, error) {
+	defer perf.Start(ctx, perf.AuthProfile)()
+	finish := perf.Start(ctx, perf.AuthAccountLookup)
 	a, err := s.repo.AccountByID(ctx, accountID)
+	finish()
 	if err != nil || a.ID != accountID {
 		return Profile{}, ErrUnavailable
 	}
@@ -460,7 +466,9 @@ func (s *Service) authenticateLocked(ctx context.Context, digest [sha256.Size]by
 		delete(s.grants, digest)
 		return Identity{}, ErrUnauthenticated
 	}
+	finish := perf.Start(ctx, perf.AuthSessionLookup)
 	v, err := s.repo.SessionByID(ctx, g.identity.SessionID)
+	finish()
 	if err != nil {
 		if errors.Is(err, storage.ErrNotFound) || errors.Is(err, storage.ErrUnauthenticated) {
 			s.removeSessionGrants(g.identity.SessionID)
@@ -477,13 +485,58 @@ func (s *Service) authenticateLocked(ctx context.Context, digest [sha256.Size]by
 }
 
 func (s *Service) Authenticate(ctx context.Context, token string) (Identity, error) {
+	defer perf.Start(ctx, perf.AuthAuthenticate)()
 	digest, err := DigestToken(token)
 	if err != nil {
 		return Identity{}, ErrUnauthenticated
 	}
+	// Capture a value-only grant while the local session map is locked.
+	// The persisted session lookup must not serialize unrelated bearers.
+	finish := perf.Start(ctx, perf.AuthSessionLock)
 	s.sessionMu.Lock()
+	finish()
+	g, ok := s.grants[digest]
+	if !ok || !s.now().Before(g.expiresAt) {
+		delete(s.grants, digest)
+		s.sessionMu.Unlock()
+		return Identity{}, ErrUnauthenticated
+	}
+	s.sessionMu.Unlock()
+
+	finish = perf.Start(ctx, perf.AuthSessionLookup)
+	v, lookupErr := s.repo.SessionByID(ctx, g.identity.SessionID)
+	finish()
+
+	finish = perf.Start(ctx, perf.AuthSessionLock)
+	s.sessionMu.Lock()
+	finish()
 	defer s.sessionMu.Unlock()
-	return s.authenticateLocked(ctx, digest)
+	// Refresh/logout/eviction may have completed while SQL was in flight.
+	// A stale read must neither authenticate the old token nor remove a
+	// newer grant for the same session. Check the exact captured value.
+	current, ok := s.grants[digest]
+	if !ok || current != g {
+		return Identity{}, ErrUnauthenticated
+	}
+	now := s.now()
+	if !now.Before(g.expiresAt) {
+		delete(s.grants, digest)
+		return Identity{}, ErrUnauthenticated
+	}
+	if lookupErr != nil {
+		if errors.Is(lookupErr, storage.ErrNotFound) || errors.Is(lookupErr, storage.ErrUnauthenticated) {
+			delete(s.grants, digest)
+			return Identity{}, ErrUnauthenticated
+		}
+		return Identity{}, ErrUnavailable
+	}
+	// A cross-process refresh/revoke still invalidates the token through
+	// the durable session/digest check on every request.
+	if !sessionActive(v, now) || v.ID != g.identity.SessionID || v.AccountID != g.identity.AccountID || !digestEqual(v.RefreshDigest, g.refreshDigest) {
+		delete(s.grants, digest)
+		return Identity{}, ErrUnauthenticated
+	}
+	return g.identity, nil
 }
 
 func (s *Service) Logout(ctx context.Context, token string) error {
