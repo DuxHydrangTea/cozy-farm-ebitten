@@ -26,6 +26,7 @@ var (
 // the caller's only refresh credential. RotateRefresh remains authoritative.
 type Repository interface {
 	storage.Repository
+	storage.FarmIdentityRepository
 	SessionByRefreshDigest(context.Context, [sha256.Size]byte) (storage.Session, error)
 }
 
@@ -204,11 +205,11 @@ func (s *Service) acquireKDF(ctx context.Context) bool {
 func (s *Service) releaseKDF() { <-s.kdfSlots }
 
 func (s *Service) profile(ctx context.Context, account storage.Account) (Profile, error) {
-	farm, err := s.repo.FarmByOwner(ctx, account.ID)
-	if err != nil || farm.OwnerID != account.ID || farm.FarmID == "" {
+	farmID, err := s.repo.FarmIDByOwner(ctx, account.ID)
+	if err != nil || farmID == "" {
 		return Profile{}, ErrUnavailable
 	}
-	return Profile{AccountID: account.ID, Username: account.Username, FarmID: farm.FarmID}, nil
+	return Profile{AccountID: account.ID, Username: account.Username, FarmID: farmID}, nil
 }
 
 // Profile fetches no credential material into the returned value. The

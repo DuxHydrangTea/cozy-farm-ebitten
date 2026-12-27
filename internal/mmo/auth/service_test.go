@@ -15,6 +15,7 @@ type memoryAuthRepo struct {
 	accounts                                                    map[string]storage.Account
 	farms                                                       map[string]storage.Snapshot
 	sessions                                                    map[string]storage.Session
+	fullSnapshotReads                                           int
 	farmErr, sessionErr, rotateErr, revokeErr, createSessionErr error
 }
 
@@ -56,6 +57,7 @@ func (r *memoryAuthRepo) AccountByID(_ context.Context, id string) (storage.Acco
 func (r *memoryAuthRepo) FarmByOwner(_ context.Context, id string) (storage.Snapshot, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.fullSnapshotReads++
 	if r.farmErr != nil {
 		return storage.Snapshot{}, r.farmErr
 	}
@@ -64,6 +66,18 @@ func (r *memoryAuthRepo) FarmByOwner(_ context.Context, id string) (storage.Snap
 		return f, storage.ErrNotFound
 	}
 	return f, nil
+}
+func (r *memoryAuthRepo) FarmIDByOwner(_ context.Context, id string) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.farmErr != nil {
+		return "", r.farmErr
+	}
+	f, ok := r.farms[id]
+	if !ok || f.OwnerID != id {
+		return "", storage.ErrNotFound
+	}
+	return f.FarmID, nil
 }
 func (r *memoryAuthRepo) GetFarm(ctx context.Context, owner, id string) (storage.Snapshot, error) {
 	f, err := r.FarmByOwner(ctx, owner)
@@ -412,5 +426,28 @@ func TestServiceSaturatedIPCannotExhaustUsernameBuckets(t *testing.T) {
 	now = now.Add(time.Minute)
 	if !s.allow(now, "127.0.0.3", "third", true) || len(s.rates) != 2 {
 		t.Fatal("expired map entries not reclaimed")
+	}
+}
+
+func TestAuthProfileDoesNotReadSnapshot(t *testing.T) {
+	ctx := context.Background()
+	repo := newMemoryAuthRepo()
+	service := fixtureService(t, repo, ServiceOptions{})
+	a := registerFixture(t, service, "ProfileOnly")
+	profile, err := service.Profile(ctx, a.AccountID)
+	if err != nil || profile.FarmID != a.FarmID {
+		t.Fatal("profile metadata mismatch", err)
+	}
+	if _, err := service.Login(ctx, testPeer, "ProfileOnly", testPassword); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Refresh(ctx, testPeer, a.RefreshToken); err != nil {
+		t.Fatal(err)
+	}
+	repo.mu.Lock()
+	count := repo.fullSnapshotReads
+	repo.mu.Unlock()
+	if count != 0 {
+		t.Fatalf("auth/profile fetched %d full snapshots", count)
 	}
 }

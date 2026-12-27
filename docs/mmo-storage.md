@@ -14,6 +14,10 @@ No licensed art, saves, secrets, production database URLs or test passwords in G
   duplicates; auth owns Argon2id encoding, session tokens, normalization.
   Sessions contain digest only. Rotate once; expired/revoked/used refresh
   returns ErrUnauthenticated, logout revocation is owner-bound.
+- `FarmIDByOwner(ctx, ownerID) (string, error)` reads only the farm UUID,
+  through `FarmIdentityRepository` for auth/profile. The server supplies the
+  authenticated owner; unknown owner returns ErrNotFound, malformed ID
+  ErrInvalid. It does not select or validate the snapshot.
 - `Snapshot{FarmID, OwnerID string, SchemaVersion int, Revision int64,
   LastSimulatedAt time.Time, Data []byte}`. Revision starts 0, one successful
   mutation advances by 1. Max snapshot 16 MiB. User ID/farm UUID are assigned
