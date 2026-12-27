@@ -46,3 +46,59 @@ func TestMaiRealtimeDesktopAdoptFishingOwner(t *testing.T) {
 		})
 	}
 }
+func TestMaiRealtimeDesktopPendingCatchAdoptExactlyOnce(t *testing.T) {
+	for _, mode := range []string{"legacy-migration", "offline-catch-up"} {
+		t.Run(mode, func(t *testing.T) {
+			g, clock := newRealtimeAdapterTest(t)
+			writer := func(_ string, s *r.State) error { return s.Validate() }
+			if mode == "offline-catch-up" && g.stepRiverRealtime(writer) {
+				t.Fatal(g.realtimeView())
+			}
+			maiIntroActualRod(t, g.s)
+			spot, ok := g.s.FishingSpotAt(r.FishNorth)
+			if !ok {
+				t.Fatal("pond")
+			}
+			down := r.FishingInput{Facing: spot.Facing, ActionDown: true}
+			if e := g.s.FishingCast(spot.ID, spot.Targets[0], down, r.FishingEasy, 1, true); e != nil {
+				t.Fatal(e)
+			}
+			v, rod, e := g.s.FishingStatus()
+			if !rod || e != nil {
+				t.Fatal(e)
+			}
+			if e = g.s.FishingAdvance(2, r.FishingInput{Facing: spot.Facing}); e != nil {
+				t.Fatal(e)
+			}
+			if e = g.s.FishingAdvance(v.Deadline, down); e != nil {
+				t.Fatal(e)
+			}
+			old, rod, e := g.s.FishingStatus()
+			if e != nil || !rod || old.Pending == nil {
+				t.Fatal("pending", e)
+			}
+			cast := *old.Pending
+			seq := g.s.Economy.TransactionSeq
+			if mode == "offline-catch-up" {
+				clock.Advance(2 * time.Minute)
+			}
+			if g.stepRiverRealtime(writer) {
+				t.Fatal(g.realtimeView())
+			}
+			now, rod, e := g.s.FishingStatus()
+			if !rod || e != nil || now.Pending == nil || *now.Pending != cast {
+				t.Fatalf("pending durable catch lost after adopting: %v rod=%v [%+v]", e, rod, now.Pending)
+			}
+			event, e := g.s.FishingClaim(cast.CastID)
+			if e != nil || event.Sequence != seq+1 {
+				t.Fatal("claim", event, e)
+			}
+			if _, e = g.s.FishingClaim(cast.CastID); e == nil || g.s.Economy.TransactionSeq != seq+1 {
+				t.Fatal("claim replay")
+			}
+			if e = g.s.Validate(); e != nil {
+				t.Fatal("post-claim save", e)
+			}
+		})
+	}
+}
