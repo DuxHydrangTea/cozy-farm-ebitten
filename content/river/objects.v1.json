@@ -27,7 +27,8 @@
     {"id": "scarecrow", "slot": 23, "name": "Bù nhìn", "width": 1, "depth": 1, "cost": 8, "flags": ["decor"], "sprite": "straw", "draw_shift": [0, 0], "sort_y": 8, "build_min_row": 0, "ground": "stake"},
     {"id": "sign", "slot": 24, "name": "Biển chỉ đường", "width": 1, "depth": 1, "cost": 5, "flags": ["decor"], "sprite": "sign", "draw_shift": [0, 0], "sort_y": 8, "build_min_row": 0, "ground": "stake"},
     {"id": "picnic", "slot": 25, "name": "Thảm picnic", "width": 3, "depth": 3, "cost": 8, "flags": ["decor"], "sprite": "picnic", "draw_shift": [0, 0], "sort_y": 8, "build_min_row": 0, "ground": "clear"},
-    {"id":"silo","slot":26,"name":"Silo cám","width":3,"depth":2,"cost":120,"flags":["interactive"],"sprite":"silo","draw_shift":[0,0],"sort_y":8,"build_min_row":5,"ground":"silo-base"}
+    {"id":"silo","slot":26,"name":"Silo cám","width":3,"depth":2,"cost":120,"flags":["interactive"],"sprite":"silo","draw_shift":[0,0],"sort_y":8,"build_min_row":5,"ground":"silo-base"},
+    {"id":"hive","slot":27,"name":"Tổ ong","width":1,"depth":1,"cost":96,"flags":["interactive"],"sprite":"hive","draw_shift":[0,0],"sort_y":8,"build_min_row":0,"ground":"hive-base"}
   ],
   "ground_profiles": {
     "clear": {"kind": "none"},
@@ -36,6 +37,7 @@
     "joined-fence": {"kind": "fence"},
     "open-gate": {"kind": "gate"},
     "house-base": {"kind": "rects", "boxes": [[-32, -40, 32, 6]]},
+    "hive-base": {"kind":"rects","boxes":[[-6,-1,6,5],[-5,5,-2,7],[2,5,5,7]]},
     "silo-base": {"kind":"rects","boxes":[[-15,-11,15,-2],[-14,-2,14,-1],[-13,-1,13,0],[-11,0,11,1],[-8,1,8,2],[-5,2,5,3]]},
     "shed-base": {"kind": "rects", "boxes": [[-32, -40, 32, 7]]},
     "stall-base": {"kind": "rects", "boxes": [[-21, -24, 21, 7]]},
@@ -86,7 +88,10 @@
     {"id": "weed", "path": "Outdoor decoration/Outdoor_Decor.png", "source": [32, 0, 16, 16]},
     {"id": "path", "path": "Tiles/Grass/Path_Middle.png", "source": [0, 0, 16, 16]},
     {"id": "rail", "path": "Outdoor decoration/Fences.png", "source": [0, 0, 64, 64]},
-    {"id": "gate", "path": "Outdoor decoration/Fences.png", "source": [16, 0, 16, 16]}
+    {"id": "gate", "path": "Outdoor decoration/Fences.png", "source": [16, 0, 16, 16]},
+    {"id":"hive","path":"Animals/Bee/Bee_Nest.png","source":[0,0,16,16]},
+    {"id":"hive.full","path":"Animals/Bee/Bee_Nest.png","source":[16,0,16,16]},
+    {"id":"hive.bees","path":"Animals/Bee/Bee_Flying_Animation.png","source":[0,0,64,32]}
   ],
   "fence": {"sprite": "rail", "tiles": [12, 8, 1, 13, 0, 4, 5, 9, 3, 15, 2, 14, 7, 11, 6, 10], "post": [-2, 0, 2, 5], "beam": [2, 5]},
   "gate": {

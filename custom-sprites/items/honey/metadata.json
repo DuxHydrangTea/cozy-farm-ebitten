@@ -1,0 +1,16 @@
+{
+  "image": "honey-jar.png",
+  "frame": {
+    "w": 16,
+    "h": 16,
+    "cols": 1,
+    "rows": 1,
+    "count": 1,
+    "pad": 0
+  },
+  "pivot": [
+    8,
+    8
+  ],
+  "staticFrame": 0
+}

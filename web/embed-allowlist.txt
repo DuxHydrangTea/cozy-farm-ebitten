@@ -17,6 +17,7 @@ internal/desktop/art/original_food/salad_bowl.png
 internal/desktop/webfont/NotoSans.ttf
 internal/world/river/resource-nodes.v1.json
 internal/desktop/art/original_food/flour_sack.png
+internal/desktop/art/original_food/honey_jar.png
 internal/desktop/art/original_fx/cooking_steam_strip.png
 internal/desktop/art/original_fx/discovery_twinkle_reduced.png
 internal/desktop/art/original_fx/discovery_twinkle_strip.png
