@@ -186,7 +186,7 @@ func (s *State) validateCollectionState() error {
 	if s.Collection == nil {
 		return nil
 	}
-	if s.Collection.Schema != collection.SchemaVersion || s.Collection.LastMinute > s.Minutes {
+	if s.Collection.Schema != collection.SchemaVersion || s.Collection.LastMinute > s.Minutes || s.Collection.HistoricalDisplayDay != 0 && (s.RealtimeRules == nil || s.Realtime == nil || s.Version != RealtimeSaveVersion || s.Collection.HistoricalDisplayDay > s.Minutes/Day+2) {
 		return collection.ErrState
 	}
 	return liveCollection.all.ValidateState(*s.Collection)

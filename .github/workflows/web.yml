@@ -6,6 +6,12 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      publish_pages:
+        description: 'Explicitly publish the verified main revision to the existing Pages site'
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -57,7 +63,7 @@ jobs:
           retention-days: 7
 
       - name: Check live Pages configuration (main only)
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_pages == true && github.ref == 'refs/heads/main'
         id: pages
         env:
           GH_TOKEN: ${{ github.token }}
@@ -79,14 +85,14 @@ jobs:
           fi
 
       - name: Upload the verified Pages artifact
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.pages.outputs.enabled == 'true'
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_pages == true && github.ref == 'refs/heads/main' && steps.pages.outputs.enabled == 'true'
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: dist/web
 
   deploy:
     name: Deploy verified main to GitHub Pages
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.build.outputs.pages_enabled == 'true'
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_pages == true && github.ref == 'refs/heads/main' && needs.build.outputs.pages_enabled == 'true'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
