@@ -54,31 +54,36 @@ func (s *State) Advance(minutes int) {
 	}
 	w := s.weather()
 	for range minutes {
-		// A dry, clear 24-hour cycle averages exactly 40 points of evaporation.
-		loss := 40.0 / Day * (1 - .35*math.Cos(2*math.Pi*s.Hour()/24)) * (1 - .45*w.clouds())
-		rain := w.rain()
-		for id, p := range s.Fields {
-			if p.Bare {
-				continue
-			}
-			if p.Planted && p.Growth < 1 && s.realtimeGrowthAllowed(&p) {
-				for range max(1, min(120, s.DebugGrowth)) {
-					s.GrowCropMinute(&p)
-					if p.Growth >= 1 {
-						break
+		partial := s.consumeRealtimeFirstPartialMinute()
+		if !partial {
+			// A dry, clear 24-hour cycle averages exactly 40 points of evaporation.
+			loss := 40.0 / Day * (1 - .35*math.Cos(2*math.Pi*s.Hour()/24)) * (1 - .45*w.clouds())
+			rain := w.rain()
+			for id, p := range s.Fields {
+				if p.Bare {
+					continue
+				}
+				if p.Planted && p.Growth < 1 && s.realtimeGrowthAllowed(&p) {
+					for range max(1, min(120, s.DebugGrowth)) {
+						s.GrowCropMinute(&p)
+						if p.Growth >= 1 {
+							break
+						}
 					}
 				}
+				p.Moist = min(100, max(0, p.Moist+rain*.8-loss))
+				s.Fields[id] = p
 			}
-			p.Moist = min(100, max(0, p.Moist+rain*.8-loss))
-			s.Fields[id] = p
 		}
 		s.Minutes++
 		if s.RealtimeRules != nil {
 			s.settleRealtimePensMinute()
 			s.settleRealtimeLegacyWork()
 		}
-		w.advance()
-		s.Phase, s.Remaining, s.Seed = w.phase, w.remaining, w.seed
+		if !partial {
+			w.advance()
+			s.Phase, s.Remaining, s.Seed = w.phase, w.remaining, w.seed
+		}
 		if s.Minutes%Day == 360 {
 			s.settleRiverDawn()
 		}
@@ -111,27 +116,32 @@ func (s *State) advanceDenseFields(minutes int) {
 	w := s.weather()
 	growth := max(1, min(120, s.DebugGrowth))
 	for range minutes {
-		loss := 40.0 / Day * (1 - .35*math.Cos(2*math.Pi*s.Hour()/24)) * (1 - .45*w.clouds())
-		rain := w.rain()
-		for i := range dense {
-			p := &dense[i].p
-			if p.Planted && p.Growth < 1 && s.realtimeGrowthAllowed(p) {
-				for range growth {
-					s.GrowCropMinute(p)
-					if p.Growth >= 1 {
-						break
+		partial := s.consumeRealtimeFirstPartialMinute()
+		if !partial {
+			loss := 40.0 / Day * (1 - .35*math.Cos(2*math.Pi*s.Hour()/24)) * (1 - .45*w.clouds())
+			rain := w.rain()
+			for i := range dense {
+				p := &dense[i].p
+				if p.Planted && p.Growth < 1 && s.realtimeGrowthAllowed(p) {
+					for range growth {
+						s.GrowCropMinute(p)
+						if p.Growth >= 1 {
+							break
+						}
 					}
 				}
+				p.Moist = min(100, max(0, p.Moist+rain*.8-loss))
 			}
-			p.Moist = min(100, max(0, p.Moist+rain*.8-loss))
 		}
 		s.Minutes++
 		if s.RealtimeRules != nil {
 			s.settleRealtimePensMinute()
 			s.settleRealtimeLegacyWork()
 		}
-		w.advance()
-		s.Phase, s.Remaining, s.Seed = w.phase, w.remaining, w.seed
+		if !partial {
+			w.advance()
+			s.Phase, s.Remaining, s.Seed = w.phase, w.remaining, w.seed
+		}
 		if s.Minutes%Day == 360 {
 			s.settleRiverDawn()
 		}
@@ -540,4 +550,15 @@ func (p Plot) valid() bool {
 		(!p.Bare || !p.Planted && p.Growth == 0 && p.Moist == 0) &&
 		p.Moist >= 0 && p.Moist <= 100 &&
 		p.Growth >= 0 && p.Growth <= 1
+}
+
+// Do not invent a full biological/weather minute from the initial partial
+// minute after explicit migration. Calendar deadlines still advance at the
+// real minute boundary. This durable guard is consumed once, not per reload.
+func (s *State) consumeRealtimeFirstPartialMinute() bool {
+	if s.RealtimeRules == nil || !s.RealtimeFirstPartialMinute {
+		return false
+	}
+	s.RealtimeFirstPartialMinute = false
+	return true
 }

@@ -28,6 +28,9 @@ func (s *State) ObserveRealtimeUnix(unix int64) {
 
 func (s *State) validateRealtimeState() error {
 	active := s.Realtime != nil
+	if s.RealtimeFirstPartialMinute && (!active || s.Minutes != s.Realtime.AnchorMinute || s.Realtime.AppliedUnix <= s.Realtime.AnchorUnix) {
+		return ErrRealtimeState
+	}
 	if active != (s.RealtimeRules != nil) || active != (s.Version == RealtimeSaveVersion) {
 		return ErrRealtimeState
 	}
@@ -128,6 +131,7 @@ func (s *State) StageRealtimeMigration(now time.Time, zone realtime.FarmZone, ru
 	}
 	t.Minutes = migration.NewMinute
 	t.Realtime = &cursor
+	t.RealtimeFirstPartialMinute = now.Unix()%60 != 0
 	t.RealtimeRules = &rules
 	t.realtimeNowUnix = now.Unix()
 	t.DebugGrowth = 0
@@ -205,27 +209,23 @@ func (s *State) rebaseRealtimeLedgers(oldMinute, dayShift int) error {
 		}
 	}
 	if c := s.Collection; c != nil && c.Cursor != 0 {
+		// The legacy journal labels discoveries at midnight, while care-day
+		// alignment rolls at 06:00. A pre-dawn event may carry the next
+		// display date even though the aligned logical minute is earlier.
+		oldDisplayDay := c.LastMinute/Day + 1
 		c.LastMinute = max(0, c.LastMinute+shift)
-		// Preserve the represented historical care/display days. A backward
-		// time-of-day alignment can push the old event minute before dawn,
-		// while the adjusted collection dates remain valid on this care-day.
+		// Observation budgets remain care-day based. Ensure the rebased
+		// event chronology cannot precede a retained observed care-day.
 		for id, d := range c.ObservedOn {
 			c.ObservedOn[id] = d + dayShift
 			if d+dayShift >= 0 {
 				c.LastMinute = max(c.LastMinute, (d+dayShift)*Day+360)
 			}
 		}
-		for _, d := range c.Discoveries {
-			if d.FirstDay > 1 {
-				c.LastMinute = max(c.LastMinute, (d.FirstDay-1)*Day+360)
-			}
-		}
-		for _, d := range c.Milestones {
-			if d.EarnedDay > 1 {
-				c.LastMinute = max(c.LastMinute, (d.EarnedDay-1)*Day+360)
-			}
-		}
 		c.LastMinute = min(c.LastMinute, now)
+		if oldDisplayDay > c.LastMinute/Day+1 {
+			c.HistoricalDisplayDay = oldDisplayDay
+		}
 	}
 	if m := e.PlayerStall; m != nil {
 		// Old window closes without an automatic trade. Preserve slot escrow,
@@ -281,6 +281,16 @@ func (s *State) rebaseRealtimeLedgers(oldMinute, dayShift int) error {
 		for i := range q.Jobs {
 			j := &q.Jobs[i]
 			start, ready := int64(j.StartMinute)+int64(shift), int64(j.ReadyMinute)+int64(shift)
+			// A first calendar boundary can be one second after migration. Pending
+			// durations must not become ready early; shift the entire not-yet-ready
+			// sequential queue conservatively. A currently working job stays working.
+			if s.RealtimeFirstPartialMinute && j.ReadyMinute > oldMinute {
+				start++
+				ready++
+				if j.StartMinute <= oldMinute {
+					start = min(int64(now), start)
+				}
+			}
 			if start < -Day || ready > int64(s.RealtimeRules.MaxLogicalMinute()+30*Day) {
 				return ErrRealtimeLimit
 			}

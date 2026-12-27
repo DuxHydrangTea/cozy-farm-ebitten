@@ -169,9 +169,10 @@ func (o Object) Solid() bool {
 }
 
 type State struct {
-	Realtime        *realtime.Cursor         `json:"realtime,omitempty"`
-	RealtimeRules   *RealtimeProductionRules `json:"realtimeRules,omitempty"`
-	realtimeNowUnix int64                    // transient observed UTC supplied by clock adapter
+	RealtimeFirstPartialMinute bool                     `json:"realtimeFirstPartialMinute,omitempty"`
+	Realtime                   *realtime.Cursor         `json:"realtime,omitempty"`
+	RealtimeRules              *RealtimeProductionRules `json:"realtimeRules,omitempty"`
+	realtimeNowUnix            int64                    // transient observed UTC supplied by clock adapter
 
 	Hives                                        *HiveState      `json:"hives,omitempty"`
 	Forestry                                     *ForestryState  `json:"forestry,omitempty"`
