@@ -17,11 +17,13 @@ import (
 )
 
 type commandQAMock struct {
-	a         client.Auth
-	farm      client.Farm
-	requests  []protocol.CommandRequest
-	failFirst bool
-	failRead  bool
+	a          client.Auth
+	farm       client.Farm
+	requests   []protocol.CommandRequest
+	failFirst  bool
+	failRead   bool
+	malformed  bool
+	unknown4xx bool
 }
 
 func (m *commandQAMock) Register(context.Context, string, string) (client.Auth, error) {
@@ -44,7 +46,14 @@ func (m *commandQAMock) Command(_ context.Context, _ string, q protocol.CommandR
 	if m.failFirst && len(m.requests) == 1 {
 		return protocol.CommandResponse{}, client.ErrTransport
 	}
-	return protocol.CommandResponse{Revision: q.ExpectedRevision + 1, ServerTime: m.farm.ServerTime, Result: json.RawMessage(`{"quantity":100}`)}, nil
+	if m.unknown4xx {
+		return protocol.CommandResponse{}, &client.Error{Status: 400, Code: "HTTP_ERROR"}
+	}
+	raw := json.RawMessage(`{"affected":1,"item_id":32,"quantity":100}`)
+	if m.malformed {
+		raw = json.RawMessage(`{"pending":true}`)
+	}
+	return protocol.CommandResponse{Revision: q.ExpectedRevision + 1, ServerTime: m.farm.ServerTime, Result: raw}, nil
 }
 func makeMMOCommandQA(t *testing.T) (*mmoShell, *commandQAMock, []byte) {
 	t.Helper()
@@ -147,5 +156,90 @@ func TestMMOCommandWrongTargetBlockedFrontend(t *testing.T) {
 	g.newFarmCommand(r.At(3, 4))
 	if g.pending != nil || g.notice == "" {
 		t.Fatal("sent nonexistent seed")
+	}
+}
+
+func TestMMOMalformedReceiptAndLogoutRecovery(t *testing.T) {
+	g, m, _ := makeMMOCommandQA(t)
+	m.malformed = true
+	g.newFarmCommand(r.At(3, 4))
+	pollCommandQA(t, g)
+	if g.commands.retry == nil || g.notice != "Chưa nhận xác nhận. Gửi lại đúng lệnh cũ." || g.loaded.Farm.Revision != 1 {
+		t.Fatal("malformed receipt not visibly held")
+	}
+	want := *g.commands.retry
+	owner := g.commandOwner()
+	g.logout()
+	pollCommandQA(t, g)
+	if g.auth.AccessToken != "" || g.preview != nil || !reflect.DeepEqual(g.unresolved[owner], want) {
+		t.Fatal("logout lost unresolved intent or retained auth")
+	}
+	// Simulate successful reauthentication of a different farm; its UI
+	// must not inherit the prior request or reveal its contents.
+	g.auth = m.a
+	g.auth.FarmID = "different"
+	g.restoreUnresolvedCommand()
+	if g.commands.retry != nil {
+		t.Fatal("another farm saw pending intent")
+	}
+	// Same owner/farm reinstallation restores only the exact old intent.
+	g.auth = m.a
+	g.restoreUnresolvedCommand()
+	if g.commands.retry == nil || !reflect.DeepEqual(*g.commands.retry, want) {
+		t.Fatal("same owner lost intent")
+	}
+	g.newFarmCommand(r.At(9, 9))
+	if len(m.requests) != 1 {
+		t.Fatal("new command attempted while unresolved")
+	}
+}
+
+func TestMMOUnknown4xxResyncDoesNotCommitOrUnlock(t *testing.T) {
+	g, m, _ := makeMMOCommandQA(t)
+	m.unknown4xx = true
+	g.newFarmCommand(r.At(3, 4))
+	pollCommandQA(t, g)
+	if g.commands.retry == nil || g.preview == nil || g.loaded.Farm.Revision != 2 || g.notice != "Chưa nhận xác nhận. Gửi lại đúng lệnh cũ." {
+		t.Fatal("unknown 4xx must fetch but hold exact intent")
+	}
+	g.newFarmCommand(r.At(9, 9))
+	if g.pending != nil || len(m.requests) != 1 {
+		t.Fatal("unknown outcome unlocked command")
+	}
+	m.unknown4xx = false
+	g.reconnect()
+	pollCommandQA(t, g)
+	if g.commands.retry != nil || len(m.requests) != 2 || !reflect.DeepEqual(m.requests[0], m.requests[1]) || len(g.unresolved) != 0 {
+		t.Fatal("replayed command did not settle")
+	}
+}
+
+func TestMMOAcknowledgedReceiptSurvivesExpiredReadAsFloorOnly(t *testing.T) {
+	g, m, _ := makeMMOCommandQA(t)
+	owner := g.commandOwner()
+	q, _ := client.NewCommand(1, protocol.CommandHarvest, 3, 4, 0)
+	g.unresolved = map[mmoCommandOwner]protocol.CommandRequest{owner: q}
+	g.finishFarmCommand(mmoResult{
+		request: &q, command: &client.CommandOutcome{
+			Receipt: &protocol.CommandResponse{Revision: 2, ServerTime: m.farm.ServerTime, Result: json.RawMessage(`{"affected":1,"item_id":32,"quantity":100}`)},
+			ReadErr: &client.Error{Status: 401, Code: "UNAUTHENTICATED"},
+		},
+	})
+	if len(g.unresolved) != 0 || g.auth.AccessToken != "" || g.acknowledgedFloor[owner] != 2 {
+		t.Fatal("known commit should never retry POST after expiry")
+	}
+	g.auth = m.a
+	g.restoreUnresolvedCommand()
+	if g.commands.retry != nil {
+		t.Fatal("known receipt restored as pending")
+	}
+	old := m.farm
+	old.Revision = 1
+	s, e := decodeMMOFarm(old)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if g.installMMOSnapshot(client.Loaded{Farm: old}, s) || g.preview != nil || g.lastRevision != 2 {
+		t.Fatal("relogin accepted pre-receipt revision")
 	}
 }

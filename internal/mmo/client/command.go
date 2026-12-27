@@ -3,9 +3,11 @@ package client
 import (
 	"bytes"
 	"context"
+	r "cozyfarm.local/golang/internal/world/river"
 	"encoding/json"
 	"errors"
 	"math"
+	"net/http"
 
 	"cozyfarm.local/golang/internal/mmo/auth"
 	"cozyfarm.local/golang/internal/mmo/protocol"
@@ -55,11 +57,57 @@ func (h *HTTP) Command(ctx context.Context, token string, q protocol.CommandRequ
 	if err := h.request(ctx, "POST", protocol.RouteFarmCommands, token, q, &out); err != nil {
 		return protocol.CommandResponse{}, err
 	}
-	raw := bytes.TrimSpace(out.Result)
-	if out.Revision != q.ExpectedRevision+1 || out.ServerTime.IsZero() || len(raw) == 0 || raw[0] != '{' {
-		return protocol.CommandResponse{}, ErrResponse
+	if err := validateCommandReceipt(q, out); err != nil {
+		return protocol.CommandResponse{}, err
 	}
 	return out, nil
+}
+
+// V1/M1 receipts are terminal only. Pending arm/release ACKs are not
+// CommandResponses and must not be accepted as economic commits.
+type singleTileResultV1 struct {
+	Affected int `json:"affected" required:"true"`
+}
+type harvestResultV1 struct {
+	Affected int `json:"affected" required:"true"`
+	ItemID   int `json:"item_id" required:"true"`
+	Quantity int `json:"quantity" required:"true"`
+}
+
+func validateCommandReceipt(q protocol.CommandRequest, receipt protocol.CommandResponse) error {
+	if q.ExpectedRevision < 0 || q.ExpectedRevision == math.MaxInt64 ||
+		receipt.Revision != q.ExpectedRevision+1 || !validUTC(receipt.ServerTime) {
+		return ErrResponse
+	}
+	switch q.Type {
+	case protocol.CommandSow, protocol.CommandWater:
+		var v singleTileResultV1
+		if protocol.DecodeJSON(bytes.NewReader(receipt.Result), 4096, &v) != nil || v.Affected != 1 {
+			return ErrResponse
+		}
+	case protocol.CommandHarvest:
+		var v harvestResultV1
+		if protocol.DecodeJSON(bytes.NewReader(receipt.Result), 4096, &v) != nil || v.Affected != 1 {
+			return ErrResponse
+		}
+		// Validate the item/yield pair against the shared V12 rules, not
+		// arbitrary positive values. The receipt remains server-owned.
+		item := r.FarmItem(v.ItemID)
+		valid := false
+		for _, crop := range r.Crops() {
+			if r.ProduceItem(crop) == item {
+				valid = true
+				break
+			}
+		}
+		rules := r.State{Version: r.UnitEconomySaveVersion, UnitEconomy: true}
+		if !valid || v.Quantity != rules.ItemYield(item) || v.Quantity <= 0 {
+			return ErrResponse
+		}
+	default:
+		return ErrResponse
+	}
+	return nil
 }
 
 // CommandOutcome distinguishes an unacknowledged command from an accepted
@@ -73,16 +121,30 @@ type CommandOutcome struct {
 	ReadErr    error
 }
 
-func uncertainCommand(err error) bool {
-	if errors.Is(err, ErrTransport) || errors.Is(err, ErrResponse) {
-		return true
+// A recognized terminal rejection requires both the exact status and code.
+// A proxy/malformed/unknown 4xx is not evidence that no commit occurred.
+func terminalCommand(err error) bool {
+	var he *Error
+	if !errors.As(err, &he) {
+		return false
 	}
-	var he *Error
-	return errors.As(err, &he) && (he.Status >= 500 || he.Status == 429 || he.Status == 408)
+	switch protocol.ErrorCode(he.Code) {
+	case protocol.CodeForbidden:
+		return he.Status == http.StatusForbidden
+	case protocol.CodeStaleRevision, protocol.CodeRequestConflict, protocol.CodeBagFull:
+		return he.Status == http.StatusConflict
+	case protocol.CodeInvalidAction, protocol.CodeInvalidRequest, protocol.CodeInvalidJSON:
+		return he.Status == http.StatusBadRequest
+	case protocol.CodeRequestTooLarge:
+		return he.Status == http.StatusRequestEntityTooLarge
+	default:
+		return false
+	}
 }
-func commandNeedsRead(err error) bool {
+func uncertain4xx(err error) bool {
 	var he *Error
-	return errors.As(err, &he) && (he.Code == string(protocol.CodeStaleRevision) || he.Code == string(protocol.CodeRequestConflict))
+	return errors.As(err, &he) && he.Status >= 400 && he.Status < 500 && !terminalCommand(err) &&
+		!(he.Status == http.StatusTooManyRequests && he.Code == string(protocol.CodeRateLimited))
 }
 
 // ExecuteCommand uses the same UUID/payload/revision through refresh and
@@ -93,40 +155,62 @@ func ExecuteCommand(ctx context.Context, api CommandAPI, a Auth, q protocol.Comm
 	if !validAuth(a) {
 		out.Auth = Auth{}
 		out.CommandErr = ErrResponse
+		out.RetrySame = true
 		return out
 	}
-	receipt, err := api.Command(ctx, a.AccessToken, q)
+	// Do not lend adapters the retained payload's backing array. Refresh/
+	// replay must use the original immutable bytes, even if an adapter
+	// accidentally edits a request value.
+	post := func(token string) (protocol.CommandResponse, error) {
+		copyQ := q
+		copyQ.Payload = bytes.Clone(q.Payload)
+		return api.Command(ctx, token, copyQ)
+	}
+	receipt, err := post(a.AccessToken)
 	if IsUnauthenticated(err) {
 		b, e := api.Refresh(ctx, a.RefreshToken)
 		if e != nil {
 			out.Auth = Auth{}
 			out.CommandErr = e
+			out.RetrySame = true
 			return out
 		}
 		if !validAuth(b) || b.Account != a.Account || b.FarmID != a.FarmID {
 			out.Auth = Auth{}
 			out.CommandErr = ErrIdentity
+			out.RetrySame = true
 			return out
 		}
 		out.Auth = b
-		receipt, err = api.Command(ctx, b.AccessToken, q)
+		receipt, err = post(b.AccessToken)
 		if IsUnauthenticated(err) {
 			out.Auth = Auth{}
 			out.CommandErr = err
+			out.RetrySame = true
 			return out
 		}
 	}
+	if err == nil {
+		// CommandAPI adapters are not trusted merely because HTTP validated.
+		err = validateCommandReceipt(q, receipt)
+	}
 	if err != nil {
 		out.CommandErr = err
-		out.RetrySame = uncertainCommand(err)
-		if !commandNeedsRead(err) {
+		out.RetrySame = !terminalCommand(err)
+		// Unknown 4xx requires a fresh read, but still retain exact intent.
+		// Transport/malformed receipt retries the original POST directly.
+		if out.RetrySame && !uncertain4xx(err) {
+			return out
+		}
+		var he *Error
+		if errors.As(err, &he) && he.Status == http.StatusForbidden && terminalCommand(err) {
 			return out
 		}
 	} else {
 		out.Receipt = &receipt
 	}
-	// Refresh the validated snapshot after receipt, or after explicit stale
-	// rejection. Do not alter a command's expected revision and resend it.
+	// Refresh the validated snapshot after a receipt or terminal rejection,
+	// and reconcile an unknown 4xx without resolving its intent. Do not alter a command's expected revision and resend it.
 	var loaded Loaded
 	out.Auth, loaded, out.ReadErr = Fetch(ctx, api, out.Auth)
 	if out.ReadErr != nil {

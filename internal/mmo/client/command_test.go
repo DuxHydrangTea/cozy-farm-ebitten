@@ -82,7 +82,7 @@ func TestCommandReplayAndReadSeparation(t *testing.T) {
 					if scenario == "bad-revision" {
 						rev = 9
 					}
-					return reply(200, protocol.CommandResponse{Revision: rev, ServerTime: time.Now().UTC(), Result: json.RawMessage(`{"quantity":100}`)}), nil
+					return reply(200, protocol.CommandResponse{Revision: rev, ServerTime: time.Now().UTC(), Result: json.RawMessage(`{"affected":1,"item_id":32,"quantity":100}`)}), nil
 				case protocol.RouteRefresh:
 					refreshN++
 					return reply(200, b), nil
@@ -135,5 +135,110 @@ func TestCommandReplayAndReadSeparation(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestStrictTerminalCommandReceipts(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		kind   protocol.CommandType
+		result string
+		ok     bool
+	}{
+		{"sow", protocol.CommandSow, `{"affected":1}`, true},
+		{"water", protocol.CommandWater, `{"affected":1}`, true},
+		{"harvest", protocol.CommandHarvest, `{"affected":1,"item_id":32,"quantity":100}`, true},
+		{"harvest tomato", protocol.CommandHarvest, `{"affected":1,"item_id":33,"quantity":50}`, true},
+		{"empty", protocol.CommandSow, `{}`, false},
+		{"pending", protocol.CommandWater, `{"pending":true}`, false},
+		{"wrong case", protocol.CommandSow, `{"Affected":1}`, false},
+		{"duplicate", protocol.CommandWater, `{"affected":1,"affected":1}`, false},
+		{"zero", protocol.CommandWater, `{"affected":0}`, false},
+		{"multi", protocol.CommandWater, `{"affected":2}`, false},
+		{"null", protocol.CommandWater, `{"affected":null}`, false},
+		{"unexpected yield", protocol.CommandSow, `{"affected":1,"quantity":100}`, false},
+		{"unexpected item", protocol.CommandWater, `{"affected":1,"item_id":null}`, false},
+		{"missing item", protocol.CommandHarvest, `{"affected":1,"quantity":100}`, false},
+		{"null item", protocol.CommandHarvest, `{"affected":1,"item_id":null,"quantity":100}`, false},
+		{"seed not produce", protocol.CommandHarvest, `{"affected":1,"item_id":0,"quantity":100}`, false},
+		{"milk not crop", protocol.CommandHarvest, `{"affected":1,"item_id":66,"quantity":20}`, false},
+		{"fake quantity", protocol.CommandHarvest, `{"affected":1,"item_id":32,"quantity":999}`, false},
+		{"wrong crop yield", protocol.CommandHarvest, `{"affected":1,"item_id":33,"quantity":100}`, false},
+		{"duplicate quantity", protocol.CommandHarvest, `{"affected":1,"item_id":32,"quantity":100,"quantity":100}`, false},
+		{"unknown", protocol.CommandHarvest, `{"affected":1,"item_id":32,"quantity":100,"pending":true}`, false},
+		{"trailing", protocol.CommandWater, `{"affected":1}{}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			q, err := NewCommand(1, tc.kind, 4, 8, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := fixtureAuth()
+			receipt := protocol.CommandResponse{Revision: 2, ServerTime: time.Now().UTC(), Result: json.RawMessage(tc.result)}
+			h := mock(t, func(req *http.Request) (*http.Response, error) {
+				return reply(200, receipt), nil
+			})
+			_, err = h.Command(context.Background(), a.AccessToken, q)
+			if (err == nil) != tc.ok {
+				t.Fatalf("HTTP accepted=%v want %v", err == nil, tc.ok)
+			}
+			if (validateCommandReceipt(q, receipt) == nil) != tc.ok {
+				t.Fatal("shared validation disagreed")
+			}
+		})
+	}
+}
+
+type commandAdapter struct {
+	API
+	receipt protocol.CommandResponse
+	err     error
+}
+
+func (a commandAdapter) Command(context.Context, string, protocol.CommandRequest) (protocol.CommandResponse, error) {
+	return a.receipt, a.err
+}
+
+func TestCommandAPIAdapterCannotForgeReceipt(t *testing.T) {
+	a := fixtureAuth()
+	q, _ := NewCommand(1, protocol.CommandHarvest, 4, 8, 0)
+	for _, body := range []string{`{}`, `{"pending":true}`, `{"affected":1,"item_id":32,"quantity":0}`, `{"affected":1,"item_id":32,"quantity":100,"quantity":100}`} {
+		api := commandAdapter{receipt: protocol.CommandResponse{Revision: 2, ServerTime: time.Now().UTC(), Result: json.RawMessage(body)}}
+		o := ExecuteCommand(context.Background(), api, a, q)
+		if !o.RetrySame || o.Receipt != nil || !errors.Is(o.CommandErr, ErrResponse) {
+			t.Fatal("invalid adapter receipt accepted")
+		}
+	}
+}
+
+func TestUnknown4xxResyncStillRetainsIntent(t *testing.T) {
+	a := fixtureAuth()
+	q, _ := NewCommand(1, protocol.CommandHarvest, 4, 8, 0)
+	for _, tc := range []struct {
+		status int
+		code   string
+	}{
+		{400, "HTTP_ERROR"}, {400, "UNKNOWN"}, {409, "INVALID_ACTION"}, {422, "INVALID_ACTION"}, {403, "HTTP_ERROR"},
+	} {
+		f := fixtureFarm()
+		f.Revision = 2
+		reads := 0
+		h := mock(t, func(req *http.Request) (*http.Response, error) {
+			switch req.URL.Path {
+			case protocol.RouteMe:
+				return reply(200, Profile{Account: a.Account, FarmID: a.FarmID, AppearanceID: "default"}), nil
+			case protocol.RouteFarm:
+				reads++
+				return reply(200, f), nil
+			default:
+				t.Fatal("unexpected route")
+				return nil, nil
+			}
+		})
+		api := commandAdapter{API: h, err: &Error{Status: tc.status, Code: tc.code}}
+		o := ExecuteCommand(context.Background(), api, a, q)
+		if !o.RetrySame || o.Receipt != nil || o.ReadErr != nil || reads != 1 || o.Loaded.Farm.Revision != 2 {
+			t.Fatalf("unknown 4xx not reconciled %+v", tc)
+		}
 	}
 }

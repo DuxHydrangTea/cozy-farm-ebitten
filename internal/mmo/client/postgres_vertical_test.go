@@ -233,9 +233,12 @@ func TestPostgresClientVerticalSlice(t *testing.T) {
 	early := ExecuteCommand(ctx, h, a, makeReq(protocol.CommandHarvest))
 	a = early.Auth
 	var he *Error
-	if !errors.As(early.CommandErr, &he) || he.Code != string(protocol.CodeInvalidAction) || early.RetrySame || early.Receipt != nil {
-		t.Fatal("early harvest not refused")
+	if !errors.As(early.CommandErr, &he) || he.Code != string(protocol.CodeInvalidAction) || early.RetrySame || early.Receipt != nil || early.ReadErr != nil || early.Loaded.Farm.FarmID != loaded.Farm.FarmID {
+		t.Fatal("early harvest not refused/reconciled")
 	}
+	// A read can legitimately settle elapsed production and increment the
+	// revision without adding a player command receipt.
+	loaded = early.Loaded
 	clock.Set(epoch.Add(301 * time.Minute))
 	q := makeReq(protocol.CommandHarvest)
 	drop.Store(true)
@@ -273,8 +276,11 @@ func TestPostgresClientVerticalSlice(t *testing.T) {
 	if err = db.QueryRowContext(ctx, "SELECT count(*) FROM farm_command_receipts WHERE farm_id=$1 AND request_id=$2", a.FarmID, q.RequestID).Scan(&count); err != nil || count != 1 {
 		t.Fatal("harvest receipt not unique")
 	}
-	if err = db.QueryRowContext(ctx, "SELECT count(*) FROM farm_command_receipts WHERE farm_id=$1", a.FarmID).Scan(&count); err != nil || count != 3 {
-		t.Fatal("unexpected extra receipt")
+	if err = db.QueryRowContext(ctx, "SELECT count(*) FROM farm_command_receipts WHERE farm_id=$1 AND left(request_id, length($2)) <> $2", a.FarmID, "__server_sync:").Scan(&count); err != nil || count != 3 {
+		t.Fatal("unexpected extra player command receipt")
+	}
+	if err = db.QueryRowContext(ctx, "SELECT count(*) FROM farm_command_receipts WHERE farm_id=$1 AND left(request_id, length($2)) = $2", a.FarmID, "__server_sync:").Scan(&count); err != nil || count < 1 {
+		t.Fatal("reconciliation should have a server sync receipt")
 	}
 	if err = h.Logout(ctx, a); err != nil {
 		t.Fatal("logout", err)

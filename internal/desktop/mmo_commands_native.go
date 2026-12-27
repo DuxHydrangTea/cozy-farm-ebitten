@@ -3,6 +3,7 @@
 package desktop
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -23,6 +24,19 @@ type mmoCommandUI struct {
 	// An uncertain POST must be retried with exactly the same request. The
 	// player cannot select a different action while this intent is pending.
 	retry *protocol.CommandRequest
+}
+
+// Retain only nonsecret intent, scoped to exact account/farm identity.
+type mmoCommandOwner struct{ account, farm string }
+
+func (g *mmoShell) commandOwner() mmoCommandOwner {
+	return mmoCommandOwner{g.auth.Account.ID, g.auth.FarmID}
+}
+func (g *mmoShell) restoreUnresolvedCommand() {
+	if q, ok := g.unresolved[g.commandOwner()]; ok {
+		g.commands.retry = &q
+		g.notice = "Còn lệnh chưa xác nhận. Gửi lại đúng lệnh cũ."
+	}
 }
 
 var mmoSowBox = box{30, 642, 124, 44}
@@ -96,6 +110,19 @@ func (g *mmoShell) sendFarmCommand(q protocol.CommandRequest) {
 		return
 	}
 	a := g.auth
+	owner := g.commandOwner()
+	if owner.account == "" || owner.farm == "" {
+		return
+	}
+	if prior, ok := g.unresolved[owner]; ok &&
+		(prior.RequestID != q.RequestID || prior.Type != q.Type || prior.ExpectedRevision != q.ExpectedRevision || !bytes.Equal(prior.Payload, q.Payload)) {
+		g.notice = "Còn lệnh chưa xác nhận. Gửi lại đúng lệnh cũ."
+		return
+	}
+	if g.unresolved == nil {
+		g.unresolved = make(map[mmoCommandOwner]protocol.CommandRequest)
+	}
+	g.unresolved[owner] = q
 	g.commands.busy = true
 	g.start(func(ctx context.Context) mmoResult {
 		out := client.ExecuteCommand(ctx, api, a, q)
@@ -127,15 +154,36 @@ func (g *mmoShell) finishFarmCommand(result mmoResult) {
 	if out == nil || result.request == nil {
 		return
 	}
+	owner := g.commandOwner()
+	if !out.RetrySame {
+		delete(g.unresolved, owner)
+	}
+	// A valid receipt is not an unresolved POST even if refresh/read
+	// expires the session. Keep its minimum revision across re-login.
+	if out.Receipt != nil {
+		if g.acknowledgedFloor == nil {
+			g.acknowledgedFloor = make(map[mmoCommandOwner]int64)
+		}
+		g.acknowledgedFloor[owner] = max(g.acknowledgedFloor[owner], out.Receipt.Revision)
+	}
 	g.auth = out.Auth
 	if g.auth.AccessToken == "" {
 		g.resetSession()
-		g.notice = "Phiên đã hết. Đăng nhập lại để đọc tiến trình server."
+		if out.Receipt != nil {
+			g.notice = "Server đã xử lý. Đăng nhập lại để đồng bộ tiến trình."
+		} else if out.RetrySame {
+			g.notice = "Phiên đã hết. Đăng nhập lại để tiếp tục lệnh chưa xác nhận."
+		} else {
+			g.notice = "Phiên đã hết. Đăng nhập lại để đọc tiến trình server."
+		}
 		return
 	}
 	if out.RetrySame {
 		// No optimistic changes: hold the old preview solely for context.
 		q := *result.request
+		if result.state != nil && out.ReadErr == nil {
+			g.installMMOSnapshot(out.Loaded, result.state)
+		}
 		g.commands.retry = &q
 		g.notice = "Chưa nhận xác nhận. Gửi lại đúng lệnh cũ."
 		return
@@ -169,8 +217,13 @@ func (g *mmoShell) finishFarmCommand(result mmoResult) {
 			return
 		}
 		var label = "Server từ chối thao tác. Kiểm tra ô đất và tầm với."
-		if out.Loaded.Farm.FarmID != "" {
-			label = "Nông trại đã đổi. Hãy chọn lại ô đất."
+		if apiErr != nil {
+			switch apiErr.Code {
+			case string(protocol.CodeStaleRevision), string(protocol.CodeRequestConflict):
+				label = "Nông trại đã đổi. Hãy chọn lại ô đất."
+			case string(protocol.CodeBagFull):
+				label = "Túi đầy. Hãy giải phóng chỗ trước."
+			}
 		}
 		g.notice = label
 		return

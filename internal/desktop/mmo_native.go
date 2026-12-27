@@ -40,6 +40,8 @@ type mmoShell struct {
 	lastRevision       int64
 	hasRevision        bool
 	commands           mmoCommandUI
+	unresolved         map[mmoCommandOwner]protocol.CommandRequest
+	acknowledgedFloor  map[mmoCommandOwner]int64
 	notice             string
 	frame              int
 }
@@ -262,6 +264,10 @@ func (g *mmoShell) poll() {
 func (g *mmoShell) installMMOSnapshot(loaded client.Loaded, state *r.State) bool {
 	// Reject a stale same-session response; a reconnect must not visually
 	// roll the player's farm back to an older server revision.
+	if floor, ok := g.acknowledgedFloor[g.commandOwner()]; ok {
+		g.hasRevision = true
+		g.lastRevision = max(g.lastRevision, floor)
+	}
 	if g.hasRevision && loaded.Farm.Revision < g.lastRevision {
 		g.notice = "Server trả phiên bản cũ. Hãy đồng bộ lại."
 		g.preview = nil
@@ -296,6 +302,7 @@ func (g *mmoShell) installMMOSnapshot(loaded client.Loaded, state *r.State) bool
 	g.lastRevision = loaded.Farm.Revision
 	g.focus = 0
 	g.initCommandSelection()
+	g.restoreUnresolvedCommand()
 	return true
 }
 

@@ -153,7 +153,7 @@ func (f *commandGPUFixture) serve(w http.ResponseWriter, req *http.Request) {
 		}
 		next, result, err := domain.Execute(req.Context(), f.farm, f.now, domain.Command{Type: string(q.Type), Payload: q.Payload})
 		if err != nil {
-			fail(422, protocol.CodeInvalidAction)
+			fail(400, protocol.CodeInvalidAction)
 			return
 		}
 		raw, _ := json.Marshal(result)
