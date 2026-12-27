@@ -14,25 +14,26 @@ import (
 // Separate finite scheduling probe. Default load and contract semantics are
 // deliberately unchanged. This is not a sustained rate or WebSocket test.
 type PacedReport struct {
-	ScheduledCommands, DispatchedCommands, CompletedCommands               int
-	ScheduledCommandsPerSecond                                             int
-	PlannedDispatchSpanSeconds, DispatchSpanSeconds, CompletionSpanSeconds float64
-	ObservedDispatchCommandsPerSecond, ObservedCompletionCommandsPerSecond float64
-	PollIntervalSeconds                                                    float64
-	Polls                                                                  int
-	SkippedCommands, StaleCommands                                         int
-	QueueDelay                                                             Metric
-	HTTPStatusCounts                                                       map[string]int
-	ErrorCounts                                                            map[string]int
+	RevisionAcknowledgedCommands, SemanticallyVerifiedSowCommands            int
+	ScheduledCommands, AdmittedCommands, CompletedAttempts                   int
+	ScheduledCommandsPerSecond                                               int
+	PlannedAdmissionSpanSeconds, AdmissionSpanSeconds, CompletionSpanSeconds float64
+	ObservedAdmissionClaimsPerSecond, ObservedCompletionAttemptsPerSecond    float64
+	PollIntervalSeconds                                                      float64
+	Polls                                                                    int
+	SkippedCommands, StaleCommands                                           int
+	ScheduleToAdmissionDelay                                                 Metric
+	HTTPStatusCounts                                                         map[string]int
+	ErrorCounts                                                              map[string]int
 	// Each entry identifies only synthetic account index, never credentials.
 	Commands []PacedCommand
 }
 type PacedCommand struct {
-	Client                    int
-	ScheduledMS               float64
-	DispatchedMS, CompletedMS *float64
-	HTTPStatus                int
-	Outcome                   string
+	Client                                  int
+	ScheduledMS                             float64
+	AdmissionClaimMS, HTTPAttemptCompleteMS *float64
+	HTTPStatus                              int
+	Outcome                                 string
 }
 
 func (c Config) validatePaced() error {
@@ -47,6 +48,12 @@ func (c Config) validatePaced() error {
 	}
 	if c.Clients != 100 || c.Rounds != 1 || c.CommandType != "sow" {
 		return errors.New("paced mode requires 100 fresh load accounts, one round and explicit sow")
+	}
+	if _, e := parseSowTarget(c.Payload); e != nil {
+		return e
+	}
+	if _, e := parseSowTarget(c.ConflictPayload); e != nil {
+		return e
 	}
 	if c.PacedFarmGETInterval != 0 && (c.PacedFarmGETInterval < time.Second || c.PacedFarmGETInterval > time.Minute) {
 		return errors.New("paced farm polling gap must be 0 or 1s..1m")
@@ -134,6 +141,9 @@ func (c *Client) pacedAccount(ctx context.Context, i int, a Account, start, sche
 	read := func(kind string) (Farm, error) {
 		f, r, e := c.farm(ctx, a)
 		if e == nil {
+			e = checkPacedFarmEnvelope(r)
+		}
+		if e == nil {
 			if have && f.Revision < last {
 				e = errors.New("farm revision regressed")
 			} else {
@@ -151,7 +161,7 @@ func (c *Client) pacedAccount(ctx context.Context, i int, a Account, start, sche
 		if out.command.Outcome == "skipped" {
 			out.errors["scheduled command skipped"]++
 			if len(out.failures) == 0 {
-				out.failures = append(out.failures, fmt.Sprintf("client %d scheduled command not dispatched", i))
+				out.failures = append(out.failures, fmt.Sprintf("client %d scheduled command not admitted", i))
 			}
 		}
 		if have && last >= initial && last-initial >= commands {
@@ -190,16 +200,30 @@ func (c *Client) pacedAccount(ctx context.Context, i int, a Account, start, sche
 	if e != nil || ctx.Err() != nil {
 		return out
 	}
+	target, e := parseSowTarget(c.cfg.Payload)
+	var prior sowEvidence
+	if e == nil {
+		prior, e = inspectSow(before, target)
+		if e == nil {
+			e = prior.validateBefore()
+		}
+	}
+	if e != nil {
+		out.errors["sow preflight semantics"]++
+		out.failures = append(out.failures, fmt.Sprintf("client %d sow preflight: %v", i, e))
+		out.samples[len(out.samples)-1].Failed = true
+		return out
+	}
 	body := commandBody(reqID(), before.Revision, c.cfg.CommandType, c.cfg.Payload)
-	dispatch, ok := gate.claim(ctx)
+	admission, ok := gate.claim(ctx)
 	if !ok {
 		return out
 	}
-	d := ms(dispatch.Sub(start))
-	out.command.DispatchedMS = &d
+	d := ms(admission.Sub(start))
+	out.command.AdmissionClaimMS = &d
 	r, e := c.post(ctx, a, body)
 	f := ms(time.Since(start))
-	out.command.CompletedMS = &f
+	out.command.HTTPAttemptCompleteMS = &f
 	out.command.HTTPStatus = r.Status
 	if e == nil {
 		e = c.checkCommit(r, before.Revision)
@@ -214,6 +238,12 @@ func (c *Client) pacedAccount(ctx context.Context, i int, a Account, start, sche
 	}
 	commands++
 	out.command.Outcome = "acknowledged"
+	if e = checkSowReceipt(r); e != nil {
+		out.errors["sow receipt semantics"]++
+		out.failures = append(out.failures, fmt.Sprintf("client %d sow receipt: %v", i, e))
+		out.samples[len(out.samples)-1].Failed = true
+		return out
+	}
 	after, e := read("GET /farm verify")
 	if e != nil {
 		return out
@@ -221,6 +251,12 @@ func (c *Client) pacedAccount(ctx context.Context, i int, a Account, start, sche
 	if after.Revision < before.Revision+1 {
 		out.failures = append(out.failures, fmt.Sprintf("client %d durable revision predates receipt", i))
 		out.errors["GET /farm verify revision"]++
+		out.samples[len(out.samples)-1].Failed = true
+		return out
+	}
+	if e = verifySow(after, target, prior); e != nil {
+		out.errors["sow snapshot semantics"]++
+		out.failures = append(out.failures, fmt.Sprintf("client %d sow verify: %v", i, e))
 		out.samples[len(out.samples)-1].Failed = true
 		return out
 	}
@@ -242,7 +278,7 @@ func (c *Client) pacedLoad(ctx context.Context, accounts []Account) (Report, err
 	span := time.Duration(len(accounts)-1) * period
 	ctx, cancel := context.WithTimeout(ctx, span+3*c.cfg.Timeout+time.Second)
 	defer cancel()
-	p := &PacedReport{ScheduledCommands: len(accounts), ScheduledCommandsPerSecond: c.cfg.PacedCommandRate, PlannedDispatchSpanSeconds: span.Seconds(), PollIntervalSeconds: c.cfg.PacedFarmGETInterval.Seconds(), HTTPStatusCounts: map[string]int{}, ErrorCounts: map[string]int{}, Commands: make([]PacedCommand, len(accounts))}
+	p := &PacedReport{ScheduledCommands: len(accounts), ScheduledCommandsPerSecond: c.cfg.PacedCommandRate, PlannedAdmissionSpanSeconds: span.Seconds(), PollIntervalSeconds: c.cfg.PacedFarmGETInterval.Seconds(), HTTPStatusCounts: map[string]int{}, ErrorCounts: map[string]int{}, Commands: make([]PacedCommand, len(accounts))}
 	report := Report{Mode: "loopback finite paced sow; not sustained; possible sync writes", Clients: len(accounts), Rounds: 1, Paced: p, ExpectedCommandSamples: len(accounts), CommandP95TargetMS: 150}
 	out := make([]pacedAccountResult, len(accounts))
 	start := time.Now()
@@ -270,34 +306,38 @@ func (c *Client) pacedLoad(ctx context.Context, accounts []Account) (Report, err
 		for k, v := range o.errors {
 			p.ErrorCounts[k] += v
 		}
-		if o.command.DispatchedMS == nil {
+		if o.command.AdmissionClaimMS == nil {
 			p.SkippedCommands++
 		} else {
-			d := *o.command.DispatchedMS
-			if p.DispatchedCommands == 0 || d < firstDispatch {
+			d := *o.command.AdmissionClaimMS
+			if p.AdmittedCommands == 0 || d < firstDispatch {
 				firstDispatch = d
 			}
-			if p.DispatchedCommands == 0 || d > lastDispatch {
+			if p.AdmittedCommands == 0 || d > lastDispatch {
 				lastDispatch = d
 			}
-			p.DispatchedCommands++
-			queue = append(queue, Sample{"scheduled to actual POST dispatch", time.Duration((d - o.command.ScheduledMS) * float64(time.Millisecond)), false})
+			p.AdmittedCommands++
+			queue = append(queue, Sample{"scheduled to admission claim", time.Duration((d - o.command.ScheduledMS) * float64(time.Millisecond)), false})
 		}
-		if o.command.CompletedMS != nil {
-			f := *o.command.CompletedMS
-			if p.CompletedCommands == 0 || f < firstComplete {
+		if o.command.HTTPAttemptCompleteMS != nil {
+			f := *o.command.HTTPAttemptCompleteMS
+			if p.CompletedAttempts == 0 || f < firstComplete {
 				firstComplete = f
 			}
-			if p.CompletedCommands == 0 || f > lastComplete {
+			if p.CompletedAttempts == 0 || f > lastComplete {
 				lastComplete = f
 			}
-			p.CompletedCommands++
+			p.CompletedAttempts++
 		}
 		if o.command.Outcome == "stale" {
 			p.StaleCommands++
 		}
+		if o.command.Outcome == "acknowledged" || o.command.Outcome == "verified" {
+			p.RevisionAcknowledgedCommands++
+		}
 		if o.command.Outcome == "verified" {
 			report.SuccessfulCommands++
+			p.SemanticallyVerifiedSowCommands++
 		}
 		if o.obs != nil {
 			delta := o.obs.final - o.obs.initial
@@ -335,19 +375,19 @@ func (c *Client) pacedLoad(ctx context.Context, accounts []Account) (Report, err
 	report.CommandsPerSecond = float64(report.SuccessfulCommands) / report.LoadSeconds
 	report.Metrics = summarize(all)
 	if len(queue) > 0 {
-		p.QueueDelay = summarize(queue)[0]
+		p.ScheduleToAdmissionDelay = summarize(queue)[0]
 	}
-	p.DispatchSpanSeconds = (lastDispatch - firstDispatch) / 1000
+	p.AdmissionSpanSeconds = (lastDispatch - firstDispatch) / 1000
 	p.CompletionSpanSeconds = (lastComplete - firstComplete) / 1000
 	// N-1 intervals between N observed events, not N / a zero-width burst.
-	if p.DispatchSpanSeconds > 0 {
-		p.ObservedDispatchCommandsPerSecond = float64(p.DispatchedCommands-1) / p.DispatchSpanSeconds
+	if p.AdmissionSpanSeconds > 0 {
+		p.ObservedAdmissionClaimsPerSecond = float64(p.AdmittedCommands-1) / p.AdmissionSpanSeconds
 	}
 	if p.CompletionSpanSeconds > 0 {
-		p.ObservedCompletionCommandsPerSecond = float64(p.CompletedCommands-1) / p.CompletionSpanSeconds
+		p.ObservedCompletionAttemptsPerSecond = float64(p.CompletedAttempts-1) / p.CompletionSpanSeconds
 	}
 	sort.Strings(report.Failures)
-	report.MetricsComplete = report.Errors == 0 && len(report.Failures) == 0 && p.DispatchedCommands == len(accounts) && p.CompletedCommands == len(accounts) && report.SuccessfulCommands == len(accounts) && report.RevisionObservedAccounts == len(accounts) && report.Requests == report.ExpectedRequests
+	report.MetricsComplete = report.Errors == 0 && len(report.Failures) == 0 && p.AdmittedCommands == len(accounts) && p.CompletedAttempts == len(accounts) && report.SuccessfulCommands == len(accounts) && report.RevisionObservedAccounts == len(accounts) && report.Requests == report.ExpectedRequests
 	if report.MetricsComplete {
 		for _, m := range report.Metrics {
 			if m.Kind == "POST command" {

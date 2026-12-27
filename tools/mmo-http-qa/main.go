@@ -37,6 +37,8 @@ type Config struct {
 	CheckRefresh                                                                       bool
 	PacedCommandRate                                                                   int
 	PacedFarmGETInterval                                                               time.Duration
+	// Test-only observer of actual monotonic setup gate claims, never HTTP arrival.
+	setupAdmissionHook func(time.Time)
 }
 
 func defaults() Config {
@@ -326,9 +328,10 @@ func setupRateLimitDelay(value string, now time.Time, fallback, maxWait time.Dur
 	return 0, errors.New("invalid Retry-After on provisioning rate limit")
 }
 
-// Global start-rate gate for provisioning only. A late waking worker does not
-// spend an expired reservation or catch up with a burst. Wait outside mutex,
-// then claim the next actual slot; cancellation never starts another request.
+// Global admission-rate gate for provisioning only. A late waking worker does
+// not spend an expired reservation or catch up with a burst. Wait outside mutex,
+// then claim the next actual slot. Cancellation before claiming starts no new
+// request. Claim spacing is not a guarantee of network/server arrival spacing.
 func (c *Client) waitSetupSlot(ctx context.Context) error {
 	for {
 		if err := ctx.Err(); err != nil {
@@ -346,6 +349,9 @@ func (c *Client) waitSetupSlot(ctx context.Context) error {
 		wait := c.setupNext.Sub(now)
 		if wait <= 0 {
 			c.setupNext = now.Add(c.cfg.SetupRequestInterval)
+			if hook := c.cfg.setupAdmissionHook; hook != nil {
+				hook(now)
+			}
 			c.setupPaceMu.Unlock()
 			return nil
 		}
@@ -1085,7 +1091,7 @@ func main() {
 	flag.BoolVar(&c.CheckRefresh, "refresh-replay", false, "refresh access token before identical command retry (opt-in)")
 	flag.BoolVar(&optIn, "allow-local-dev", false, "explicitly permit creation of disposable QA accounts on loopback dev server")
 	flag.StringVar(&c.Base, "base", "", "local dev origin (explicit port; no public host)")
-	flag.DurationVar(&c.SetupRequestInterval, "setup-request-interval", c.SetupRequestInterval, "global gap between register/login attempts, including 429 retries; use >=2.1s with default 30/min/IP")
+	flag.DurationVar(&c.SetupRequestInterval, "setup-request-interval", c.SetupRequestInterval, "global minimum client admission gap for register/login attempts, including 429 retries; use >=2.1s with default 30/min/IP")
 	flag.IntVar(&c.SetupWorkers, "setup-workers", c.SetupWorkers, "account provisioning workers; default 2 matches KDF concurrency")
 	flag.IntVar(&c.SetupRetries, "setup-retries", c.SetupRetries, "optional per-register/login 429 retries, default 0, max 5")
 	flag.DurationVar(&c.SetupRetryDelay, "setup-retry-delay", c.SetupRetryDelay, "fallback delay only if 429 lacks Retry-After")
