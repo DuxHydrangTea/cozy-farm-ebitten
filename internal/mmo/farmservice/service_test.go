@@ -3,6 +3,7 @@ package farmservice
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"math"
@@ -286,5 +287,30 @@ func TestServiceConcurrentSameRequestOnlyOneCommit(t *testing.T) {
 	}
 	if winners != 1 || repo.commits != 1 {
 		t.Fatal("duplicate commit", winners, repo.commits)
+	}
+}
+
+// Simulate a receipt written by M1 before the command registry was introduced.
+// The farm is already at a newer revision; exact retries must return stored
+// bytes without running the gameplay mutation or consulting a new clock.
+func TestReplayStoredM1ReceiptAcrossRegistryUpgrade(t *testing.T) {
+	s, repo, clock := testService(t)
+	const id = "00000000-0000-4000-8000-000000000701"
+	snap := repo.farms[farmID]
+	snap.Revision = 2
+	repo.farms[farmID] = snap
+	old := storage.Receipt{RequestID: id, BaseRevision: 0, Revision: 1, Response: []byte(`{"revision":1,"server_time":"2026-12-28T00:00:00Z","result":{"affected":1}}`)}
+	oldHash := sha256.Sum256([]byte(`{"version":1,"revision":0,"type":"sow","row":59,"col":94,"crop_id":0}`))
+	repo.receipts[farmID+"|"+id] = savedReceipt{hash: oldHash, receipt: old}
+	clock.Advance(time.Hour)
+	got, err := s.Command(context.Background(), owner, farmID, id, 0, domain.Command{Type: "sow", Payload: json.RawMessage(`{"crop_id":0,"col":94,"row":59}`)})
+	if err != nil || !got.Replayed || !bytes.Equal(old.Response, got.Response) || repo.commits != 0 {
+		t.Fatal(got, err, repo.commits)
+	}
+	if _, err = s.Command(context.Background(), owner, farmID, id, 1, sow()); !errors.Is(err, storage.ErrRequestConflict) {
+		t.Fatal("revision conflict", err)
+	}
+	if _, err = s.Command(context.Background(), owner, farmID, id, 0, water()); !errors.Is(err, storage.ErrRequestConflict) {
+		t.Fatal("type conflict", err)
 	}
 }

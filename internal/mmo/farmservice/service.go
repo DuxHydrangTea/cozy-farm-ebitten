@@ -195,6 +195,28 @@ func (s *Service) Command(ctx context.Context, ownerID, farmID, requestID string
 // across authenticated sessions without using the active pose. HTTP transport
 // must call this method when M2 is active.
 func (s *Service) CommandForSession(ctx context.Context, ownerID, farmID, sessionID, requestID string, expectedRevision int64, cmd domain.Command) (storage.Receipt, error) {
+	return s.commandForSession(ctx, ownerID, farmID, sessionID, requestID, expectedRevision, cmd, nil)
+}
+
+// CommandMode is trusted, server-only admission. Exactly one pose source
+// is selected; no user payload can construct either capability.
+type CommandMode struct {
+	Farm *MovementLease
+	Town *domain.TownCommandPose
+}
+type CommandAdmission func(domain.CommandLocation) (CommandMode, error)
+
+// CommandForMode is the actual combined MMO transport edge. Admission is
+// invoked inside the NEW mutation callback only, after the repository has
+// checked owner, existing receipt/replay/conflict and expected revision.
+func (s *Service) CommandForMode(ctx context.Context, ownerID, farmID, sessionID, requestID string, expectedRevision int64, cmd domain.Command, admit CommandAdmission) (storage.Receipt, error) {
+	if admit == nil || sessionID == "" {
+		return storage.Receipt{}, storage.ErrUnauthenticated
+	}
+	return s.commandForSession(ctx, ownerID, farmID, sessionID, requestID, expectedRevision, cmd, admit)
+}
+func (s *Service) commandForSession(ctx context.Context, ownerID, farmID, sessionID, requestID string, expectedRevision int64, cmd domain.Command, admit CommandAdmission) (storage.Receipt, error) {
+
 	if requestID == "" || strings.HasPrefix(requestID, internalPosePrefix) || strings.HasPrefix(requestID, internalSyncPrefix) || expectedRevision < 0 || expectedRevision == math.MaxInt64 {
 		return storage.Receipt{}, storage.ErrInvalid
 	}
@@ -216,7 +238,37 @@ func (s *Service) CommandForSession(ctx context.Context, ownerID, farmID, sessio
 		var next domain.Farm
 		var response []byte
 		var err error
-		if e.actor != nil {
+		if admit != nil {
+			loc := prepared.Location()
+			if loc == domain.LocationInterior || loc == domain.LocationUnsupported {
+				return storage.Snapshot{}, nil, domain.ErrInvalidAction
+			}
+			mode, admitErr := admit(loc)
+			if admitErr != nil {
+				return storage.Snapshot{}, nil, admitErr
+			}
+			switch {
+			case mode.Farm != nil && mode.Town == nil && (loc == domain.LocationFarm || loc == domain.LocationJournal):
+				if !e.matches(*mode.Farm, s.movement.tick.Load()) || e.actor.lease.owner != ownerID || e.actor.lease.session != sessionID || e.actor.lease.farm != farmID {
+					return storage.Snapshot{}, nil, storage.ErrForbidden
+				}
+				if e.actor.suspended {
+					return storage.Snapshot{}, nil, storage.ErrUnavailable
+				}
+				if e.actor.rev != before.Revision {
+					return storage.Snapshot{}, nil, storage.ErrStaleRevision
+				}
+				next, response, err = prepared.MutateAt(fromSnapshot(before), e.actor.pos)
+			case mode.Town != nil && mode.Farm == nil && (loc == domain.LocationTown || loc == domain.LocationJournal):
+				// Town never publishes a temporary coordinate into the farm actor/cache.
+				if e.actor != nil {
+					return storage.Snapshot{}, nil, storage.ErrForbidden
+				}
+				next, response, err = prepared.MutateTownAt(fromSnapshot(before), *mode.Town)
+			default:
+				return storage.Snapshot{}, nil, storage.ErrForbidden
+			}
+		} else if e.actor != nil {
 			// Apply verifies ownership and returns account-scoped receipts
 			// before invoking this mutation. Only a NEW command requires
 			// the active movement session; a retry never consumes its pose.

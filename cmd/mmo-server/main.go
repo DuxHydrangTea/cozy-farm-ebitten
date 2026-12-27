@@ -19,6 +19,7 @@ import (
 	"cozyfarm.local/golang/internal/mmo/auth"
 	"cozyfarm.local/golang/internal/mmo/server"
 	"cozyfarm.local/golang/internal/mmo/storage"
+	"cozyfarm.local/golang/internal/mmo/town"
 	"cozyfarm.local/golang/internal/realtime"
 )
 
@@ -66,7 +67,14 @@ func run() error {
 		return errors.New("could not open the local HTTP listener")
 	}
 	defer ln.Close()
-	srv := server.HTTPServer(*listen, handler)
+	// Town transport shares the same authenticated local edge. Hijacked
+	// WebSocket connections need explicit cancellation in addition to HTTP shutdown.
+	townHTTP, err := server.NewFarmTownHTTP(ctx, handler, town.NewService(town.RiverNavigator{}))
+	if err != nil {
+		return errors.New("could not initialize authenticated movement transport")
+	}
+	defer townHTTP.Close()
+	srv := server.HTTPServer(*listen, townHTTP)
 	log.Printf("Cozy Farm MMO development server on %s (loopback only)", ln.Addr())
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(ln) }()
