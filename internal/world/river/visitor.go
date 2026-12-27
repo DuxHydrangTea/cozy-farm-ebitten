@@ -43,34 +43,143 @@ func (s *State) VisitorRoute() []Cell {
 	return []Cell{start}
 }
 
-// The visitor walks to the well during the day and stays closer to home in rain.
-func (s *State) Visitor(route []Cell, frac float64) (world.Vec, string, bool) {
-	hour := s.Hour() + frac/60
-	t := max(0, min(1, (hour-6)/12))
-	away := math.Pow(math.Sin(t*math.Pi*3), 2) * (1 - min(1, s.Clouds()/.75))
+// VisitorPose computes the farm visitor's position and animation together.
+// The route and three daily trips still run between 06:00 and 18:00. Rather
+// than spreading tiny fractions of a tile over four game hours (which made
+// Mira walk in place), reserve real walking windows around 07/09, 11/13,
+// and 15/17, with idle dwell at each endpoint. One game minute is two
+// seconds of active play. Weather still shortens how far she ventures.
+type VisitorPose struct {
+	Position world.Vec
+	Facing   string
+	Walking  bool
+	Column   int
+}
+
+func (s *State) VisitorAnimation(route []Cell, frac float64) VisitorPose {
+	if len(route) == 0 {
+		return VisitorPose{Facing: "south"}
+	}
 	node := func(i int) world.Vec {
 		if i == 0 || i == len(route)-1 {
 			return s.doorApproach(route[i])
 		}
 		return route[i].Center()
 	}
-	pos := away * float64(len(route)-1)
-	i := min(int(pos), len(route)-1)
-	if i == len(route)-1 || away == 0 {
-		return node(i), "south", false
+	minutes := float64(s.Minutes%Day) + max(0, min(1, frac))
+	idle := int(minutes*120/20) % 6 // 3 fps breathing/blink, paused with clock
+	pose := VisitorPose{Position: node(0), Facing: "south", Column: idle}
+	if len(route) == 1 || minutes < 360 || minutes >= 1080 {
+		return pose
+	}
+
+	// The path consists of cardinal tile segments, with only the two door
+	// approaches potentially shorter. Travel remains along those segments.
+	// The simulation weather changes once per game minute. Interpolate a
+	// private forecast cursor using the same sub-minute clock as the walk so
+	// a weather transition never snaps the visitor through a corner.
+	weather := s.weather()
+	clouds := weather.clouds()
+	weather.advance()
+	clouds += (weather.clouds() - clouds) * max(0, min(1, frac))
+	extent := 1 - min(1, clouds/.75)
+	// Measure the first/last door offsets exactly. Interior route
+	// segments are always one cardinal tile, so this stays O(1).
+	first := math.Sqrt(world.Dist2(pose.Position, node(1)))
+	last := first
+	length := first
+	if len(route) > 2 {
+		last = math.Sqrt(world.Dist2(node(len(route)-2), node(len(route)-1)))
+		length += float64(len(route)-3)*Tile + last
+	}
+	distance := extent * length
+	if distance < 1 {
+		return pose // no visible trip in near-total overcast
+	}
+	// About 40 logical pixels/s for normal routes; cap only enormous
+	// player-authored detours so that outward and return windows cannot overlap.
+	duration := max(1./120, min(100, distance/80))
+	cycle := math.Mod(minutes-360, 240)
+	outStart, outEnd := 60-duration/2, 60+duration/2
+	backStart, backEnd := 180-duration/2, 180+duration/2
+	progress, traveled := 0., 0.
+	returning := false
+	switch {
+	case cycle < outStart:
+		return pose
+	case cycle < outEnd:
+		progress = (cycle - outStart) / duration
+		traveled = progress * distance
+		pose.Walking = true
+	case cycle < backStart:
+		progress = 1
+	case cycle < backEnd:
+		progress = 1 - (cycle-backStart)/duration
+		traveled = (1 - progress) * distance
+		returning, pose.Walking = true, true
+	default:
+		return pose
+	}
+
+	along := progress * distance
+	if along >= length {
+		pose.Position = node(len(route) - 1)
+		pose.Walking = false
+		return pose
+	}
+	// Resolve physical path-distance into the original routed segment.
+	// At exact joints return uses the preceding segment for correct facing.
+	i, u := 0, 0.
+	if along <= first || len(route) == 2 {
+		if first > 0 {
+			u = along / first
+		}
+		if u == 1 && !returning && len(route) > 2 {
+			i, u = 1, 0
+		}
+	} else if along >= length-last {
+		i = len(route) - 2
+		if last > 0 {
+			u = (along - (length - last)) / last
+		}
+		if returning && u == 0 {
+			i--
+			u = 1
+		}
+	} else {
+		mid := (along - first) / Tile
+		i = 1 + int(mid)
+		u = mid - float64(int(mid))
+		if returning && u == 0 {
+			i--
+			u = 1
+		}
 	}
 	a, b := node(i), node(i+1)
+	pose.Position = a.Add(b.Sub(a).Scale(u))
+	if !pose.Walking {
+		return pose
+	}
 	dir := b.Sub(a)
-	if math.Sin(t*math.Pi*6) < 0 {
+	if returning {
 		dir = dir.Scale(-1)
 	}
-	face := "south"
-	if dir.X < 0 {
-		face = "west"
-	} else if dir.X > 0 {
-		face = "east"
-	} else if dir.Y < 0 {
-		face = "north"
+	switch {
+	case dir.X < 0:
+		pose.Facing = "west"
+	case dir.X > 0:
+		pose.Facing = "east"
+	case dir.Y < 0:
+		pose.Facing = "north"
 	}
-	return a.Add(b.Sub(a).Scale(pos - float64(i))), face, true
+	// Frame 2 is ground contact. Walk frames advance with travel, not elapsed
+	// wall time, so even a short, weather-limited step cannot run in place.
+	pose.Column = (2 + int(traveled/5)) % 6
+	return pose
+}
+
+// Visitor is the authoritative interaction position and direction.
+func (s *State) Visitor(route []Cell, frac float64) (world.Vec, string, bool) {
+	p := s.VisitorAnimation(route, frac)
+	return p.Position, p.Facing, p.Walking
 }

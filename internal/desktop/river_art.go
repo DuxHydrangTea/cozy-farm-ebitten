@@ -672,9 +672,9 @@ func (g *riverGame) drawFarmScene(screen *e.Image, cam riverCamera, width, heigh
 	for _, leaf := range g.wind.leaves[:g.wind.n] {
 		add(leaf.depth, func() { g.drawWindLeaf(g.view, leaf, ox, oy) })
 	}
-	if visitor, facing, walking, present := g.riverVisitorPose(); present {
-		add(int(visitor.Y), func() {
-			g.actors.DrawNPC(g.view, 0, visitor.X-float64(ox), visitor.Y-float64(oy), 1, facing, walking, g.frame/12%6)
+	if visitor, present := g.riverVisitorAnimation(); present {
+		add(int(visitor.Position.Y), func() {
+			g.actors.DrawNPC(g.view, 0, visitor.Position.X-float64(ox), visitor.Position.Y-float64(oy), 1, visitor.Facing, visitor.Walking, visitor.Column)
 		})
 	}
 	add(py, func() {
