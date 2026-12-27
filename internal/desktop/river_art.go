@@ -184,7 +184,7 @@ func (g *riverGame) loadRiver(path string) error {
 				}
 			}
 		}
-		if a.key == r.ObjectSpecFor(r.Lamp).Sprite && a.name == "Outdoor decoration/Lanter_Posts.png" && a.x == 0 && a.y == 0 && a.w == 16 && a.h == 48 && cfg.Width >= 48 && cfg.Height >= 48 {
+		if a.key == r.ObjectSpecFor(r.Lamp).Sprite && a.name == "Outdoor decoration/Lanter_Posts.png" && a.x == 0 && a.y == 0 && a.w == 16 && a.h == 48 && cfg.Width >= 48 && cfg.Height >= 48 && riverLampFramesValid(im) {
 			g.art["lampDusk"] = cutRiver(src, 16, 0, 16, 48)
 			g.art["lampNight"] = cutRiver(src, 32, 0, 16, 48)
 		}
@@ -483,6 +483,7 @@ func (g *riverGame) drawFarmScene(screen *e.Image, cam riverCamera, width, heigh
 	red, green, blue := riverSceneTint(night, dim)
 	op.ColorScale.Scale(red, green, blue, 1)
 	op.GeoM.Translate(-float64(cam.x%2)*scale/2, -float64(cam.y%2)*scale/2)
+	lampLighting := riverLampLighting{screen: screen, scene: op, night: night, dim: dim}
 	// Debug source data lives in this Draw only: no off-screen re-resolution,
 	// no cached previous aim, and no tracing work on unselected terrain.
 	var tileTrace riverTileSourceTrace
@@ -624,7 +625,7 @@ func (g *riverGame) drawFarmScene(screen *e.Image, cam riverCamera, width, heigh
 			aimedRock = part
 			add(foot, func() { g.riverObjectWithLamp(o, ox, oy, alpha, lampKey, part) })
 		} else {
-			add(foot, func() { g.riverObjectWithLamp(o, ox, oy, alpha, lampKey, nil) })
+			add(foot, func() { g.drawLitFarmObject(o, ox, oy, alpha, lampKey, lampLighting) })
 		}
 		if !o.Kind.Pen() {
 			continue
@@ -636,7 +637,7 @@ func (g *riverGame) drawFarmScene(screen *e.Image, cam riverCamera, width, heigh
 			// participate in the shared world depth queue.
 			continue
 		}
-		g.queueRiverPenProps(i, o, ox, oy, alpha, lampKey, add)
+		g.queueRiverPenProps(i, o, ox, oy, alpha, lampKey, lampLighting, add)
 		species := farm.Cow
 		if o.Kind == r.Coop {
 			species = farm.Chicken

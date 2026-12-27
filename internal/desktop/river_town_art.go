@@ -341,6 +341,7 @@ func (g *riverGame) drawTownFrameWithGarden(screen *e.Image, phase r.GardenPhase
 	op.ColorScale.Scale(red, green, blue, 1)
 	op.GeoM.Scale(2, 2)
 	op.GeoM.Translate(-float64(cam.x%2), -float64(cam.y%2))
+	lampLighting := riverLampLighting{screen: screen, scene: op, night: night, dim: float32(g.s.Clouds()) * .18}
 	life := g.s.TownLife(g.frame%r.TownLifeTicksPerMinute, !g.townModalOpen() && !g.debugCollision)
 	layerList := townYardLayers(townActorLayers(t, cam.py/2, life), animals)
 	if g.wind.active() {
@@ -404,6 +405,9 @@ func (g *riverGame) drawTownFrameWithGarden(screen *e.Image, phase r.GardenPhase
 		}
 		if l.npc {
 			g.townActor(g.view, t, life, l.index, ox, oy)
+			continue
+		}
+		if g.drawLitTownLamp(t.Fixtures[l.index], ox, oy, lampLighting) {
 			continue
 		}
 		g.drawGardenTownFixture(g.view, t.Fixtures[l.index], ox, oy, night, phase)
