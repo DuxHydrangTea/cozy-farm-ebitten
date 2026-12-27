@@ -153,6 +153,13 @@ var commandRegistry = map[protocol.CommandType]commandDefinition{
 	protocol.CommandFairReturn:        defineCommand(protocol.CommandFairReturn, applyFairReturn, nil),
 	protocol.CommandFairOrder:         defineCommand(protocol.CommandFairOrder, applyFairOrder, nil),
 	protocol.CommandFairClaim:         defineCommand(protocol.CommandFairClaim, applyFairClaim, nil),
+	protocol.CommandForgeUpgrade:      defineCommand(protocol.CommandForgeUpgrade, applyForgeUpgrade, nil),
+	protocol.CommandFurnitureBuy:      defineCommand(protocol.CommandFurnitureBuy, applyFurnitureBuy, nil),
+	protocol.CommandFurniturePlace:    defineCommand(protocol.CommandFurniturePlace, applyFurniturePlace, nil),
+	protocol.CommandFurnitureMove:     defineCommand(protocol.CommandFurnitureMove, applyFurnitureMove, nil),
+	protocol.CommandFurnitureReclaim:  defineCommand(protocol.CommandFurnitureReclaim, applyFurnitureReclaim, nil),
+	protocol.CommandKitchenStart:      defineCommand(protocol.CommandKitchenStart, applyKitchenStart, nil),
+	protocol.CommandKitchenCollect:    defineCommand(protocol.CommandKitchenCollect, applyKitchenCollect, nil),
 	protocol.CommandSiloDeposit:       defineCommand(protocol.CommandSiloDeposit, applySiloDeposit, nil),
 	protocol.CommandSiloWithdraw:      defineCommand(protocol.CommandSiloWithdraw, applySiloWithdraw, nil),
 	protocol.CommandSiloToggleAuto:    defineCommand(protocol.CommandSiloToggleAuto, applySiloToggle, nil),
@@ -160,6 +167,15 @@ var commandRegistry = map[protocol.CommandType]commandDefinition{
 	protocol.CommandStationStart:      defineCommand(protocol.CommandStationStart, applyStationStart, nil),
 	protocol.CommandStationCollect:    defineCommand(protocol.CommandStationCollect, applyStationCollect, nil),
 	protocol.CommandWateringUpgrade:   defineCommand(protocol.CommandWateringUpgrade, applyWateringUpgrade, nil),
+
+	protocol.CommandGardenDonate:       defineCommand(protocol.CommandGardenDonate, applyGardenDonate, nil),
+	protocol.CommandGardenClaim:        defineCommand(protocol.CommandGardenClaim, applyGardenClaim, nil),
+	protocol.CommandGardenInauguration: defineCommand(protocol.CommandGardenInauguration, applyGardenInauguration, nil),
+	protocol.CommandResidentGreet:      defineCommand(protocol.CommandResidentGreet, applyResidentGreet, nil),
+	protocol.CommandResidentStory:      defineCommand(protocol.CommandResidentStory, applyResidentStory, nil),
+	protocol.CommandResidentGift:       defineCommand(protocol.CommandResidentGift, applyResidentGift, nil),
+	protocol.CommandResidentPin:        defineCommand(protocol.CommandResidentPin, applyResidentPin, nil),
+	protocol.CommandCollectionClaim:    defineCommand(protocol.CommandCollectionClaim, applyCollectionClaim, nil),
 }
 
 func compileCommand(cmd Command) (compiledCommand, error) {

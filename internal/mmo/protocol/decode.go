@@ -489,6 +489,13 @@ var commandPayloadDecoders = map[CommandType]func(json.RawMessage) (any, error){
 	CommandFairReturn:        decodePayload[FairReturnPayload],
 	CommandFairOrder:         decodePayload[MarketNoArgsPayload],
 	CommandFairClaim:         decodePayload[FairClaimPayload],
+	CommandForgeUpgrade:      decodePayload[ForgeUpgradePayload],
+	CommandFurnitureBuy:      decodePayload[FurnitureBuyPayload],
+	CommandFurniturePlace:    decodePayload[FurniturePlacePayload],
+	CommandFurnitureMove:     decodePayload[FurnitureMovePayload],
+	CommandFurnitureReclaim:  decodePayload[FurnitureReclaimPayload],
+	CommandKitchenStart:      decodePayload[KitchenStartPayload],
+	CommandKitchenCollect:    decodePayload[KitchenCollectPayload],
 	CommandSiloDeposit:       decodePayload[SiloTransferPayload],
 	CommandSiloWithdraw:      decodePayload[SiloTransferPayload],
 	CommandSiloToggleAuto:    decodePayload[SiloTogglePayload],
@@ -496,6 +503,15 @@ var commandPayloadDecoders = map[CommandType]func(json.RawMessage) (any, error){
 	CommandStationStart:      decodePayload[StationStartPayload],
 	CommandStationCollect:    decodePayload[StationCollectPayload],
 	CommandWateringUpgrade:   decodePayload[WateringUpgradePayload],
+
+	CommandGardenDonate:       decodePayload[GardenDonatePayload],
+	CommandGardenClaim:        decodePayload[GardenClaimPayload],
+	CommandGardenInauguration: decodePayload[GardenInaugurationPayload],
+	CommandResidentGreet:      decodePayload[ResidentGreetPayload],
+	CommandResidentStory:      decodePayload[ResidentStoryPayload],
+	CommandResidentGift:       decodePayload[ResidentGiftPayload],
+	CommandResidentPin:        decodePayload[ResidentPinPayload],
+	CommandCollectionClaim:    decodePayload[CollectionClaimPayload],
 }
 
 func decodePayload[T any](raw json.RawMessage) (any, error) {

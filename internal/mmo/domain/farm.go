@@ -46,17 +46,21 @@ type Command struct {
 	Payload json.RawMessage
 }
 type Result struct {
-	Affected  int                 `json:"affected"`
-	ItemID    *int                `json:"item_id,omitempty"`
-	Quantity  int                 `json:"quantity,omitempty"`
-	Building  *BuildingResult     `json:"building,omitempty"`
-	Tree      *TreeResult         `json:"tree,omitempty"`
-	Inventory *InventoryResult    `json:"inventory,omitempty"`
-	Livestock *LivestockResult    `json:"livestock,omitempty"`
-	Pen       *PenMutationResult  `json:"pen,omitempty"`
-	Hive      *HiveMutationResult `json:"hive,omitempty"`
-	Commerce  *TownCommerceResult `json:"commerce,omitempty"`
-	Service   *ServiceResult      `json:"service,omitempty"`
+	Affected  int                      `json:"affected"`
+	ItemID    *int                     `json:"item_id,omitempty"`
+	Quantity  int                      `json:"quantity,omitempty"`
+	Building  *BuildingResult          `json:"building,omitempty"`
+	Tree      *TreeResult              `json:"tree,omitempty"`
+	Inventory *InventoryResult         `json:"inventory,omitempty"`
+	Livestock *LivestockResult         `json:"livestock,omitempty"`
+	Pen       *PenMutationResult       `json:"pen,omitempty"`
+	Hive      *HiveMutationResult      `json:"hive,omitempty"`
+	Commerce  *TownCommerceResult      `json:"commerce,omitempty"`
+	Social    *SocialResult            `json:"social,omitempty"`
+	Forge     *ForgeMutationResult     `json:"forge,omitempty"`
+	Furniture *FurnitureMutationResult `json:"furniture,omitempty"`
+	Kitchen   *KitchenMutationResult   `json:"kitchen,omitempty"`
+	Service   *ServiceResult           `json:"service,omitempty"`
 }
 type SyncResult struct {
 	Farm             Farm
