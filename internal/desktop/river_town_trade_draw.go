@@ -11,6 +11,10 @@ func (g *riverGame) drawTownTrade(dst *e.Image) {
 	if !p.open {
 		return
 	}
+	if p.trees {
+		g.drawTreeShop(dst)
+		return
+	}
 	u := g.ui
 	title, section, verb := "Tiệm hạt giống", "Hạt giống & thức ăn", "mua"
 	accent := farmGreen
@@ -25,6 +29,9 @@ func (g *riverGame) drawTownTrade(dst *e.Image) {
 	u.fitLabel(dst, 687, 122, 342, fmt.Sprintf("Ví của bạn: %d xu", g.s.Coins), 22, farmCream)
 	g.drawTradeButton(dst, ttBack, "Đóng", false, true, accent)
 	u.label(dst, 125, 176, section, 23, accent)
+	if p.mode == r.TownBuy {
+		g.drawTradeButton(dst, ttTrees, "Cây gỗ · Tab", false, true, accent)
+	}
 	u.label(dst, 661, 176, "Giao dịch tại quầy", 23, accent)
 	if p.item() < 0 {
 		fill(dst, 125, 224, 460, 255, invLight)
