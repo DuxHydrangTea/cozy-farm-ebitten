@@ -158,6 +158,16 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeBackendError(w, err)
 			return
 		}
+		token, valid := farmViewRequest(r)
+		if !valid {
+			done()
+			writeError(w, protocol.CodeInvalidRequest)
+			return
+		}
+		if token != "" && h.serveConditionalFarm(ctx, w, p, token, done) {
+			return
+		}
+
 		res, err := h.farm.Read(ctx, p)
 		done()
 		if err == nil {

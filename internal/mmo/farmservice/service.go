@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	rc "cozyfarm.local/golang/content/river"
 	"cozyfarm.local/golang/internal/mmo/domain"
 	"cozyfarm.local/golang/internal/mmo/storage"
 	"cozyfarm.local/golang/internal/realtime"
@@ -27,13 +28,14 @@ type Service struct {
 	repo     storage.FarmRepository
 	clock    realtime.ClockSource
 	movement *movementRegistry
+	views    *viewMemo
 }
 
 func New(repo storage.FarmRepository, clock realtime.ClockSource) (*Service, error) {
 	if repo == nil || clock == nil {
 		return nil, storage.ErrInvalid
 	}
-	return &Service{repo: repo, clock: clock, movement: newMovementRegistry()}, nil
+	return &Service{repo: repo, clock: clock, movement: newMovementRegistry(), views: newViewMemo(viewCapacity)}, nil
 }
 
 func fromSnapshot(s storage.Snapshot) domain.Farm {
@@ -65,6 +67,9 @@ type ReadResult struct {
 	// RemainingMinutes is zero for a usable snapshot. Nonzero with
 	// ErrCatchupRequired means successful bounded commits were made; retry GET.
 	RemainingMinutes int
+	Unchanged        bool
+	ViewToken        string
+	proof            *viewProof
 }
 
 // Read reconciles a farm against a pinned server observation, in separate
@@ -81,7 +86,10 @@ func (s *Service) Read(ctx context.Context, ownerID, farmID string) (ReadResult,
 }
 
 func (s *Service) readLocked(ctx context.Context, ownerID, farmID string, e *movementEntry) (ReadResult, error) {
-	observed := s.clock.Now().UTC()
+	return s.readLockedAt(ctx, ownerID, farmID, e, s.clock.Now().UTC(), 0, nil)
+}
+
+func (s *Service) readLockedAt(ctx context.Context, ownerID, farmID string, e *movementEntry, observed time.Time, projection uint32, known *viewKey) (ReadResult, error) {
 	result := ReadResult{ServerTime: observed}
 	for i := 0; i <= maxReadSyncSteps; i++ {
 		snap, err := s.repo.GetFarm(ctx, ownerID, farmID)
@@ -103,6 +111,10 @@ func (s *Service) readLocked(ctx context.Context, ownerID, farmID string, e *mov
 			// Matching committed revision verifies that a previous
 			// ambiguous write did not publish new geometry.
 		}
+		var registry *rc.Registry
+		if projection != 0 {
+			registry = rc.Active()
+		}
 		state, err := domain.Decode(fromSnapshot(snap))
 		if err != nil {
 			if e.actor != nil {
@@ -110,6 +122,8 @@ func (s *Service) readLocked(ctx context.Context, ownerID, farmID string, e *mov
 			}
 			return ReadResult{}, err
 		}
+		invalidateActorOnKnownDrift(e, snap, known)
+
 		if e.actor != nil {
 			e.actor.suspended = false
 		}
@@ -123,6 +137,9 @@ func (s *Service) readLocked(ctx context.Context, ownerID, farmID string, e *mov
 		result.Snapshot = snap
 		result.RemainingMinutes = plan.Minutes + plan.RemainingMinutes
 		if result.RemainingMinutes == 0 {
+			if registry != nil && rc.Active() == registry {
+				result.proof = proofForRead(snap, *state.Realtime, registry.Digest(), projection)
+			}
 			return result, nil
 		}
 		if i == maxReadSyncSteps {
@@ -139,6 +156,10 @@ func (s *Service) readLocked(ctx context.Context, ownerID, farmID string, e *mov
 			if before.OwnerID != ownerID || before.FarmID != farmID {
 				return storage.Snapshot{}, nil, storage.ErrForbidden
 			}
+			// An out-of-band same-revision writer between the full read
+			// and the row lock must not reattach stale RAM geometry either.
+			invalidateActorOnKnownDrift(e, before, known)
+
 			var sync domain.SyncResult
 			var err error
 			if e.actor != nil && e.actor.rev == before.Revision {

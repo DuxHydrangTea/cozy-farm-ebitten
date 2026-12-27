@@ -113,13 +113,18 @@ server delay. Transport errors and ambiguous responses are not retried.
 No gameplay or successful registration retry. See mock-harness-auth429-test.log
 for the controlled backoff/negative tests, not backend performance.
 
--setup-request-interval (default 0 for tiny tests) spaces every register/login
-request globally across workers, including 429 retry attempts. For one
+-setup-request-interval (default 0 for tiny tests) spaces client admission claims for every register/login
+request globally across workers, including 429 retry attempts. The gate claim
+spacing is not measured wire-write or server arrival spacing: a goroutine may
+be descheduled or wait on transport after claiming. For one
 loopback IP and the default 30 requests/minute limit, use **at least 2.1s**
 between starts. A 100-client write run provisions 104 accounts, 208 auth
 requests (~7.25 minutes plus normal server/auth time). Start with a quiet
 limiter window; other activity on that IP can still count. The auth policy
-remains untouched. SetupRequestIntervalSeconds is reported separately;
+remains untouched. SetupRequestIntervalSeconds reports the configured minimum client admission
+gap, not measured HTTP start or server arrival spacing. Mock tests assert
+monotonic admission claims including retries, and log observed mock-server
+arrival gaps only as informational diagnostics. Setup is reported separately;
 no provisioning pacing or sleep runs inside measured gameplay requests.
 See mock-harness-setup-pace-test.log for controlled concurrent pacing tests.
 
@@ -145,3 +150,81 @@ The isolated sequential/race receipt assertions remain strict: if unrelated
 clock sync happens in that small assertion window, the contract is not proven
 from that run. Run those assertions with deterministic time where possible,
 never disable the actual server rate limiter to force acceptance.
+
+## Optional finite paced sow probe
+
+The existing default burst and no-client-command modes are unchanged. For a
+separate interim HTTP load experiment against an exact local development build
+with disposable test DB, use 100 isolated load accounts and one confirmed valid
+wheat sow per farm. Four additional contract accounts are excluded from load.
+Repeat across rates with fresh generated accounts, never reuse a real farm:
+
+    go run . -allow-local-dev -base http://127.0.0.1:8080 -clients 100 -setup-request-interval 2.1s -type sow -payload '{"row":59,"col":94,"crop_id":0}' -conflict-payload '{"row":59,"col":95,"crop_id":0}' -paced-command-rate 10
+
+Change the last argument to 20 or 50 for separate runs. Optional
+`-paced-farm-get-interval 1s` adds staggered periodic GET /farm requests
+during the finite scheduling window; allowed 1s..1m. Polls and commands never
+overlap on the same account. Slow polls are not replayed as a catch-up burst.
+An account prioritizes its scheduled sow after completing any in-flight read,
+then resumes polling until the scheduling window ends. No polling after a
+failed command/read. Every posted command has a fresh serialized preflight
+GET immediately before it and a verification GET after acknowledged success.
+If a legitimate UTC catch-up still races the request, a stale rejection is
+counted, and the command is **never retried** (nor is a transport ambiguity,
+429, or any other gameplay failure retried). No artificial clock or yield
+adjustment. The paced phase has an overall context bound of planned span plus
+three per-request timeouts and one second.
+
+The schedule assigns one slot per account at offsets i/rate beginning at zero.
+These are target transaction starts (including the preflight GET). The global
+gate spaces **client admission claims** by at least 1/rate, never holding the
+lock during HTTP and never spending expired slots. An admitted goroutine can
+still be descheduled before writing its request; HTTP connection pooling,
+transport, and server processing can change arrival order and spacing. We do
+not measure first wire write or server arrival. The observed admission rate is
+therefore not a measured network dispatch rate. Delays before the claim are
+included in ScheduleToAdmissionDelay. The 100-action schedule spans nominally
+9.9/4.95/1.98s at 10/20/50 respectively; **this is not a sustained test**, WS
+test, or evidence of 100 users playing simultaneously in town.
+
+The additive `Paced` JSON section includes:
+
+- ScheduledCommands, AdmittedCommands (claims), CompletedAttempts (HTTP calls
+  returned, including failed HTTP/transport attempts), skipped and stale counts.
+- Per synthetic index (no identity): ScheduledMS, AdmissionClaimMS and
+  HTTPAttemptCompleteMS offsets from phase start, HTTP status (0 without
+  response), and outcome (skipped/error/stale/acknowledged/verified).
+- PlannedAdmissionSpanSeconds, AdmissionSpanSeconds, CompletionSpanSeconds,
+  ObservedAdmissionClaimsPerSecond and ObservedCompletionAttemptsPerSecond
+  (N-1 divided by the respective first-to-last event span, zero if no
+  meaningful span). Top-level CommandsPerSecond instead counts semantically
+  verified commands over the entire gameplay window.
+- ScheduleToAdmissionDelay p50/p95/p99/max includes preflight and account
+  scheduling/gate delay; endpoint metrics separately report HTTP client
+  request latency (body read included). HTTPStatusCounts are per endpoint
+  and status, with 0 for no response; ErrorCounts classify request failures.
+  Optional actual polls counted separately; no hidden setup requests in load.
+- RevisionAcknowledgedCommands counts 2xx response with accepted revision +1;
+  SemanticallyVerifiedSowCommands counts only the fully verified sow. A 2xx
+  response and revision +1 is only a revision acknowledgement, **not**
+  semantic success. Before POST, require V12 snapshot, an existing tilled and
+  unplanted target and at least one matching seed. Require envelope schema_version=12, reject duplicate JSON keys in
+  paced payload/receipt/farm response (including nested snapshot); require
+  exact result object containing only affected=1
+  and a later owner-verified snapshot with the exact requested crop planted
+  at row*200+col, no bare flag and exactly one matching seed consumed (zero
+  may omit the bag map entry; wheat crop ID zero may be omitted). Unknown or
+  malformed projections fail closed; no retry. This is a narrow V12 sow
+  semantic check, not a full-state differential audit.
+- Any skipped, stale, failed or unverified command makes MetricsComplete false
+  and suppresses the p95 target verdict. Read/semantic failures are visible in
+  counts and failures, not ignored.
+
+The default authentication limiter, transport pool and per-request timeout
+remain untouched. Mock tests demonstrate scheduler/account isolation, read
+serialization, catch-up revision accounting, explicit stale failure without
+retry, and cancellation; they do not measure actual server or PostgreSQL.
+The small `testdata/v12-sow-projection.json` contains only the relevant fields
+of a fresh synthetic farm created with real domain.NewFarm at 2026-12-28T00:00Z,
+then domain.Execute of the confirmed sow at the same UTC instant, retaining
+the authoritative result. It is not a personal save or live server response.
