@@ -256,6 +256,10 @@ func rtRich(t *testing.T, dir string) {
 	gardenLeave(t, s)
 	// Keep an old fair escrow and unclaimed sale ledger while bag is full at closing.
 	s.Advance(6*r.Day + 1019 - s.Minutes)
+	if !s.Economy.PlayerStall.IsOpen || len(s.Economy.PlayerStall.Sales) == 0 || s.Economy.ProduceFair.Instances[7].Score() == 0 {
+		t.Fatal("need active stall/fair with historical receipts")
+	}
+	rtBaselineWrite(t, dir, "v9-rich-market-open-late", s, 0)
 	s.Economy.Bag = map[r.FarmItem]int{r.StoneItem: r.BagSlots * r.StackLimit}
 	s.Advance(1)
 	s.Economy.Bag = map[r.FarmItem]int{r.EggItem: 4, r.ProduceItem(r.CropApple): 10, r.ProduceItem(r.CropWheat): 10, r.RationItem: 10}
@@ -325,6 +329,20 @@ func TestMaiRealtimeBaselineFixtures(t *testing.T) {
 		}
 		rtBaselineWrite(t, dir, fmt.Sprintf("legacy-v%d", v), s, slots)
 	}
+	// Codec witness for the otherwise unrepresentable first care-day -1.
+	// Seed/forage entitlement is already consumed, shipment pending, but no dawn reward yet.
+	first := r.New()
+	first.Minutes = 359
+	first.Economy.LastPaidDay = -1
+	first.Economy.LastForageDay = -2
+	if !first.CutFodder() || first.Economy.LastForageDay != -1 {
+		t.Fatal("first-day forage")
+	}
+	first.Economy.Bag[r.EggItem] = 2
+	if !first.Ship(r.EggItem, 2) {
+		t.Fatal("first-day shipping")
+	}
+	rtBaselineWrite(t, dir, "legacy-v1-first-careday-minus1", first, 26)
 	v9, _, _ := hiveCodecFixture(t, 8)
 	rtBaselineWrite(t, dir, "legacy-v9-codec", v9, 0)
 	// Exact old raw V1 economy backup witness; prior backup must not be overwritten by V10.

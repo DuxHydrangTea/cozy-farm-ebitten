@@ -37,6 +37,14 @@ route and all pen layouts, and requires 10,000 fields/300 animals.
   reap reset .8. At minute 10440 after baseline dawn, wallet 19100, shipment
   cleared, new paid day 7 and receipt 15 (3×5), transaction seq remains 16.
   These are **baseline** witness values, not new balance promises.
+- Late-open market at 16:59 on fair day has historical stall sales and active
+  fair escrow. Align to 08:59 or 20:30: no automatic sale/claim/reopen, keep
+  immutable IDs/timestamps/score/claimed flags/slot+unclaimed revenue; close
+  legacy session without replay; retain returns and lawful manual rewards.
+  Carry consumed daily entitlement to mapped day, do not re-sell a used slot.
+- V1 first logical care-day -1 (05:59), consumed forage and pending shipment:
+  map to day 0 if real local time already passed 06:00, preserve entitlement
+  and sentinel distinction, no payment/forage grant just from migration.
 - V10 migration at sampled UTC 05:59:59 or 06:00:01 ICT must preserve
   everything durable including prior receipt/ledger/phase; migration itself
   cannot settle a dawn. Distinguish logical care day from Unix minutes;
