@@ -20,7 +20,7 @@ const (
 
 func LocationsForCommand(kind protocol.CommandType) CommandLocation {
 	switch kind {
-	case protocol.CommandTownTrade, protocol.CommandResidentDelivery,
+	case protocol.CommandTownTrade, protocol.CommandResidentDelivery, protocol.CommandTreeBuy,
 		protocol.CommandMarketDeposit, protocol.CommandMarketWithdraw, protocol.CommandMarketReprice, protocol.CommandMarketOpen, protocol.CommandMarketClose, protocol.CommandMarketCollect,
 		protocol.CommandFairEntry, protocol.CommandFairReturn, protocol.CommandFairOrder, protocol.CommandFairClaim,
 		protocol.CommandForgeUpgrade, protocol.CommandKitchenStart, protocol.CommandKitchenCollect,
@@ -33,7 +33,7 @@ func LocationsForCommand(kind protocol.CommandType) CommandLocation {
 		return LocationInterior
 	case protocol.CommandSow, protocol.CommandWater, protocol.CommandHarvest, protocol.CommandHoe, protocol.CommandClear, protocol.CommandRefill, protocol.CommandWaterPattern, protocol.CommandStrikeSurface,
 		protocol.CommandBuildAcquire, protocol.CommandBuildPlace, protocol.CommandBuildMove, protocol.CommandBuildReclaim,
-		protocol.CommandTreeBuy, protocol.CommandTreePlace, protocol.CommandTreeMove, protocol.CommandTreeReturn,
+		protocol.CommandTreePlace, protocol.CommandTreeMove, protocol.CommandTreeReturn,
 		protocol.CommandShip, protocol.CommandWithdrawShip, protocol.CommandWarehouseDeposit, protocol.CommandWarehouseWithdraw, protocol.CommandFarmProcess, protocol.CommandCutFodder,
 		protocol.CommandStallMaterialSell, protocol.CommandLegacyBatchStart, protocol.CommandLegacyBatchSell,
 		protocol.CommandPenFeed, protocol.CommandPenFeedNext, protocol.CommandPenCollect, protocol.CommandHiveCollect, protocol.CommandHiveUpgrade,

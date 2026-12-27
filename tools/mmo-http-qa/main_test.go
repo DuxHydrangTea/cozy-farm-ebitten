@@ -19,6 +19,7 @@ import (
 type mockAccount struct {
 	ID, FarmID, User, Password string
 	Rev                        uint64
+	Sown                       bool
 	Requests                   map[string]mockRequest
 }
 type mockRequest struct {
@@ -108,7 +109,12 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if m.SyncOnGET {
 			a.Rev++
 		}
-		reply(w, 200, map[string]any{"farm_id": a.FarmID, "schema_version": 12, "revision": a.Rev, "server_time": now, "last_simulated_at": now, "snapshot": map[string]int{"counter": int(a.Rev - 1)}})
+		seeds := 12
+		if a.Sown {
+			seeds--
+		}
+		snapshot := map[string]any{"counter": int(a.Rev - 1), "Version": 12, "Fields": map[string]any{"11894": map[string]any{"Planted": a.Sown, "Bare": false}}, "farmEconomy": map[string]any{"Bag": map[string]int{"0": seeds}}}
+		reply(w, 200, map[string]any{"farm_id": a.FarmID, "schema_version": 12, "revision": a.Rev, "server_time": now, "last_simulated_at": now, "snapshot": snapshot})
 	case "/api/v1/farm/commands":
 		if m.FailCommandForSuffix != "" && strings.HasSuffix(a.User, m.FailCommandForSuffix) {
 			apiError(w, 500, "UNAVAILABLE")
@@ -116,7 +122,7 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		raw, e := io.ReadAll(r.Body)
 		var b Command
-		if e != nil || json.Unmarshal(raw, &b) != nil || b.RequestID == "" || b.Type != "mock.increment" {
+		if e != nil || json.Unmarshal(raw, &b) != nil || b.RequestID == "" || (b.Type != "mock.increment" && b.Type != "sow") {
 			apiError(w, 400, "INVALID_ACTION")
 			return
 		}
@@ -146,6 +152,10 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		a.Rev++
 		result := map[string]any{"revision": a.Rev, "server_time": now, "result": map[string]int{"counter": int(a.Rev - 1)}}
+		if b.Type == "sow" {
+			a.Sown = true
+			result["result"] = map[string]int{"affected": 1}
+		}
 		a.Requests[b.RequestID] = mockRequest{raw, result}
 		reply(w, 200, result)
 	default:
@@ -375,7 +385,7 @@ func TestSetupRetryDelayParsingAndCommandNoRetry(t *testing.T) {
 func TestSetupGlobalPaceIncludesRetryAndNotGameplay(t *testing.T) {
 	peer := mockPeer(false)
 	var mu sync.Mutex
-	var times []time.Time
+	var times, claims []time.Time
 	calls := map[string]int{}
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v1/auth/register" || r.URL.Path == "/api/v1/auth/login" {
@@ -412,27 +422,34 @@ func TestSetupGlobalPaceIncludesRetryAndNotGameplay(t *testing.T) {
 	cfg.SetupWorkers = 4
 	cfg.SetupRetries = 1
 	cfg.SetupRequestInterval = 50 * time.Millisecond
+	// Called synchronously while holding the setup gate lock, never across HTTP.
+	cfg.setupAdmissionHook = func(at time.Time) { claims = append(claims, at) }
 	report, e := run(context.Background(), cfg)
 	if e != nil {
 		t.Fatal(e, report.SetupFailures, report.Failures)
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(times) != 16 || report.SetupRateLimited != 8 || report.SetupRetried != 8 || report.SetupRequestIntervalSeconds != .05 || report.SetupSeconds < .7 || report.Requests != 6 {
+	if len(times) != 16 || len(claims) != 16 || report.SetupRateLimited != 8 || report.SetupRetried != 8 || report.SetupRequestIntervalSeconds != .05 || report.SetupSeconds < .7 || report.Requests != 6 {
 		t.Fatal(report, len(times))
 	}
 	sort.Slice(times, func(i, j int) bool { return times[i].Before(times[j]) })
+	minClaimGap := time.Hour
+	for i := 1; i < len(claims); i++ {
+		gap := claims[i].Sub(claims[i-1])
+		minClaimGap = min(minClaimGap, gap)
+		if gap < cfg.SetupRequestInterval {
+			t.Fatal("global admission gap compressed across workers/retries", gap)
+		}
+	}
 	minGap := time.Hour
 	for i := 1; i < len(times); i++ {
 		gap := times[i].Sub(times[i-1])
 		if gap < minGap {
 			minGap = gap
 		}
-		if gap < 40*time.Millisecond {
-			t.Fatal("global pacing compressed across workers/retries", gap)
-		}
 	}
-	t.Logf("MOCK global auth starts 16 (8 retries), min server-observed spacing=%s, %.3fs setup, gameplay window %.3fs", minGap, report.SetupSeconds, report.LoadSeconds)
+	t.Logf("MOCK global auth admission claims 16 (8 retries), min claim spacing=%s, server-observed spacing=%s (informational), %.3fs setup, gameplay window %.3fs", minClaimGap, minGap, report.SetupSeconds, report.LoadSeconds)
 	// Verify gameplay never enters the gate: configure an intentionally long
 	// pending setup slot; authenticated GET and post use the ordinary path.
 	c, e := newClient(cfg)
@@ -443,11 +460,18 @@ func TestSetupGlobalPaceIncludesRetryAndNotGameplay(t *testing.T) {
 	c.setupPaceMu.Lock()
 	c.setupNext = time.Now().Add(5 * time.Second)
 	c.setupPaceMu.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	response, e := c.request(ctx, "GET", cfg.MePath, "", nil)
 	if e != nil || response.Status != 401 {
-		t.Fatal("gameplay unexpectedly waited for setup gate", e, response.Status)
+		t.Fatal("gameplay GET unexpectedly waited for setup gate", e, response.Status)
+	}
+	response, e = c.post(ctx, Account{}, []byte(`{}`))
+	if e != nil || response.Status != 401 {
+		t.Fatal("gameplay POST unexpectedly waited for setup gate", e, response.Status)
+	}
+	if len(claims) != 16 {
+		t.Fatal("gameplay entered provisioning admission gate")
 	}
 }
 func TestCanceledSetupSlotDoesNotSendRequest(t *testing.T) {

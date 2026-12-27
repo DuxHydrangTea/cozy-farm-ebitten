@@ -11,6 +11,7 @@ import (
 	"math"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"cozyfarm.local/golang/internal/mmo/domain"
 	"cozyfarm.local/golang/internal/mmo/protocol"
@@ -61,6 +62,9 @@ type movementActor struct {
 	direction, facing                     protocol.Direction
 	seq, lastInput, lastTouch, dirtySince uint64
 	moving, expired, suspended            bool
+	pending                               *pendingAction
+	retired                               map[string][32]byte
+	recoveryUntil, cadenceLast            time.Time
 }
 
 func (a *movementActor) pose(tick uint64) FarmPose {
@@ -227,6 +231,9 @@ func (e *movementEntry) publish(snap storage.Snapshot, rev int64) {
 		e.actor = nil
 		return
 	}
+	if a.rev != rev {
+		a.retirePending()
+	}
 	a.view = v
 	a.pos = v.Player
 	a.rev = rev
@@ -257,10 +264,13 @@ func (s *Service) OpenMovement(ctx context.Context, owner, farm, session string)
 	if snap.OwnerID != owner || snap.FarmID != farm {
 		return MovementLease{}, FarmPose{}, storage.ErrForbidden
 	}
+	var recoveryUntil, cadenceLast time.Time
 	if e.actor != nil {
 		if e.actor.lease.owner != owner {
 			return MovementLease{}, FarmPose{}, storage.ErrForbidden
 		}
+		e.actor.retirePending()
+		recoveryUntil, cadenceLast = e.actor.recoveryUntil, e.actor.cadenceLast
 		if e.actor.rev != snap.Revision {
 			e.actor = nil
 		} else if e.actor.dirty() {
@@ -284,9 +294,29 @@ func (s *Service) OpenMovement(ctx context.Context, owner, farm, session string)
 	if !ok {
 		return MovementLease{}, FarmPose{}, storage.ErrUnavailable
 	}
+
+	if s.CadenceEnabled() {
+		// Preserve durable recovery across process/socket restarts. The
+		// next arm/impact also rechecks the deadline under the DB row lock.
+		due, err := s.cadence.repo.NextActionNotBefore(ctx, owner, farm)
+		if err != nil {
+			return MovementLease{}, FarmPose{}, err
+		}
+		now := s.cadence.now()
+		if now.IsZero() || !cadenceLast.IsZero() && now.Before(cadenceLast) {
+			return MovementLease{}, FarmPose{}, storage.ErrClockBackwards
+		}
+		cadenceLast = now
+		if remaining := due.Sub(s.clock.Now().UTC()); remaining > 0 {
+			candidate := now.Add(remaining)
+			if candidate.After(recoveryUntil) {
+				recoveryUntil = candidate
+			}
+		}
+	}
 	tick := s.movement.tick.Load()
 	l := MovementLease{owner, farm, session, generation}
-	e.actor = &movementActor{lease: l, view: v, pos: v.Player, rev: read.Snapshot.Revision, direction: protocol.DirectionStop, facing: protocol.DirectionDown, lastTouch: tick, lastInput: tick}
+	e.actor = &movementActor{lease: l, view: v, pos: v.Player, rev: read.Snapshot.Revision, direction: protocol.DirectionStop, facing: protocol.DirectionDown, lastTouch: tick, lastInput: tick, recoveryUntil: recoveryUntil, cadenceLast: cadenceLast}
 	return l, e.actor.pose(tick), nil
 }
 
@@ -313,10 +343,23 @@ func (s *Service) MoveInput(l MovementLease, seq uint64, d protocol.Direction) e
 		return nil
 	}
 	a.seq = seq
-	a.direction = d
 	tick := s.movement.tick.Load()
 	a.lastTouch = tick
 	a.lastInput = tick
+	if s.CadenceEnabled() {
+		now := s.cadence.now()
+		if err := a.observeCadence(now); err != nil {
+			return err
+		}
+		if a.pending != nil && d != protocol.DirectionStop && (a.pending.impactAt.IsZero() || now.Before(a.pending.impactAt)) {
+			a.retirePending()
+		}
+		if a.busyAt(now) {
+			a.stop()
+			return nil
+		}
+	}
+	a.direction = d
 	if d == protocol.DirectionStop {
 		a.stop()
 	}
@@ -359,7 +402,16 @@ func (s *Service) TickMovement() []MovementEvent {
 			continue
 		}
 		if a := e.actor; a != nil && !a.expired {
+			if s.CadenceEnabled() {
+				now := s.cadence.now()
+				if a.observeCadence(now) != nil || a.busyAt(now) {
+					a.stop()
+				}
+			}
 			a.step(tick)
+			if a.expired {
+				a.retirePending()
+			}
 			if !a.expired && tick%(MovementTickHz/MovementSnapshotHz) == 0 {
 				events = append(events, MovementEvent{farm, a.pose(tick)})
 			}
@@ -428,8 +480,14 @@ func (s *Service) CheckpointMovement(ctx context.Context) (int, error) {
 			continue
 		}
 		if a := e.actor; a != nil {
+			if s.CadenceEnabled() {
+				_ = a.observeCadence(s.cadence.now())
+				if a.expired {
+					a.retirePending()
+				}
+			}
 			tick := s.movement.tick.Load()
-			if a.dirty() && (a.expired || a.dirtySince != 0 && tick-a.dirtySince >= MovementCheckpointTicks) {
+			if a.pending == nil && a.dirty() && (a.expired || a.dirtySince != 0 && tick-a.dirtySince >= MovementCheckpointTicks) {
 				if err = s.checkpointLocked(ctx, e); err != nil {
 					joined = errors.Join(joined, err)
 				} else {
@@ -457,6 +515,7 @@ func (s *Service) CloseMovement(ctx context.Context, l MovementLease) error {
 	if !e.matches(l, s.movement.tick.Load()) {
 		return storage.ErrUnauthenticated
 	}
+	e.actor.retirePending()
 	e.actor.stop()
 	e.actor.expired = true
 	if err = s.checkpointLocked(ctx, e); err != nil {
@@ -481,6 +540,7 @@ func (s *Service) CancelMovementSession(ctx context.Context, owner, farm, sessio
 	if e.actor == nil || e.actor.lease.owner != owner || e.actor.lease.session != session {
 		return nil
 	}
+	e.actor.retirePending()
 	e.actor.stop()
 	e.actor.expired = true
 	if err = s.checkpointLocked(ctx, e); err != nil {
@@ -538,6 +598,7 @@ func (s *Service) ExitFarmAtPortal(ctx context.Context, l MovementLease) error {
 			return storage.ErrStaleRevision
 		}
 	}
+	e.actor.retirePending()
 	e.actor.stop()
 	if err = s.checkpointLocked(ctx, e); err != nil {
 		return err

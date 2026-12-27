@@ -17,6 +17,10 @@ import (
 // NewIntegratedHandler wires the real domain and authentication services to a
 // shared repository. Only the server can create farm state or choose its clock.
 func NewIntegratedHandler(repo auth.Repository, clock realtime.ClockSource, opts auth.ServiceOptions) (*Handler, error) {
+	return newIntegratedHandler(repo, clock, opts, nil)
+}
+
+func newIntegratedHandler(repo auth.Repository, clock realtime.ClockSource, opts auth.ServiceOptions, cadence *farmservice.CadenceOptions) (*Handler, error) {
 	if repo == nil || clock == nil {
 		return nil, protocol.ErrorFor(protocol.CodeUnavailable)
 	}
@@ -31,7 +35,12 @@ func NewIntegratedHandler(repo auth.Repository, clock realtime.ClockSource, opts
 	if err != nil {
 		return nil, mapAuthError(err)
 	}
-	fs, err := farmservice.New(repo, clock)
+	var fs *farmservice.Service
+	if cadence == nil {
+		fs, err = farmservice.New(repo, clock)
+	} else {
+		fs, err = farmservice.NewWithCadence(repo, clock, *cadence)
+	}
 	if err != nil {
 		return nil, mapFarmError(err)
 	}
@@ -129,13 +138,21 @@ func mapFarmError(err error) error {
 		return protocol.ErrorFor(protocol.CodeStaleRevision)
 	case errors.Is(err, storage.ErrRequestConflict):
 		return protocol.ErrorFor(protocol.CodeRequestConflict)
-	case errors.Is(err, domain.ErrInvalidAction), errors.Is(err, storage.ErrInvalid):
+	case errors.Is(err, farmservice.ErrCadenceRequired):
+		return protocol.ErrorFor(protocol.CodeCadenceRequired)
+	case errors.Is(err, farmservice.ErrActionLeaseExhausted):
+		return protocol.ErrorFor(protocol.CodeActionLeaseExhausted)
+	case errors.Is(err, farmservice.ErrActionBusy):
+		return protocol.ErrorFor(protocol.CodeActionBusy)
+	case errors.Is(err, storage.ErrActionCooldown):
+		return protocol.ErrorFor(protocol.CodeActionCooldown)
+	case errors.Is(err, domain.ErrInvalidAction), errors.Is(err, storage.ErrInvalid), errors.Is(err, farmservice.ErrActionNotPending):
 		return protocol.ErrorFor(protocol.CodeInvalidAction)
 	case errors.Is(err, domain.ErrBagFull):
 		return protocol.ErrorFor(protocol.CodeBagFull)
 	case errors.Is(err, storage.ErrNotFound):
 		return protocol.ErrorFor(protocol.CodeNotFound)
-	case errors.Is(err, domain.ErrCatchupRequired), errors.Is(err, domain.ErrClockBackwards), errors.Is(err, storage.ErrUnavailable), errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
+	case errors.Is(err, domain.ErrCatchupRequired), errors.Is(err, domain.ErrClockBackwards), errors.Is(err, storage.ErrClockBackwards), errors.Is(err, storage.ErrUnavailable), errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
 		return protocol.ErrorFor(protocol.CodeUnavailable)
 	default:
 		return protocol.ErrorFor(protocol.CodeInternal)

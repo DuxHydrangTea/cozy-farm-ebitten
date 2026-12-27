@@ -22,12 +22,12 @@ func TestCommandLocationExhaustive(t *testing.T) {
 		}
 		got[loc]++
 	}
-	if len(commandRegistry) != 73 || got[LocationFarm] != 46 || got[LocationTown] != 20 || got[LocationJournal] != 3 || got[LocationInterior] != 4 {
+	if len(commandRegistry) != 73 || got[LocationFarm] != 45 || got[LocationTown] != 21 || got[LocationJournal] != 3 || got[LocationInterior] != 4 {
 		t.Fatalf("command policy changed: registry=%d location=%v", len(commandRegistry), got)
 	}
 	for kind, want := range map[protocol.CommandType]CommandLocation{
 		protocol.CommandSow: LocationFarm, protocol.CommandLocalOrder: LocationFarm,
-		protocol.CommandTownTrade: LocationTown, protocol.CommandKitchenStart: LocationTown, protocol.CommandKitchenCollect: LocationTown,
+		protocol.CommandTownTrade: LocationTown, protocol.CommandTreeBuy: LocationTown, protocol.CommandKitchenStart: LocationTown, protocol.CommandKitchenCollect: LocationTown,
 		protocol.CommandResidentStory: LocationJournal, protocol.CommandResidentPin: LocationJournal, protocol.CommandCollectionClaim: LocationJournal,
 		protocol.CommandFurnitureBuy: LocationInterior, protocol.CommandFurniturePlace: LocationInterior, protocol.CommandFurnitureMove: LocationInterior, protocol.CommandFurnitureReclaim: LocationInterior,
 		"fishing_start": LocationUnsupported, "unknown": LocationUnsupported,
@@ -96,6 +96,19 @@ func TestTownProjectionRealTradeGardenForgeResident(t *testing.T) {
 	if res.Commerce == nil || res.Commerce.CoinDelta != -400 || !decoded(t, f).ResidentMet("lien") {
 		t.Fatal(res)
 	}
+	// Saplings use the actual same Liên service; no remote purchase in farm.
+	treeBuy := bridgePrepared(t, "tree_buy", `{"species":"tree.oak","quantity":2}`, epoch)
+	if treeBuy.Location() != LocationTown {
+		t.Fatal("sapling purchase requires town")
+	}
+	if next, _, e := treeBuy.Mutate(f); e == nil || next.Data != nil {
+		t.Fatal("remote farm sapling purchase accepted")
+	}
+	f, res = bridgeAction(t, f, treeBuy, town.Player)
+	if res.Tree == nil || res.Tree.StockDelta != 2 || res.Affected != 2 || res.Tree.CoinDelta >= 0 {
+		t.Fatal(res)
+	}
+
 	// Already introduced at actual counter; the daily greeting does not grant
 	// duplicate points, and a gift consumes one actual unit at that counter.
 	p, _ := r.AffinityProfile("lien")

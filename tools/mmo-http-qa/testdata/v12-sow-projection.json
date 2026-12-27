@@ -1,0 +1,38 @@
+{
+  "after": {
+    "Fields": {
+      "11894": {
+        "Bare": false,
+        "Growth": 0,
+        "Moist": 80,
+        "Planted": true,
+        "firstRealtimeGrowthMinute": 422
+      }
+    },
+    "Version": 12,
+    "farmEconomy": {
+      "Bag": {
+        "0": 11
+      }
+    }
+  },
+  "before": {
+    "Fields": {
+      "11894": {
+        "Bare": false,
+        "Growth": 0,
+        "Moist": 80,
+        "Planted": false
+      }
+    },
+    "Version": 12,
+    "farmEconomy": {
+      "Bag": {
+        "0": 12
+      }
+    }
+  },
+  "result": {
+    "affected": 1
+  }
+}

@@ -1,0 +1,857 @@
+[
+  {
+    "type": "forge_upgrade",
+    "payload": {
+      "tool": "axe"
+    },
+    "result": {
+      "affected": 1,
+      "forge": {
+        "tool": "axe",
+        "tier": 1,
+        "coin_delta": -12000,
+        "wood_delta": -10,
+        "ore_delta": -4
+      }
+    }
+  },
+  {
+    "type": "forge_upgrade",
+    "payload": {
+      "tool": "hoe"
+    },
+    "result": {
+      "affected": 1,
+      "forge": {
+        "tool": "hoe",
+        "tier": 1,
+        "coin_delta": -12000,
+        "wood_delta": -10,
+        "ore_delta": -4
+      }
+    }
+  },
+  {
+    "type": "furniture_buy",
+    "payload": {
+      "decor": "interior.chair"
+    },
+    "result": {
+      "affected": 1,
+      "furniture": {
+        "decor": "interior.chair",
+        "coin_delta": -1800,
+        "stock_delta": 1
+      }
+    }
+  },
+  {
+    "type": "furniture_place",
+    "payload": {
+      "decor": "interior.chair",
+      "x": 24,
+      "y": 52
+    },
+    "result": {
+      "affected": 1,
+      "furniture": {
+        "decor": "interior.chair",
+        "placement": {
+          "placement_id": 2,
+          "decor": "interior.chair",
+          "x": 24,
+          "y": 52
+        },
+        "coin_delta": 0,
+        "stock_delta": -1
+      }
+    }
+  },
+  {
+    "type": "furniture_move",
+    "payload": {
+      "target": {
+        "placement_id": 2,
+        "decor": "interior.chair",
+        "x": 24,
+        "y": 52
+      },
+      "to": {
+        "x": 28,
+        "y": 52
+      }
+    },
+    "result": {
+      "affected": 1,
+      "furniture": {
+        "decor": "interior.chair",
+        "placement": {
+          "placement_id": 2,
+          "decor": "interior.chair",
+          "x": 28,
+          "y": 52
+        },
+        "coin_delta": 0,
+        "stock_delta": 0
+      }
+    }
+  },
+  {
+    "type": "furniture_reclaim",
+    "payload": {
+      "target": {
+        "placement_id": 2,
+        "decor": "interior.chair",
+        "x": 28,
+        "y": 52
+      },
+      "confirm": true
+    },
+    "result": {
+      "affected": 1,
+      "furniture": {
+        "decor": "interior.chair",
+        "placement": {
+          "placement_id": 2,
+          "decor": "interior.chair",
+          "x": 28,
+          "y": 52
+        },
+        "coin_delta": 0,
+        "stock_delta": 1
+      }
+    }
+  },
+  {
+    "type": "kitchen_start",
+    "payload": {
+      "recipe_id": "omelette",
+      "choices": [
+        65
+      ],
+      "batches": 2
+    },
+    "result": {
+      "affected": 2,
+      "kitchen": {
+        "station_id": "kitchen:inn",
+        "job": {
+          "id": 1,
+          "recipe_id": "omelette",
+          "batches": 2,
+          "start_minute": 421,
+          "ready_minute": 461,
+          "pending_outputs": [
+            {
+              "item_id": 77,
+              "quantity": 2
+            }
+          ]
+        },
+        "bag": [
+          {
+            "item_id": 65,
+            "delta": -40
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "kitchen_collect",
+    "payload": {
+      "job_id": 1
+    },
+    "result": {
+      "affected": 2,
+      "item_id": 77,
+      "quantity": 2,
+      "kitchen": {
+        "station_id": "kitchen:inn",
+        "job": {
+          "id": 1,
+          "recipe_id": "omelette",
+          "batches": 2,
+          "start_minute": 421,
+          "ready_minute": 461
+        },
+        "bag": [
+          {
+            "item_id": 77,
+            "delta": 2
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "kitchen_start",
+    "payload": {
+      "recipe_id": "omelette",
+      "choices": [
+        65
+      ],
+      "batches": 1
+    },
+    "result": {
+      "affected": 1,
+      "kitchen": {
+        "station_id": "kitchen:inn",
+        "job": {
+          "id": 1,
+          "recipe_id": "omelette",
+          "batches": 1,
+          "start_minute": 421,
+          "ready_minute": 441,
+          "pending_outputs": [
+            {
+              "item_id": 77,
+              "quantity": 1
+            }
+          ]
+        },
+        "bag": [
+          {
+            "item_id": 65,
+            "delta": -20
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "kitchen_start",
+    "payload": {
+      "recipe_id": "omelette",
+      "choices": [
+        65
+      ],
+      "batches": 1
+    },
+    "result": {
+      "affected": 1,
+      "kitchen": {
+        "station_id": "kitchen:inn",
+        "job": {
+          "id": 2,
+          "recipe_id": "omelette",
+          "batches": 1,
+          "start_minute": 441,
+          "ready_minute": 461,
+          "pending_outputs": [
+            {
+              "item_id": 77,
+              "quantity": 1
+            }
+          ]
+        },
+        "bag": [
+          {
+            "item_id": 65,
+            "delta": -20
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "garden_donate",
+    "payload": {
+      "material": "wheat",
+      "quantity": 600
+    },
+    "result": {
+      "affected": 1,
+      "quantity": 600,
+      "social": {
+        "project_id": "community_garden",
+        "material": "wheat",
+        "phase": "funding",
+        "ready_minute": 0,
+        "next_claim_day": 0,
+        "inauguration_seen": false,
+        "bag": [
+          {
+            "item_id": 32,
+            "delta": -600
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "garden_donate",
+    "payload": {
+      "material": "stone",
+      "quantity": 8
+    },
+    "result": {
+      "affected": 1,
+      "quantity": 8,
+      "social": {
+        "project_id": "community_garden",
+        "material": "stone",
+        "phase": "funding",
+        "ready_minute": 0,
+        "next_claim_day": 0,
+        "inauguration_seen": false,
+        "bag": [
+          {
+            "item_id": 70,
+            "delta": -8
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "garden_donate",
+    "payload": {
+      "material": "wood",
+      "quantity": 20
+    },
+    "result": {
+      "affected": 1,
+      "quantity": 20,
+      "social": {
+        "project_id": "community_garden",
+        "material": "wood",
+        "phase": "funding",
+        "ready_minute": 0,
+        "next_claim_day": 0,
+        "inauguration_seen": false,
+        "wood_delta": -20
+      }
+    }
+  },
+  {
+    "type": "garden_donate",
+    "payload": {
+      "material": "coins",
+      "quantity": 12000
+    },
+    "result": {
+      "affected": 1,
+      "quantity": 12000,
+      "social": {
+        "project_id": "community_garden",
+        "material": "coins",
+        "phase": "construction",
+        "ready_minute": 1800,
+        "next_claim_day": 0,
+        "inauguration_seen": false,
+        "coin_delta": -12000
+      }
+    }
+  },
+  {
+    "type": "garden_inauguration",
+    "payload": {},
+    "result": {
+      "affected": 1,
+      "social": {
+        "project_id": "community_garden",
+        "phase": "completed",
+        "ready_minute": 1800,
+        "next_claim_day": 1,
+        "inauguration_seen": true
+      }
+    }
+  },
+  {
+    "type": "garden_claim",
+    "payload": {},
+    "result": {
+      "affected": 1,
+      "item_id": 0,
+      "quantity": 3,
+      "social": {
+        "project_id": "community_garden",
+        "phase": "completed",
+        "ready_minute": 1800,
+        "next_claim_day": 4,
+        "inauguration_seen": true,
+        "bag": [
+          {
+            "item_id": 0,
+            "delta": 3
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "resident_greet",
+    "payload": {
+      "resident_id": "hoa"
+    },
+    "result": {
+      "affected": 1,
+      "social": {
+        "resident_id": "hoa",
+        "first_meeting": true,
+        "score": 1
+      }
+    }
+  },
+  {
+    "type": "resident_greet",
+    "payload": {
+      "resident_id": "hoa"
+    },
+    "result": {
+      "affected": 0,
+      "social": {
+        "resident_id": "hoa",
+        "first_meeting": false,
+        "score": 1
+      }
+    }
+  },
+  {
+    "type": "resident_pin",
+    "payload": {
+      "offer_id": "resident-order/hoa-fruit/0",
+      "pinned": true
+    },
+    "result": {
+      "affected": 1,
+      "social": {
+        "offer_id": "resident-order/hoa-fruit/0",
+        "pinned": true
+      }
+    }
+  },
+  {
+    "type": "resident_gift",
+    "payload": {
+      "resident_id": "hoa",
+      "item_id": 49
+    },
+    "result": {
+      "affected": 1,
+      "item_id": 49,
+      "quantity": 1,
+      "social": {
+        "resident_id": "hoa",
+        "score": 6,
+        "bag": [
+          {
+            "item_id": 49,
+            "delta": -1
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "resident_story",
+    "payload": {
+      "resident_id": "hoa",
+      "milestone": 0
+    },
+    "result": {
+      "affected": 1,
+      "social": {
+        "resident_id": "hoa",
+        "score": 25,
+        "story_index": 0
+      }
+    }
+  },
+  {
+    "type": "collection_claim",
+    "payload": {
+      "milestone_id": "animals:25"
+    },
+    "result": {
+      "affected": 1,
+      "social": {
+        "milestone_id": "animals:25",
+        "coin_delta": 500
+      }
+    }
+  },
+  {
+    "type": "town_trade",
+    "payload": {
+      "mode": "buy",
+      "item_id": 0,
+      "quantity": 2
+    },
+    "result": {
+      "affected": 1,
+      "item_id": 0,
+      "quantity": 2,
+      "commerce": {
+        "venue": "seed-house",
+        "bag": [
+          {
+            "item_id": 0,
+            "delta": 2
+          }
+        ],
+        "coin_delta": -400,
+        "unit_price": 200,
+        "met_resident_id": "lien"
+      }
+    }
+  },
+  {
+    "type": "town_trade",
+    "payload": {
+      "mode": "sell",
+      "item_id": 32,
+      "quantity": 100
+    },
+    "result": {
+      "affected": 1,
+      "item_id": 32,
+      "quantity": 100,
+      "commerce": {
+        "venue": "produce-hall",
+        "bag": [
+          {
+            "item_id": 32,
+            "delta": -100
+          }
+        ],
+        "coin_delta": 600,
+        "unit_price": 6,
+        "met_resident_id": "hai"
+      }
+    }
+  },
+  {
+    "type": "resident_delivery",
+    "payload": {
+      "offer_id": "resident-order/lien-produce/0"
+    },
+    "result": {
+      "affected": 1,
+      "commerce": {
+        "venue": "produce-hall",
+        "bag": [
+          {
+            "item_id": 33,
+            "delta": -100
+          },
+          {
+            "item_id": 40,
+            "delta": -60
+          }
+        ],
+        "coin_delta": 3300,
+        "offer_id": "resident-order/lien-produce/0"
+      }
+    }
+  },
+  {
+    "type": "local_order",
+    "payload": {
+      "sequence": 0
+    },
+    "result": {
+      "affected": 1,
+      "commerce": {
+        "bag": [
+          {
+            "item_id": 32,
+            "delta": -300
+          }
+        ],
+        "coin_delta": 2200,
+        "order_sequence": 0
+      }
+    }
+  },
+  {
+    "type": "market_deposit",
+    "payload": {
+      "slot": 0,
+      "item_id": 32,
+      "quantity": 500,
+      "percent": 100
+    },
+    "result": {
+      "affected": 1,
+      "item_id": 32,
+      "quantity": 500,
+      "commerce": {
+        "venue": "quay-booth",
+        "bag": [
+          {
+            "item_id": 32,
+            "delta": -500
+          }
+        ],
+        "unit_price": 6,
+        "slot": {
+          "slot": 0,
+          "item_id": 32,
+          "quantity": 500,
+          "sold": 0,
+          "percent": 100,
+          "unit_price": 6
+        },
+        "stall_open": false,
+        "unclaimed_coins": 0
+      }
+    }
+  },
+  {
+    "type": "market_withdraw",
+    "payload": {
+      "slot": 0,
+      "quantity": 50
+    },
+    "result": {
+      "affected": 1,
+      "item_id": 32,
+      "quantity": 50,
+      "commerce": {
+        "venue": "quay-booth",
+        "bag": [
+          {
+            "item_id": 32,
+            "delta": 50
+          }
+        ],
+        "slot": {
+          "slot": 0,
+          "item_id": 32,
+          "quantity": 450,
+          "sold": 0,
+          "percent": 100,
+          "unit_price": 6
+        },
+        "stall_open": false,
+        "unclaimed_coins": 0
+      }
+    }
+  },
+  {
+    "type": "market_reprice",
+    "payload": {
+      "slot": 0,
+      "percent": 110
+    },
+    "result": {
+      "affected": 1,
+      "commerce": {
+        "venue": "quay-booth",
+        "unit_price": 7,
+        "slot": {
+          "slot": 0,
+          "item_id": 32,
+          "quantity": 450,
+          "sold": 0,
+          "percent": 110,
+          "unit_price": 7
+        },
+        "stall_open": false,
+        "unclaimed_coins": 0
+      }
+    }
+  },
+  {
+    "type": "market_open",
+    "payload": {},
+    "result": {
+      "affected": 1,
+      "commerce": {
+        "venue": "quay-booth",
+        "stall_open": true,
+        "unclaimed_coins": 0
+      }
+    }
+  },
+  {
+    "type": "market_close",
+    "payload": {},
+    "result": {
+      "affected": 1,
+      "commerce": {
+        "venue": "quay-booth",
+        "stall_open": false,
+        "unclaimed_coins": 0
+      }
+    }
+  },
+  {
+    "type": "market_collect",
+    "payload": {},
+    "result": {
+      "affected": 1,
+      "commerce": {
+        "venue": "quay-booth",
+        "coin_delta": 1,
+        "stall_open": false,
+        "unclaimed_coins": 699
+      }
+    }
+  },
+  {
+    "type": "market_collect",
+    "payload": {},
+    "result": {
+      "affected": 1,
+      "commerce": {
+        "venue": "quay-booth",
+        "coin_delta": 699,
+        "stall_open": false,
+        "unclaimed_coins": 0
+      }
+    }
+  },
+  {
+    "type": "fair_entry",
+    "payload": {
+      "item_id": 32
+    },
+    "result": {
+      "affected": 1,
+      "item_id": 32,
+      "quantity": 100,
+      "commerce": {
+        "venue": "garden-booth",
+        "bag": [
+          {
+            "item_id": 32,
+            "delta": -100
+          }
+        ],
+        "fair_day": 7,
+        "fair_score": 1
+      }
+    }
+  },
+  {
+    "type": "fair_entry",
+    "payload": {
+      "item_id": 65
+    },
+    "result": {
+      "affected": 1,
+      "item_id": 65,
+      "quantity": 10,
+      "commerce": {
+        "venue": "garden-booth",
+        "bag": [
+          {
+            "item_id": 65,
+            "delta": -10
+          }
+        ],
+        "fair_day": 7,
+        "fair_score": 2
+      }
+    }
+  },
+  {
+    "type": "fair_order",
+    "payload": {},
+    "result": {
+      "affected": 1,
+      "commerce": {
+        "venue": "garden-booth",
+        "bag": [
+          {
+            "item_id": 32,
+            "delta": -200
+          },
+          {
+            "item_id": 65,
+            "delta": -10
+          }
+        ],
+        "coin_delta": 2000,
+        "fair_day": 7,
+        "fair_score": 4
+      }
+    }
+  },
+  {
+    "type": "fair_claim",
+    "payload": {
+      "day": 7,
+      "threshold": 2
+    },
+    "result": {
+      "affected": 1,
+      "commerce": {
+        "venue": "garden-booth",
+        "coin_delta": 1000,
+        "fair_day": 7,
+        "fair_score": 4
+      }
+    }
+  },
+  {
+    "type": "fair_claim",
+    "payload": {
+      "day": 7,
+      "threshold": 4
+    },
+    "result": {
+      "affected": 1,
+      "commerce": {
+        "venue": "garden-booth",
+        "build_stock": {
+          "kind": 13,
+          "delta": 1
+        },
+        "fair_day": 7,
+        "fair_score": 4
+      }
+    }
+  },
+  {
+    "type": "fair_return",
+    "payload": {
+      "day": 7,
+      "slot": 0
+    },
+    "result": {
+      "affected": 1,
+      "item_id": 32,
+      "quantity": 100,
+      "commerce": {
+        "venue": "garden-booth",
+        "bag": [
+          {
+            "item_id": 32,
+            "delta": 100
+          }
+        ],
+        "fair_day": 7,
+        "fair_score": 4
+      }
+    }
+  },
+  {
+    "type": "town_trade",
+    "payload": {
+      "mode": "buy",
+      "item_id": 0,
+      "quantity": 1
+    },
+    "result": {
+      "affected": 1,
+      "item_id": 0,
+      "quantity": 1,
+      "commerce": {
+        "venue": "seed-house",
+        "bag": [
+          {
+            "item_id": 0,
+            "delta": 1
+          }
+        ],
+        "coin_delta": -200,
+        "unit_price": 200,
+        "met_resident_id": "lien"
+      }
+    }
+  }
+]

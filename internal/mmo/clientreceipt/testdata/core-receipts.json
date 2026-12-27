@@ -1,0 +1,596 @@
+[
+  {
+    "type": "sow",
+    "payload": {
+      "row": 59,
+      "col": 94,
+      "crop_id": 0
+    },
+    "result": {
+      "affected": 1
+    }
+  },
+  {
+    "type": "water",
+    "payload": {
+      "row": 59,
+      "col": 94
+    },
+    "result": {
+      "affected": 1
+    }
+  },
+  {
+    "type": "harvest",
+    "payload": {
+      "row": 59,
+      "col": 94
+    },
+    "result": {
+      "affected": 1,
+      "item_id": 32,
+      "quantity": 100
+    }
+  },
+  {
+    "type": "hoe",
+    "payload": {
+      "row": 58,
+      "col": 95
+    },
+    "result": {
+      "affected": 2
+    }
+  },
+  {
+    "type": "water_pattern",
+    "payload": {
+      "row": 59,
+      "col": 89,
+      "charge": 1
+    },
+    "result": {
+      "affected": 2
+    }
+  },
+  {
+    "type": "clear",
+    "payload": {
+      "row": 59,
+      "col": 94
+    },
+    "result": {
+      "affected": 1
+    }
+  },
+  {
+    "type": "refill",
+    "payload": {
+      "row": 52,
+      "col": 85
+    },
+    "result": {
+      "affected": 1,
+      "quantity": 19
+    }
+  },
+  {
+    "type": "refill",
+    "payload": {
+      "row": 1,
+      "col": 172
+    },
+    "result": {
+      "affected": 1,
+      "quantity": 18
+    }
+  },
+  {
+    "type": "strike_surface",
+    "payload": {
+      "row": 59,
+      "col": 103
+    },
+    "result": {
+      "affected": 1
+    }
+  },
+  {
+    "type": "strike_surface",
+    "payload": {
+      "row": 59,
+      "col": 103
+    },
+    "result": {
+      "affected": 1,
+      "item_id": 71,
+      "quantity": 2
+    }
+  },
+  {
+    "type": "clear",
+    "payload": {
+      "row": 49,
+      "col": 81
+    },
+    "result": {
+      "affected": 1
+    }
+  },
+  {
+    "type": "ship",
+    "payload": {
+      "item_id": 32,
+      "quantity": 120
+    },
+    "result": {
+      "affected": 1,
+      "item_id": 32,
+      "quantity": 120,
+      "inventory": {
+        "bag": [
+          {
+            "item_id": 32,
+            "delta": -120
+          }
+        ],
+        "shipping_delta": 120
+      }
+    }
+  },
+  {
+    "type": "withdraw_ship",
+    "payload": {
+      "item_id": 32,
+      "quantity": 20
+    },
+    "result": {
+      "affected": 1,
+      "item_id": 32,
+      "quantity": 20,
+      "inventory": {
+        "bag": [
+          {
+            "item_id": 32,
+            "delta": 20
+          }
+        ],
+        "shipping_delta": -20
+      }
+    }
+  },
+  {
+    "type": "warehouse_deposit",
+    "payload": {
+      "warehouse_id": 0,
+      "row": 51,
+      "col": 100,
+      "item_id": 32,
+      "quantity": 150
+    },
+    "result": {
+      "affected": 1,
+      "item_id": 32,
+      "quantity": 150,
+      "inventory": {
+        "bag": [
+          {
+            "item_id": 32,
+            "delta": -150
+          }
+        ],
+        "warehouse_delta": 150,
+        "warehouse_id": 1
+      }
+    }
+  },
+  {
+    "type": "warehouse_withdraw",
+    "payload": {
+      "warehouse_id": 1,
+      "row": 51,
+      "col": 100,
+      "item_id": 32,
+      "quantity": 70
+    },
+    "result": {
+      "affected": 1,
+      "item_id": 32,
+      "quantity": 70,
+      "inventory": {
+        "bag": [
+          {
+            "item_id": 32,
+            "delta": 70
+          }
+        ],
+        "warehouse_delta": -70,
+        "warehouse_id": 1
+      }
+    }
+  },
+  {
+    "type": "warehouse_deposit",
+    "payload": {
+      "warehouse_id": 1,
+      "row": 51,
+      "col": 100,
+      "item_id": 32,
+      "quantity": 1
+    },
+    "result": {
+      "affected": 1,
+      "item_id": 32,
+      "quantity": 1,
+      "inventory": {
+        "bag": [
+          {
+            "item_id": 32,
+            "delta": -1
+          }
+        ],
+        "warehouse_delta": 1,
+        "warehouse_id": 1
+      }
+    }
+  },
+  {
+    "type": "farm_process",
+    "payload": {
+      "recipe_id": 1,
+      "batches": 2
+    },
+    "result": {
+      "affected": 2,
+      "item_id": 67,
+      "quantity": 2,
+      "inventory": {
+        "bag": [
+          {
+            "item_id": 32,
+            "delta": -200
+          },
+          {
+            "item_id": 67,
+            "delta": 2
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "cut_fodder",
+    "payload": {},
+    "result": {
+      "affected": 1,
+      "item_id": 64,
+      "quantity": 3,
+      "inventory": {
+        "bag": [
+          {
+            "item_id": 64,
+            "delta": 3
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "stall_material_sell",
+    "payload": {
+      "row": 53,
+      "col": 87,
+      "quantity": 2
+    },
+    "result": {
+      "affected": 1,
+      "quantity": 2,
+      "inventory": {
+        "coin_delta": 400,
+        "wood_delta": -2
+      }
+    }
+  },
+  {
+    "type": "legacy_batch_start",
+    "payload": {
+      "kind": 6,
+      "row": 53,
+      "col": 113
+    },
+    "result": {
+      "affected": 1,
+      "inventory": {
+        "wood_delta": -2,
+        "due_minute": 781
+      }
+    }
+  },
+  {
+    "type": "legacy_batch_sell",
+    "payload": {
+      "kind": 6,
+      "row": 53,
+      "col": 113
+    },
+    "result": {
+      "affected": 1,
+      "quantity": 3,
+      "inventory": {
+        "coin_delta": 1200,
+        "legacy_goods_delta": -3
+      }
+    }
+  },
+  {
+    "type": "ship",
+    "payload": {
+      "item_id": 32,
+      "quantity": 1
+    },
+    "result": {
+      "affected": 1,
+      "item_id": 32,
+      "quantity": 1,
+      "inventory": {
+        "bag": [
+          {
+            "item_id": 32,
+            "delta": -1
+          }
+        ],
+        "shipping_delta": 1
+      }
+    }
+  },
+  {
+    "type": "stall_material_sell",
+    "payload": {
+      "row": 53,
+      "col": 87,
+      "quantity": 1
+    },
+    "result": {
+      "affected": 1,
+      "quantity": 1,
+      "inventory": {
+        "coin_delta": 200,
+        "wood_delta": -1
+      }
+    }
+  },
+  {
+    "type": "legacy_batch_sell",
+    "payload": {
+      "kind": 7,
+      "row": 53,
+      "col": 72
+    },
+    "result": {
+      "affected": 1,
+      "quantity": 3,
+      "inventory": {
+        "coin_delta": 1200,
+        "legacy_goods_delta": -3
+      }
+    }
+  },
+  {
+    "type": "legacy_batch_sell",
+    "payload": {
+      "kind": 5,
+      "row": 53,
+      "col": 111
+    },
+    "result": {
+      "affected": 1,
+      "quantity": 3,
+      "inventory": {
+        "coin_delta": 1200,
+        "legacy_goods_delta": -3
+      }
+    }
+  },
+  {
+    "type": "pen_feed_next",
+    "payload": {
+      "row": 65,
+      "col": 105,
+      "pen_id": 0
+    },
+    "result": {
+      "affected": 1,
+      "quantity": 2,
+      "livestock": {
+        "feed_delta": 2,
+        "feed_after": 2,
+        "stored_left": 0
+      }
+    }
+  },
+  {
+    "type": "pen_collect",
+    "payload": {
+      "row": 65,
+      "col": 105,
+      "pen_id": 0
+    },
+    "result": {
+      "affected": 1,
+      "item_id": 65,
+      "quantity": 20,
+      "livestock": {
+        "items": [
+          {
+            "item_id": 65,
+            "quantity": 20
+          }
+        ],
+        "stored_left": 0
+      }
+    }
+  },
+  {
+    "type": "pen_feed_next",
+    "payload": {
+      "row": 65,
+      "col": 80,
+      "pen_id": 0
+    },
+    "result": {
+      "affected": 1,
+      "quantity": 1,
+      "livestock": {
+        "feed_delta": 1,
+        "feed_after": 1,
+        "stored_left": 0
+      }
+    }
+  },
+  {
+    "type": "pen_collect",
+    "payload": {
+      "row": 65,
+      "col": 80,
+      "pen_id": 0
+    },
+    "result": {
+      "affected": 1,
+      "item_id": 66,
+      "quantity": 20,
+      "livestock": {
+        "items": [
+          {
+            "item_id": 66,
+            "quantity": 20
+          }
+        ],
+        "stored_left": 0
+      }
+    }
+  },
+  {
+    "type": "pen_collect",
+    "payload": {
+      "row": 65,
+      "col": 105,
+      "pen_id": 0
+    },
+    "result": {
+      "affected": 1,
+      "item_id": 65,
+      "quantity": 7,
+      "livestock": {
+        "items": [
+          {
+            "item_id": 65,
+            "quantity": 7
+          }
+        ],
+        "stored_left": 26
+      }
+    }
+  },
+  {
+    "type": "pen_collect",
+    "payload": {
+      "row": 65,
+      "col": 105,
+      "pen_id": 0
+    },
+    "result": {
+      "affected": 1,
+      "quantity": 26,
+      "livestock": {
+        "items": [
+          {
+            "item_id": 65,
+            "quantity": 23
+          },
+          {
+            "item_id": 69,
+            "quantity": 3
+          }
+        ],
+        "stored_left": 0
+      }
+    }
+  },
+  {
+    "type": "pen_feed",
+    "payload": {
+      "row": 65,
+      "col": 105,
+      "pen_id": 1
+    },
+    "result": {
+      "affected": 1,
+      "quantity": 2,
+      "livestock": {
+        "feed_delta": 2,
+        "feed_after": 2,
+        "stored_left": 0
+      }
+    }
+  },
+  {
+    "type": "hive_upgrade",
+    "payload": {
+      "row": 70,
+      "col": 108,
+      "hive_id": 1
+    },
+    "result": {
+      "affected": 1,
+      "livestock": {
+        "coin_delta": -6400,
+        "level": 2,
+        "stored_left": 30
+      }
+    }
+  },
+  {
+    "type": "hive_collect",
+    "payload": {
+      "row": 70,
+      "col": 108,
+      "hive_id": 1
+    },
+    "result": {
+      "affected": 1,
+      "item_id": 82,
+      "quantity": 30,
+      "livestock": {
+        "items": [
+          {
+            "item_id": 82,
+            "quantity": 30
+          }
+        ],
+        "stored_left": 0
+      }
+    }
+  },
+  {
+    "type": "pen_collect",
+    "payload": {
+      "row": 65,
+      "col": 105,
+      "pen_id": 0
+    },
+    "result": {
+      "affected": 1,
+      "item_id": 65,
+      "quantity": 10,
+      "livestock": {
+        "items": [
+          {
+            "item_id": 65,
+            "quantity": 10
+          }
+        ],
+        "stored_left": 0
+      }
+    }
+  }
+]

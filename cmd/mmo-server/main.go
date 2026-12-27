@@ -57,23 +57,17 @@ func run() error {
 		stop()
 		return errors.New("development database migration failed")
 	}
-	handler, err := server.NewIntegratedHandler(repo, realtime.SystemClock{}, auth.ServiceOptions{})
+	townHTTP, err := server.NewCadenceTownHTTP(ctx, repo, realtime.SystemClock{}, auth.ServiceOptions{}, town.NewService(town.RiverNavigator{}))
 	stop()
 	if err != nil {
 		return errors.New("could not initialize the MMO services")
 	}
+	defer townHTTP.Close()
 	ln, err := net.Listen("tcp", *listen)
 	if err != nil {
 		return errors.New("could not open the local HTTP listener")
 	}
 	defer ln.Close()
-	// Town transport shares the same authenticated local edge. Hijacked
-	// WebSocket connections need explicit cancellation in addition to HTTP shutdown.
-	townHTTP, err := server.NewFarmTownHTTP(ctx, handler, town.NewService(town.RiverNavigator{}))
-	if err != nil {
-		return errors.New("could not initialize authenticated movement transport")
-	}
-	defer townHTTP.Close()
 	srv := server.HTTPServer(*listen, townHTTP)
 	log.Printf("Cozy Farm MMO development server on %s (loopback only)", ln.Addr())
 	done := make(chan error, 1)

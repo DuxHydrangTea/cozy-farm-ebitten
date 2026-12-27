@@ -167,7 +167,7 @@ func (h *TownHTTP) endSocket() { <-h.slots; h.wg.Done() }
 
 func (h *TownHTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
-	case protocol.RouteTownChannels, protocol.RouteTownJoin, protocol.RouteTownWS, protocol.RouteFarmWS, protocol.RouteTownLeave:
+	case protocol.RouteTownChannels, protocol.RouteTownJoin, protocol.RouteTownWS, protocol.RouteFarmWS, protocol.RouteTownLeave, protocol.RouteFarmActionArm, protocol.RouteFarmActionRelease, protocol.RouteFarmActionStatus, protocol.RouteFarmActionCancel:
 	default:
 		if h.base != nil {
 			h.base.ServeHTTP(w, r)
@@ -192,11 +192,23 @@ func (h *TownHTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, protocol.CodeUnavailable)
 		return
 	}
-	if (r.URL.Path == protocol.RouteFarmWS || r.URL.Path == protocol.RouteTownLeave) && h.farmMovement == nil {
+	if (r.URL.Path == protocol.RouteFarmWS || r.URL.Path == protocol.RouteTownLeave || isToolActionPath(r.URL.Path)) && h.farmMovement == nil {
 		writeError(w, protocol.CodeUnavailable)
 		return
 	}
 	switch r.URL.Path {
+	case protocol.RouteFarmActionArm, protocol.RouteFarmActionRelease, protocol.RouteFarmActionStatus, protocol.RouteFarmActionCancel:
+		if !method(w, r, http.MethodPost) {
+			return
+		}
+		if !jsonContent(r) {
+			writeError(w, protocol.CodeInvalidRequest)
+			return
+		}
+		if !h.farmMovement.service.CadenceEnabled() {
+			writeError(w, protocol.CodeUnavailable)
+			return
+		}
 	case protocol.RouteTownLeave:
 		if !method(w, r, http.MethodPost) {
 			return
@@ -252,6 +264,10 @@ func (h *TownHTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if h.ctx.Err() != nil {
 		writeError(w, protocol.CodeUnavailable)
+		return
+	}
+	if isToolActionPath(r.URL.Path) {
+		h.serveToolAction(w, r, p)
 		return
 	}
 	rate := h.joinRate

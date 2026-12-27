@@ -314,7 +314,7 @@ func writeError(w http.ResponseWriter, code protocol.ErrorCode) {
 		w.Header().Set("WWW-Authenticate", "Bearer")
 	case protocol.CodeForbidden:
 		status = http.StatusForbidden
-	case protocol.CodeStaleRevision, protocol.CodeRequestConflict, protocol.CodeUsernameTaken, protocol.CodeBagFull, protocol.CodeChannelFull:
+	case protocol.CodeStaleRevision, protocol.CodeRequestConflict, protocol.CodeUsernameTaken, protocol.CodeBagFull, protocol.CodeChannelFull, protocol.CodeActionBusy, protocol.CodeActionCooldown, protocol.CodeActionLeaseExhausted, protocol.CodeCadenceRequired:
 		status = http.StatusConflict
 	case protocol.CodeInvalidRequest, protocol.CodeInvalidJSON, protocol.CodeInvalidAction:
 		status = http.StatusBadRequest

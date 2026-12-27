@@ -27,7 +27,10 @@ type farmMovementHTTP struct {
 	finalCheckpoint sync.Once
 }
 type farmSocket struct {
-	p          Principal
+	p Principal
+	// The exact authenticated socket bearer is kept only in this live socket.
+	// Never log or send it in snapshots; due actions revalidate it under the gate.
+	token      string
 	ctx        context.Context
 	lease      farmservice.MovementLease
 	generation uint64
@@ -343,7 +346,7 @@ func (h *TownHTTP) serveFarmSocket(w http.ResponseWriter, r *http.Request, p Pri
 		gate.Unlock()
 		return
 	}
-	next := &farmSocket{p: p, ctx: ctx, lease: lease, generation: initial.Generation, cancel: cancel, frames: make(chan farmservice.FarmPose, 1)}
+	next := &farmSocket{p: p, token: token, ctx: ctx, lease: lease, generation: initial.Generation, cancel: cancel, frames: make(chan farmservice.FarmPose, 1)}
 	fm.mu.Lock()
 	if old := fm.byAccount[p.AccountID]; old != nil {
 		old.cancel()
