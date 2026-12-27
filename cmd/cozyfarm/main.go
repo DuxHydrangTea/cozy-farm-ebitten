@@ -27,6 +27,8 @@ func run(args []string, out, errOut io.Writer) error {
 		return runRiver(nil, errOut)
 	}
 	switch args[0] {
+	case "--mmo":
+		return runMMO(args[1:], errOut)
 	case "--river", "--play", "--river-preview", "--river-check", "--river-crops", "--river-debug":
 		return runRiver(args, errOut)
 	case "--river-content-check":
@@ -39,7 +41,7 @@ func run(args []string, out, errOut io.Writer) error {
 		}
 		fmt.Fprintf(out, "%s | River | Go / Ebitengine | build %s\n", title, buildRevision)
 		if args[0] != "--version" {
-			fmt.Fprintln(out, "Double-click, --river or --play: riverside farm. --river-preview: fresh unsaved farm. --river-check or --self-test: temporary native test. --river-crops: crop review. --river-debug: fast growth, never saves. --river-content-check [--content DIR]: validate offline and print the content digest.")
+			fmt.Fprintln(out, "Double-click, --river or --play: riverside farm. --river-preview: fresh unsaved farm. --river-check or --self-test: temporary native test. --river-crops: crop review. --river-debug: fast growth, never saves. --river-content-check [--content DIR]: validate offline and print the content digest. --mmo [--server URL]: native online account login (M1 farm preview).")
 		}
 		return nil
 	case "--demo", "--practice", "--recovery", "--smoke", "--review-local-scene":
