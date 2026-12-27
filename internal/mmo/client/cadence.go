@@ -205,7 +205,7 @@ func decodeCadenceReply(raw []byte, q protocol.CommandRequest, generation uint64
 			return cadenceReply{}, ErrResponse
 		}
 	case "cancelled", "not_pending":
-		if a.Phase == protocol.ActionNotPending && a.Generation != 0 || a.Phase == protocol.ActionCancelled && a.Generation == 0 {
+		if a.Phase == protocol.ActionNotPending && a.Generation != 0 || a.Phase == protocol.ActionCancelled && (generation == 0 || a.Generation != generation) {
 			return cadenceReply{}, ErrResponse
 		}
 		// A terminal ACK is only authorized by server durable status/
@@ -352,7 +352,7 @@ func (c *CadenceTracker) Cancel(l CadenceLease) *CadenceTicket {
 		return nil
 	}
 	switch c.Phase() {
-	case CadenceArming, CadenceReleasing:
+	case CadenceArming, CadenceReleasing, CadenceReconciling:
 		c.cancelWanted = true
 		c.releaseWanted = false
 	case CadenceArmed, CadenceScheduled:
@@ -417,7 +417,7 @@ func (c *CadenceTracker) Accept(t CadenceTicket, raw []byte) (next *CadenceTicke
 	if !c.matches(t) {
 		return nil, false, errors.New("stale cadence callback")
 	}
-	reply, e := decodeCadenceReply(raw, c.intent, c.ownerLease.Generation, c.surface)
+	reply, e := decodeCadenceReply(raw, c.intent, t.Lease.Generation, c.surface)
 	if e != nil {
 		c.Fail(t)
 		return nil, false, e
@@ -450,7 +450,7 @@ func (c *CadenceTracker) Accept(t CadenceTicket, raw []byte) (next *CadenceTicke
 		// Reconnect status can see an old armed request, but it cannot
 		// reuse a physical input edge that belonged to a different lease.
 		c.phase = CadenceArmed
-		if t.Operation == CadenceArm && !c.disconnected && t.Lease == c.ownerLease {
+		if (t.Operation == CadenceArm || t.Operation == CadenceStatus) && !c.disconnected && t.Lease == c.ownerLease {
 			if c.cancelWanted {
 				c.cancelWanted = false
 				return c.issue(CadenceCancel, t.Lease, CadenceCancelling), false, nil
@@ -463,7 +463,7 @@ func (c *CadenceTracker) Accept(t CadenceTicket, raw []byte) (next *CadenceTicke
 	case "scheduled":
 		c.phase = CadenceScheduled
 		c.releaseWanted = false
-		if c.cancelWanted && t.Operation == CadenceRelease && !c.disconnected && t.Lease == c.ownerLease {
+		if c.cancelWanted && (t.Operation == CadenceRelease || t.Operation == CadenceStatus) && !c.disconnected && t.Lease == c.ownerLease {
 			c.cancelWanted = false
 			return c.issue(CadenceCancel, t.Lease, CadenceCancelling), false, nil
 		}

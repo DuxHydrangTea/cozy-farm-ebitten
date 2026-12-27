@@ -84,7 +84,7 @@ func (g *mmoShell) farmMovementReady() bool {
 		return false
 	}
 	l, ok := g.movement.socket.CadenceLease()
-	return ok && l.AccountID == g.auth.Account.ID && l.FarmID == g.auth.FarmID && g.movement.pose.Revision <= g.loaded.Farm.Revision
+	return ok && l.AccountID == g.auth.Account.ID && l.FarmID == g.auth.FarmID && g.movement.pose.Generation == l.Generation && g.movement.pose.Revision == g.loaded.Farm.Revision
 }
 func (g *mmoShell) acceptFarmPose(p client.FarmPose) {
 	m := &g.movement
@@ -113,7 +113,7 @@ func (m *mmoMovementUI) visualAt(now time.Time) world.Vec {
 	return world.Vec{X: m.from.X + (m.to.X-m.from.X)*t, Y: m.from.Y + (m.to.Y-m.from.Y)*t}
 }
 func (g *mmoShell) farmInputDirection() protocol.Direction {
-	if g.shipping.open || g.cadencePending() || g.cadenceVisualActive() || g.commands.busy || g.preview == nil || g.preview.s.InTown() || g.preview.s.InInterior() || !e.IsFocused() {
+	if g.inputFocusBlocked || g.shipping.open || g.cadencePending() || g.cadenceVisualActive() || g.commands.busy || g.preview == nil || g.preview.s.InTown() || g.preview.s.InInterior() || !e.IsFocused() {
 		return protocol.DirectionStop
 	}
 	switch {

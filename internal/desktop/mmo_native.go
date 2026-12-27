@@ -32,6 +32,7 @@ type mmoShell struct {
 	username, password string
 	register           bool
 	focus              int
+	inputFocusBlocked  bool
 	auth               client.Auth
 	loaded             client.Loaded
 	pending            *mmoPending
@@ -81,6 +82,9 @@ func RunMMO(root string, api client.API) error {
 	e.SetWindowSize(1280, 720)
 	e.SetWindowResizingMode(e.WindowResizingModeEnabled)
 	e.SetWindowClosingHandled(true)
+	// Keep Update alive on focus loss to stop/cancel online input and
+	// reconcile any already-due server receipt; never pause the server.
+	e.SetRunnableOnUnfocused(true)
 	defer g.cancel()
 	return e.RunGame(g)
 }
@@ -405,8 +409,36 @@ func backMMOText(s string) string {
 	}
 	return string(runes[:len(runes)-1])
 }
+
+// Suppress background input and discard any held gesture on focus regain.
+// Cancel before polling an ARM reply, since poll may dispatch a queued release.
+func (g *mmoShell) mmoFocusInput(focused, mouseDown bool) bool {
+	if !focused {
+		if !g.inputFocusBlocked {
+			g.inputFocusBlocked = true
+			g.shipping.armed = false
+			if g.movement.socket != nil {
+				g.movement.socket.SetDirection(protocol.DirectionStop)
+			}
+			if t := g.cadenceTracker(); t != nil && t.Pending() {
+				if l, ok := g.cadenceLive(); ok {
+					g.sendCadence(t.Cancel(l))
+				}
+			}
+		}
+		return false
+	}
+	if g.inputFocusBlocked {
+		if !mouseDown {
+			g.inputFocusBlocked = false
+		}
+		return false // even the regaining/releasing frame is not an input edge
+	}
+	return true
+}
 func (g *mmoShell) Update() error {
 	g.frame++
+	inputReady := g.mmoFocusInput(e.IsFocused(), e.IsMouseButtonPressed(e.MouseButtonLeft))
 	g.poll()
 	if e.IsWindowBeingClosed() {
 		g.cancel()
@@ -419,7 +451,10 @@ func (g *mmoShell) Update() error {
 	esc := inpututil.IsKeyJustPressed(e.KeyEscape)
 	tab := inpututil.IsKeyJustPressed(e.KeyTab)
 	g.advanceFarmMovement()
-	if g.advanceCadence(inpututil.IsMouseButtonJustReleased(e.MouseButtonLeft), esc && !g.shipping.open) {
+	if g.advanceCadence(inputReady && inpututil.IsMouseButtonJustReleased(e.MouseButtonLeft), inputReady && esc && !g.shipping.open) {
+		return nil
+	}
+	if !inputReady {
 		return nil
 	}
 	if g.pending != nil {

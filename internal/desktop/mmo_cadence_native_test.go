@@ -223,3 +223,54 @@ func TestMMOCadenceNativeCancelEdgeWhileArmPending(t *testing.T) {
 		t.Fatal("cancel changed local farm")
 	}
 }
+
+// Shared focus-edge gate runs before poll, so even an ARM callback ready
+// during focus loss cannot send a previously queued RELEASE.
+func TestMMOCadenceFocusLossDiscardsReleaseAndRequiresFreshPress(t *testing.T) {
+	g, m, original := makeCadenceDesktopQA(t)
+	g.newFarmCommand(r.At(59, 94))
+	g.advanceCadence(true, false)
+	g.shipping.armed = true
+	if g.mmoFocusInput(false, true) || g.shipping.armed {
+		t.Fatal("background focus gate")
+	}
+	pollCommandQA(t, g)
+	if len(m.tickets) != 2 || m.tickets[1].Operation != client.CadenceCancel ||
+		m.tickets[0].Intent.RequestID != m.tickets[1].Intent.RequestID || g.cadencePending() {
+		t.Fatal("focus loss sent release or failed cancel")
+	}
+	g.newFarmCommand(r.At(59, 94))
+	if g.pending != nil || g.mmoFocusInput(true, true) || g.mmoFocusInput(true, false) {
+		t.Fatal("held/released input reused on regaining focus")
+	}
+	after, _ := json.Marshal(g.preview.s)
+	if !bytes.Equal(original, after) || len(m.requests) != 0 {
+		t.Fatal("lost focus mutated farm")
+	}
+	if !g.mmoFocusInput(true, false) {
+		t.Fatal("fresh input not enabled")
+	}
+	g.newFarmCommand(r.At(59, 94))
+	pollCommandQA(t, g)
+	if len(m.tickets) != 3 || m.tickets[2].Operation != client.CadenceArm || m.tickets[2].Intent.RequestID == m.tickets[0].Intent.RequestID {
+		t.Fatal("fresh press did not generate new request")
+	}
+}
+
+func TestMMOFocusLossBlocksF2(t *testing.T) {
+	g, m, _ := makeCadenceDesktopQA(t)
+	g.openMMOShipping()
+	g.shipping.armed = true
+	g.mmoFocusInput(false, false)
+	g.updateMMOShipping(mmoShipConfirm.x+1, mmoShipConfirm.y+1, true, false)
+	g.confirmMMOShipment()
+	if g.pending != nil || len(m.requests) != 0 || g.shipping.armed {
+		t.Fatal("background shipping action permitted")
+	}
+	if g.mmoFocusInput(true, false) {
+		t.Fatal("regain frame accepted")
+	}
+	if !g.mmoFocusInput(true, false) {
+		t.Fatal("fresh frame blocked")
+	}
+}

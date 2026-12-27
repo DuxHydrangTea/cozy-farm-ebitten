@@ -91,7 +91,7 @@ func (g *mmoShell) initCommandSelection() {
 	}
 }
 func (g *mmoShell) targetMMOCell(x, y int) (r.Cell, bool) {
-	if !g.commandAvailable() || x < 0 || x >= 1280 || y < 86 || y >= 626 {
+	if g.inputFocusBlocked || !g.commandAvailable() || !g.farmMovementReady() || x < 0 || x >= 1280 || y < 86 || y >= 626 {
 		return r.At(-1, -1), false
 	}
 	p := g.mmoCamera().worldAt(x, y)
@@ -99,7 +99,7 @@ func (g *mmoShell) targetMMOCell(x, y int) (r.Cell, bool) {
 	return cell, cell.Valid()
 }
 func (g *mmoShell) newFarmCommand(cell r.Cell) {
-	if !g.commandAvailable() || !cell.Valid() || g.pending != nil || g.commands.retry != nil || g.cadencePending() || g.cadenceVisualActive() || g.commands.kind == "" {
+	if g.inputFocusBlocked || !g.commandAvailable() || !cell.Valid() || g.pending != nil || g.commands.retry != nil || g.cadencePending() || g.cadenceVisualActive() || g.commands.kind == "" {
 		return
 	}
 	if g.commands.kind == protocol.CommandSow && !g.commands.cropChosen {
@@ -137,6 +137,17 @@ func (g *mmoShell) newFarmCommand(cell r.Cell) {
 	g.sendFarmCommand(q)
 }
 func (g *mmoShell) sendFarmCommand(q protocol.CommandRequest) {
+	if g.inputFocusBlocked {
+		return
+	}
+	// Recovery of an exact prior intent is not a new action. Fresh commands
+	// must use the current confirmed pose/revision, including F2 transfer.
+	prior, recovering := g.unresolved[g.commandOwner()]
+	if g.movement.enabled && (!recovering || prior.RequestID != q.RequestID) &&
+		(!g.farmMovementReady() || q.ExpectedRevision != g.loaded.Farm.Revision) {
+		g.notice = "Chờ đồng bộ vị trí và tiến trình trước khi thao tác."
+		return
+	}
 	if _, ok := g.cadenceAdapter(); (ok || g.movement.enabled) && isMMOTool(q.Type) {
 		g.notice = "Công cụ cần phiên thao tác M2."
 		return
@@ -302,7 +313,7 @@ func (g *mmoShell) finishFarmCommand(result mmoResult) {
 // Return true if the input belonged to the command toolbar/world, preventing
 // the same physical click from invoking a second frontend action.
 func (g *mmoShell) updateFarmCommands(x, y int, click, esc bool) bool {
-	if !g.commandAvailable() || g.commands.retry != nil || g.cadencePending() {
+	if g.inputFocusBlocked || !g.commandAvailable() || g.commands.retry != nil || g.cadencePending() {
 		return false
 	}
 	if esc && g.commands.kind != "" {

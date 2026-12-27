@@ -329,3 +329,86 @@ func TestCadenceSixToolReceiptsAndIntent(t *testing.T) {
 		t.Fatal("strike without projection witness")
 	}
 }
+
+func TestCadenceCancellationBindsExactLiveGeneration(t *testing.T) {
+	original := cadenceLeaseFixture()
+	original.Generation = 1<<53 + 19
+	for _, tc := range []struct {
+		name      string
+		reconnect bool
+		gen       uint64
+		ok        bool
+	}{
+		{"zero", false, 0, false},
+		{"old", false, original.Generation - 1, false},
+		{"foreign", false, original.Generation + 1, false},
+		{"exact", false, original.Generation, true},
+		{"reconnect-old", true, original.Generation, false},
+		{"reconnect-foreign", true, original.Generation + 2, false},
+		{"reconnect-live", true, original.Generation + 1, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var c CadenceTracker
+			q, _ := NewToolIntent(5, protocol.CommandSow, 4, 8, 1)
+			arm, err := c.Begin(q, original)
+			if err != nil {
+				t.Fatal(err)
+			}
+			l := original
+			var ticket *CadenceTicket
+			if tc.reconnect {
+				c.Disconnect()
+				l.Connection++
+				l.Generation++
+				ticket = c.Status(l)
+			} else {
+				_, _, err = c.Accept(*arm, cadenceAckFixture(t, q, l.Generation, "armed", 5))
+				if err != nil {
+					t.Fatal(err)
+				}
+				ticket = c.Cancel(l)
+			}
+			if ticket == nil {
+				t.Fatal("missing ticket")
+			}
+			next, read, err := c.Accept(*ticket, cadenceAckFixture(t, q, tc.gen, "cancelled", 5))
+			if tc.ok {
+				if next != nil || !read || err != nil || !c.ConfirmRead(l, 5) {
+					t.Fatal("exact live refusal", err)
+				}
+			} else {
+				if next != nil || read || err == nil || c.Phase() != CadenceUnresolved || c.ConfirmRead(l, 6) {
+					t.Fatal("foreign cancellation unlocked", err)
+				}
+				st := c.Status(l)
+				if st == nil || st.Intent.RequestID != q.RequestID {
+					t.Fatal("lost exact unresolved intent")
+				}
+			}
+		})
+	}
+}
+
+func TestCadenceCancelWhileStatusPending(t *testing.T) {
+	var c CadenceTracker
+	l := cadenceLeaseFixture()
+	q, _ := NewToolIntent(5, protocol.CommandWater, 4, 8, 0)
+	arm, _ := c.Begin(q, l)
+	c.Accept(*arm, cadenceAckFixture(t, q, l.Generation, "armed", 5))
+	rel := c.Release(l)
+	c.Accept(*rel, cadenceAckFixture(t, q, l.Generation, "scheduled", 5))
+	status := c.Status(l)
+	if c.Cancel(l) != nil {
+		t.Fatal("cancel overtook status")
+	}
+	cancel, read, err := c.Accept(*status, cadenceAckFixture(t, q, l.Generation, "scheduled", 5))
+	if err != nil || read || cancel == nil || cancel.Operation != CadenceCancel || cancel.Intent.RequestID != q.RequestID {
+		t.Fatal("cancel edge lost", err)
+	}
+	// Already due: server can retain scheduled; do not cancel-loop. Status
+	// must eventually deliver authoritative receipt.
+	next, read, err := c.Accept(*cancel, cadenceAckFixture(t, q, l.Generation, "scheduled", 5))
+	if err != nil || read || next != nil || c.Phase() != CadenceScheduled {
+		t.Fatal("due cancellation loop", err)
+	}
+}

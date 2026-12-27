@@ -246,6 +246,27 @@ func (q *movementGPUWitness) Update() error {
 			return fmt.Errorf("durable pose mutated")
 		}
 		g.commands.kind = protocol.CommandHarvest
+		// This endpoint fixture owns movement only, not cadence. Verify
+		// both stale and ahead pose revisions lock *new* targets/actions.
+		base := g.movement.pose.Revision
+		for _, bad := range []int64{base - 1, base + 1} {
+			g.movement.pose.Revision = bad
+			if g.farmMovementReady() {
+				return fmt.Errorf("mismatched pose revision allowed")
+			}
+			if _, ok := g.targetMMOCell(640, 360); ok {
+				return fmt.Errorf("mismatched pose target available")
+			}
+			g.newFarmCommand(r.At(59, 94))
+			if g.pending != nil || q.direct.Load() != 0 {
+				return fmt.Errorf("stale pose input bypass")
+			}
+		}
+		g.movement.pose.Revision = base
+		if !g.farmMovementReady() {
+			return fmt.Errorf("equal pose revision not ready")
+		}
+		g.movement.actions = nil // explicit missing-adapter fallback witness
 		g.newFarmCommand(r.At(59, 94))
 		if g.pending != nil || q.direct.Load() != 0 {
 			return fmt.Errorf("tool direct bypass")

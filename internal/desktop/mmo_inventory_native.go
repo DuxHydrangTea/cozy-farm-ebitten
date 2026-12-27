@@ -66,7 +66,7 @@ func (g *mmoShell) shipMax() int {
 	return g.preview.s.MaxShip(g.shipping.item)
 }
 func (g *mmoShell) shipLocked() bool {
-	return g.pending != nil || g.commands.retry != nil || g.commands.busy || g.cadencePending() || g.cadenceVisualActive() || !g.farmMovementReady()
+	return g.inputFocusBlocked || g.pending != nil || g.commands.retry != nil || g.commands.busy || g.cadencePending() || g.cadenceVisualActive() || !g.farmMovementReady()
 }
 func (g *mmoShell) confirmMMOShipment() {
 	if !g.shipping.open || !g.shipping.armed || !g.commandAvailable() || g.shipLocked() || g.shipping.count <= 0 || g.shipping.count > g.shipMax() {
@@ -89,6 +89,9 @@ func (g *mmoShell) confirmMMOShipment() {
 	}
 }
 func (g *mmoShell) updateMMOShipping(x, y int, click, esc bool) bool {
+	if g.inputFocusBlocked {
+		return g.shipping.open
+	}
 	_, inventoryAPI := g.api.(client.CommandAPI)
 	if !inventoryAPI || !g.commandAvailable() {
 		g.shipping = mmoShippingUI{}
