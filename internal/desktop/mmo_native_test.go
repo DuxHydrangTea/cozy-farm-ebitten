@@ -147,3 +147,23 @@ func TestMMOReconnectErrorButtonsMatchHitBoxes(t *testing.T) {
 		t.Fatal("invalid loaded hit targets")
 	}
 }
+
+func TestMMOSnapshotCursorEnvelope(t *testing.T) {
+	f := mmoTestSnapshot(t)
+	for _, mutate := range []func(*client.Farm){
+		func(x *client.Farm) { x.LastSimulatedAt = x.LastSimulatedAt.Add(time.Second) },
+		func(x *client.Farm) { x.LastSimulatedAt = x.LastSimulatedAt.Add(-time.Second) },
+		func(x *client.Farm) { x.ServerTime = x.LastSimulatedAt.Add(-time.Second) },
+		func(x *client.Farm) { x.LastSimulatedAt = time.Time{} },
+	} {
+		bad := f
+		mutate(&bad)
+		if _, err := decodeMMOFarm(bad); err == nil {
+			t.Fatal("mismatched cursor accepted")
+		}
+	}
+	f.ServerTime = f.LastSimulatedAt.Add(time.Second)
+	if _, err := decodeMMOFarm(f); err != nil {
+		t.Fatal("valid observed clock", err)
+	}
+}

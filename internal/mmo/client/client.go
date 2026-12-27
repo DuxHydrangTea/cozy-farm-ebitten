@@ -187,7 +187,7 @@ func (h *HTTP) Farm(ctx context.Context, token string) (Farm, error) {
 		return f, e
 	}
 	raw := bytes.TrimSpace(f.Snapshot)
-	if f.FarmID == "" || f.SchemaVersion <= 0 || f.Revision < 0 || f.ServerTime.IsZero() || f.LastSimulatedAt.IsZero() || len(raw) == 0 || raw[0] != '{' {
+	if f.FarmID == "" || f.SchemaVersion <= 0 || f.Revision < 0 || f.ServerTime.IsZero() || f.LastSimulatedAt.IsZero() || f.LastSimulatedAt.After(f.ServerTime) || len(raw) == 0 || raw[0] != '{' {
 		return Farm{}, ErrResponse
 	}
 	return f, nil

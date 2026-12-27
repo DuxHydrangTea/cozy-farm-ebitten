@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -90,7 +91,7 @@ func (g *mmoShell) start(work func(context.Context) mmoResult) {
 }
 func decodeMMOFarm(f client.Farm) (*r.State, error) {
 	if f.SchemaVersion != r.UnitEconomySaveVersion {
-		return nil, errors.New("MMO schema mismatch")
+		return nil, client.ErrResponse
 	}
 	var s r.State
 	if err := json.Unmarshal(f.Snapshot, &s); err != nil {
@@ -99,9 +100,12 @@ func decodeMMOFarm(f client.Farm) (*r.State, error) {
 	if s.Version != f.SchemaVersion || s.Realtime == nil || !s.UnitEconomyActive() || s.DebugGrowth != 0 {
 		return nil, client.ErrResponse
 	}
-	// Use the same domain validation as the save reader, on a private
-	// in-memory copy. Never write, migrate a local save, or advance time.
-	s.MigrateFarm()
+	// V12 is already migrated by the server. Verify the durable cursor
+	// against the response envelope; never silently normalize or advance it.
+	cursor := time.Unix(s.Realtime.AppliedUnix, 0).UTC()
+	if !f.LastSimulatedAt.Equal(cursor) || f.ServerTime.Before(cursor) {
+		return nil, client.ErrResponse
+	}
 	if err := s.ValidateLoaded(); err != nil {
 		return nil, client.ErrResponse
 	}
