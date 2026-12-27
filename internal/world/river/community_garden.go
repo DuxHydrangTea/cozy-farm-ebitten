@@ -111,17 +111,18 @@ func GardenReason(err error) GardenBlockReason {
 }
 
 type GardenProgress struct {
-	ID               string        `json:"id"`
-	SchemaVersion    int           `json:"schemaVersion"`
-	Phase            GardenPhase   `json:"phase"`
-	Cost             GardenAmounts `json:"cost"`
-	Donated          GardenAmounts `json:"donated"`
-	FundedMinute     int           `json:"fundedMinute"`
-	ReadyMinute      int           `json:"readyMinute"`
-	CompletedMinute  int           `json:"completedMinute"`
-	LastClaimDawnDay *int          `json:"lastClaimDawnDay"`
-	NextClaimDawnDay int           `json:"nextClaimDawnDay"`
-	InaugurationSeen bool          `json:"inaugurationSeen"`
+	ID                   string        `json:"id"`
+	SchemaVersion        int           `json:"schemaVersion"`
+	Phase                GardenPhase   `json:"phase"`
+	Cost                 GardenAmounts `json:"cost"`
+	Donated              GardenAmounts `json:"donated"`
+	MigratedFundedMinute *int          `json:"migratedFundedMinute,omitempty"`
+	FundedMinute         int           `json:"fundedMinute"`
+	ReadyMinute          int           `json:"readyMinute"`
+	CompletedMinute      int           `json:"completedMinute"`
+	LastClaimDawnDay     *int          `json:"lastClaimDawnDay"`
+	NextClaimDawnDay     int           `json:"nextClaimDawnDay"`
+	InaugurationSeen     bool          `json:"inaugurationSeen"`
 }
 
 func cloneGarden(p *GardenProgress) *GardenProgress {
@@ -129,6 +130,10 @@ func cloneGarden(p *GardenProgress) *GardenProgress {
 		return nil
 	}
 	q := *p
+	if p.MigratedFundedMinute != nil {
+		x := *p.MigratedFundedMinute
+		q.MigratedFundedMinute = &x
+	}
 	if p.LastClaimDawnDay != nil {
 		x := *p.LastClaimDawnDay
 		q.LastClaimDawnDay = &x

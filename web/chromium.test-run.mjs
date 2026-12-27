@@ -194,6 +194,25 @@ try {
     return false;
   })()`),true);
   console.log("CROSS-TAB CAS rejected stale observed save without replacing the winner.");
+
+  assert.equal(await tab.value(String.raw`(async()=>{
+    const {saveStore}=await import('./runtime.js');
+    const s=await saveStore(indexedDB,'qa-realtime-backup');
+    const v1=new Uint8Array([1,2]), v9=new Uint8Array([9,2]), v10=new Uint8Array([10,2]);
+    await s.save(null,v1,null);
+    await s.save(v1,v9,v1); // existing legacy-format 3-arg caller
+    const before=await s.read();
+    if(before.realtimeBackup!==null||before.legacy[0]!==1) return false;
+    try {await s.save(v9,v10,null,v1); return false;} catch(e) {if(e.kind!=='protected')return false;}
+    if((await s.read()).primary[0]!==9) return false;
+    await s.save(v9,v10,null,v9);
+    try {await s.save(v9,new Uint8Array([88]),null,v9);return false;} catch(e){if(e.kind!=='conflict')return false;}
+    await s.save(v10,new Uint8Array([10,3]),null);
+    const after=await s.read();
+    return after.primary[1]===3&&after.legacy[0]===1&&after.realtimeBackup[0]===9&&after.realtimeBackup[1]===2;
+  })()`),true);
+  console.log("REALTIME BACKUP CAS preserved both pre-upgrade byte archives through 3/4-argument browser writes.");
+
   await tab.call("Page.bringToFront");
   await tab.call("Runtime.evaluate",{expression:"document.querySelector('canvas')?.focus()"});
   await wait(350);

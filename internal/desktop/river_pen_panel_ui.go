@@ -320,6 +320,17 @@ func (g *riverGame) drawPenPanel(dst *e.Image) {
 	if v.Mode == r.PenCustom {
 		detail = fmt.Sprintf("%d %s · %s %d/%d · 06:00: %d", v.UsableTiles, penText(vi, "ô", "tiles"), penText(vi, "trần", "tier"), v.Capacity, v.LevelCapacity, forecast.Producing)
 	}
+	if g.riverRealClockActive() {
+		cycle := "Chưa có mẻ"
+		if forecast.Minute > 0 {
+			cycle = "Mẻ sau còn " + realtimeDuration(forecast.Minute-s.Minutes)
+		}
+		if v.Mode == r.PenCustom {
+			detail = fmt.Sprintf("%d ô · trần %d/%d · %s", v.UsableTiles, v.Capacity, v.LevelCapacity, cycle)
+		} else {
+			detail = fmt.Sprintf("Trần cấp: %d · %s · %d/%d %s", v.LevelCapacity, cycle, forecast.Producing, forecast.Due, good)
+		}
+	}
 	u.fitLabel(dst, 159, 275, 550, detail, 16, farmMuted)
 	cols, size := g.penPanelCols(), g.penPanelPageSize()
 	start := min(p.page, g.farmPageCount()-1) * size
@@ -343,6 +354,11 @@ func (g *riverGame) drawPenPanel(dst *e.Image) {
 			switch forecast.Status[j] {
 			case r.PenWillProduce:
 				status, tint = penText(vi, "Sẽ cho "+good, "Ready at dawn"), mint
+				if g.riverRealClockActive() {
+					status = penText(vi, "Sẽ cho "+good, "Ready next cycle")
+				}
+			case r.PenNotDue:
+				status, tint = penText(vi, "Chờ tới mẻ", "Waiting for cycle"), invField
 			case r.PenStorageFull:
 				status, tint = penText(vi, "Đã đầy", "Storage full"), invField
 			}

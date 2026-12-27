@@ -302,6 +302,9 @@ func (g *riverGame) marketActivate(id int) {
 			p.message = fmt.Sprintf("Đã nhận +%d xu.", ev.Transaction.CoinDelta)
 		case r.MarketOpenStall:
 			p.message = "Quầy đã mở · khách mua theo giờ game."
+			if g.riverRealClockActive() {
+				p.message = "Quầy đã mở · khách mua theo giờ thực."
+			}
 		case r.MarketCloseStall:
 			p.message = "Đã đóng quầy · hàng và doanh thu vẫn giữ."
 		case r.MarketRepriceStall:
@@ -565,7 +568,11 @@ func (g *riverGame) drawPlayerMarket(dst *e.Image) {
 			}
 		case 2:
 			u.label(dst, 144, 246, "Đặt hàng vào 4 ô trước khi mở.", 23, bark)
-			u.label(dst, 144, 294, "Khách mua theo từng giờ game, tối đa 8 lượt.", 21, bark)
+			marketCopy := "Khách mua theo từng giờ game, tối đa 8 lượt."
+			if g.riverRealClockActive() {
+				marketCopy = "Khách mua theo từng giờ thực, tối đa 8 lượt."
+			}
+			u.label(dst, 144, 294, marketCopy, 21, bark)
 			u.label(dst, 144, 342, "Đóng cửa không mất hàng, doanh thu giữ qua ngày.", 20, bark)
 			u.label(dst, 144, 391, "Không cần đứng quầy · chơi tiếp ở nông trại.", 20, farmGreen)
 		}

@@ -136,8 +136,15 @@ func (g *riverGame) drawCropHover(dst *e.Image, ox, oy int, reserved box) {
 	if !ok {
 		return
 	}
-	width := max(62, int(math.Ceil(g.ui.measure(f.Crop.Name(), cropHoverFont)))+10)
-	h := cropHover{f.Crop.Name(), f.Timing().Fraction, f.Moist / 100, g.placeCropHover(q, f, width, ox, oy, reserved)}
+	name, timing := f.Crop.Name(), f.Timing()
+	if g.riverRealClockActive() {
+		timing = g.s.CropTiming(f)
+		if f.Growth < 1 {
+			name += " · " + g.riverRealtimeCropETA(f)
+		}
+	}
+	width := max(62, int(math.Ceil(g.ui.measure(name, cropHoverFont)))+10)
+	h := cropHover{name, timing.Fraction, f.Moist / 100, g.placeCropHover(q, f, width, ox, oy, reserved)}
 	if h.b.w == 0 {
 		return
 	}

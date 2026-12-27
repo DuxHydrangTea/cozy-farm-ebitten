@@ -29,6 +29,7 @@ type toolSwing struct {
 }
 
 type riverGame struct {
+	realtimeSession                             riverRealtimeSession
 	penRimAtlas                                 riverPenRimAtlas
 	penPathCache                                riverPenPathCache
 	treeFX                                      riverTreeFX
@@ -196,6 +197,11 @@ func runRiverSession(root, path string, check bool, review *riverCropReview, s *
 	e.SetWindowClosingHandled(true)
 
 	g.initializeRiverGuide(check, review != nil)
+	if !check && review == nil {
+		if err = g.configureRiverRealtime(); err != nil {
+			return err
+		}
+	}
 	err = e.RunGame(g)
 	if err == nil && review != nil {
 		return review.err
@@ -394,6 +400,36 @@ func riverControls() riverInput {
 func (g *riverGame) charge() int { return min(g.s.Level, g.held/24) }
 func (g *riverGame) Update() (updateErr error) {
 	g.pollFarmJPEG()
+	// Realtime reconciliation precedes every gameplay/pause/menu input.
+	// Keep the failed-save overlay operable; the next normal frame reconciles.
+	if g.realtimeSession.runner != nil && !g.saveExit.open {
+		if inpututil.IsKeyJustPressed(e.KeyF5) {
+			g.realtimeSession.retryTicks = 0
+		}
+		if g.stepRiverRealtime(g.writeRiverObserved) {
+			g.velocity = world.Vec{}
+			g.detour.Reset()
+			if e.IsWindowBeingClosed() {
+				if g.realtimeSession.failure != nil || g.saveConflict {
+					f := classifyRiverSaveExit(g.realtimeSession.failure)
+					if g.saveConflict {
+						f = riverSaveExitConflict
+					}
+					// Do not overwrite the observed primary when migration/CAS failed.
+					g.saveExit = riverSaveExit{open: true, failure: f}
+				} else {
+					// Input was blocked and the last offline chunk is already committed.
+					return e.Termination
+				}
+			}
+			return nil
+		}
+		if g.realtimeSession.adopted {
+			// An input edge from the old state cannot be applied to the new owner.
+			g.s.PreparePenLayouts()
+			return nil
+		}
+	}
 	defer func() {
 		if g.s != nil {
 			g.s.PreparePenLayouts()
@@ -713,16 +749,16 @@ func (g *riverGame) advanceRiverInputFrame(in *riverInput) {
 	g.advanceRiverFrame()
 }
 
-// advanceRiverFrame is the play clock, not a menu/UI clock. Call it
-// only after pause input is resolved, so 05:59 and an almost-complete
-// minute remain exactly where they were when opening a pause screen.
+// advanceRiverFrame advances presentation/input cadence. Only legacy fixture
+// sessions retain the old 120-tick minute. Actual realtime play has already
+// reconciled UTC before Update input, including while a menu is open.
 func (g *riverGame) advanceRiverFrame() {
 	g.frame++
 	g.notice--
 	if g.gardenCeremonyFlash > 0 {
 		g.gardenCeremonyFlash--
 	}
-	if g.frame%120 == 0 {
+	if g.realtimeSession.runner == nil && g.s.Realtime == nil && g.frame%120 == 0 {
 		previous := g.s.Economy.LastPaidDay
 		g.s.Advance(1)
 		g.revalidateRiverBuildingReturnAfterTime()
@@ -1072,7 +1108,7 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 					}
 					wake = riverDawnPlan{day: in.mouseSleep.dawn, observed: true}
 				}
-				if wake.observed && wake.day != g.s.NextDawnDay() {
+				if !g.riverRealClockActive() && wake.observed && wake.day != g.s.NextDawnDay() {
 					g.riverSleepDawnReached(wake.day)
 					return nil
 				}

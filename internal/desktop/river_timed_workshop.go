@@ -142,6 +142,9 @@ func (g *riverGame) timedWorkshopActivate(id int) {
 			p.focus = fTimedRecipe + p.timedKind
 			g.timedCommitFeel(ev, job, len(g.s.ProcessingJobs(p.object))-1, false)
 			p.message = fmt.Sprintf("Đã nạp mẻ %d · Xong %s. Đóng bảng để giờ tiếp tục.", job.ID, processingClock(job.ReadyMinute))
+			if g.riverRealClockActive() {
+				p.message = fmt.Sprintf("Đã nạp mẻ %d · Còn %s theo giờ thực.", job.ID, realtimeDuration(job.ReadyMinute-g.s.Minutes))
+			}
 			return
 		}
 		p.cancelTimedPreview()
@@ -209,13 +212,25 @@ func (g *riverGame) drawTimedWorkshop(dst *e.Image) {
 		u.fitLabel(dst, 264, 356, 235, input.Item.Name(), 18, bark)
 		u.fitLabel(dst, 264, 378, 240, fmt.Sprintf("Có %d / Cần %d", s.BagQty(input.Item), input.Quantity*batch), 16, farmMuted)
 		g.farmIcon(dst, output.Item, 620, 370)
-		u.fitLabel(dst, 166, 401, 535, fmt.Sprintf(riverTimedRecipeCopy, input.Quantity*batch, input.Item.Name(), output.Quantity*batch, output.Item.Name(), def.DurationMinutes*batch), 17, farmGreen)
+		recipeText := fmt.Sprintf(riverTimedRecipeCopy, input.Quantity*batch, input.Item.Name(), output.Quantity*batch, output.Item.Name(), def.DurationMinutes*batch)
 		ticket := p.timedStart
 		if ticket == nil {
 			ticket, _ = s.PreviewStationStart(p.object, p.timedKind, crop, batch)
 		}
+		if g.riverRealClockActive() {
+			recipeText = fmt.Sprintf("%d %s cho %d %s · giờ thực", input.Quantity*batch, input.Item.Name(), output.Quantity*batch, output.Item.Name())
+			if ticket != nil {
+				j := ticket.Job()
+				recipeText += " · " + realtimeDuration(j.ReadyMinute-j.StartMinute)
+			}
+		}
+		u.fitLabel(dst, 166, 401, 535, recipeText, 17, farmGreen)
 		if ticket != nil {
-			u.fitLabel(dst, 166, 423, 535, processingSchedule(ticket.Job()), 15, farmMuted)
+			schedule := processingSchedule(ticket.Job())
+			if g.riverRealClockActive() {
+				schedule = "Dự kiến xong sau " + realtimeDuration(ticket.Job().ReadyMinute-s.Minutes)
+			}
+			u.fitLabel(dst, 166, 423, 535, schedule, 15, farmMuted)
 		}
 		u.label(dst, 166, 453, "Cỡ mẻ", 17, bark)
 		u.fitLabel(dst, 166, 493, 535, fmt.Sprintf("Giá bán dự kiến: %d xu · Lãi so với bán thô: %d xu", output.Item.Price()*batch, (output.Item.Price()-input.Quantity*input.Item.Price())*batch), 16, farmMuted)
@@ -239,11 +254,23 @@ func (g *riverGame) drawTimedWorkshop(dst *e.Image) {
 		case r.ProcessingWaiting:
 			hint = "Chờ · " + processingClock(j.StartMinute)
 		}
+		if g.riverRealClockActive() {
+			switch j.Phase(s.Minutes) {
+			case r.ProcessingWorking:
+				hint = fmt.Sprintf("%d%% · %s", int(timedJobProgress(j, s.Minutes)*100), realtimeDuration(j.ReadyMinute-s.Minutes))
+			case r.ProcessingWaiting:
+				hint = "Bắt đầu sau " + realtimeDuration(j.StartMinute-s.Minutes)
+			}
+		}
 		u.fitLabel(dst, 774, y+33, 213, hint, 15, farmMuted)
 		g.drawTimedJobFeel(dst, j, y)
 	}
 	if len(jobs) == 0 {
 		u.fitLabel(dst, 763, 302, 351, "Máy đang rảnh. Chọn công thức.", 18, farmMuted)
 	}
-	u.fitLabel(dst, 763, 513, 351, "Đóng bảng để giờ game tiếp tục.", 15, farmMuted)
+	hint := "Đóng bảng để giờ game tiếp tục."
+	if g.riverRealClockActive() {
+		hint = "Máy chạy theo giờ thực, cả khi đóng game."
+	}
+	u.fitLabel(dst, 763, 513, 351, hint, 15, farmMuted)
 }

@@ -249,7 +249,7 @@ func (g *riverGame) residentBoardActivate(id int) {
 		d := p.review
 		p.review = nil
 		idBefore := d.Quote().Offer.ResidentID
-		beforeScore := g.s.ResidentAffinity(idBefore, g.affinityTick()).Score
+		beforeScore := g.s.ResidentAffinityAt(idBefore, g.townPoseTime()).Score
 		event, err := g.s.CommitResidentDelivery(d)
 		if err != nil {
 			p.message = "Phiếu đã thay đổi. Kiểm tra lại; không mất hàng hay xu."
@@ -258,7 +258,7 @@ func (g *riverGame) residentBoardActivate(id int) {
 		}
 		p.feel.deliver(p.selected, event)
 		p.message = fmt.Sprintf("Đã giao đơn · +%d xu. Cư dân cảm ơn bạn!", event.Transaction.CoinDelta)
-		afterScore := g.s.ResidentAffinity(idBefore, g.affinityTick()).Score
+		afterScore := g.s.ResidentAffinityAt(idBefore, g.townPoseTime()).Score
 		if afterScore > beforeScore {
 			p.message += fmt.Sprintf(" +%d thiện cảm.", afterScore-beforeScore)
 		}

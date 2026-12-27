@@ -63,7 +63,7 @@ func (g *riverGame) openTownAffinity() bool {
 		g.townUI.bag = true
 		return false
 	}
-	id := g.s.NearbyAffinityResident(g.affinityTick())
+	id := g.s.NearbyAffinityResidentAt(g.townPoseTime())
 	i := 0
 	for j, p := range r.AffinityProfiles() {
 		if p.ID == id {
@@ -160,7 +160,7 @@ func (g *riverGame) affinityButtons() []farmButton {
 		}
 		out = append(out, add(affProfile+i, 144, 160+i*48, 306, 42, label, true))
 	}
-	v := g.s.ResidentAffinity(g.affinityID(), g.affinityTick())
+	v := g.s.ResidentAffinityAt(g.affinityID(), g.townPoseTime())
 	for i, s := range v.Stories {
 		label := fmt.Sprintf("%d · Chưa mở", s.Threshold)
 		if s.Unlocked {
@@ -231,7 +231,7 @@ func (g *riverGame) affinityActivate(id int) {
 	case p.mode == 3 && id == affConfirm:
 		t := p.ticket
 		p.ticket = nil
-		rec, err := g.s.CommitAffinityGift(t, g.affinityTick())
+		rec, err := g.s.CommitAffinityGiftAt(t, g.townPoseTime())
 		p.mode = 0
 		p.pressed = 0
 		p.neutral = false
@@ -252,7 +252,7 @@ func (g *riverGame) affinityActivate(id int) {
 		if i >= len(items) {
 			return
 		}
-		t, err := g.s.PreviewAffinityGift(g.affinityID(), items[i], g.affinityTick())
+		t, err := g.s.PreviewAffinityGiftAt(g.affinityID(), items[i], g.townPoseTime())
 		if err != nil {
 			p.message = affinityError(err)
 			return
@@ -578,7 +578,7 @@ func (g *riverGame) drawAffinity(dst *e.Image) {
 	bevel(dst, 116, 72, 1046, marketPanelBottom-72, farmCream)
 	fill(dst, 126, 82, 1026, 61, farmGreen)
 	u.center(dst, 640, 96, "Nhật ký cư dân", 27, farmCream)
-	v := g.s.ResidentAffinity(g.affinityID(), g.affinityTick())
+	v := g.s.ResidentAffinityAt(g.affinityID(), g.townPoseTime())
 	if p.mode == 3 && p.ticket != nil {
 		q := p.ticket.Quote()
 		u.center(dst, 640, 165, "Xem trước tặng quà · chưa thay đổi túi", 26, bark)

@@ -261,6 +261,9 @@ func (g *riverGame) riverHUDText(visitor bool) string {
 		if i := s.Nearby(g.aim); i >= 0 {
 			o := s.Objects[i]
 			action := [9]string{"Ngủ đến 06:00", "Mở kho", "Châm nước", "Mở bảng chuồng bò", "Mở bảng chuồng gà", "Mở Nhà kính", "Chế biến", "Chế biến", "Mở thùng giao hàng"}
+			if g.riverRealClockActive() {
+				action[0] = "Nghỉ · không tua giờ"
+			}
 			if o.Kind == r.Hive {
 				msg = g.riverHint("E", "X") + " · Mở tổ ong"
 			} else if o.Kind == r.Silo {
@@ -270,6 +273,9 @@ func (g *riverGame) riverHUDText(visitor bool) string {
 			}
 			if o.Kind == r.House && s.NearInteriorEntrance() && g.interiorArtReady {
 				msg = g.riverHint("E vào nhà · Nhấp Tương tác để ngủ", "X vào nhà · Đứng cạnh cửa và hướng vào để ngủ")
+				if g.riverRealClockActive() {
+					msg = g.riverHint("E vào nhà · Nhấp Tương tác để nghỉ, không tua giờ", "X vào nhà · Hướng vào cửa để nghỉ, không tua giờ")
+				}
 			} else if o.Kind == r.House && !riverSleepAim(o, g.aim) {
 				msg = g.riverSleepPrompt()
 			}

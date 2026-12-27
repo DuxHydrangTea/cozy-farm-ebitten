@@ -59,7 +59,7 @@ func (g *riverGame) townActionCaption() string {
 	case "blacksmith":
 		return "Nâng cấp công cụ"
 	}
-	if id := g.s.NearbyResidentGreeting(g.frame % r.TownLifeTicksPerMinute); id != "" {
+	if id := g.s.NearbyResidentGreetingAt(g.townPoseTime()); id != "" {
 		if !g.s.ResidentMet(id) {
 			return "Làm quen " + r.ResidentOrderName(id)
 		}
@@ -157,8 +157,8 @@ func (g *riverGame) townAct() {
 		return
 	}
 	town := rc.Active().Town
-	before := g.s.ResidentAffinity(g.s.NearbyResidentGreeting(g.affinityTick()), g.affinityTick()).Score
-	if id, first := g.s.GreetResident(g.frame % r.TownLifeTicksPerMinute); id != "" {
+	before := g.s.ResidentAffinityAt(g.s.NearbyResidentGreetingAt(g.townPoseTime()), g.townPoseTime()).Score
+	if id, first := g.s.GreetResidentAt(g.townPoseTime()); id != "" {
 		for _, n := range town.Residents {
 			if n.ID == id {
 				line := g.s.AffinityGreeting(id)
@@ -170,7 +170,7 @@ func (g *riverGame) townAct() {
 				if first {
 					msg = "Đã làm quen " + n.Name + " · " + n.Line
 				}
-				after := g.s.ResidentAffinity(id, g.affinityTick()).Score
+				after := g.s.ResidentAffinityAt(id, g.townPoseTime()).Score
 				if after > before {
 					msg += fmt.Sprintf(" · +%d thiện cảm", after-before)
 				}

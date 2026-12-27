@@ -294,5 +294,5 @@ func (g *riverGame) drawCropPicker(dst *e.Image) {
 		id := g.seedHUDItem(slot)
 		g.ui.fitLabel(dst, x+6, y+7, w-12, fmt.Sprintf("%d · %s", slot, riverInvName(id)), 14, bark)
 	}
-	g.ui.fitLabel(dst, 112, 556, 1045, farmCropTiming(focus)+"   •   "+action, 16, bark)
+	g.ui.fitLabel(dst, 112, 556, 1045, g.riverRealtimeCropSchedule(focus)+"   •   "+action, 16, bark)
 }

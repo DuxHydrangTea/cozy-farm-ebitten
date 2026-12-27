@@ -121,6 +121,12 @@ func (s *State) quotePenAction(ref PenRef, action PenAction) (PenActionQuote, Pe
 			q.Reason = PenActionCounterLimit
 			return q, conversion
 		}
+		if s.RealtimeRules != nil {
+			if _, ok := realtimePenDue(s.Minutes, s.realtimePenCycle(o.Kind)+1); !ok {
+				q.Reason = PenActionCounterLimit
+				return q, conversion
+			}
+		}
 		q.Cost.Coins = PenAnimalPrice(o.Kind)
 		if q.Cost.Coins <= 0 {
 			return q, conversion
@@ -264,7 +270,11 @@ func (s *State) CommitPenAction(t *PenActionTicket) (PenActionQuote, error) {
 	o.Pen = &meta
 	if q.Action == PenBuyAnimal {
 		s.NextAnimal++
-		o.Herd = append(o.Herd, Animal{ID: s.NextAnimal})
+		a := Animal{ID: s.NextAnimal}
+		if s.RealtimeRules != nil {
+			a.NextReadyMinute, _ = realtimePenDue(s.Minutes, s.realtimePenCycle(o.Kind)+1)
+		}
+		o.Herd = append(o.Herd, a)
 	}
 	s.InvalidatePenLayout()
 	s.setZoneVersion()

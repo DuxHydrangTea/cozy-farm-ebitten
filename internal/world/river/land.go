@@ -3,6 +3,7 @@
 package river
 
 import (
+	"cozyfarm.local/golang/internal/realtime"
 	"fmt"
 	"math"
 
@@ -120,17 +121,21 @@ func (k Kind) Decor() bool       { return ObjectSpecFor(k).Has("decor") }
 func (k Kind) Pen() bool         { return ObjectSpecFor(k).Has("pen") }
 func (k Kind) Natural() bool     { return ObjectSpecFor(k).Has("natural") }
 
-type Animal struct{ ID, Goods int }
+type Animal struct {
+	ID, Goods       int
+	NextReadyMinute int `json:"nextReadyMinute,omitempty"`
+}
 type Object struct {
-	Hive           *HiveMeta        `json:"hive,omitempty"`
-	PlantedTree    *PlantedTreeMeta `json:"plantedTree,omitempty"`
-	WarehouseID    uint64           `json:"warehouseId,omitempty"`
-	WarehouseLevel int              `json:"warehouseLevel,omitempty"`
-	Pen            *PenMeta         `json:"pen,omitempty"`
-	Processing     *ProcessingQueue `json:"processing,omitempty"`
-	ChopDamage     int              `json:"chopDamage,omitempty"`
-	TypeID         string           `json:"typeId,omitempty"` // stable authored species; empty on pre-content-pack saves
-	Kind           Kind
+	RealtimeWorkDueMinute int              `json:"realtimeWorkDueMinute,omitempty"`
+	Hive                  *HiveMeta        `json:"hive,omitempty"`
+	PlantedTree           *PlantedTreeMeta `json:"plantedTree,omitempty"`
+	WarehouseID           uint64           `json:"warehouseId,omitempty"`
+	WarehouseLevel        int              `json:"warehouseLevel,omitempty"`
+	Pen                   *PenMeta         `json:"pen,omitempty"`
+	Processing            *ProcessingQueue `json:"processing,omitempty"`
+	ChopDamage            int              `json:"chopDamage,omitempty"`
+	TypeID                string           `json:"typeId,omitempty"` // stable authored species; empty on pre-content-pack saves
+	Kind                  Kind
 	// Foot is the bottom center tile. Offsets are in quarter tiles.
 	Foot                Cell
 	SubRow, SubCol      int
@@ -164,6 +169,11 @@ func (o Object) Solid() bool {
 }
 
 type State struct {
+	RealtimeFirstPartialMinute bool                     `json:"realtimeFirstPartialMinute,omitempty"`
+	Realtime                   *realtime.Cursor         `json:"realtime,omitempty"`
+	RealtimeRules              *RealtimeProductionRules `json:"realtimeRules,omitempty"`
+	realtimeNowUnix            int64                    // transient observed UTC supplied by clock adapter
+
 	Hives                                        *HiveState      `json:"hives,omitempty"`
 	Forestry                                     *ForestryState  `json:"forestry,omitempty"`
 	Warehouse                                    *WarehouseState `json:"warehouse,omitempty"`
@@ -754,6 +764,12 @@ func (s *State) ValidateLoaded() error {
 }
 func (s *State) validate(loading bool) error {
 	s.clearPenLayoutProjections()
+	if err := s.validateRealtimeState(); err != nil {
+		return err
+	}
+	if err := s.ValidateRealtimePenTimers(); err != nil {
+		return err
+	}
 	if err := validateGarden(s.CommunityGarden, s.Minutes, loading); err != nil {
 		return err
 	}

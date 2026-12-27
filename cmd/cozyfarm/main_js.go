@@ -124,6 +124,33 @@ func (b browserRecord) Read() ([]byte, []byte, error) {
 	return raw, backup, err
 }
 
+// ReadRealtime requires the extended bridge response. An old cached runtime
+// cannot silently discard the pre-realtime backup on upgrade.
+func (b browserRecord) ReadRealtime() ([]byte, []byte, []byte, error) {
+	v, err := b.call("read")
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if v.Type() != js.TypeObject || v.IsNull() {
+		return nil, nil, nil, save.ErrProtected
+	}
+	raw, err := browserBytes(v.Get("primary"))
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	legacy, err := browserBytes(v.Get("legacy"))
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	realtime, err := browserBytes(v.Get("realtimeBackup"))
+	return raw, legacy, realtime, err
+}
+
+func (b browserRecord) CompareAndSwapRealtime(observed, next, newLegacy, newRealtime []byte) error {
+	_, err := b.call("save", browserValue(observed), browserValue(next), browserValue(newLegacy), browserValue(newRealtime))
+	return err
+}
+
 func (b browserRecord) CompareAndSwap(observed, next, newLegacy []byte) error {
 	_, err := b.call("save", browserValue(observed), browserValue(next), browserValue(newLegacy))
 	return err

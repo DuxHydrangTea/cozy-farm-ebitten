@@ -156,7 +156,11 @@ func (g *riverGame) drawInteriorFrame(dst *e.Image) {
 	bevel(dst, 42, 100, 632, 560, farmCream)
 	bevel(dst, 680, 100, 558, 560, farmCream)
 	u.label(dst, 70, 28, "Nhà của bạn", 34, cream)
-	u.label(dst, 74, 76, fmt.Sprintf("Ngày %d · %02d:%02d", g.s.Minutes/r.Day+1, (g.s.Minutes%r.Day)/60, g.s.Minutes%60), 18, cream)
+	clock := fmt.Sprintf("Ngày %d · %02d:%02d", g.s.Minutes/r.Day+1, (g.s.Minutes%r.Day)/60, g.s.Minutes%60)
+	if g.riverRealClockActive() {
+		clock = g.riverRealtimeClockText()
+	}
+	u.fitLabel(dst, 74, 76, 550, clock, 18, cream)
 	u.label(dst, 910, 28, fmt.Sprintf("Xu %d", g.s.Coins), 28, cream)
 	if g.notice > 0 && g.msg != "" {
 		u.fitLabel(dst, 700, 76, 520, g.msg, 16, cream)

@@ -82,7 +82,7 @@ func (g *riverGame) interruptSiloInput() {
 	p.focus = siloClose
 }
 
-func siloButtons(v r.SiloView, pending bool) []farmButton {
+func siloButtons(v r.SiloView, pending bool, realtime ...bool) []farmButton {
 	a := []farmButton{{siloClose, box{978, 112, 92, 37}, "Đóng", true}}
 	if pending {
 		return append(a,
@@ -99,6 +99,9 @@ func siloButtons(v r.SiloView, pending bool) []farmButton {
 		a = append(a, farmButton{siloWithdraw1 + i, box{694 + i*124, 334, 116, 43}, label, v.Near && q > 0 && q <= v.WithdrawMax})
 	}
 	label := "Bật tự cấp lúc 06:00"
+	if len(realtime) > 0 && realtime[0] {
+		label = "Bật tự cấp trước mẻ chuồng"
+	}
 	if v.Auto {
 		label = "Tắt tự cấp"
 	}
@@ -122,7 +125,7 @@ func (g *riverGame) siloActionFeedback(q r.SiloQuote) string {
 	}
 }
 
-func siloTicketCaption(q r.SiloQuote) string {
+func siloTicketCaption(q r.SiloQuote, realtime ...bool) string {
 	switch q.Action {
 	case r.SiloDeposit:
 		return fmt.Sprintf("Gửi %d cám · Kho chung %d -> %d", q.Quantity, q.Reserve, q.Reserve+q.Quantity)
@@ -130,6 +133,9 @@ func siloTicketCaption(q r.SiloQuote) string {
 		return fmt.Sprintf("Rút %d cám · Kho chung %d -> %d", q.Quantity, q.Reserve, q.Reserve-q.Quantity)
 	case r.SiloToggleAuto:
 		if q.NewAuto {
+			if len(realtime) > 0 && realtime[0] {
+				return "Bật tự cấp cám trước mẻ chuồng"
+			}
 			return "Bật tự cấp cám từ silo vào 06:00"
 		}
 		return "Tắt tự cấp cám từ silo"
@@ -149,7 +155,7 @@ func (g *riverGame) activateSilo(id int) {
 	}
 	v := g.s.SiloView(p.index)
 	enabled := false
-	for _, b := range siloButtons(v, p.ticket != nil) {
+	for _, b := range siloButtons(v, p.ticket != nil, g.riverRealClockActive()) {
 		if b.id == id && b.enabled {
 			enabled = true
 			break
@@ -210,7 +216,7 @@ func (g *riverGame) siloHit(x, y int) int {
 	if !g.siloPanelValid() {
 		return 0
 	}
-	for _, b := range siloButtons(g.s.SiloView(g.siloPanel.index), g.siloPanel.ticket != nil) {
+	for _, b := range siloButtons(g.s.SiloView(g.siloPanel.index), g.siloPanel.ticket != nil, g.riverRealClockActive()) {
 		if b.enabled && b.b.contains(x, y) {
 			return b.id
 		}
@@ -220,7 +226,7 @@ func (g *riverGame) siloHit(x, y int) int {
 
 func (g *riverGame) siloNavigate(dx, dy int) {
 	p := &g.siloPanel
-	buttons := siloButtons(g.s.SiloView(p.index), p.ticket != nil)
+	buttons := siloButtons(g.s.SiloView(p.index), p.ticket != nil, g.riverRealClockActive())
 	p.pressed = 0
 	var a farmButton
 	for _, b := range buttons {
@@ -341,24 +347,35 @@ func (g *riverGame) drawSiloPanel(dst *e.Image) {
 	fill(dst, 226, 249, 416*ratio, 13, farmGreen)
 	u.fitLabel(dst, 226, 278, 420, fmt.Sprintf("Trong túi: %d cám · %d silo đã đặt", v.Bag, v.Placed), 20, bark)
 	u.fitLabel(dst, 226, 312, 420, fmt.Sprintf("Tổng vùng phủ các silo: %d chuồng · %d con", v.CoveredPens, v.CoveredHerd), 20, bark)
-	u.fitLabel(dst, 226, 344, 420, siloDaysLine(v), 18, farmMuted)
+	days := siloDaysLine(v)
+	if g.riverRealClockActive() && v.CoveredHerd > 0 {
+		days = fmt.Sprintf("Ước tính: %d lượt cho %d con", v.Reserve/v.CoveredHerd, v.CoveredHerd)
+	}
+	u.fitLabel(dst, 226, 344, 420, days, 18, farmMuted)
 	u.fitLabel(dst, 226, 373, 420, "Kho chung; chưa tính cám trong máng.", 16, farmMuted)
 	label := "Tự cấp chung: TẮT"
 	if v.Auto {
 		label = "Tự cấp chung: BẬT"
 	}
 	u.label(dst, 226, 409, label, 20, farmGreen)
-	u.fitLabel(dst, 226, 439, 420, fmt.Sprintf("06:00 cần thêm %d · Silo cấp %d", v.CoveredNeed, v.NextDelivery), 19, bark)
+	next := fmt.Sprintf("06:00 cần thêm %d · Silo cấp %d", v.CoveredNeed, v.NextDelivery)
+	if g.riverRealClockActive() {
+		next = "Chưa có mẻ trong vùng phủ"
+		if v.Minute > 0 {
+			next = fmt.Sprintf("Sau %s · cần %d · cấp %d", realtimeDuration(v.Minute-g.s.Minutes), v.CoveredNeed, v.NextDelivery)
+		}
+	}
+	u.fitLabel(dst, 226, 439, 420, next, 19, bark)
 	u.fitLabel(dst, 226, 466, 420, fmt.Sprintf("Còn thiếu %d khẩu phần", v.Unmet), 19, clay)
 	u.fitLabel(dst, 226, 498, 420, "Mỗi silo phủ 24 ô từ cửa đến cửa chuồng.", 16, farmMuted)
 	u.label(dst, 694, 202, "Gửi từ túi", 22, bark)
 	u.label(dst, 694, 296, "Rút vào túi", 22, bark)
 	u.fitLabel(dst, 694, 385, 364, fmt.Sprintf("Gửi được %d · Rút được %d", v.DepositMax, v.WithdrawMax), 18, farmMuted)
 	if p.ticket != nil {
-		u.fitLabel(dst, 694, 443, 364, siloTicketCaption(p.ticket.Quote()), 17, bark)
+		u.fitLabel(dst, 694, 443, 364, siloTicketCaption(p.ticket.Quote(), g.riverRealClockActive()), 17, bark)
 	}
 	mx, my := e.CursorPosition()
-	for _, b := range siloButtons(v, p.ticket != nil) {
+	for _, b := range siloButtons(v, p.ticket != nil, g.riverRealClockActive()) {
 		box := b.b
 		x, y, w, h := float64(box.x), float64(box.y), float64(box.w), float64(box.h)
 		bg, fg := farmCream, bark

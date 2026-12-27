@@ -493,9 +493,16 @@ func (g *riverGame) drawHivePanel(dst *e.Image) {
 	if v.Honey < v.Capacity {
 		remaining := max(0, v.NextReadyMinute-g.s.Minutes)
 		next = fmt.Sprintf("Mẻ tiếp theo: ngày %d %02d:%02d · Còn %d phút", v.NextReadyMinute/r.Day+1, v.NextReadyMinute%r.Day/60, v.NextReadyMinute%60, remaining)
+		if g.riverRealClockActive() {
+			next = "Mẻ tiếp theo còn " + realtimeDuration(remaining) + " · giờ thực"
+		}
 	}
 	u.fitLabel(dst, 226, 325, 416, next, 18, bark)
-	progress := 1 - float64(max(0, v.NextReadyMinute-g.s.Minutes))/float64(r.Day)
+	cycle := r.Day
+	if g.riverRealClockActive() {
+		cycle = max(1, g.s.HiveCycleMinutes())
+	}
+	progress := 1 - float64(max(0, v.NextReadyMinute-g.s.Minutes))/float64(cycle)
 	if v.Honey < v.Capacity {
 		fill(dst, 226, 352, 416, 8, farmLine)
 		fill(dst, 226, 352, 416*max(0, min(1, progress)), 8, maize)

@@ -11,10 +11,22 @@ import (
 // Rendering and interaction use the same animated position instead of the
 // route's previous cell. At a doorway the building keeps E.
 func (g *riverGame) riverVisitorAnimation() (r.VisitorPose, bool) {
+	active, second := g.realtimeVisualSecond()
+	return g.riverVisitorAnimationWithClock(active, second)
+}
+
+// Both interaction and draw use the same snapshot, and Reduced Motion
+// simplifies the authored sprite column without changing physical position.
+func (g *riverGame) riverVisitorAnimationWithClock(realtime bool, second float64) (r.VisitorPose, bool) {
 	if g.s == nil || len(g.route) == 0 {
 		return r.VisitorPose{}, false
 	}
-	p := g.s.VisitorAnimation(g.route, float64(g.frame%120)/120)
+	var p r.VisitorPose
+	if realtime {
+		p = g.s.VisitorAnimationRealtime(g.route, second)
+	} else {
+		p = g.s.VisitorAnimation(g.route, float64(g.frame%120)/120)
+	}
 	if g.ui != nil && g.ui.reduced {
 		p.Column = 0
 		if p.Walking {
@@ -122,6 +134,9 @@ func (g *riverGame) riverVisitorTip() string {
 		return "Có đơn tự chọn trong Nông vụ → Đơn khách. Không có hạn giao."
 	}
 	if len(s.Objects) > 0 {
+		if g.riverRealClockActive() {
+			return fmt.Sprintf("Nhà ở %s. Có thể nghỉ, không tua giờ; F4 xem bản đồ.", bearing(s.Objects[0].Door().Center()))
+		}
 		return fmt.Sprintf("Nhà ở %s. Bấm E ở cửa để ngủ tới 06:00, hoặc F4 xem bản đồ.", bearing(s.Objects[0].Door().Center()))
 	}
 	return "Bấm F4 xem vị trí nhà, giếng và chuồng trên bản đồ."

@@ -124,6 +124,7 @@ type PlayerStall struct {
 	IsOpen                                       bool
 	OpenDay, OpenMinute                          int // zero-based dawn day, absolute opening minute
 	LastSimulatedMinute                          int
+	MigrationSalesThrough                        int `json:"migrationSalesThrough,omitempty"` // V10 immutable history high-water until care-day changes
 	SaleDay                                      int
 	NextSaleIndex                                int
 	Sales                                        []StallSale // at most 8 records for SaleDay
@@ -158,6 +159,9 @@ func (m *PlayerStall) Valid() bool {
 	if m == nil || m.Version != marketDomainVersion || m.LastSimulatedMinute < 0 || m.SaleDay != careDay(m.LastSimulatedMinute) || m.NextSaleIndex < 0 || m.NextSaleIndex > stallAttempts || m.TodayRevenue < 0 || m.TodayCollected < 0 || m.UnclaimedCoins < 0 || m.Revision == ^uint64(0) || len(m.Sales) > m.NextSaleIndex {
 		return false
 	}
+	if m.MigrationSalesThrough != 0 && (m.MigrationSalesThrough < m.LastSimulatedMinute || careDay(m.MigrationSalesThrough) != m.SaleDay) {
+		return false
+	}
 	if m.IsOpen && (m.OpenDay != m.SaleDay || m.OpenMinute < 0 || careDay(m.OpenMinute) != m.OpenDay || m.OpenMinute%Day < MarketStart || m.OpenMinute%Day >= MarketEnd || m.OpenMinute > m.LastSimulatedMinute || m.LastSimulatedMinute%Day >= MarketEnd) {
 		return false
 	}
@@ -174,7 +178,7 @@ func (m *PlayerStall) Valid() bool {
 	total := 0
 	prev := -1
 	for _, x := range m.Sales {
-		if x.Slot < 0 || x.Slot >= StallSlotCount || x.Quantity < 1 || x.Quantity > 2 || !stallPriceValid(x.Item, x.BasePrice, x.Percent, x.UnitPrice) || careDay(x.Minute) != m.SaleDay || x.Minute%Day < MarketStart || x.Minute%Day >= MarketEnd || x.Minute%60 != 0 || x.Minute <= prev || x.Minute > m.LastSimulatedMinute || x.ID != stallSaleID(x.Minute) {
+		if x.Slot < 0 || x.Slot >= StallSlotCount || x.Quantity < 1 || x.Quantity > 2 || !stallPriceValid(x.Item, x.BasePrice, x.Percent, x.UnitPrice) || careDay(x.Minute) != m.SaleDay || x.Minute%Day < MarketStart || x.Minute%Day >= MarketEnd || x.Minute%60 != 0 || x.Minute <= prev || x.Minute > max(m.LastSimulatedMinute, m.MigrationSalesThrough) || x.ID != stallSaleID(x.Minute) {
 			return false
 		}
 		prev = x.Minute
@@ -267,10 +271,14 @@ func (m *PlayerStall) Advance(minute int) ([]StallSale, error) {
 		m.SaleDay = day
 		m.NextSaleIndex = 0
 		m.Sales = nil
+		m.MigrationSalesThrough = 0
 		m.TodayRevenue = 0
 		m.TodayCollected = 0
 	}
 	m.LastSimulatedMinute = minute
+	if m.MigrationSalesThrough <= minute {
+		m.MigrationSalesThrough = 0
+	}
 	bumpMarketRevision(&m.Revision)
 	return receipts, nil
 }
