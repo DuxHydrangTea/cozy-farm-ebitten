@@ -76,7 +76,7 @@ func TestConditionalHTTPProjectedTokenAndLegacyExact(t *testing.T) {
 	clock.Advance(15 * time.Second)
 	w := viewHTTP(h, testToken, token)
 	var v protocol.FarmUnchangedResponse
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &v) != nil || !v.Unchanged || v.FarmID != a.p.FarmID || v.Revision != 0 || !v.ServerTime.Equal(clock.Now()) || !v.LastSimulatedAt.Equal(raw.LastSimulatedAt) || bytes.Contains(w.Body.Bytes(), []byte(`"snapshot"`)) || w.Header().Get(protocol.FarmViewHeader) != token || r.meta.Load() != 1 || r.reads != 2 {
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &v) != nil || !v.Unchanged || v.ModeCommandsBound || !bytes.Contains(w.Body.Bytes(), []byte(`"mode_commands_bound":false`)) || v.FarmID != a.p.FarmID || v.Revision != 0 || !v.ServerTime.Equal(clock.Now()) || !v.LastSimulatedAt.Equal(raw.LastSimulatedAt) || bytes.Contains(w.Body.Bytes(), []byte(`"snapshot"`)) || w.Header().Get(protocol.FarmViewHeader) != token || r.meta.Load() != 1 || r.reads != 2 {
 		t.Fatal("unchanged behavior", w.Code)
 	}
 	// No cached authorization: same opaque view with missing/expired principal

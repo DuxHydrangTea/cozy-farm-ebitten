@@ -520,7 +520,7 @@ func (h *TownHTTP) serveTownSocket(w http.ResponseWriter, r *http.Request, p Pri
 	// Only an authenticated, bounded request reaches the maintained upgrader.
 	w.Header().Del("Content-Type")
 	opts := &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled}
-	if h.fishing != nil {
+	if h.fishing != nil || h.base.modeCommandsBound {
 		opts.Subprotocols = []string{protocol.FishingTownSubprotocol}
 	}
 	conn, err := websocket.Accept(w, r, opts)

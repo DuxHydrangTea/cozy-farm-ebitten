@@ -45,10 +45,11 @@ type Handler struct {
 	logoutWithGate          func(context.Context, string) error
 	farmAdmission           func(context.Context, Principal, string, bool) (func(), error)
 	farmAuthAdmission       func(*http.Request) (func(), error)
-	farmCommandMode         func(context.Context, Principal, protocol.CommandRequest, uint64) ([]byte, error)
+	farmCommandMode         func(context.Context, Principal, protocol.CommandRequest, commandModeEcho) ([]byte, error)
 	farmReadMode            func(context.Context, Principal) (protocol.FarmResponse, error)
 	farmReadConditionalMode func(context.Context, Principal, string) (conditionalFarmResult, error)
 	nature                  domain.NatureReadiness
+	modeCommandsBound       bool
 }
 
 func NewHandler(auth AuthBackend, farm FarmBackend) *Handler {
@@ -198,6 +199,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			res.Snapshot = projected
 			res.NatureReady = h.nature.Ready()
+			res.ModeCommandsBound = h.modeCommandsBound
 		}
 		writeResult(w, http.StatusOK, res, err)
 	case protocol.RouteFarmCommands:
@@ -222,20 +224,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}()
 		var res []byte
 		if h.farmCommandMode != nil {
-			header := protocol.IndoorGenerationHeader
-			if req.Type == protocol.CommandCollectionObserve {
-				header = protocol.TownGenerationHeader
-				token, _ := bearer(r)
-				ctx = context.WithValue(ctx, natureBearerKey{}, token)
-			}
-			gen, headerErr := generationHeader(r, header)
+			echo, headerErr := parseCommandModeEcho(r)
 			if headerErr != nil {
 				done()
 				done = nil
 				writeBackendError(w, headerErr)
 				return
 			}
-			res, err = h.farmCommandMode(ctx, p, req, gen)
+			res, err = h.farmCommandMode(ctx, p, req, echo)
 		} else {
 			res, err = h.farm.Command(ctx, p, req)
 		}

@@ -77,7 +77,7 @@ func conditionalModeGET(t *testing.T, q *farmWireHarness, bearer, view string, w
 func (v conditionalModeWire) full(t *testing.T, q *farmWireHarness, rev int64, expectToken bool) protocol.FarmResponse {
 	t.Helper()
 	var out protocol.FarmResponse
-	if err := json.Unmarshal(v.raw, &out); err != nil || out.FarmID != q.p.FarmID || out.Revision != rev || len(out.Snapshot) == 0 || bytes.Equal(out.Snapshot, []byte("null")) || bytes.Contains(v.raw, []byte(`"unchanged"`)) {
+	if err := json.Unmarshal(v.raw, &out); err != nil || !out.ModeCommandsBound || out.FarmID != q.p.FarmID || out.Revision != rev || len(out.Snapshot) == 0 || bytes.Equal(out.Snapshot, []byte("null")) || bytes.Contains(v.raw, []byte(`"unchanged"`)) {
 		t.Fatalf("not a full farm response rev=%d: %.200s err=%v", rev, v.raw, err)
 	}
 	if expectToken {
@@ -92,7 +92,7 @@ func (v conditionalModeWire) full(t *testing.T, q *farmWireHarness, rev int64, e
 func (v conditionalModeWire) unchanged(t *testing.T, q *farmWireHarness, rev int64, token string) protocol.FarmUnchangedResponse {
 	t.Helper()
 	var out protocol.FarmUnchangedResponse
-	if err := json.Unmarshal(v.raw, &out); err != nil || !out.Unchanged || out.Revision != rev || out.FarmID != q.p.FarmID || v.token != token || bytes.Contains(v.raw, []byte(`"snapshot"`)) {
+	if err := json.Unmarshal(v.raw, &out); err != nil || !out.Unchanged || !out.ModeCommandsBound || out.Revision != rev || out.FarmID != q.p.FarmID || v.token != token || bytes.Contains(v.raw, []byte(`"snapshot"`)) {
 		t.Fatalf("not unchanged farm view: %.300s err=%v", v.raw, err)
 	}
 	return out

@@ -2,8 +2,6 @@ package farmservice
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"time"
@@ -62,13 +60,6 @@ func NewWithCadence(repo storage.FarmRepository, clock realtime.ClockSource, opt
 	if opt.MonotonicNow == nil {
 		opt.MonotonicNow = time.Now
 	}
-	// A process restart must not reuse the previous HTTP generation header.
-	// Randomize the counter's starting point (63 bits entropy, ample headroom).
-	var seed [8]byte
-	if _, err := rand.Read(seed[:]); err != nil {
-		return nil, err
-	}
-	s.movement.generation.Store(binary.BigEndian.Uint64(seed[:]) >> 1)
 	s.cadence = &cadenceRuntime{store, opt.MonotonicNow, opt.ImpactGate}
 	return s, nil
 }

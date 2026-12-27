@@ -116,7 +116,7 @@ func TestPostgresTownModeTrade(t *testing.T) {
 	}()
 	baseURL := "http://" + ln.Addr().String()
 	client := &http.Client{Timeout: 15 * time.Second}
-	call := func(method, path, token string, body any, want int) []byte {
+	call := func(method, path, token string, body any, want int, headers ...testModeHeader) []byte {
 		t.Helper()
 		var b []byte
 		if body != nil {
@@ -135,6 +135,9 @@ func TestPostgresTownModeTrade(t *testing.T) {
 		}
 		if token != "" {
 			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		for _, h := range headers {
+			req.Header.Add(h.name, h.value)
 		}
 		resp, err := client.Do(req)
 		if err != nil {
@@ -207,7 +210,11 @@ func TestPostgresTownModeTrade(t *testing.T) {
 		t.Helper()
 		dctx, stop := context.WithTimeout(ctx, 4*time.Second)
 		defer stop()
-		c, res, e := websocket.Dial(dctx, strings.Replace(baseURL, "http://", "ws://", 1)+path, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": []string{"Bearer " + token}}, CompressionMode: websocket.CompressionDisabled})
+		opts := &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": []string{"Bearer " + token}}, CompressionMode: websocket.CompressionDisabled}
+		if path == protocol.RouteTownWS {
+			opts.Subprotocols = []string{protocol.FishingTownSubprotocol}
+		}
+		c, res, e := websocket.Dial(dctx, strings.Replace(baseURL, "http://", "ws://", 1)+path, opts)
 		if e != nil {
 			if res != nil && res.Body != nil {
 				res.Body.Close()
@@ -229,7 +236,8 @@ func TestPostgresTownModeTrade(t *testing.T) {
 	call("POST", protocol.RouteFarmCommands, player.AccessToken, trade, 403) // reservation only
 	tc := connect(protocol.RouteTownWS, player.AccessToken)
 	defer tc.CloseNow()
-	call("POST", protocol.RouteFarmCommands, player.AccessToken, trade, 400) // spawn not counter
+	townGen := readBoundTownGeneration(t, tc)
+	call("POST", protocol.RouteFarmCommands, player.AccessToken, trade, 400, testGeneration(protocol.TownGenerationHeader, townGen)) // spawn not counter
 	var target world.Vec
 	found := false
 	for _, v := range rc.Active().Town.Fixtures {
@@ -245,7 +253,7 @@ func TestPostgresTownModeTrade(t *testing.T) {
 	var seq uint64
 	observer := newTownWireObserver(tc, joined.PublicActorID)
 	_ = walkTownWire(t, observer, &seq, target, func(v world.Vec) bool { return world.Dist2(v, target) <= 64 })
-	receipt := call("POST", protocol.RouteFarmCommands, player.AccessToken, trade, 200)
+	receipt := call("POST", protocol.RouteFarmCommands, player.AccessToken, trade, 200, testGeneration(protocol.TownGenerationHeader, townGen))
 	var envelope protocol.CommandResponse
 	var result domain.Result
 	decode(receipt, &envelope)

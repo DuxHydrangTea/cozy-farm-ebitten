@@ -71,7 +71,12 @@ func run() error {
 		stop()
 		return errors.New("development database migration failed")
 	}
-	townHTTP, err := server.NewCadenceTownHTTPWithNature(ctx, repo, realtime.SystemClock{}, auth.ServiceOptions{}, town.NewService(town.RiverNavigator{}), nature)
+	rooms, err := town.NewServiceChecked(town.RiverNavigator{})
+	if err != nil {
+		stop()
+		return errors.New("could not initialize town lease generations")
+	}
+	townHTTP, err := server.NewCadenceTownHTTPWithNature(ctx, repo, realtime.SystemClock{}, auth.ServiceOptions{}, rooms, nature)
 	stop()
 	if err != nil {
 		return errors.New("could not initialize the MMO services")

@@ -297,12 +297,17 @@ func TestTownModeActualWireTradeJournalReplayAndReturn(t *testing.T) {
 	}
 	farmWaitClosed(t, farm)
 	q.call(t, "POST", protocol.RouteFarmCommands, q.token, buy, 403) // reservation isn't a connected lease
-	tc := q.dial(t, protocol.RouteTownWS, q.token, "", 101)
-	q.call(t, "POST", protocol.RouteFarmCommands, q.token, buy, 400) // spawn is not a counter
+	time.Sleep(400 * time.Millisecond)                               // allow ordinary account rate budget to refill
+	tc, townGen := q.dialBoundTown(t, q.token)
+	q.call(t, "POST", protocol.RouteFarmCommands, q.token, buy, 403)
+	q.call(t, "POST", protocol.RouteFarmCommands, q.token, buy, 403, testGeneration(protocol.TownGenerationHeader, townGen+1))
+	q.call(t, "POST", protocol.RouteFarmCommands, q.token, buy, 403, testGeneration(protocol.FarmGenerationHeader, gatePose.Generation))
+	time.Sleep(300 * time.Millisecond)
+	q.call(t, "POST", protocol.RouteFarmCommands, q.token, buy, 400, testGeneration(protocol.TownGenerationHeader, townGen)) // spawn is not a counter
 	q.call(t, "POST", protocol.RouteFarmCommands, q.alt, buy, 403)
 	q.call(t, "POST", protocol.RouteFarmCommands, q.token, modeCommand(4, 0, "sow", `{"row":56,"col":98,"crop_id":0}`), 403)
-	q.call(t, "POST", protocol.RouteFarmCommands, q.token, modeCommand(5, 0, "furniture_buy", `{"decor":"rug"}`), 400)                                      // disabled online
-	q.call(t, "POST", protocol.RouteFarmCommands, q.token, modeCommand(6, 0, "town_trade", `{"mode":"buy","item_id":0,"quantity":2,"x":136,"y":200}`), 400) // no client pose
+	q.call(t, "POST", protocol.RouteFarmCommands, q.token, modeCommand(5, 0, "furniture_buy", `{"decor":"rug"}`), 400, testGeneration(protocol.TownGenerationHeader, townGen)) // disabled online
+	q.call(t, "POST", protocol.RouteFarmCommands, q.token, modeCommand(6, 0, "town_trade", `{"mode":"buy","item_id":0,"quantity":2,"x":136,"y":200}`), 400)                    // no client pose
 
 	// Resolve actual authored seed-shop approach; never set the actor's position.
 	var target world.Vec
@@ -331,12 +336,18 @@ func TestTownModeActualWireTradeJournalReplayAndReturn(t *testing.T) {
 		t.Fatal("town movement performed farm DB work per frame")
 	}
 	before, state := modeFarmState(t, q)
+	replacement := strings.Repeat("D", 43)
+	q.auth.mu.Lock()
+	q.auth.users[replacement] = q.p
+	q.auth.mu.Unlock()
+	q.call(t, "POST", protocol.RouteFarmCommands, replacement, buy, 403, testGeneration(protocol.TownGenerationHeader, townGen))
+	q.call(t, "POST", protocol.RouteFarmCommands, q.token, buy, 403)
 	item := r.SeedItem(r.CropWheat)
 	coins, qty := state.Coins, state.BagQty(item)
 	q.repo.mu.Lock()
 	q.repo.failCommit = true
 	q.repo.mu.Unlock()
-	q.call(t, "POST", protocol.RouteFarmCommands, q.token, buy, 503)
+	q.call(t, "POST", protocol.RouteFarmCommands, q.token, buy, 503, testGeneration(protocol.TownGenerationHeader, townGen))
 	q.repo.mu.Lock()
 	q.repo.failCommit = false
 	q.repo.mu.Unlock()
@@ -410,6 +421,7 @@ func TestTownModeActualWireTradeJournalReplayAndReturn(t *testing.T) {
 		}
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Authorization", "Bearer "+q.token)
+		req.Header.Set(protocol.TownGenerationHeader, testGeneration(protocol.TownGenerationHeader, townGen).value)
 		resp, e := http.DefaultClient.Do(req)
 		if e != nil {
 			commandDone <- commandHTTPResult{err: e}
@@ -476,7 +488,7 @@ func TestTownModeActualWireTradeJournalReplayAndReturn(t *testing.T) {
 	}
 	o := offers[0]
 	pin := modeCommand(9, 1, "resident_pin", fmt.Sprintf(`{"offer_id":%q,"pinned":%t}`, o.ID, !o.Pinned))
-	journal := q.call(t, "POST", protocol.RouteFarmCommands, q.token, pin, 200)
+	journal := q.call(t, "POST", protocol.RouteFarmCommands, q.token, pin, 200, testGeneration(protocol.TownGenerationHeader, townGen))
 	journalSnap, journalState := modeFarmState(t, q)
 	if journalSnap.Revision != 2 || journalState.Player != gate || journalState.InTown() || journalState.TownVisit != nil {
 		t.Fatal("journal in town leaked mode/pose")
@@ -500,7 +512,11 @@ func TestTownModeActualWireTradeJournalReplayAndReturn(t *testing.T) {
 	if replay := q.call(t, "POST", protocol.RouteFarmCommands, q.token, buy, 200); !bytes.Equal(first, replay) {
 		t.Fatal("receipt replay needed a live lease")
 	}
-	tc2 := q.dial(t, protocol.RouteTownWS, q.token, "", 101)
+	tc2, townGen2 := q.dialBoundTown(t, q.token)
+	if townGen2 == townGen {
+		t.Fatal("town generation reused")
+	}
+	q.call(t, "POST", protocol.RouteFarmCommands, q.token, modeCommand(13, 2, "resident_pin", fmt.Sprintf(`{"offer_id":%q,"pinned":%t}`, o.ID, o.Pinned)), 403, testGeneration(protocol.TownGenerationHeader, townGen))
 	seq = 0
 	returnObserver := newTownWireObserver(tc2, joined.PublicActorID)
 	returned := walkTownWire(t, returnObserver, &seq, r.TownExit().Center(), r.TownPortalReach)
@@ -519,7 +535,7 @@ func TestTownModeActualWireTradeJournalReplayAndReturn(t *testing.T) {
 		t.Fatal("journal receipt failed after mode handoff")
 	}
 	q.call(t, "POST", protocol.RouteFarmCommands, q.token, modeCommand(11, 2, "town_trade", `{"mode":"buy","item_id":0,"quantity":1}`), 403)
-	q.call(t, "POST", protocol.RouteFarmCommands, q.token, modeCommand(12, 2, "resident_pin", fmt.Sprintf(`{"offer_id":%q,"pinned":%t}`, o.ID, o.Pinned)), 200)
+	q.call(t, "POST", protocol.RouteFarmCommands, q.token, modeCommand(12, 2, "resident_pin", fmt.Sprintf(`{"offer_id":%q,"pinned":%t}`, o.ID, o.Pinned)), 200, testGeneration(protocol.FarmGenerationHeader, restored.Generation))
 	end, finish := modeFarmState(t, q)
 	if end.Revision != 3 || finish.Player != gate || finish.InTown() || finish.TownVisit != nil || finish.Coins != coins-400 || finish.BagQty(item) != qty+2 {
 		t.Fatal("mode replay or journal changed trade twice")

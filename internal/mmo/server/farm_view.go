@@ -94,6 +94,7 @@ func (h *Handler) serveConditionalFarm(ctx context.Context, w http.ResponseWrite
 			return true
 		}
 		v.NatureReady = h.nature.Ready()
+		v.ModeCommandsBound = h.modeCommandsBound
 		w.Header().Set(protocol.FarmViewHeader, token)
 		writeResult(w, http.StatusOK, *v, nil)
 		return true
@@ -110,6 +111,7 @@ func (h *Handler) serveConditionalFarm(ctx context.Context, w http.ResponseWrite
 	}
 	full.Snapshot = projected
 	full.NatureReady = h.nature.Ready()
+	full.ModeCommandsBound = h.modeCommandsBound
 	// Only issue a validator after the actual full read and safe seed projection.
 	if res.issue != nil {
 		if token := res.issue(); protocol.ValidFarmViewToken(token) {

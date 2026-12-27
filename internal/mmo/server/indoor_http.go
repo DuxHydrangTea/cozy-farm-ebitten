@@ -25,6 +25,7 @@ type indoorHTTP struct {
 }
 type indoorSocket struct {
 	p          Principal
+	token      string
 	ctx        context.Context
 	cancel     context.CancelFunc
 	lease      indoor.Lease
@@ -314,7 +315,7 @@ func (h *TownHTTP) serveIndoorSocket(w http.ResponseWriter, r *http.Request, p P
 	}
 	ctx, cancel := context.WithCancel(h.ctx)
 	defer cancel()
-	next := &indoorSocket{p: p, ctx: ctx, cancel: cancel, lease: lease, generation: initial.Generation, frames: make(chan indoor.Pose, 1)}
+	next := &indoorSocket{p: p, token: token, ctx: ctx, cancel: cancel, lease: lease, generation: initial.Generation, frames: make(chan indoor.Pose, 1)}
 	h.indoor.mu.Lock()
 	if old := h.indoor.sockets[p.FarmID]; old != nil {
 		old.cancel()
@@ -475,18 +476,18 @@ func (h *TownHTTP) reconcileIndoor(ctx context.Context, p Principal, ticket indo
 		_ = h.indoor.service.Invalidate(ticket)
 	}
 }
-func (h *TownHTTP) commandIndoorCallback(p Principal, loc domain.CommandLocation, gen uint64, rev int64, ticket *indoor.Ticket, captured, prepared *bool) (farmservice.CommandMode, error) {
+func (h *TownHTTP) commandIndoorCallback(p Principal, loc domain.CommandLocation, echo commandModeEcho, rev int64, ticket *indoor.Ticket, captured, prepared *bool) (farmservice.CommandMode, error) {
 	if h.ctx.Err() != nil {
 		return farmservice.CommandMode{}, storage.ErrUnavailable
 	}
-	if loc != domain.LocationInterior || gen == 0 {
+	if loc != domain.LocationInterior || echo.indoor == 0 {
 		return farmservice.CommandMode{}, storage.ErrForbidden
 	}
 	if present, _ := h.service.Membership(p.AccountID, p.SessionID); present {
 		return farmservice.CommandMode{}, storage.ErrForbidden
 	}
 	sock := h.indoorSocketFor(p)
-	if sock == nil || sock.generation != gen {
+	if sock == nil || sock.generation != echo.indoor || echo.bearer == "" || sock.token != echo.bearer {
 		return farmservice.CommandMode{}, storage.ErrForbidden
 	}
 	tk, pose, err := h.indoor.service.BeginFurniture(sock.lease, rev)

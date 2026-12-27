@@ -79,13 +79,14 @@ type MeResponse struct {
 }
 
 type FarmResponse struct {
-	FarmID          string          `json:"farm_id"`
-	SchemaVersion   int             `json:"schema_version"`
-	Revision        int64           `json:"revision"`
-	ServerTime      time.Time       `json:"server_time"`
-	LastSimulatedAt time.Time       `json:"last_simulated_at"`
-	Snapshot        json.RawMessage `json:"snapshot"`
-	NatureReady     bool            `json:"nature_ready,omitempty"`
+	FarmID            string          `json:"farm_id"`
+	SchemaVersion     int             `json:"schema_version"`
+	Revision          int64           `json:"revision"`
+	ServerTime        time.Time       `json:"server_time"`
+	LastSimulatedAt   time.Time       `json:"last_simulated_at"`
+	Snapshot          json.RawMessage `json:"snapshot"`
+	NatureReady       bool            `json:"nature_ready,omitempty"`
+	ModeCommandsBound bool            `json:"mode_commands_bound,omitempty"`
 }
 
 type CommandType string

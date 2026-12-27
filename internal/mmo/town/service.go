@@ -4,7 +4,10 @@
 package town
 
 import (
+	"crypto/rand"
+	"encoding/binary"
 	"fmt"
+	"io"
 	"math"
 	"sort"
 	"sync"
@@ -67,14 +70,42 @@ type Service struct {
 	mu               sync.Mutex
 	nav              Navigator
 	tick, generation uint64
+	generationReady  bool
 	rooms            []*room
 	actors           map[string]*actor
 	sessions         map[string]string
 }
 
+// NewService retains the standalone room API. Entropy failure creates an
+// unavailable, empty service, never a deterministic generation.
 func NewService(nav Navigator) *Service {
-	return &Service{nav: nav, rooms: []*room{newRoom()}, actors: make(map[string]*actor), sessions: make(map[string]string)}
+	s, err := NewServiceChecked(nav)
+	if err != nil {
+		return &Service{nav: nav, rooms: []*room{newRoom()}, actors: make(map[string]*actor), sessions: make(map[string]string)}
+	}
+	return s
 }
+
+// NewServiceChecked is the authoritative boot constructor.
+func NewServiceChecked(nav Navigator) (*Service, error) {
+	return newServiceWithGeneration(nav, rand.Reader)
+}
+func newServiceWithGeneration(nav Navigator, entropy io.Reader) (*Service, error) {
+	var seed [8]byte
+	if entropy == nil {
+		return nil, protocol.ErrorFor(protocol.CodeUnavailable)
+	}
+	if _, err := io.ReadFull(entropy, seed[:]); err != nil {
+		return nil, protocol.ErrorFor(protocol.CodeUnavailable)
+	}
+	start := binary.BigEndian.Uint64(seed[:]) >> 1
+	if start == 0 {
+		return nil, protocol.ErrorFor(protocol.CodeUnavailable)
+	}
+	return &Service{nav: nav, generation: start, generationReady: true, rooms: []*room{newRoom()}, actors: make(map[string]*actor), sessions: make(map[string]string)}, nil
+}
+func (s *Service) Ready() bool { return s != nil && s.generationReady }
+
 func newRoom() *room             { return &room{members: make(map[string]*actor)} }
 func channelID(index int) string { return fmt.Sprintf("town-%03d", index+1) }
 func validID(id Identity) bool {
@@ -86,7 +117,9 @@ func finite(v world.Vec) bool {
 }
 
 // Reserve headroom for deadlines; never wrap the monotonic tick counter.
-func (s *Service) exhaustedClock() bool { return s.tick >= math.MaxUint64-ConnectionTimeoutTicks }
+func (s *Service) exhaustedClock() bool {
+	return !s.generationReady || s.tick >= math.MaxUint64-ConnectionTimeoutTicks
+}
 
 func (s *Service) authActor(id Identity) (*actor, error) {
 	if !validID(id) {

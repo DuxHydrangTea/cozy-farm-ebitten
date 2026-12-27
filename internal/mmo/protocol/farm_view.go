@@ -23,10 +23,11 @@ func ValidFarmViewToken(s string) bool {
 type FarmUnchangedResponse struct {
 	Unchanged bool `json:"unchanged"`
 	// Capability is current server metadata, not part of the saved snapshot.
-	NatureReady     bool      `json:"nature_ready"`
-	FarmID          string    `json:"farm_id"`
-	SchemaVersion   int       `json:"schema_version"`
-	Revision        int64     `json:"revision"`
-	ServerTime      time.Time `json:"server_time"`
-	LastSimulatedAt time.Time `json:"last_simulated_at"`
+	NatureReady       bool      `json:"nature_ready"`
+	ModeCommandsBound bool      `json:"mode_commands_bound"`
+	FarmID            string    `json:"farm_id"`
+	SchemaVersion     int       `json:"schema_version"`
+	Revision          int64     `json:"revision"`
+	ServerTime        time.Time `json:"server_time"`
+	LastSimulatedAt   time.Time `json:"last_simulated_at"`
 }

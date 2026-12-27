@@ -255,6 +255,11 @@ func TestIndoorActualWireFurnitureHandoffReplayAndBusy(t *testing.T) {
 	post(protocol.RouteFarmCommands, q.token, "", "", buy, 403)
 	post(protocol.RouteFarmCommands, q.token, protocol.IndoorGenerationHeader, "01", buy, 400)
 	post(protocol.RouteFarmCommands, q.alt, protocol.IndoorGenerationHeader, gen, buy, 403)
+	replacement := strings.Repeat("D", 43)
+	q.auth.mu.Lock()
+	q.auth.users[replacement] = q.p
+	q.auth.mu.Unlock()
+	post(protocol.RouteFarmCommands, replacement, protocol.IndoorGenerationHeader, gen, buy, 403)
 	post(protocol.RouteFarmCommands, q.token, protocol.IndoorGenerationHeader, gen, modeCommand(902, rev, "sow", `{"row":61,"col":97,"crop_id":0}`), 403)
 	// Block a real furniture transaction after candidate generation; movement
 	// while frozen is dropped without closing connection or accumulating input.

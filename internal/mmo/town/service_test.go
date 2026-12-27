@@ -500,3 +500,27 @@ func TestTownPortalLeaveRequiresCurrentConnectedLeaseAndActualReach(t *testing.T
 		t.Fatal("expired membership retained")
 	}
 }
+
+func TestTownRestartGenerationAndEntropyFailClosed(t *testing.T) {
+	for _, entropy := range [][]byte{nil, {1, 2}, make([]byte, 8)} {
+		if s, e := newServiceWithGeneration(fakeNav{}, strings.NewReader(string(entropy))); s != nil || e == nil {
+			t.Fatal("invalid entropy created room service")
+		}
+	}
+	a, e := newServiceWithGeneration(fakeNav{}, strings.NewReader("abcdefgh"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	b, e := newServiceWithGeneration(fakeNav{}, strings.NewReader("ijklmnop"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	old, _ := mustJoin(t, a, 1, "town-001")
+	live, _ := mustJoin(t, b, 1, "town-001")
+	if old.Generation() == live.Generation() {
+		t.Fatal("restart wire alias")
+	}
+	if _, _, e = b.FishingPose(old); protocol.ErrorCodeOf(e) != protocol.CodeUnauthenticated {
+		t.Fatal("old room lease admitted", e)
+	}
+}

@@ -187,7 +187,7 @@ func farmWireStartPrincipals(t *testing.T, portal bool, a, b Principal) *farmWir
 	})
 	return &farmWireHarness{h: h, repo: repo, clock: clock, auth: au, p: a, other: b, token: ta, alt: tc, otherToken: tb, url: "http://" + ln.Addr().String(), ws: "ws://" + ln.Addr().String()}
 }
-func (q *farmWireHarness) call(t *testing.T, method, path, token, body string, want int) []byte {
+func (q *farmWireHarness) call(t *testing.T, method, path, token, body string, want int, headers ...testModeHeader) []byte {
 	t.Helper()
 	ctx, stop := context.WithTimeout(context.Background(), 4*time.Second)
 	defer stop()
@@ -198,6 +198,9 @@ func (q *farmWireHarness) call(t *testing.T, method, path, token, body string, w
 	req.Header.Set("Content-Type", "application/json")
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	for _, h := range headers {
+		req.Header.Add(h.name, h.value)
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -327,7 +330,7 @@ func TestFarmWSActualMovementCommandsCheckpointAndIsolation(t *testing.T) {
 	q.repo.mu.Unlock()
 	const id = "12345678-1234-4abc-8def-123456789ab1"
 	q.call(t, "POST", protocol.RouteFarmCommands, q.alt, farmCmd(id, stopped.Revision), 403)
-	first := q.call(t, "POST", protocol.RouteFarmCommands, q.token, farmCmd(id, stopped.Revision), 200)
+	first := q.call(t, "POST", protocol.RouteFarmCommands, q.token, farmCmd(id, stopped.Revision), 200, testGeneration(protocol.FarmGenerationHeader, stopped.Generation))
 	// Receipts are owner-scoped, even with another live movement session.
 	// A different authenticated session cannot consume the live pose for a new
 	// command, but can retry the exact already committed request.

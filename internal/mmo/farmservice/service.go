@@ -5,10 +5,13 @@ package farmservice
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"strings"
 	"time"
@@ -34,10 +37,26 @@ type Service struct {
 }
 
 func New(repo storage.FarmRepository, clock realtime.ClockSource) (*Service, error) {
-	if repo == nil || clock == nil {
+	return newWithGeneration(repo, clock, rand.Reader)
+}
+
+// Every farm movement service (including pre-cadence handlers) needs an
+// opaque restart-distinct generation. Do not expose a deterministic fallback.
+func newWithGeneration(repo storage.FarmRepository, clock realtime.ClockSource, entropy io.Reader) (*Service, error) {
+	if repo == nil || clock == nil || entropy == nil {
 		return nil, storage.ErrInvalid
 	}
-	return &Service{repo: repo, clock: clock, movement: newMovementRegistry(), views: newViewMemo(viewCapacity)}, nil
+	var seed [8]byte
+	if _, err := io.ReadFull(entropy, seed[:]); err != nil {
+		return nil, storage.ErrUnavailable
+	}
+	start := binary.BigEndian.Uint64(seed[:]) >> 1
+	if start == 0 {
+		return nil, storage.ErrUnavailable
+	}
+	movement := newMovementRegistry()
+	movement.generation.Store(start)
+	return &Service{repo: repo, clock: clock, movement: movement, views: newViewMemo(viewCapacity)}, nil
 }
 
 func fromSnapshot(s storage.Snapshot) domain.Farm {

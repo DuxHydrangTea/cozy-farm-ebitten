@@ -45,6 +45,7 @@ func TestLogoutGateBeforeDurableRevokeWithBlockedCommand(t *testing.T) {
 		}
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Authorization", "Bearer "+q.token)
+		req.Header.Set(protocol.FarmGenerationHeader, testGeneration(protocol.FarmGenerationHeader, pose.Generation).value)
 		res, e := http.DefaultClient.Do(req)
 		if e != nil {
 			done <- reply{err: e}

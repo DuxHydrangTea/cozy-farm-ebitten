@@ -43,7 +43,7 @@ type farmSocket struct {
 // admission on the already authenticated M1 edge. Standalone NewTownHTTP
 // remains useful for independent town service tests only.
 func NewFarmTownHTTP(parent context.Context, base *Handler, rooms *town.Service) (*TownHTTP, error) {
-	if base == nil || rooms == nil {
+	if base == nil || !rooms.Ready() {
 		return nil, protocol.ErrorFor(protocol.CodeUnavailable)
 	}
 	farm, ok := base.farm.(farmAdapter)
@@ -62,6 +62,7 @@ func NewFarmTownHTTP(parent context.Context, base *Handler, rooms *town.Service)
 	h.base.farmAdmission = h.admitFarmHTTP
 	h.base.farmAuthAdmission = h.admitFarmAuth
 	h.base.farmCommandMode = h.commandInMode
+	h.base.modeCommandsBound = true
 	h.base.farmReadMode = h.readInMode
 	h.base.farmReadConditionalMode = h.readConditionalInMode
 	const checkpointWorkers = 4
@@ -195,19 +196,22 @@ func (h *TownHTTP) admitFarmHTTP(ctx context.Context, p Principal, token string,
 // Account gate is held through command completion. Do not test membership
 // before repo.Apply: exact account-owned receipts replay after a handoff even
 // when the original location/session/lease no longer exists.
-func (h *TownHTTP) commandInMode(ctx context.Context, p Principal, req protocol.CommandRequest, generation uint64) ([]byte, error) {
+func (h *TownHTTP) commandInMode(ctx context.Context, p Principal, req protocol.CommandRequest, echo commandModeEcho) ([]byte, error) {
 	var ticket indoor.Ticket
 	captured, prepared := false, false
 	receipt, err := h.farmMovement.service.CommandForModeWithNature(ctx, p.AccountID, p.FarmID, p.SessionID, req.RequestID, req.ExpectedRevision, domain.Command{Type: string(req.Type), Payload: req.Payload}, func(loc domain.CommandLocation) (farmservice.CommandMode, error) {
+		if echo.farm == 0 && echo.town == 0 && echo.indoor == 0 {
+			return farmservice.CommandMode{}, storage.ErrForbidden
+		}
 		if req.Type == protocol.CommandCollectionObserve {
-			if e := h.admitNatureTown(ctx, p, generation); e != nil {
+			if e := h.admitNatureTown(ctx, p, echo); e != nil {
 				return farmservice.CommandMode{}, e
 			}
 		}
 		if present, _ := h.indoorMembership(p); present {
-			return h.commandIndoorCallback(p, loc, generation, req.ExpectedRevision, &ticket, &captured, &prepared)
+			return h.commandIndoorCallback(p, loc, echo, req.ExpectedRevision, &ticket, &captured, &prepared)
 		}
-		mode, e := h.captureCommandMode(p, loc)
+		mode, e := h.captureCommandMode(p, loc, echo)
 		if e == nil {
 			h.cancelFishingHeld(p.AccountID, p.FarmID)
 		}
@@ -237,7 +241,7 @@ func (h *TownHTTP) commandInMode(ctx context.Context, p Principal, req protocol.
 	}
 	return receipt.Response, nil
 }
-func (h *TownHTTP) captureCommandMode(p Principal, loc domain.CommandLocation) (farmservice.CommandMode, error) {
+func (h *TownHTTP) captureCommandMode(p Principal, loc domain.CommandLocation, echo commandModeEcho) (farmservice.CommandMode, error) {
 	if h.ctx.Err() != nil {
 		return farmservice.CommandMode{}, storage.ErrUnavailable
 	}
@@ -245,13 +249,13 @@ func (h *TownHTTP) captureCommandMode(p Principal, loc domain.CommandLocation) (
 		return farmservice.CommandMode{}, domain.ErrInvalidAction
 	}
 	if present, same := h.service.Membership(p.AccountID, p.SessionID); present {
-		if !same || loc != domain.LocationTown && loc != domain.LocationJournal {
+		if !same || echo.town == 0 || loc != domain.LocationTown && loc != domain.LocationJournal {
 			return farmservice.CommandMode{}, storage.ErrForbidden
 		}
 		h.mu.Lock()
 		sock := h.sockets[p.AccountID]
 		h.mu.Unlock()
-		if sock == nil || sock.ctx.Err() != nil || sock.sessionID != p.SessionID {
+		if sock == nil || sock.ctx.Err() != nil || sock.p != p || sock.sessionID != p.SessionID || sock.lease.Generation() != echo.town || echo.bearer == "" || sock.token != echo.bearer {
 			return farmservice.CommandMode{}, storage.ErrForbidden
 		}
 		pos, facing, err := h.service.CommandPose(sock.lease)
@@ -262,11 +266,11 @@ func (h *TownHTTP) captureCommandMode(p Principal, loc domain.CommandLocation) (
 		// after this capture does not cancel the already admitted transaction.
 		return farmservice.CommandMode{Town: &domain.TownCommandPose{Position: pos, Facing: facing}}, nil
 	}
-	if loc != domain.LocationFarm && loc != domain.LocationJournal {
+	if echo.farm == 0 || loc != domain.LocationFarm && loc != domain.LocationJournal {
 		return farmservice.CommandMode{}, storage.ErrForbidden
 	}
 	sock := h.farmSocketFor(p)
-	if sock == nil || sock.ctx.Err() != nil || sock.p.SessionID != p.SessionID || sock.p.FarmID != p.FarmID {
+	if sock == nil || sock.ctx.Err() != nil || sock.p != p || sock.generation != echo.farm || echo.bearer == "" || sock.token != echo.bearer {
 		return farmservice.CommandMode{}, storage.ErrForbidden
 	}
 	lease := sock.lease

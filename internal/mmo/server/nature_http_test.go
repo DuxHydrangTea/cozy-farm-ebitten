@@ -280,13 +280,14 @@ func TestNatureActualTCPReadyExactTownLeaseReplayAndRollback(t *testing.T) {
 	c.CloseNow()
 	natureWireCall(t, q, q.token, g, natureWireBody(fishingRID(2), 1, "meadow-gold"), 403)
 	natureWireCall(t, q, q.token, g, body, 200)
-	natureWireCall(t, q, q.token, g2, natureWireBody(fishingRID(2), 1, "meadow-gold"), 200)
+	natureWireCall(t, q, q.token, g2, natureWireBody(fishingRID(22), 1, "meadow-gold"), 200)
 	s, rev = committedFishState(t, q)
 	if rev != 2 || s.Collection.Cursor != 2 || s.Collection.Milestones["nature:50"].TotalAtEarn != 4 {
 		t.Fatal("shared fixture", s.Collection)
 	}
 	claim := natureWireClaim(fishingRID(3), 2, "nature:25")
-	r1 := natureWireCall(t, q, q.token, 0, claim, 200)
+	natureWireCall(t, q, q.token, 0, claim, 403)
+	r1 := natureWireCall(t, q, q.token, g2, claim, 200)
 	var claimRec farmservice.CommandResponse
 	if json.Unmarshal(r1, &claimRec) != nil {
 		t.Fatal(r1)
@@ -298,12 +299,12 @@ func TestNatureActualTCPReadyExactTownLeaseReplayAndRollback(t *testing.T) {
 	if !bytes.Equal(r1, r2) {
 		t.Fatal("claim replay")
 	}
-	natureWireCall(t, q, q.token, 0, natureWireClaim(fishingRID(4), 3, "nature:50"), 200)
+	natureWireCall(t, q, q.token, g2, natureWireClaim(fishingRID(4), 3, "nature:50"), 200)
 	s, rev = committedFishState(t, q)
 	if rev != 4 || s.Coins != gate.Coins+800 || s.Collection.Cursor != 2 || s.Player != gate.Player {
 		t.Fatal("claim conservation", s.Coins, rev)
 	}
-	natureWireCall(t, q, q.token, 0, natureWireClaim(fishingRID(5), 4, "nature:25"), 400)
+	natureWireCall(t, q, q.token, g2, natureWireClaim(fishingRID(5), 4, "nature:25"), 400)
 }
 func TestNatureActualTCPDefaultDisabled(t *testing.T) {
 	q := newNatureWire(t, false)
@@ -314,7 +315,7 @@ func TestNatureActualTCPDefaultDisabled(t *testing.T) {
 	}
 	_, g := natureTownSocket(t, q, true)
 	natureWireCall(t, q, q.token, g, natureWireBody(fishingRID(1), 0, "garden-butterfly"), 403)
-	natureWireCall(t, q, q.token, 0, natureWireClaim(fishingRID(2), 0, "nature:25"), 400)
+	natureWireCall(t, q, q.token, g, natureWireClaim(fishingRID(2), 0, "nature:25"), 400)
 	s, rev := committedFishState(t, q)
 	if rev != 0 || s.Collection != nil {
 		t.Fatal("unready mutation", rev)
