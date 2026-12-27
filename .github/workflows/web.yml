@@ -19,6 +19,7 @@ permissions:
 jobs:
   build:
     name: Build and verify Go WebAssembly
+    if: github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.base_ref == 'main')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:

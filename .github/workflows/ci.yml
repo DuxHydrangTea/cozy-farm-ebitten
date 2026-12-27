@@ -2,7 +2,7 @@ name: Cozy Farm CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, main-mmo]
 
 permissions:
   contents: read
