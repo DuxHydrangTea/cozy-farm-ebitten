@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"cozyfarm.local/golang/internal/actors"
+	mmoauth "cozyfarm.local/golang/internal/mmo/auth"
 	"cozyfarm.local/golang/internal/mmo/client"
 	e "github.com/hajimehoshi/ebiten/v2"
 )
@@ -39,7 +40,15 @@ func TestMMONativeGPU(t *testing.T) {
 	}
 	farm := mmoTestSnapshot(t)
 	now := farm.ServerTime
-	auth := client.Auth{AccessToken: "test-access", AccessExpiresAt: now.Add(time.Minute), RefreshToken: "test-refresh", RefreshExpiresAt: now.Add(time.Hour), Account: client.Account{ID: "acct-qa", Username: "pink_qa"}, FarmID: farm.FarmID}
+	access, err := mmoauth.GenerateToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	refresh, err := mmoauth.GenerateToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth := client.Auth{AccessToken: access, AccessExpiresAt: now.Add(time.Minute), RefreshToken: refresh, RefreshExpiresAt: now.Add(time.Hour), Account: client.Account{ID: "acct-qa", Username: "pink_qa"}, FarmID: farm.FarmID}
 	var fail, loggedOut atomic.Bool
 	var registers atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -55,14 +64,14 @@ func TestMMONativeGPU(t *testing.T) {
 			time.Sleep(200 * time.Millisecond)
 			_ = json.NewEncoder(w).Encode(auth)
 		case "/api/v1/me":
-			if req.Header.Get("Authorization") != "Bearer test-access" {
+			if req.Header.Get("Authorization") != "Bearer "+auth.AccessToken {
 				w.WriteHeader(401)
 				return
 			}
 			_ = json.NewEncoder(w).Encode(client.Profile{Account: auth.Account, FarmID: auth.FarmID, AppearanceID: "default"})
 		case "/api/v1/farm":
 			time.Sleep(100 * time.Millisecond)
-			if req.Header.Get("Authorization") != "Bearer test-access" {
+			if req.Header.Get("Authorization") != "Bearer "+auth.AccessToken {
 				w.WriteHeader(401)
 				return
 			}
@@ -72,7 +81,7 @@ func TestMMONativeGPU(t *testing.T) {
 			}
 			_ = json.NewEncoder(w).Encode(farm)
 		case "/api/v1/auth/logout":
-			if req.Header.Get("Authorization") != "Bearer test-access" {
+			if req.Header.Get("Authorization") != "Bearer "+auth.AccessToken {
 				w.WriteHeader(401)
 				return
 			}

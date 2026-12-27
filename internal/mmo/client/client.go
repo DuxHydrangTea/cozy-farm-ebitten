@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"cozyfarm.local/golang/internal/mmo/auth"
 	"cozyfarm.local/golang/internal/mmo/protocol"
 )
 
@@ -61,7 +62,7 @@ type HTTP struct {
 	http *http.Client
 }
 
-// New permits unencrypted connections only to loopback development servers.
+// New permits unencrypted connections only to literal loopback development addresses.
 // The runtime never follows redirects, especially with a credential body.
 func New(raw string) (*HTTP, error) {
 	u, e := url.Parse(raw)
@@ -69,12 +70,15 @@ func New(raw string) (*HTTP, error) {
 		return nil, errors.New("invalid MMO server URL")
 	}
 	ip := net.ParseIP(u.Hostname())
-	if u.Scheme != "https" && !(u.Scheme == "http" && (strings.EqualFold(u.Hostname(), "localhost") || ip != nil && ip.IsLoopback())) {
+	if strings.EqualFold(strings.TrimSuffix(u.Hostname(), "."), "localhost") {
+		return nil, errors.New("use a literal loopback address for local MMO")
+	}
+	if u.Scheme != "https" && !(u.Scheme == "http" && (ip != nil && ip.IsLoopback())) {
 		return nil, errors.New("MMO requires HTTPS except local development")
 	}
 	// Local loopback requests must not accidentally use an environment proxy.
 	t := http.DefaultTransport.(*http.Transport).Clone()
-	if strings.EqualFold(u.Hostname(), "localhost") || ip != nil && ip.IsLoopback() {
+	if ip != nil && ip.IsLoopback() {
 		t.Proxy = nil
 	}
 	return &HTTP{base: u, http: &http.Client{Transport: t, Timeout: requestTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
@@ -100,6 +104,9 @@ func (h *HTTP) request(ctx context.Context, method, path, token string, body, ou
 		req.Header.Set("Content-Type", "application/json")
 	}
 	if token != "" {
+		if _, err := auth.DigestToken(token); err != nil {
+			return ErrResponse
+		}
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	res, e := h.http.Do(req)
@@ -108,36 +115,25 @@ func (h *HTTP) request(ctx context.Context, method, path, token string, body, ou
 	}
 	defer res.Body.Close()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		var env struct {
-			Error struct {
-				Code string `json:"code"`
-			} `json:"error"`
-		}
-		// Expose only the stable error code. Never display/log arbitrary remote
-		// messages, headers, or secret-bearing request/response bodies.
+		// Return only whitelisted stable codes, never remote messages.
 		data, _ := io.ReadAll(io.LimitReader(res.Body, 8193))
-		code := "HTTP_ERROR"
-		if len(data) <= 8192 && json.Unmarshal(data, &env) == nil {
-			switch protocol.ErrorCode(env.Error.Code) {
-			case protocol.CodeUnauthenticated, protocol.CodeForbidden, protocol.CodeStaleRevision, protocol.CodeRequestConflict, protocol.CodeInvalidAction, protocol.CodeBagFull, protocol.CodeChannelFull, protocol.CodeInvalidCredentials, protocol.CodeUsernameTaken, protocol.CodeInvalidRequest, protocol.CodeInvalidJSON, protocol.CodeRequestTooLarge, protocol.CodeUnavailable, protocol.CodeRateLimited, protocol.CodeNotFound, protocol.CodeInternal:
-				code = env.Error.Code
-			}
-		}
+		code := responseErrorCode(data)
 		return &Error{res.StatusCode, code}
 	}
 	if out == nil {
 		return nil
 	}
-	b, e := io.ReadAll(io.LimitReader(res.Body, maxResponse+1))
-	if e != nil || len(b) > maxResponse || json.Unmarshal(b, out) != nil {
+	limit := maxResponseMetadata
+	if _, ok := out.(*Farm); ok {
+		limit = maxResponse
+	}
+	b, e := io.ReadAll(io.LimitReader(res.Body, int64(limit)+1))
+	if e != nil || len(b) > limit || decodeResponse(b, out) != nil {
 		return ErrResponse
 	}
 	return nil
 }
 
-func validAuth(a Auth) bool {
-	return a.Account.ID != "" && a.Account.Username != "" && a.FarmID != "" && a.AccessToken != "" && a.RefreshToken != "" && !a.AccessExpiresAt.IsZero() && !a.RefreshExpiresAt.IsZero() && a.AccessExpiresAt.Before(a.RefreshExpiresAt)
-}
 func (h *HTTP) auth(ctx context.Context, path string, body any) (Auth, error) {
 	var a Auth
 	if e := h.request(ctx, http.MethodPost, path, "", body, &a); e != nil {
@@ -155,6 +151,9 @@ func (h *HTTP) Login(ctx context.Context, username, password string) (Auth, erro
 	return h.auth(ctx, protocol.RouteLogin, protocol.RegisterRequest{Username: username, Password: password})
 }
 func (h *HTTP) Refresh(ctx context.Context, token string) (Auth, error) {
+	if _, err := auth.DigestToken(token); err != nil {
+		return Auth{}, ErrResponse
+	}
 	return h.auth(ctx, protocol.RouteRefresh, protocol.RefreshRequest{RefreshToken: token})
 }
 func (h *HTTP) Logout(ctx context.Context, a Auth) error {
@@ -176,9 +175,6 @@ func (h *HTTP) Me(ctx context.Context, token string) (Profile, error) {
 	if e := h.request(ctx, http.MethodGet, protocol.RouteMe, token, nil, &p); e != nil {
 		return p, e
 	}
-	if p.Account.ID == "" || p.Account.Username == "" || p.FarmID == "" || p.AppearanceID == "" {
-		return Profile{}, ErrResponse
-	}
 	return p, nil
 }
 func (h *HTTP) Farm(ctx context.Context, token string) (Farm, error) {
@@ -186,10 +182,7 @@ func (h *HTTP) Farm(ctx context.Context, token string) (Farm, error) {
 	if e := h.request(ctx, http.MethodGet, protocol.RouteFarm, token, nil, &f); e != nil {
 		return f, e
 	}
-	raw := bytes.TrimSpace(f.Snapshot)
-	if f.FarmID == "" || f.SchemaVersion <= 0 || f.Revision < 0 || f.ServerTime.IsZero() || f.LastSimulatedAt.IsZero() || f.LastSimulatedAt.After(f.ServerTime) || len(raw) == 0 || raw[0] != '{' {
-		return Farm{}, ErrResponse
-	}
+
 	return f, nil
 }
 

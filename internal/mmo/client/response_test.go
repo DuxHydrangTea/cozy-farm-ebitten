@@ -1,0 +1,118 @@
+package client
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"cozyfarm.local/golang/internal/mmo/protocol"
+)
+
+func TestStrictAuthResponseEnvelope(t *testing.T) {
+	a := fixtureAuth()
+	raw, _ := json.Marshal(a)
+	good := string(raw)
+	var got Auth
+	if e := decodeResponse(raw, &got); e != nil || got != a {
+		t.Fatal("valid response rejected", e)
+	}
+	cases := map[string]string{
+		"unknown envelope":      strings.Replace(good, "{", `{"extra":0,`, 1),
+		"wrong-case envelope":   strings.Replace(good, `"access_token"`, `"Access_Token"`, 1),
+		"duplicate envelope":    strings.Replace(good, "{", `{"farm_id":"fake",`, 1),
+		"unknown account":       strings.Replace(good, `"account":{`, `"account":{"extra":0,`, 1),
+		"wrong-case account":    strings.Replace(good, `"username"`, `"Username"`, 1),
+		"duplicate account":     strings.Replace(good, `"account":{`, `"account":{"id":"fake",`, 1),
+		"malformed unicode":     strings.Replace(good, `"pink_qa"`, `"pink\uD800qa"`, 1),
+		"padded token":          strings.Replace(good, a.AccessToken, a.AccessToken+"=", 1),
+		"short token":           strings.Replace(good, a.AccessToken, "short", 1),
+		"same token":            strings.Replace(good, a.RefreshToken, a.AccessToken, 1),
+		"noncanonical username": strings.Replace(good, "pink_qa", "Pink_Qa", 1),
+		"trailing JSON":         good + `{}`,
+	}
+	for name, value := range cases {
+		t.Run(name, func(t *testing.T) {
+			var v Auth
+			if e := decodeResponse([]byte(value), &v); !errors.Is(e, ErrResponse) || v.AccessToken != "" {
+				t.Fatal("invalid response adopted")
+			}
+		})
+	}
+}
+func TestStrictFarmEnvelopeAndRawSnapshotCap(t *testing.T) {
+	f := fixtureFarm()
+	f.Revision = 0 // zero is a legitimate starter revision, missing is not.
+	raw, _ := json.Marshal(f)
+	var out Farm
+	if e := decodeResponse(raw, &out); e != nil || out.Revision != 0 {
+		t.Fatal("valid starter farm", e)
+	}
+	good := string(raw)
+	for name, value := range map[string]string{
+		"unknown":     strings.Replace(good, "{", `{"extra":1,`, 1),
+		"duplicate":   strings.Replace(good, "{", `{"revision":9,`, 1),
+		"wrong-case":  strings.Replace(good, `"revision"`, `"Revision"`, 1),
+		"missing":     strings.Replace(good, `"revision":0,`, "", 1),
+		"null":        strings.Replace(good, `"revision":0`, `"revision":null`, 1),
+		"wrong clock": strings.Replace(good, f.ServerTime.Format(time.RFC3339), f.ServerTime.Add(-time.Second).Format(time.RFC3339), 1),
+		"trailing":    good + "{}",
+	} {
+		t.Run(name, func(t *testing.T) {
+			var got Farm
+			if e := decodeResponse([]byte(value), &got); !errors.Is(e, ErrResponse) || got.FarmID != "" {
+				t.Fatal("invalid farm envelope adopted")
+			}
+		})
+	}
+	for _, n := range []int{protocol.MaxSnapshotBytes, protocol.MaxSnapshotBytes + 1} {
+		f.Snapshot = json.RawMessage(`{"x":"` + strings.Repeat("x", n-8) + `"}`)
+		if len(f.Snapshot) != n {
+			t.Fatal("bad test fixture")
+		}
+		b, e := json.Marshal(f)
+		if e != nil {
+			t.Fatal(e)
+		}
+		var got Farm
+		e = decodeResponse(b, &got)
+		if n == protocol.MaxSnapshotBytes {
+			if e != nil || len(got.Snapshot) != n {
+				t.Fatal("full 16MiB snapshot rejected", e)
+			}
+		} else if !errors.Is(e, ErrResponse) || got.FarmID != "" {
+			t.Fatal("oversized raw snapshot adopted")
+		}
+	}
+}
+func TestStrictErrorCodeSanitization(t *testing.T) {
+	if got := responseErrorCode([]byte(`{"error":{"code":"FORBIDDEN","message":"secret"}}`)); got != "FORBIDDEN" {
+		t.Fatal(got)
+	}
+	for _, s := range []string{
+		`{"error":{"code":"FORBIDDEN","message":"secret","extra":0}}`,
+		`{"error":{"Code":"FORBIDDEN","message":"secret"}}`,
+		`{"error":{"code":"FORBIDDEN","code":"STALE_REVISION","message":"secret"}}`,
+		`{"error":{"code":"secret-token","message":"secret"}}`,
+	} {
+		if got := responseErrorCode([]byte(s)); got != "HTTP_ERROR" {
+			t.Fatal("untrusted code exposed")
+		}
+	}
+}
+
+func TestRejectMalformedOutgoingTokensBeforeTransport(t *testing.T) {
+	h := mock(t, func(*http.Request) (*http.Response, error) {
+		t.Fatal("invalid token reached transport")
+		return nil, nil
+	})
+	if _, err := h.Me(context.Background(), "bad-token"); !errors.Is(err, ErrResponse) {
+		t.Fatal("invalid bearer not rejected", err)
+	}
+	if _, err := h.Refresh(context.Background(), "bad-token"); !errors.Is(err, ErrResponse) {
+		t.Fatal("invalid refresh not rejected", err)
+	}
+}

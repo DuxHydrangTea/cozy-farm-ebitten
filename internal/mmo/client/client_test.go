@@ -1,7 +1,9 @@
 package client
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -18,9 +20,10 @@ func reply(status int, value any) *http.Response {
 	b, _ := json.Marshal(value)
 	return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(string(b)))}
 }
+func qaToken(n byte) string { return base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{n}, 32)) }
 func fixtureAuth() Auth {
 	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
-	return Auth{AccessToken: "access", AccessExpiresAt: now.Add(time.Minute), RefreshToken: "refresh", RefreshExpiresAt: now.Add(time.Hour), Account: Account{ID: "account", Username: "pink_qa"}, FarmID: "farm"}
+	return Auth{AccessToken: qaToken(1), AccessExpiresAt: now.Add(time.Minute), RefreshToken: qaToken(2), RefreshExpiresAt: now.Add(time.Hour), Account: Account{ID: "account", Username: "pink_qa"}, FarmID: "farm"}
 }
 func fixtureFarm() Farm {
 	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
@@ -36,12 +39,12 @@ func mock(t *testing.T, f roundTrip) *HTTP {
 	return h
 }
 func TestURLPolicy(t *testing.T) {
-	for _, u := range []string{"https://game.example", "https://game.example:443/", "http://127.0.0.1:8080", "http://[::1]:8080", "http://localhost:8080"} {
+	for _, u := range []string{"https://game.example", "https://game.example:443/", "http://127.0.0.1:8080", "http://[::1]:8080"} {
 		if _, e := New(u); e != nil {
 			t.Errorf("valid %s: %v", u, e)
 		}
 	}
-	for _, u := range []string{"http://game.example", "http://localhost.evil", "https://user:pw@game.example", "https://game.example/?key=x", "https://game.example/a", "https://game.example/#anchor", "ftp://localhost", "", "https://game.example/%2F"} {
+	for _, u := range []string{"http://localhost:8080", "https://LOCALHOST./", "http://game.example", "http://localhost.evil", "https://user:pw@game.example", "https://game.example/?key=x", "https://game.example/a", "https://game.example/#anchor", "ftp://localhost", "", "https://game.example/%2F"} {
 		if _, e := New(u); e == nil {
 			t.Errorf("accepted unsafe %s", u)
 		}
@@ -60,22 +63,22 @@ func TestAuthSnapshotAndLogoutContract(t *testing.T) {
 		}
 		switch r.URL.Path {
 		case "/api/v1/auth/register", "/api/v1/auth/login":
-			if r.Method != "POST" || r.Header.Get("Authorization") != "" || string(b) != `{"username":"pink_qa","password":"s3cret"}` {
+			if r.Method != "POST" || r.Header.Get("Authorization") != "" || string(b) != `{"username":"pink_qa","password":"qa-mock-pass-123!"}` {
 				t.Errorf("credential contract mismatch")
 			}
 			return reply(200, a), nil
 		case "/api/v1/me":
-			if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer access" {
+			if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer "+a.AccessToken {
 				t.Error("me contract")
 			}
 			return reply(200, Profile{Account: a.Account, FarmID: a.FarmID, AppearanceID: "default"}), nil
 		case "/api/v1/farm":
-			if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer access" {
+			if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer "+a.AccessToken {
 				t.Error("farm contract")
 			}
 			return reply(200, f), nil
 		case "/api/v1/auth/logout":
-			if r.Method != "POST" || r.Header.Get("Authorization") != "Bearer access" || len(b) != 0 {
+			if r.Method != "POST" || r.Header.Get("Authorization") != "Bearer "+a.AccessToken || len(b) != 0 {
 				t.Error("logout contract")
 			}
 			return reply(204, nil), nil
@@ -85,7 +88,7 @@ func TestAuthSnapshotAndLogoutContract(t *testing.T) {
 		}
 	})
 	for _, fn := range []func(context.Context, string, string) (Auth, error){h.Register, h.Login} {
-		got, e := fn(ctx, "pink_qa", "s3cret")
+		got, e := fn(ctx, "pink_qa", "qa-mock-pass-123!")
 		if e != nil || got != a {
 			t.Fatalf("auth %v", e)
 		}
@@ -106,15 +109,15 @@ func TestFetchRefreshOnceAndIdentity(t *testing.T) {
 		t.Run(scenario, func(t *testing.T) {
 			a := fixtureAuth()
 			b := a
-			b.AccessToken = "new_access"
-			b.RefreshToken = "new_refresh"
+			b.AccessToken = qaToken(3)
+			b.RefreshToken = qaToken(4)
 			n := 0
 			h := mock(t, func(r *http.Request) (*http.Response, error) {
 				switch r.URL.Path {
 				case "/api/v1/auth/refresh":
 					n++
 					if scenario == "refresh-error" {
-						return reply(401, map[string]any{"error": map[string]string{"code": "UNAUTHENTICATED"}}), nil
+						return reply(401, map[string]any{"error": map[string]string{"code": "UNAUTHENTICATED", "message": "unauthenticated"}}), nil
 					}
 					if scenario == "wrong-refresh" {
 						b.Account.ID = "attacker"
@@ -130,7 +133,7 @@ func TestFetchRefreshOnceAndIdentity(t *testing.T) {
 					if scenario == "wrong-farm" {
 						return reply(200, Profile{Account: a.Account, FarmID: "farm", AppearanceID: "default"}), nil
 					}
-					if r.Header.Get("Authorization") == "Bearer access" || scenario == "second-401" {
+					if r.Header.Get("Authorization") == "Bearer "+a.AccessToken || scenario == "second-401" {
 						return reply(401, nil), nil
 					}
 					return reply(200, Profile{Account: a.Account, FarmID: "farm", AppearanceID: "default"}), nil
@@ -195,8 +198,8 @@ func TestResponseLimitsAndSecretErrors(t *testing.T) {
 func TestLogoutRefreshOnce(t *testing.T) {
 	a := fixtureAuth()
 	b := a
-	b.AccessToken = "next"
-	b.RefreshToken = "rotation"
+	b.AccessToken = qaToken(5)
+	b.RefreshToken = qaToken(6)
 	logout, refresh := 0, 0
 	h := mock(t, func(r *http.Request) (*http.Response, error) {
 		switch r.URL.Path {
@@ -208,7 +211,7 @@ func TestLogoutRefreshOnce(t *testing.T) {
 			if logout == 1 {
 				return reply(401, nil), nil
 			}
-			if r.Header.Get("Authorization") != "Bearer next" {
+			if r.Header.Get("Authorization") != "Bearer "+b.AccessToken {
 				t.Error("logout used stale token")
 			}
 			return reply(204, nil), nil
