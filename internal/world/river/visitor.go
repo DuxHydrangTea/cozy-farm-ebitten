@@ -75,14 +75,16 @@ func (s *State) VisitorAnimation(route []Cell, frac float64) VisitorPose {
 
 	// The path consists of cardinal tile segments, with only the two door
 	// approaches potentially shorter. Travel remains along those segments.
-	// The simulation weather changes once per game minute. Interpolate a
-	// private forecast cursor using the same sub-minute clock as the walk so
-	// a weather transition never snaps the visitor through a corner.
-	weather := s.weather()
-	clouds := weather.clouds()
-	weather.advance()
-	clouds += (weather.clouds() - clouds) * max(0, min(1, frac))
+	// Choose the excursion's range from a fixed forecast phase for the
+	// entire four-hour trip (including dwell), never the instantaneous
+	// cloud amount. The target is in the future throughout this trip;
+	// recomputing from today's advancing weather cursor or a reloaded
+	// save yields the same phase. Weather transitions therefore cannot
+	// drag an idle visitor around or change a walk's target in mid-trip.
+	cycleEnd := 360 + (int((minutes-360)/240)+1)*240
+	clouds := s.visitorForecastClouds(cycleEnd - s.Minutes%Day)
 	extent := 1 - min(1, clouds/.75)
+
 	// Measure the first/last door offsets exactly. Interior route
 	// segments are always one cardinal tile, so this stays O(1).
 	first := math.Sqrt(world.Dist2(pose.Position, node(1)))
@@ -182,4 +184,24 @@ func (s *State) VisitorAnimation(route []Cell, frac float64) VisitorPose {
 func (s *State) Visitor(route []Cell, frac float64) (world.Vec, string, bool) {
 	p := s.VisitorAnimation(route, frac)
 	return p.Position, p.Facing, p.Walking
+}
+
+// visitorForecastClouds advances a local forecast by whole weather phases,
+// not per-frame minutes. A phase's characteristic clouds are used rather
+// than the ramp towards the next phase, so a trip is not shortened by a
+// cloud transition merely approaching after its return.
+func (s *State) visitorForecastClouds(minutes int) float64 {
+	w := s.weather()
+	for minutes > 0 {
+		remaining := max(1, w.remaining)
+		if minutes < remaining {
+			w.remaining -= minutes
+			break
+		}
+		minutes -= remaining
+		w.remaining = 1
+		w.advance()
+	}
+	w.remaining = max(45, w.remaining)
+	return w.clouds()
 }

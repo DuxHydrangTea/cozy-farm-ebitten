@@ -10,7 +10,7 @@ import (
 func TestVisitorAnimationTripsIdleAndMovement(t *testing.T) {
 	s := New()
 	s.Phase = 0
-	s.Remaining = 120
+	s.Remaining = 300
 	route := s.VisitorRoute()
 	if len(route) < 2 {
 		t.Fatal("route missing")
@@ -77,13 +77,13 @@ func TestVisitorAnimationWeatherAndSingleRoute(t *testing.T) {
 	home := s.doorApproach(route[0])
 	s.Minutes = 420
 	s.Phase = 3
-	s.Remaining = 100
+	s.Remaining = 240
 	p := s.VisitorAnimation(route, .5)
 	if p.Walking || p.Position != home {
 		t.Fatal("rain", p)
 	}
 	s.Phase = 1
-	s.Remaining = 100
+	s.Remaining = 240
 	p = s.VisitorAnimation(route, .5)
 	if world.Dist2(p.Position, home) >= world.Dist2(s.doorApproach(route[len(route)-1]), home) {
 		t.Fatal("clouds don't limit excursion")
@@ -112,6 +112,68 @@ func TestVisitorAnimationWeatherMinuteSeam(t *testing.T) {
 				right := s.VisitorAnimation(route, 0)
 				if world.Dist2(left.Position, right.Position) > 1e-8 {
 					t.Fatal("weather/clock seam teleports actor", minute, phase, remaining, left, right)
+				}
+			}
+		}
+	}
+}
+
+func TestVisitorForecastDwellDoesNotSlide(t *testing.T) {
+	// Independent minute-by-minute weather cursor is the oracle. Every trip
+	// must select the identical destination through phase/ramp changes, even
+	// when its weather changes at a save/load or at the start of return.
+	for _, phase := range []int{0, 1, 2, 3, 4, 5} {
+		for _, remaining := range []int{1, 10, 30, 45, 100} {
+			for _, seed := range []uint32{1, 42, 83, 12345678} {
+				s := New()
+				s.Phase, s.Remaining, s.Seed = phase, remaining, seed
+				route := s.VisitorRoute()
+				s.Minutes = 360
+				for trip := 0; trip < 3; trip++ {
+					end := s.Minutes + 240
+					w := s.weather()
+					for i := 0; i < 240; i++ {
+						w.advance()
+					}
+					w.remaining = max(45, w.remaining)
+					want := w.clouds()
+					var dwell VisitorPose
+					for s.Minutes < end {
+						if got := s.visitorForecastClouds(end - s.Minutes); got != want {
+							t.Fatalf("forecast target drift at minute %d: %v != %v", s.Minutes, got, want)
+						}
+						away := s.Minutes - (end - 240)
+						if away >= 111 && away <= 129 {
+							p := s.VisitorAnimation(route, .25)
+							if p.Walking {
+								t.Fatal("dwell walks", p)
+							}
+							if away == 111 {
+								dwell = p
+							} else if p.Position != dwell.Position {
+								t.Fatal("dwell slides", phase, remaining, seed, s.Minutes, p, dwell)
+							}
+							// Read-only save reconstruction of same clock/weather/route.
+							if away == 120 {
+								// Visitor inputs are the saved clock, weather cursor and route.
+								restored := *s
+								if q := restored.VisitorAnimation(route, .25); q != p {
+									t.Fatal("reload drift", p, q)
+								}
+							}
+						}
+						// Compare minute boundary including phase transitions. Exact
+						// fractional pose 1 equals next minute 0 under same forecast.
+						old := s.VisitorAnimation(route, 1)
+						u := s.weather()
+						u.advance()
+						s.Minutes++
+						s.Phase, s.Remaining, s.Seed = u.phase, u.remaining, u.seed
+						now := s.VisitorAnimation(route, 0)
+						if world.Dist2(old.Position, now.Position) > 1e-8 {
+							t.Fatal("phase boundary jumps", old, now)
+						}
+					}
 				}
 			}
 		}
