@@ -526,9 +526,6 @@ func (s *State) Place(o Object, moving int, commit bool) string {
 	}
 	if moving >= 0 {
 		old := s.Objects[moving]
-		if old.Processing != nil && len(old.Processing.Jobs) > 0 {
-			return "Nhận hết thành phẩm trước khi di dời"
-		}
 		if old.Kind != o.Kind {
 			return "Sai công trình"
 		}

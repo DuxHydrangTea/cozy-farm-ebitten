@@ -39,6 +39,8 @@ var shipFilterLabels = [...]string{"Tất cả", "Có thể gửi", "Trong giỏ
 
 type riverFarmPanel struct {
 	timedOpen                    bool
+	timedFleetOpen               bool
+	timedFleetPage               int
 	timedKind, timedCrop         int
 	timedStart                   *r.StationStartTicket
 	timedCollect                 *r.StationCollectTicket
@@ -323,9 +325,13 @@ func (g *riverGame) farmButtons() []farmButton {
 			add(3, label, enabled && giveBack > 0)
 		}
 	case farmWorkshop:
+		if p.timedFleetOpen {
+			return append(a, g.timedFleetButtons()...)
+		}
 		if p.timedOpen {
 			return append(a, g.timedWorkshopButtons()...)
 		}
+		a = append(a, farmButton{fTimedFleet, box{375, 244, 115, 35}, "Công suất", true})
 		if g.timedStationAvailable() {
 			a = append(a, farmButton{fTimedToggle, box{501, 244, 204, 35}, "Máy chế biến", true})
 		}
@@ -502,6 +508,10 @@ func (g *riverGame) farmChoose(i int) {
 }
 func (g *riverGame) farmPage(delta int) {
 	p := &g.farmPanel
+	if p.mode == farmWorkshop && p.timedFleetOpen {
+		g.timedFleetChangePage(delta)
+		return
+	}
 	v := min(g.farmPageCount()-1, max(0, p.page+delta))
 	if v == p.page {
 		return
@@ -566,6 +576,16 @@ func (g *riverGame) farmActivate(id int) {
 		}
 	}
 	p.cancelPenTicket()
+	if p.mode == farmWorkshop {
+		if id == fTimedFleet || p.timedFleetOpen && (id == fTimedFleetPrev || id == fTimedFleetNext) {
+			g.timedFleetActivate(id)
+			return
+		}
+		// A fleet page only observes other stations; hidden old actions must not run.
+		if p.timedFleetOpen && id != fClose && (id < fTab || id >= fTab+len(farmTabs)) {
+			return
+		}
+	}
 	if p.mode == farmWorkshop && (id == fTimedToggle || p.timedOpen && (id >= fTimedRecipe && id <= fTimedCollect+1 || id >= fWorkshopBatch && id < fWorkshopBatch+len(farmWorkshopSizes))) {
 		g.timedWorkshopActivate(id)
 		return
@@ -1225,7 +1245,11 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 		case farmOrders:
 			msg = "Chọn Giao đơn khi đủ đồ trong túi. Có thể để dành đơn cho ngày khác."
 		case farmWorkshop:
-			msg = "Chọn cỡ mẻ rồi bấm công thức. Không đủ nguyên liệu/chỗ thì không trừ đồ."
+			if p.timedFleetOpen {
+				msg = "Chỉ xem công suất · Đến cửa máy để nạp hoặc nhận mẻ."
+			} else {
+				msg = "Chọn cỡ mẻ rồi bấm công thức. Không đủ nguyên liệu/chỗ thì không trừ đồ."
+			}
 		case farmPen:
 			msg = "Nạp 06:00 chỉ bù phần thiếu. Nạp tối đa để dự trữ thêm."
 		}

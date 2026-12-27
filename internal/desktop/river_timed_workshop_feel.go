@@ -57,7 +57,7 @@ func (g *riverGame) timedMotionReduced() bool { return g.ui != nil && g.ui.reduc
 
 func (g *riverGame) timedPanelVisible() bool {
 	p := &g.farmPanel
-	return p.open && p.mode == farmWorkshop && p.timedOpen && !g.saveExit.open && !p.send.open && !p.stall.open
+	return p.open && p.mode == farmWorkshop && p.timedOpen && !p.timedFleetOpen && !g.saveExit.open && !p.send.open && !p.stall.open
 }
 
 func (p *riverFarmPanel) clearTimedEffects() {
