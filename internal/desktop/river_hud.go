@@ -160,7 +160,11 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int, visitor bool, top riverTo
 			ui.label(dst, 238, y, fmt.Sprint(s.Stock[k]), 16, cream)
 		}
 		cost := r.Catalog[g.kind].Cost
-		ui.fitLabel(dst, 40, 478, 233, fmt.Sprintf("Mua %d xu  •  Tạo %d vật liệu", cost, (cost+1)/2), 15, maize)
+		price := warehouseBuildPriceLine(g.kind)
+		if price == "" {
+			price = fmt.Sprintf("Mua %d xu  •  Tạo %d vật liệu", cost, (cost+1)/2)
+		}
+		ui.fitLabel(dst, 40, 478, 233, price, 15, maize)
 		ui.label(dst, 40, 503, g.riverHint("Cuộn để xem thêm", "LB/RB đổi mẫu"), 15, cream)
 	}
 	if !g.help {
@@ -238,7 +242,8 @@ func (g *riverGame) riverHUDText(visitor bool) string {
 			}
 		}
 		if o.Kind == r.Shed {
-			msg += fmt.Sprintf("    •    %d vật liệu", o.Stored)
+			v := s.WarehouseView(i)
+			msg = fmt.Sprintf("Kho Cấp %d · Kho chung %d/%d ô · %d gỗ tại kho", v.Level, v.Used, v.Capacity, v.StoredWood)
 		}
 	}
 	if !g.build {
@@ -256,7 +261,12 @@ func (g *riverGame) riverHUDText(visitor bool) string {
 				msg = g.riverSleepPrompt()
 			}
 			if o.Kind == r.Shed {
-				msg += fmt.Sprintf("    (%d)", o.Stored)
+				v := s.WarehouseView(i)
+				if v.Near {
+					msg = fmt.Sprintf("%s · Mở kho Cấp %d · Kho chung %d/%d ô", g.riverHint("E", "X"), v.Level, v.Used, v.Capacity)
+				} else {
+					msg = "Đến gần đúng cửa kho"
+				}
 			}
 		}
 	}

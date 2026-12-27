@@ -109,7 +109,7 @@ func TestQuickConstructionCanonicalIDs(t *testing.T) {
 		}
 		seen[id] = true
 	}
-	for _, kind := range []Kind{-1, House, Shed, Well, Path, Oak, Weed, Count, 65536 + Fence} {
+	for _, kind := range []Kind{-1, House, Well, Path, Oak, Weed, Count, 65536 + Fence} {
 		if id := QuickConstruction(kind); id != QuickEmpty {
 			t.Fatalf("non-buildable kind %v produced ID %v", kind, id)
 		}

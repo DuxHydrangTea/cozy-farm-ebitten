@@ -128,10 +128,10 @@ func TestSiloPreviewCoverageAndUnits(t *testing.T) {
 	if got := g.siloPreviewSummary(); got != "Vùng 24 ô · 1 chuồng · 1 con" {
 		t.Fatalf("24 vs 25: %q", got)
 	}
-	if got := siloDaysLine(r.SiloView{Reserve: 120, CoveredHerd: 12}); got != "Dự trữ riêng: đủ 10 ngày cho 12 con" {
+	if got := siloDaysLine(r.SiloView{Reserve: 120, CoveredHerd: 12}); got != "Ước tính: 10 ngày cho 12 con" {
 		t.Fatal(got)
 	}
-	if got := siloDaysLine(r.SiloView{Reserve: 120}); got != "Không có đàn trong vùng phục vụ." {
+	if got := siloDaysLine(r.SiloView{Reserve: 120}); got != "Không có đàn trong tổng vùng phủ." {
 		t.Fatal(got)
 	}
 }

@@ -125,9 +125,9 @@ func (g *riverGame) siloActionFeedback(q r.SiloQuote) string {
 func siloTicketCaption(q r.SiloQuote) string {
 	switch q.Action {
 	case r.SiloDeposit:
-		return fmt.Sprintf("Gửi %d cám · Dự trữ %d -> %d", q.Quantity, q.Reserve, q.Reserve+q.Quantity)
+		return fmt.Sprintf("Gửi %d cám · Kho chung %d -> %d", q.Quantity, q.Reserve, q.Reserve+q.Quantity)
 	case r.SiloWithdraw:
-		return fmt.Sprintf("Rút %d cám · Dự trữ %d -> %d", q.Quantity, q.Reserve, q.Reserve-q.Quantity)
+		return fmt.Sprintf("Rút %d cám · Kho chung %d -> %d", q.Quantity, q.Reserve, q.Reserve-q.Quantity)
 	case r.SiloToggleAuto:
 		if q.NewAuto {
 			return "Bật tự cấp cám từ silo vào 06:00"
@@ -310,9 +310,9 @@ func (g *riverGame) updateSiloPanel() {
 
 func siloDaysLine(v r.SiloView) string {
 	if v.CoveredHerd == 0 {
-		return "Không có đàn trong vùng phục vụ."
+		return "Không có đàn trong tổng vùng phủ."
 	}
-	return fmt.Sprintf("Dự trữ riêng: đủ %d ngày cho %d con", v.Reserve/v.CoveredHerd, v.CoveredHerd)
+	return fmt.Sprintf("Ước tính: %d ngày cho %d con", v.Reserve/v.CoveredHerd, v.CoveredHerd)
 }
 
 func (g *riverGame) drawSiloPanel(dst *e.Image) {
@@ -332,7 +332,7 @@ func (g *riverGame) drawSiloPanel(dst *e.Image) {
 	border(dst, 208, 185, 458, 350, 1, farmLine)
 	border(dst, 680, 185, 398, 350, 1, farmLine)
 	g.farmIcon(dst, r.RationItem, 245, 223)
-	u.fitLabel(dst, 265, 204, 376, fmt.Sprintf("Cám dự trữ: %d/%d", v.Reserve, v.Capacity), 24, bark)
+	u.fitLabel(dst, 265, 204, 376, fmt.Sprintf("Cám dự trữ chung: %d/%d", v.Reserve, v.Capacity), 24, bark)
 	ratio := 0.0
 	if v.Capacity > 0 {
 		ratio = float64(v.Reserve) / float64(v.Capacity)
@@ -340,17 +340,17 @@ func (g *riverGame) drawSiloPanel(dst *e.Image) {
 	fill(dst, 226, 249, 416, 13, farmLine)
 	fill(dst, 226, 249, 416*ratio, 13, farmGreen)
 	u.fitLabel(dst, 226, 278, 420, fmt.Sprintf("Trong túi: %d cám · %d silo đã đặt", v.Bag, v.Placed), 20, bark)
-	u.fitLabel(dst, 226, 312, 420, fmt.Sprintf("Trong vùng: %d chuồng · %d con", v.CoveredPens, v.CoveredHerd), 20, bark)
+	u.fitLabel(dst, 226, 312, 420, fmt.Sprintf("Tổng vùng phủ các silo: %d chuồng · %d con", v.CoveredPens, v.CoveredHerd), 20, bark)
 	u.fitLabel(dst, 226, 344, 420, siloDaysLine(v), 18, farmMuted)
-	u.fitLabel(dst, 226, 373, 420, "Chỉ tính cám trong silo, không tính máng.", 16, farmMuted)
-	label := "Tự cấp: TẮT"
+	u.fitLabel(dst, 226, 373, 420, "Kho chung; chưa tính cám trong máng.", 16, farmMuted)
+	label := "Tự cấp chung: TẮT"
 	if v.Auto {
-		label = "Tự cấp: BẬT"
+		label = "Tự cấp chung: BẬT"
 	}
 	u.label(dst, 226, 409, label, 20, farmGreen)
 	u.fitLabel(dst, 226, 439, 420, fmt.Sprintf("06:00 cần thêm %d · Silo cấp %d", v.CoveredNeed, v.NextDelivery), 19, bark)
 	u.fitLabel(dst, 226, 466, 420, fmt.Sprintf("Còn thiếu %d khẩu phần", v.Unmet), 19, clay)
-	u.fitLabel(dst, 226, 498, 420, "Phạm vi 24 ô từ cửa đến cửa chuồng.", 16, farmMuted)
+	u.fitLabel(dst, 226, 498, 420, "Mỗi silo phủ 24 ô từ cửa đến cửa chuồng.", 16, farmMuted)
 	u.label(dst, 694, 202, "Gửi từ túi", 22, bark)
 	u.label(dst, 694, 296, "Rút vào túi", 22, bark)
 	u.fitLabel(dst, 694, 385, 364, fmt.Sprintf("Gửi được %d · Rút được %d", v.DepositMax, v.WithdrawMax), 18, farmMuted)

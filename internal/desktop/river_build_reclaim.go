@@ -103,7 +103,11 @@ func (g *riverGame) confirmRiverBuildingReturn(previous riverBuildingReturn) {
 			g.route = g.s.VisitorRoute()
 			g.say(fmt.Sprintf("Đã trả 1 %s về kho xây dựng · Không hoàn xu", r.Catalog[previous.quote.Kind()].Name))
 		case r.BuildingReturnHasPayload:
-			g.say("Công trình không còn trống · Giữ nguyên")
+			if reason := g.warehouseReturnReason(g.s.Index(g.aim)); reason != "" {
+				g.say(reason)
+			} else {
+				g.say("Công trình không còn trống · Giữ nguyên")
+			}
 		case r.BuildingReturnStockFull:
 			g.say("Kho xây dựng không nhận thêm · Giữ nguyên công trình")
 		default:
@@ -119,10 +123,18 @@ func (g *riverGame) confirmRiverBuildingReturn(previous riverBuildingReturn) {
 			quote: quote, aim: g.aim, start: g.frame, until: g.frame + riverBuildingReturnFrames,
 		}
 	case r.BuildingReturnHasPayload:
-		g.say("Công trình còn đồ, vật nuôi, mẻ đang làm hoặc nâng cấp · Giữ nguyên")
+		if reason := g.warehouseReturnReason(g.s.Index(g.aim)); reason != "" {
+			g.say(reason)
+		} else {
+			g.say("Công trình còn đồ, vật nuôi, mẻ đang làm hoặc nâng cấp · Giữ nguyên")
+		}
 	case r.BuildingReturnStockFull:
 		g.say("Kho xây dựng không nhận thêm · Giữ nguyên công trình")
 	default:
+		if reason := g.warehouseReturnReason(g.s.Index(g.aim)); reason != "" {
+			g.say(reason)
+			return
+		}
 		g.say(g.riverHint("Không thu hồi công trình này · Dùng M để di dời", "Không thu hồi công trình này · D-pad ↑ để di dời"))
 	}
 }

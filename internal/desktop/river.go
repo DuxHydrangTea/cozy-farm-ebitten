@@ -30,6 +30,7 @@ type toolSwing struct {
 
 type riverGame struct {
 	siloPanel                                   riverSiloPanel
+	warehousePanel                              riverWarehousePanel
 	motion                                      riverMotionPreference
 	motionGate, motionCloseGate                 riverMotionGate
 	motionFrameSeen                             bool
@@ -449,6 +450,7 @@ func (g *riverGame) Update() (updateErr error) {
 		g.fishingInterruptOldModal()
 		g.interruptFarmPanelInput()
 		g.interruptSiloInput()
+		g.interruptWarehouseInput()
 		g.inv.cancelPointer()
 		g.plantClear = riverPlantClear{}
 		g.mouseSleep = riverMouseSleepPress{}
@@ -456,6 +458,10 @@ func (g *riverGame) Update() (updateErr error) {
 		return g.finishRiverSaveExit(g.updateRiverSaveExit(), saveFirst, g.writeRiverObserved)
 	}
 	manual, closingWindow := inpututil.IsKeyJustPressed(e.KeyF5), e.IsWindowBeingClosed()
+	warehouseSave := (manual || closingWindow) && g.warehousePanel.open
+	if warehouseSave {
+		g.interruptWarehouseInput()
+	}
 	siloSave := (manual || closingWindow) && g.siloPanel.open
 	if siloSave {
 		g.interruptSiloInput()
@@ -487,8 +493,12 @@ func (g *riverGame) Update() (updateErr error) {
 		g.fishingBeforeSave()
 	}
 	saveFrame, closing, saveErr := g.beginRiverSaveFrame(manual, closingWindow, g.writeRiverObserved)
-	if closing || saveErr != nil || fishSave || collectionSave || kitchenSave || gardenSave || affinitySave || siloSave {
+	if closing || saveErr != nil || fishSave || collectionSave || kitchenSave || gardenSave || affinitySave || siloSave || warehouseSave {
 		return saveErr
+	}
+	if g.warehousePanel.open {
+		g.updateWarehousePanel()
+		return nil
 	}
 	if g.siloPanel.open {
 		g.updateSiloPanel()
@@ -943,10 +953,10 @@ func (g *riverGame) stepRiver(in riverInput, mx, my int, run bool) error {
 			return nil
 		}
 		if i := g.s.Nearby(g.aim); i >= 0 && g.s.Objects[i].Kind == r.Shed {
-			if ref, ok := g.s.InventoryShedRef(i); ok {
-				g.openRiverShed(ref)
-			} else {
+			if _, ok := g.s.InventoryShedRef(i); !ok {
 				g.say("Không thể mở kho • Không xác định được kho này")
+			} else if !g.openWarehousePanel(i) {
+				g.say("Đến gần đúng cửa kho để mở kho chung.")
 			}
 			return nil
 		}

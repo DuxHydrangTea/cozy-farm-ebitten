@@ -459,3 +459,56 @@ func TestSiloServiceReachRequiresRealSweep(t *testing.T) {
 		t.Fatalf("exact door quote unavailable: %+v", q)
 	}
 }
+
+// Real placed buildings prove that separated service panels are two views
+// of one pool and a union of coverage, never independent food accounts.
+func TestSiloSharedViewsAndMoveUnion(t *testing.T) {
+	s := cleanPastureFixture(t)
+	for i := len(s.Objects) - 1; i >= 3; i-- {
+		if s.Objects[i].Kind.Pen() {
+			s.detachObject(i)
+		}
+	}
+	place := func(kind Kind, foot Cell) int {
+		t.Helper()
+		s.Coins += 1000
+		if s.Acquire(kind, false) != "Đã thêm vào kho xây dựng" {
+			t.Fatal("buy", kind)
+		}
+		if reason := s.Place(Object{Kind: kind, Foot: foot}, -1, true); reason != "" {
+			t.Fatal("place", kind, foot, reason)
+		}
+		return s.Index(foot)
+	}
+	a := place(Silo, At(76, 112))
+	b := place(Silo, At(76, 132))
+	pa := place(Coop, At(82, 122))
+	pb := place(Coop, At(90, 130))
+	for _, i := range []int{pa, pb} {
+		s.NextAnimal++
+		s.Objects[i].Herd = []Animal{{ID: s.NextAnimal}}
+	}
+	s.Player = s.Objects[a].Door().Center()
+	siloAction(t, s, a, SiloDeposit, 5)
+	siloAction(t, s, a, SiloToggleAuto, 0)
+	va := s.SiloView(a)
+	s.Player = s.Objects[b].Door().Center()
+	vb := s.SiloView(b)
+	if va != vb || !va.Near || va.Reserve != 5 || va.Capacity != 240 || !va.Auto || va.CoveredPens != 2 || va.CoveredHerd != 2 || va.NextDelivery != 2 {
+		t.Fatalf("shared union %+v vs %+v", va, vb)
+	}
+	if reason := s.Place(Object{Kind: Silo, Foot: At(72, 110)}, b, true); reason != "" {
+		t.Fatal("move", reason)
+	}
+	s.Player = s.Objects[b].Door().Center()
+	v := s.SiloView(b)
+	if v.Reserve != 5 || v.Capacity != 240 || !v.Auto || v.CoveredPens != 1 || v.NextDelivery != 1 || !s.PenSiloForecast(pa).Covered || s.PenSiloForecast(pb).Covered {
+		t.Fatalf("move changed pool or wrong union %+v", v)
+	}
+	s.TownVisit = &TownVisit{}
+	bag := s.BagQty(RationItem)
+	s.Advance(s.NextDawnDay()*Day + 360 - s.Minutes)
+	if s.Silo.Rations != 4 || s.BagQty(RationItem) != bag || s.Objects[pa].Herd[0].Goods != 1 || s.Objects[pb].Herd[0].Goods != 0 {
+		t.Fatal("away dawn failed union or duplicate allocation")
+	}
+}

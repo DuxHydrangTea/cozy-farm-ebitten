@@ -94,7 +94,8 @@ func TestRiverQuickSlotsOldAndMalformedOptionalData(t *testing.T) {
 		{"duplicate keeps first", fmt.Sprintf("[%d,%d,1]", fence, fence), r.QuickSlots{fence, 0, r.QuickMaterials}},
 		{"unsupported oversized and wrong type", "[65535,65536,\"1\"]", r.QuickSlots{}},
 		{"negative clears only that slot", "[-1,1,0]", r.QuickSlots{0, r.QuickMaterials, 0}},
-		{"core building is not eligible", "[2,3,1]", r.QuickSlots{0, 0, r.QuickMaterials}},
+		{"protected core building is not eligible", "[2,4,1]", r.QuickSlots{0, 0, r.QuickMaterials}},
+		{"warehouse model newly eligible without migration", "[2,3,1]", r.QuickSlots{0, r.QuickConstruction(r.Shed), r.QuickMaterials}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var data map[string]json.RawMessage
@@ -113,7 +114,7 @@ func TestRiverQuickSlotsOldAndMalformedOptionalData(t *testing.T) {
 				t.Fatal(err)
 			}
 			got, _, err := OpenRiverObserved(p)
-			if err != nil || got.Hotbar != tc.want || got.Stock != s.Stock || got.Wood != s.Wood || got.Coins != s.Coins {
+			if err != nil || got.Hotbar != tc.want || got.Version != s.Version || got.Warehouse != nil || got.Stock != s.Stock || got.Wood != s.Wood || got.Coins != s.Coins {
 				t.Fatalf("optional preference corrupted farm or wrong links for %q: %v", tc.data, err)
 			}
 		})
