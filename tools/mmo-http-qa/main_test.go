@@ -26,10 +26,11 @@ type mockRequest struct {
 	Result map[string]any
 }
 type mockAPI struct {
-	mu              sync.Mutex
-	Users           map[string]*mockAccount
-	Tokens, Refresh map[string]*mockAccount
-	BrokenReplay    bool
+	mu                                          sync.Mutex
+	Users                                       map[string]*mockAccount
+	Tokens, Refresh                             map[string]*mockAccount
+	BrokenReplay, ReformatReplay, SyncOnGET     bool
+	FailCommandForSuffix, FailRegisterForSuffix string
 }
 
 func mockPeer(broken bool) *mockAPI {
@@ -51,6 +52,10 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var b struct{ Username, Password string }
 		if json.NewDecoder(r.Body).Decode(&b) != nil || b.Username == "" || b.Password == "" {
 			apiError(w, 400, "INVALID_ACTION")
+			return
+		}
+		if r.URL.Path == "/api/v1/auth/register" && m.FailRegisterForSuffix != "" && strings.HasSuffix(b.Username, m.FailRegisterForSuffix) {
+			apiError(w, 429, "RATE_LIMITED")
 			return
 		}
 		a := m.Users[b.Username]
@@ -100,8 +105,15 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/api/v1/me":
 		reply(w, 200, map[string]any{"account": map[string]string{"id": a.ID, "username": a.User}, "farm_id": a.FarmID, "appearance_id": "mock"})
 	case "/api/v1/farm":
+		if m.SyncOnGET {
+			a.Rev++
+		}
 		reply(w, 200, map[string]any{"farm_id": a.FarmID, "schema_version": 12, "revision": a.Rev, "server_time": now, "last_simulated_at": now, "snapshot": map[string]int{"counter": int(a.Rev - 1)}})
 	case "/api/v1/farm/commands":
+		if m.FailCommandForSuffix != "" && strings.HasSuffix(a.User, m.FailCommandForSuffix) {
+			apiError(w, 500, "UNAVAILABLE")
+			return
+		}
 		raw, e := io.ReadAll(r.Body)
 		var b Command
 		if e != nil || json.Unmarshal(raw, &b) != nil || b.RequestID == "" || b.Type != "mock.increment" {
@@ -116,6 +128,13 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			if !jsonEqual(raw, old.Body) {
 				apiError(w, 409, "REQUEST_CONFLICT")
+				return
+			}
+			if m.ReformatReplay {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(200)
+				data, _ := json.MarshalIndent(old.Result, "", "  ")
+				_, _ = w.Write(data)
 				return
 			}
 			reply(w, 200, old.Result)
@@ -168,12 +187,19 @@ func TestMockReadAndWriteHarness(t *testing.T) {
 				if e != nil {
 					t.Fatal(e, r.Failures)
 				}
-				want := n * 2
+				want := n * 3
 				if write {
 					want = n * 4
 				}
-				if r.Requests != want || r.Errors != 0 || r.ContractPassed != true || r.WriteContractPassed != write || r.ConcurrentContractPassed != write {
+				if r.Requests != want || r.Errors != 0 || r.ContractPassed != true || r.WriteContractPassed != write || r.ConcurrentContractPassed != write || !r.MetricsComplete || r.SetupAccounts != r.SetupAccountsPlanned {
 					t.Fatal(r)
+				}
+				if write {
+					if r.CommandP95TargetMet == nil || r.SuccessfulCommands != n || r.ObservedCommandWrites != uint64(n) || r.ObservedRevisionDeltaSum != uint64(n) || r.PossibleSyncDeltaSum != 0 {
+						t.Fatal("write revision report", r)
+					}
+				} else if r.CommandP95TargetMet != nil || r.ObservedCommandWrites != 0 || r.PossibleSyncDeltaSum != 0 || r.RevisionObservedAccounts != n {
+					t.Fatal("no-command revision report", r)
 				}
 				t.Logf("MOCK HARNESS ONLY clients=%d write=%v requests=%d errors=%d metrics=%+v", n, write, r.Requests, r.Errors, r.Metrics)
 			})
@@ -237,7 +263,7 @@ func TestSetup429DefaultDoesNotRetry(t *testing.T) {
 	defer s.Close()
 	c := mockConfig(s, 2, false)
 	r, e := run(context.Background(), c)
-	if e == nil || r.SetupWorkers != 2 || r.SetupErrors != 4 || r.SetupRateLimited != 4 || r.SetupRetried != 0 || r.Requests != 0 || r.Errors != 0 || len(r.SetupFailures) != 4 || attempts != 4 {
+	if e == nil || r.SetupWorkers != 2 || r.SetupErrors != 4 || r.SetupAccounts != 0 || r.SetupAccountsPlanned != 4 || r.SetupRateLimited != 4 || r.SetupRetried != 0 || r.Requests != 0 || r.Errors != 0 || len(r.SetupFailures) != 4 || attempts != 4 {
 		t.Fatalf("setup rate limiting unexpectedly masked: %+v attempts=%d err=%v", r, attempts, e)
 	}
 	t.Log("MOCK 429 default: all four provisioning attempts fail; zero retries/gameplay requests; setup errors separate")
@@ -293,7 +319,7 @@ func TestSetup429HonorsRetryAfterAndDoesNotDuplicate(t *testing.T) {
 	c := mockConfig(s, 2, false)
 	c.SetupRetries = 1
 	r, e := run(context.Background(), c)
-	if e != nil || r.SetupErrors != 0 || r.SetupRateLimited != 8 || r.SetupRetried != 8 || r.Requests != 4 || r.SetupAccounts != 4 {
+	if e != nil || r.SetupErrors != 0 || r.SetupRateLimited != 8 || r.SetupRetried != 8 || r.Requests != 6 || r.SetupAccounts != 4 {
 		t.Fatalf("retry accounting %+v %v", r, e)
 	}
 	if retriedAt.Sub(first429) < 950*time.Millisecond {
@@ -392,7 +418,7 @@ func TestSetupGlobalPaceIncludesRetryAndNotGameplay(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(times) != 16 || report.SetupRateLimited != 8 || report.SetupRetried != 8 || report.SetupRequestIntervalSeconds != .05 || report.SetupSeconds < .7 || report.Requests != 4 {
+	if len(times) != 16 || report.SetupRateLimited != 8 || report.SetupRetried != 8 || report.SetupRequestIntervalSeconds != .05 || report.SetupSeconds < .7 || report.Requests != 6 {
 		t.Fatal(report, len(times))
 	}
 	sort.Slice(times, func(i, j int) bool { return times[i].Before(times[j]) })
@@ -455,4 +481,101 @@ func TestCanceledSetupSlotDoesNotSendRequest(t *testing.T) {
 		t.Fatal("canceled provision request sent", calls)
 	}
 	t.Log("MOCK canceled pending global slot sends no additional request")
+}
+
+func TestMockSemanticallyEqualButByteDifferentReceiptRejected(t *testing.T) {
+	for _, refresh := range []bool{false, true} {
+		t.Run(fmt.Sprint(refresh), func(t *testing.T) {
+			peer := mockPeer(false)
+			peer.ReformatReplay = true
+			srv := httptest.NewServer(peer)
+			defer srv.Close()
+			c := mockConfig(srv, 2, true)
+			c.CheckRefresh = refresh
+			r, e := run(context.Background(), c)
+			if e == nil || r.ContractPassed || len(r.Failures) == 0 || !strings.Contains(r.Failures[0], "byte-identical") {
+				t.Fatal("accepted reformatted receipt", r, e)
+			}
+		})
+	}
+	peer := mockPeer(false)
+	peer.ReformatReplay = true
+	srv := httptest.NewServer(peer)
+	defer srv.Close()
+	c, e := newClient(mockConfig(srv, 2, true))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer c.http.CloseIdleConnections()
+	a, e := c.registerLogin(context.Background(), "byte"+rng()[:4], 0)
+	if e != nil {
+		t.Fatal(e)
+	}
+	b, e := c.registerLogin(context.Background(), "byte"+rng()[:4], 1)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = c.concurrentContract(context.Background(), a, b); e == nil || !strings.Contains(e.Error(), "concurrent identical") {
+		t.Fatal("accepted reformatted concurrent receipt", e)
+	}
+	t.Log("MOCK sequential, refresh, concurrent semantic-equivalent reformat all rejected")
+}
+
+func TestMockNoClientCommandsObserveSyncRevision(t *testing.T) {
+	peer := mockPeer(false)
+	peer.SyncOnGET = true
+	srv := httptest.NewServer(peer)
+	defer srv.Close()
+	cfg := mockConfig(srv, 2, false)
+	r, e := run(context.Background(), cfg)
+	if e != nil || !r.MetricsComplete || r.WriteContractPassed || r.CommandP95TargetMet != nil || r.RevisionObservedAccounts != 2 || r.RevisionChangedAccounts != 2 || r.ObservedRevisionDeltaSum != 2 || r.ObservedRevisionDeltaMax != 1 || r.ObservedCommandWrites != 0 || r.PossibleSyncChangedAccounts != 2 || r.PossibleSyncDeltaSum != 2 || r.PossibleSyncDeltaMax != 1 || r.Requests != 6 || !strings.Contains(r.Mode, "possible sync writes") {
+		t.Fatal("sync revision report", r, e)
+	}
+	t.Log("MOCK no client commands: 2 baseline/final pairs, +1 observed revision each, 0 client command writes; residual +2 possible sync writes")
+}
+func TestMockIncompleteLoadSuppressesP95AndCountsSuccessfulSetup(t *testing.T) {
+	peer := mockPeer(false)
+	peer.FailCommandForSuffix = "_5"
+	srv := httptest.NewServer(peer)
+	defer srv.Close()
+	r, e := run(context.Background(), mockConfig(srv, 2, true))
+	if e == nil || r.MetricsComplete || r.CommandP95TargetMet != nil || r.ExpectedRequests != 8 || r.Requests != 7 || r.ExpectedCommandSamples != 2 || r.SuccessfulCommands != 1 || r.Errors != 1 || r.SetupAccounts != 6 || r.SetupAccountsPlanned != 6 || r.RevisionObservedAccounts != 1 {
+		t.Fatal("partial command metrics incorrectly gated", r, e)
+	}
+	peer2 := mockPeer(false)
+	peer2.FailRegisterForSuffix = "_3"
+	srv2 := httptest.NewServer(peer2)
+	defer srv2.Close()
+	r, e = run(context.Background(), mockConfig(srv2, 2, false))
+	if e == nil || r.SetupAccounts != 3 || r.SetupAccountsPlanned != 4 || r.SetupErrors != 1 || r.MetricsComplete || r.Requests != 0 || r.CommandP95TargetMet != nil {
+		t.Fatal("partial setup report", r, e)
+	}
+	t.Log("MOCK partial load p95 diagnostic only; 3/4 successful provisioning accounts counted, no load after setup failure")
+}
+
+func TestMockWriteLoadSeparatesSyncResidualAndCommandWrites(t *testing.T) {
+	peer := mockPeer(false)
+	peer.SyncOnGET = true
+	srv := httptest.NewServer(peer)
+	defer srv.Close()
+	cfg := mockConfig(srv, 2, true)
+	c, e := newClient(cfg)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer c.http.CloseIdleConnections()
+	accounts := make([]Account, 2)
+	for i := range accounts {
+		accounts[i], e = c.registerLogin(context.Background(), "writesync"+rng()[:4], i)
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	// This exercises measured load only, not isolated exact-receipt contract,
+	// whose synthetic proof requires no unrelated GET sync in that tiny window.
+	r, e := c.load(context.Background(), accounts)
+	if e != nil || !r.MetricsComplete || r.CommandP95TargetMet == nil || r.ObservedRevisionDeltaSum != 4 || r.ObservedRevisionDeltaMax != 2 || r.ObservedCommandWrites != 2 || r.PossibleSyncDeltaSum != 2 || r.PossibleSyncDeltaMax != 1 || r.PossibleSyncChangedAccounts != 2 || r.SuccessfulCommands != 2 {
+		t.Fatal("write/sync revision accounting", r, e)
+	}
+	t.Log("MOCK write load: +4 observed revision delta minus 2 verified commands = +2 possible sync residual")
 }

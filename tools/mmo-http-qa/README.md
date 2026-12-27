@@ -12,7 +12,7 @@ of the game server or PostgreSQL.
 ## Local usage
 
 Only use a disposable local dev server and **test database** you own; this
-creates 2 read-only or 4 write contract accounts, plus the requested load
+creates 2 no-client-command or 4 write contract accounts, plus the requested load
 accounts. It doesn't garbage-collect accounts or clean farms. Reset the local
 test database after use. Do not aim it at production or relay its traffic.
 Transport only allows loopback with explicit port, no proxy/redirect or DNS
@@ -30,8 +30,7 @@ real local port; no request to that address has been made by this prep.
     go run . -allow-local-dev -base http://127.0.0.1:8080 -clients 50
     go run . -allow-local-dev -base http://127.0.0.1:8080 -clients 100
 
-Those commands measure **read-only** authenticated GET /me and GET /farm.
-They do not test command mutation/idempotency or report write throughput.
+Those commands measure **no client commands; possible sync writes**. GET /farm may lazily synchronize UTC production and advance revision/storage, so this is not a read-only database benchmark. For each account, one extra measured baseline GET and the usual GET /me + GET /farm permit an observed initial→final revision delta even at one round. Default 50/100 accounts produce 150/300 HTTP samples; no client command mutation/idempotency or command throughput is claimed.
 Confirmed Cloud draft #64 fresh farm wheat sow uses row59 col94 crop_id0.
 Only if that contract is installed on your local disposable backend:
 
@@ -59,7 +58,7 @@ Paths and JSON field projections configurable via go run . -help.
 - Anonymous requests fail with HTTP 401 and UNAUTHENTICATED error envelope.
 - Command returns successful result with exact revision +1 and following
   GET /farm reflects commit.
-- Identical request ID and body return semantically identical JSON response,
+- Identical request ID and body return byte-identical raw response (including JSON formatting),
   including original revision and server time. Same ID/different payload
   fails HTTP 409 REQUEST_CONFLICT; new ID/old revision fails HTTP 409
   STALE_REVISION, no mutation. Other farm identity/revision verified before
@@ -74,7 +73,10 @@ Paths and JSON field projections configurable via go run . -help.
   arbitrary snapshot content or town socket protocol.
 - Count requests/errors, nearest-rank p50/p95/p99/max per endpoint with
   body read, successful HTTP request/s and successful command/s. p95 command
-  target <150 ms reported separately (not correctness exit gate).
+  target <150 ms is evaluated only if the full expected sample set is complete,
+  all checks pass and there are zero unexpected errors (not a latency exit gate).
+  Incomplete results are diagnostic only: MetricsComplete=false,
+  CommandP95TargetMet=null even when observed command timings were fast.
 - Exit nonzero for correctness violations or incomplete requests. Errors omit
   returned response bodies, tokens, credentials and save data.
 
@@ -120,3 +122,26 @@ limiter window; other activity on that IP can still count. The auth policy
 remains untouched. SetupRequestIntervalSeconds is reported separately;
 no provisioning pacing or sleep runs inside measured gameplay requests.
 See mock-harness-setup-pace-test.log for controlled concurrent pacing tests.
+
+## Revision observations and provisioning completeness
+
+SetupAccounts is successfully provisioned/identity-verified accounts, not
+merely the number requested. SetupAccountsPlanned is the expected total
+(including excluded contract accounts). A register success followed by login
+failure may leave a test DB account behind, but counts as unsuccessful setup.
+
+For every completed load account, observe the first and final farm revisions,
+reject regressions and count acknowledged successful client commands. In write
+mode a command receipt must advance its expected revision exactly once; the
+verification GET can have a later revision due to lazy UTC synchronization.
+ObservedRevisionDeltaSum/Max and RevisionChangedAccounts summarize the
+observed deltas; ObservedCommandWrites counts the included successful command
+mutations; PossibleSyncDeltaSum/Max and PossibleSyncChangedAccounts report the
+nonnegative remainder (revision delta minus command acknowledgements). This is
+**possible sync/revision activity, not a direct DB write count or attribution**;
+no visibility into writes prior to the first observed baseline. Partial load
+accounts without complete pairs are excluded and MetricsComplete is false.
+The isolated sequential/race receipt assertions remain strict: if unrelated
+clock sync happens in that small assertion window, the contract is not proven
+from that run. Run those assertions with deterministic time where possible,
+never disable the actual server rate limiter to force acceptance.

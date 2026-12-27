@@ -551,7 +551,7 @@ func (c *Client) concurrentContract(ctx context.Context, a, b Account) error {
 	if e = c.checkCommit(pair[0], before.Revision); e != nil {
 		return fmt.Errorf("concurrent identical first: %w", e)
 	}
-	if !success(pair[1]) || !jsonEqual(pair[0].Raw, pair[1].Raw) {
+	if !success(pair[1]) || !bytes.Equal(pair[0].Raw, pair[1].Raw) {
 		return errors.New("concurrent identical request did not replay same receipt")
 	}
 	after, _, e := c.farm(ctx, a)
@@ -671,8 +671,8 @@ func (c *Client) contract(ctx context.Context, a, b Account) error {
 	if e != nil {
 		return e
 	}
-	if !success(again) || !jsonEqual(r.Raw, again.Raw) {
-		return errors.New("identical request id/body did not replay identical JSON success")
+	if !success(again) || !bytes.Equal(r.Raw, again.Raw) {
+		return errors.New("identical request id/body did not replay byte-identical success")
 	}
 	conf := commandBody(id, before.Revision, c.cfg.CommandType, c.cfg.ConflictPayload)
 	r, e = c.post(ctx, a, conf)
@@ -769,27 +769,34 @@ func summarize(samples []Sample) []Metric {
 }
 
 type Report struct {
-	Mode                                                                                         string
-	Clients, Rounds, Requests, Errors                                                            int
-	SetupSeconds, LoadSeconds, RequestsPerSecond, SuccessfulRequestsPerSecond, CommandsPerSecond float64
-	SetupWorkers, SetupAccounts, SetupErrors                                                     int
-	SetupRateLimited, SetupRetried                                                               int64
-	SetupRequestIntervalSeconds                                                                  float64
-	SetupFailures                                                                                []string
-	ContractPassed, WriteContractPassed, RefreshReplayChecked, ConcurrentContractPassed          bool
-	CommandP95TargetMS                                                                           float64
-	CommandP95TargetMet                                                                          *bool
-	Metrics                                                                                      []Metric
-	Failures                                                                                     []string
+	Mode                                                                                                                  string
+	Clients, Rounds, Requests, Errors                                                                                     int
+	SetupSeconds, LoadSeconds, RequestsPerSecond, SuccessfulRequestsPerSecond, CommandsPerSecond                          float64
+	SetupWorkers, SetupAccounts, SetupAccountsPlanned, SetupErrors                                                        int
+	SetupRateLimited, SetupRetried                                                                                        int64
+	SetupRequestIntervalSeconds                                                                                           float64
+	SetupFailures                                                                                                         []string
+	ContractPassed, WriteContractPassed, RefreshReplayChecked, ConcurrentContractPassed                                   bool
+	MetricsComplete                                                                                                       bool
+	ExpectedRequests, ExpectedCommandSamples, SuccessfulCommands                                                          int
+	RevisionObservedAccounts, RevisionChangedAccounts, PossibleSyncChangedAccounts                                        int
+	ObservedRevisionDeltaSum, ObservedRevisionDeltaMax, ObservedCommandWrites, PossibleSyncDeltaSum, PossibleSyncDeltaMax uint64
+	CommandP95TargetMS                                                                                                    float64
+	CommandP95TargetMet                                                                                                   *bool
+	Metrics                                                                                                               []Metric
+	Failures                                                                                                              []string
 }
 
+type revisionObservation struct{ initial, final, commands uint64 }
+
 func (c *Client) load(ctx context.Context, accounts []Account) (Report, error) {
-	mode := "loopback READ ONLY (no write contract)"
+	mode := "loopback no client commands; possible sync writes"
 	if c.cfg.CommandType != "" {
-		mode = "loopback HTTP command + read"
+		mode = "loopback HTTP commands + GET; possible sync writes"
 	}
 	report := Report{Mode: mode, Clients: len(accounts), Rounds: c.cfg.Rounds}
-	samples := make(chan Sample, len(accounts)*c.cfg.Rounds*5)
+	samples := make(chan Sample, len(accounts)*(c.cfg.Rounds*4+1))
+	observations := make(chan revisionObservation, len(accounts))
 	errs := make(chan string, len(accounts))
 	start := make(chan struct{})
 	var wg sync.WaitGroup
@@ -798,6 +805,31 @@ func (c *Client) load(ctx context.Context, accounts []Account) (Report, error) {
 		go func(i int, a Account) {
 			defer wg.Done()
 			<-start
+			var initial, last, commands uint64
+			haveInitial := false
+			observe := func(revision uint64) error {
+				if !haveInitial {
+					initial = revision
+					haveInitial = true
+				} else if revision < last {
+					return errors.New("farm revision regressed")
+				}
+				last = revision
+				return nil
+			}
+			// A single-round no-command load still needs two observed revisions.
+			// Baseline GET is measured separately, not hidden as a warmup.
+			if c.cfg.CommandType == "" {
+				f, r, e := c.farm(ctx, a)
+				if e == nil {
+					e = observe(f.Revision)
+				}
+				samples <- Sample{"GET /farm baseline", r.Dur, e != nil}
+				if e != nil {
+					errs <- fmt.Sprintf("client %d baseline farm: %v", i, e)
+					return
+				}
+			}
 			for k := 0; k < c.cfg.Rounds; k++ {
 				ts := time.Now()
 				e := c.me(ctx, &a)
@@ -807,6 +839,9 @@ func (c *Client) load(ctx context.Context, accounts []Account) (Report, error) {
 					return
 				}
 				before, r, e := c.farm(ctx, a)
+				if e == nil {
+					e = observe(before.Revision)
+				}
 				samples <- Sample{"GET /farm", r.Dur, e != nil}
 				if e != nil {
 					errs <- fmt.Sprintf("client %d round %d farm: %v", i, k, e)
@@ -825,9 +860,16 @@ func (c *Client) load(ctx context.Context, accounts []Account) (Report, error) {
 					errs <- fmt.Sprintf("client %d round %d command: %v", i, k, e)
 					return
 				}
+				commands++
 				after, r, e := c.farm(ctx, a)
-				if e == nil && after.Revision != before.Revision+1 {
-					e = errors.New("durable revision mismatch")
+				if e == nil {
+					// GET itself may perform lazy UTC catch-up and advance revisions.
+					// The receipt remains exact +1; the subsequent GET must not predate it.
+					if after.Revision < before.Revision+1 {
+						e = errors.New("durable revision predates receipt")
+					} else {
+						e = observe(after.Revision)
+					}
 				}
 				samples <- Sample{"GET /farm verify", r.Dur, e != nil}
 				if e != nil {
@@ -845,6 +887,11 @@ func (c *Client) load(ctx context.Context, accounts []Account) (Report, error) {
 					}
 				}
 			}
+			if !haveInitial || last < initial || last-initial < commands {
+				errs <- fmt.Sprintf("client %d invalid revision accounting", i)
+				return
+			}
+			observations <- revisionObservation{initial, last, commands}
 		}(i, a)
 	}
 	ts := time.Now()
@@ -853,6 +900,7 @@ func (c *Client) load(ctx context.Context, accounts []Account) (Report, error) {
 	report.LoadSeconds = time.Since(ts).Seconds()
 	close(samples)
 	close(errs)
+	close(observations)
 	var all []Sample
 	for x := range samples {
 		all = append(all, x)
@@ -867,21 +915,69 @@ func (c *Client) load(ctx context.Context, accounts []Account) (Report, error) {
 	report.RequestsPerSecond = float64(len(all)) / report.LoadSeconds
 	report.SuccessfulRequestsPerSecond = float64(len(all)-report.Errors) / report.LoadSeconds
 	report.Metrics = summarize(all)
-	perRound := 2
+
+	for o := range observations {
+		delta := o.final - o.initial
+		syncDelta := delta - o.commands
+		report.RevisionObservedAccounts++
+		if delta > 0 {
+			report.RevisionChangedAccounts++
+		}
+		if syncDelta > 0 {
+			report.PossibleSyncChangedAccounts++
+		}
+		if delta > report.ObservedRevisionDeltaMax {
+			report.ObservedRevisionDeltaMax = delta
+		}
+		if syncDelta > report.PossibleSyncDeltaMax {
+			report.PossibleSyncDeltaMax = syncDelta
+		}
+		if math.MaxUint64-report.ObservedRevisionDeltaSum < delta || math.MaxUint64-report.PossibleSyncDeltaSum < syncDelta || math.MaxUint64-report.ObservedCommandWrites < o.commands {
+			report.Failures = append(report.Failures, "revision delta aggregate overflow")
+			continue
+		}
+		report.ObservedRevisionDeltaSum += delta
+		report.PossibleSyncDeltaSum += syncDelta
+		report.ObservedCommandWrites += o.commands
+	}
+	expectedRounds := len(accounts) * c.cfg.Rounds
+	report.ExpectedRequests = 2*expectedRounds + len(accounts)
+	expectedByKind := map[string]int{"GET /me": expectedRounds, "GET /farm": expectedRounds, "GET /farm baseline": len(accounts)}
 	if c.cfg.CommandType != "" {
-		perRound = 4
+		report.ExpectedRequests = 4 * expectedRounds
+		report.ExpectedCommandSamples = expectedRounds
 		report.CommandP95TargetMS = 150
+		delete(expectedByKind, "GET /farm baseline")
+		expectedByKind["POST command"] = expectedRounds
+		expectedByKind["GET /farm verify"] = expectedRounds
+	}
+	complete := report.Errors == 0 && len(report.Failures) == 0 && report.RevisionObservedAccounts == len(accounts) && len(all) == report.ExpectedRequests
+	for _, m := range report.Metrics {
+		if expectedByKind[m.Kind] != m.Count || m.Failed != 0 {
+			complete = false
+		}
+		delete(expectedByKind, m.Kind)
+		if m.Kind == "POST command" {
+			report.SuccessfulCommands = m.Count - m.Failed
+			report.CommandsPerSecond = float64(report.SuccessfulCommands) / report.LoadSeconds
+		}
+	}
+	if len(expectedByKind) != 0 {
+		complete = false
+	}
+	report.MetricsComplete = complete
+	if complete && report.ExpectedCommandSamples > 0 {
 		for _, m := range report.Metrics {
-			if m.Kind == "POST command" {
-				report.CommandsPerSecond = float64(m.Count-m.Failed) / report.LoadSeconds
+			if m.Kind == "POST command" && m.Count == report.ExpectedCommandSamples && m.Failed == 0 {
 				ok := m.P95MS < 150
 				report.CommandP95TargetMet = &ok
 			}
 		}
 	}
-	if report.Errors != 0 || len(all) != len(accounts)*c.cfg.Rounds*perRound {
-		return report, errors.New("load contract failures or incomplete requests")
+	if !complete {
+		return report, errors.New("load contract failures or incomplete requests; metrics diagnostic only")
 	}
+
 	return report, nil
 }
 func run(ctx context.Context, cfg Config) (Report, error) {
@@ -928,8 +1024,9 @@ func run(ctx context.Context, cfg Config) (Report, error) {
 	}
 	report.SetupRequestIntervalSeconds = cfg.SetupRequestInterval.Seconds()
 	report.SetupWorkers = cfg.SetupWorkers
-	report.SetupAccounts = len(accounts)
+	report.SetupAccountsPlanned = len(accounts)
 	report.SetupErrors = len(report.SetupFailures)
+	report.SetupAccounts = report.SetupAccountsPlanned - report.SetupErrors
 	report.SetupRateLimited = c.setup429.Load()
 	report.SetupRetried = c.setupRetry.Load()
 	if report.SetupErrors > 0 {
@@ -960,6 +1057,7 @@ func run(ctx context.Context, cfg Config) (Report, error) {
 	report.SetupSeconds = setupSeconds
 	report.SetupRequestIntervalSeconds = cfg.SetupRequestInterval.Seconds()
 	report.SetupWorkers = cfg.SetupWorkers
+	report.SetupAccountsPlanned = len(accounts)
 	report.SetupAccounts = len(accounts)
 	report.SetupRateLimited = c.setup429.Load()
 	report.SetupRetried = c.setupRetry.Load()
