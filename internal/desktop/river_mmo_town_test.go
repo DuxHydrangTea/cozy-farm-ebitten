@@ -186,3 +186,44 @@ func TestMMOChannelRefreshErrorAndRetry(t *testing.T) {
 		t.Fatal(m.loading, m.channels.Message())
 	}
 }
+
+func TestMMOChannelHUDGapAndHitReservation(t *testing.T) {
+	b := mmoChannelHUD
+	// Every top HUD card, fishing rail and footer control. Check the full
+	// rendered/interactive extent, not only the center point.
+	avoid := []box{{28, 21, 260, 62}, {985, 21, 267, 55},
+		residentTownButton, fishControlInkBounds(fishTownRodHUD),
+		fishControlInkBounds(fishTownModeHUD), fishControlInkBounds(riverMotionTownOpen),
+		fishStatusHUD, fishReelHUD, {373, 639, 588, 66}}
+	footer := townWorldButtons()
+	avoid = append(avoid, footer[:]...)
+	for _, other := range avoid {
+		if mmoOverlap(b, other) {
+			t.Fatalf("channel %v overlaps HUD %v", b, other)
+		}
+	}
+	if b.x-288 < 24 || residentTownButton.x-(b.x+b.w) < 24 || b.y+b.h > 95 {
+		t.Fatalf("channel no longer fits top strip: %v", b)
+	}
+	g := farmCheckGame()
+	if g.mmoChannelHUDHit(b.x, b.y) || g.townFishingHUDHit(b.x, b.y) {
+		t.Fatal("offline mode added an invisible hitbox")
+	}
+	g.mmoTown = newRiverMMOTown(100, 100, nil)
+	for _, pt := range [][2]int{{b.x, b.y}, {b.x + b.w - 1, b.y + b.h - 1}, {b.x + b.w/2, b.y + b.h/2}} {
+		if !g.mmoChannelHUDHit(pt[0], pt[1]) || !g.townFishingHUDHit(pt[0], pt[1]) {
+			t.Fatal("draw/input/reservation mismatch", pt)
+		}
+	}
+	for _, pt := range [][2]int{{b.x - 1, b.y}, {b.x + b.w, b.y}, {b.x, b.y - 1}, {b.x, b.y + b.h}, {residentTownButton.x + 1, residentTownButton.y + 1}} {
+		if g.mmoChannelHUDHit(pt[0], pt[1]) {
+			t.Fatal("channel steals another control", pt)
+		}
+	}
+	// Both supported physical viewport widths preserve the separation.
+	for _, width := range []int{960, 1280} {
+		if (residentTownButton.x-(b.x+b.w))*width/1280 < 18 {
+			t.Fatal("viewport gap too small", width)
+		}
+	}
+}

@@ -262,7 +262,7 @@ func (g *riverGame) drawMMONameplates(dst *e.Image, cam riverCamera, peers []tow
 	if len(peers) == 0 || g.townModalOpen() {
 		return
 	}
-	avoid := []box{}
+	avoid := []box{mmoChannelHUD}
 	fishing, fishingActive := g.fishingVisualBounds(cam)
 	if fishingActive {
 		avoid = append(avoid, fishing, fishReelHUD)
@@ -306,7 +306,14 @@ func (g *riverGame) drawMMONameplates(dst *e.Image, cam riverCamera, peers []tow
 	}
 }
 
-var mmoChannelHUD = box{510, 21, 260, 44}
+// Center the channel button in the available top-row gap: the town title
+// ends at x=288 and F2 begins at x=748. Draw and hit testing share this box.
+var mmoChannelHUD = box{388, 21, 260, 44}
+
+func (g *riverGame) mmoChannelHUDHit(x, y int) bool {
+	return g.mmoTown != nil && mmoChannelHUD.contains(x, y)
+}
+
 var mmoChannelClose = box{860, 100, 116, 44}
 var mmoChannelPrev = box{304, 536, 118, 42}
 var mmoChannelNext = box{858, 536, 118, 42}
@@ -452,7 +459,7 @@ func (g *riverGame) tickMMOTown() bool {
 			m.refreshChannels()
 			return true
 		}
-		if !g.townModalOpen() && mmoChannelHUD.contains(x, y) {
+		if !g.townModalOpen() && g.mmoChannelHUDHit(x, y) {
 			if inpututil.IsMouseButtonJustPressed(e.MouseButtonLeft) {
 				m.press = "open"
 				g.townUI.pressed = 0
