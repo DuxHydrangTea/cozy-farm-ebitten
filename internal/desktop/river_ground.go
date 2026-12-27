@@ -12,16 +12,44 @@ import (
 
 // The road atlas is unchanged. Water is resolved by the authoritative
 // shore sampler: drawing and movement cannot choose different corners.
-func terrainQuarters(p r.Cell, t r.Terrain) [4]image.Point {
-	return landground.Neighborhood(func(dc, dr int) bool {
+func terrainQuarters(p r.Cell, t r.Terrain, penJoins ...map[r.Cell]bool) [4]image.Point {
+	terrain := func(dc, dr int) bool {
 		n := r.Land(p.Add(dr, dc))
 		if n == r.Bridge {
 			return t == r.Road && dc != 0
 		}
 		return n == t || n == r.Dock && t == r.Road
-	})
+	}
+	if t == r.Road && len(penJoins) != 0 && len(penJoins[0]) != 0 {
+		return penRoadQuarters(terrain, func(dc, dr int) bool { return penJoins[0][p.Add(dr, dc)] })
+	}
+	return landground.Neighborhood(terrain)
 }
-func (g *riverGame) ground(p r.Cell, x, y int, trace *riverTileSourceTrace) {
+
+// Use the same 3x5 atlas and neighbor topology as any other road. At narrow
+// pen exits only, the authored concave chip can occupy the entire 8px half of
+// a one-cell outlet. Crop its shoulder perpendicular to the actual connected
+// lane so each concave edge still reads. Leave wider, parallel lane entrances
+// on the original atlas so a rim cannot get stamped into their shared throat.
+func penRoadQuarters(road, pen func(dc, dr int) bool) [4]image.Point {
+	joined := func(dc, dr int) bool { return road(dc, dr) || pen(dc, dr) }
+	src := landground.Neighborhood(joined)
+	for i, pt := range src {
+		dx, dy := i%2*2-1, i/2*2-1
+		if pt.Y < 3*r.Tile || joined(dx, dy) {
+			continue
+		}
+		if pen(0, dy) && !pen(-1, dy) && !pen(1, dy) {
+			src[i].X -= dx * penRimInset
+		}
+		if pen(dx, 0) && !pen(dx, -1) && !pen(dx, 1) {
+			src[i].Y -= dy * penRimInset
+		}
+	}
+	return src
+}
+
+func (g *riverGame) ground(p r.Cell, x, y int, trace *riverTileSourceTrace, penJoins ...map[r.Cell]bool) {
 	a := g.art
 	n := int(r.Hash(p.ID()))
 	draw := func(key string, src *e.Image, dx, dy int, overlay bool) {
@@ -52,7 +80,7 @@ func (g *riverGame) ground(p r.Cell, x, y int, trace *riverTileSourceTrace) {
 			}
 		}
 	case r.Road:
-		src := terrainQuarters(p, t)
+		src := terrainQuarters(p, t, penJoins...)
 		if src == [4]image.Point{image.Pt(16, 16), image.Pt(24, 16), image.Pt(16, 24), image.Pt(24, 24)} {
 			if n%9 == 0 {
 				draw("spots", cutRiver(a["spots"], n/9%3*16, 0, 16, 16), 0, 0, false)
@@ -74,14 +102,7 @@ func (g *riverGame) ground(p r.Cell, x, y int, trace *riverTileSourceTrace) {
 		draw("water", a["water"], 0, 0, false)
 		draw("falls", cutRiver(a["falls"], (g.frame/8%6)*48+(p.Col-173)*16, p.Row*16, 16, 16), 0, 0, true)
 	}
-	// Paving forms a short doorstep, with the width driven by the building.
-	paved := false
-	for _, o := range g.s.Objects[:2] {
-		if p.Row == o.Door().Row && absRiver(p.Col-o.Foot.Col) <= 1 && g.s.Index(p) < 0 && t <= r.Road {
-			paved = true
-			draw("paving", cutRiver(a["paving"], p.Col%2*16, p.Row%2*16, 16, 16), 0, 0, true)
-		}
-	}
+	paved := g.drawRiverPorch(p, t, x, y, trace)
 	if _, ok := g.s.Fields[p.ID()]; ok {
 		return
 	}

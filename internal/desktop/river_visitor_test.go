@@ -56,3 +56,52 @@ func TestRiverVisitorTipUsesQueueAndCurrentWell(t *testing.T) {
 		t.Fatal("shipment tip incorrect or mutated state", got)
 	}
 }
+
+func TestRiverVisitorMotionUsesSamePoseAndFreezesPause(t *testing.T) {
+	g := farmCheckGame()
+	g.route = g.s.VisitorRoute()
+	g.ui = &Game{}
+	g.s.Minutes = 420
+	g.s.Phase = 0
+	g.s.Remaining = 100
+	normal, ok := g.riverVisitorAnimation()
+	if !ok || !normal.Walking {
+		t.Fatal("expected active trip", normal)
+	}
+	pos, face, walk, present := g.riverVisitorPose()
+	if !present || pos != normal.Position || face != normal.Facing || walk != normal.Walking {
+		t.Fatal("interaction/render pose drift")
+	}
+	g.ui.reduced = true
+	reduced, ok := g.riverVisitorAnimation()
+	if !ok || reduced.Position != normal.Position || reduced.Facing != normal.Facing || !reduced.Walking || reduced.Column != 2 {
+		t.Fatal("reduced motion moves actor", reduced)
+	}
+	g.ui.reduced = false
+	if !g.riverHelpFrame(true, false) {
+		t.Fatal("help didn't open")
+	}
+	for i := 0; i < 180; i++ {
+		if !g.riverHelpFrame(false, false) {
+			t.Fatal("help didn't consume frame")
+		}
+		if p, _ := g.riverVisitorAnimation(); p != normal {
+			t.Fatal("paused actor moved", p)
+		}
+	}
+	if !g.riverHelpFrame(true, false) {
+		t.Fatal("help didn't close")
+	}
+	g.advanceRiverFrame()
+	if p, _ := g.riverVisitorAnimation(); p.Position == normal.Position {
+		t.Fatal("advance didn't move active actor")
+	}
+	g.s.Minutes = 572
+	if p, _ := g.riverVisitorAnimation(); p.Walking {
+		t.Fatal("home idle selected walk", p)
+	}
+	g.ui.reduced = true
+	if p, _ := g.riverVisitorAnimation(); p.Walking || p.Column != 0 {
+		t.Fatal("reduced idle wrong", p)
+	}
+}

@@ -60,15 +60,21 @@ func TestStandardPenNativeSnapshotParity(t *testing.T) {
 	s.Minutes, s.Phase, s.Remaining = 720, 0, 200
 	g := customPenNativeGame(t, s)
 	runCustomPenNative(t, g, func() error {
+		key := s.PenVisualRevision()
 		g.updateRiverAnimalHeadings()
 		before, _ := json.Marshal(s)
+		cam := g.cameraPixels()
+		_ = customPenNativeViewport(g, cam.x/2, cam.y/2)
+		if s.PenVisualRevision() != key {
+			return fmt.Errorf("Standard viewport allocated or synchronized pen session")
+		}
 		im, err := g.captureFarmJPEGFrame()
 		if err != nil {
 			return err
 		}
 		after, _ := json.Marshal(s)
-		if !bytes.Equal(before, after) {
-			return fmt.Errorf("standard capture modified state")
+		if !bytes.Equal(before, after) || s.PenVisualRevision() != key {
+			return fmt.Errorf("standard capture modified state or pen session")
 		}
 		t.Logf("STANDARD_RAW_SHA256=%x STATE_SHA256=%x", sha256.Sum256(im.Pix), sha256.Sum256(before))
 		return nil
@@ -221,11 +227,120 @@ func TestCustomPenNativeRendererQA(t *testing.T) {
 			g.view = oldView
 			laneImg.Deallocate()
 			allowed := map[r.Cell]bool{}
-			for _, pos := range status.ServiceLane {
-				if r.Land(pos) == r.Grass && v.s.Index(pos) < 0 {
-					allowed[pos] = true
+			plan := g.makePenPathPlan(o, v.i, status)
+			fullStatus, _ := v.s.PenStatusAt(v.i)
+			inside := map[r.Cell]bool{}
+			for _, cell := range fullStatus.Region {
+				inside[cell] = true
+			}
+			// The widened visual ground may include eligible in-region décor
+			// and the exact authoritative trough footprint. At a registered
+			// gate only its own ground and the two adjacent fence feet may be
+			// added, provided the paired lane directly inside is actual dirt.
+			gateGround := map[r.Cell]bool{}
+			for _, gate := range fullStatus.Gates {
+				if !plan.cells[gate] {
+					continue
+				}
+				gi := v.s.Index(gate)
+				if gi < 0 || v.s.Objects[gi].Kind != r.Gate {
+					return fmt.Errorf("%s invalid gate ground %v", v.name, gate)
+				}
+				gateGround[gate] = true
+				flanks := 0
+				for axis, dirs := range penWidthDirs {
+					for _, d := range dirs {
+						inner := gate.Add(d.Row, d.Col)
+						if !inside[inner] || !plan.cells[inner] {
+							continue
+						}
+						for _, side := range penWidthDirs[axis^1] {
+							q := gate.Add(side.Row, side.Col)
+							if !plan.cells[q] || !plan.cells[inner.Add(side.Row, side.Col)] {
+								continue
+							}
+							fi := v.s.Index(q)
+							if fi < 0 || v.s.Objects[fi].Kind != r.Fence {
+								continue
+							}
+							if !gateGround[q] {
+								gateGround[q] = true
+								flanks++
+							}
+						}
+					}
+				}
+				if flanks != 2 {
+					return fmt.Errorf("%s gate %v has %d approved rail foot tiles, expected two", v.name, gate, flanks)
 				}
 			}
+			if !maps.Equal(gateGround, plan.gateGround) {
+				return fmt.Errorf("%s gate ground did not match independently validated footprint: %v != %v", v.name, gateGround, plan.gateGround)
+			}
+			troughGround := map[r.Cell]bool{}
+			for _, c := range status.TroughCells {
+				troughGround[c] = true
+			}
+			for _, pos := range plan.order {
+				_, field := v.s.Fields[pos.ID()]
+				idx := v.s.Index(pos)
+				decor := idx >= 0 && idx != v.i && penPathCosmeticKind(v.s.Objects[idx].Kind)
+				ordinary := inside[pos] && (g.customPenPathCell(status, v.i, pos) || decor || (troughGround[pos] && idx < 0))
+				if !pos.Valid() || r.Land(pos) != r.Grass || field || (!ordinary && !gateGround[pos]) {
+					return fmt.Errorf("%s visual lane escaped approved region: %v", v.name, pos)
+				}
+				allowed[pos] = true
+			}
+			// Independently authorize exact native dark grass shade pixels
+			// from the shifted port source. No base turf, dirt, contour or
+			// unknown pixel may appear outside a planned dirt cell.
+			assetFile, err := os.Open(filepath.Join(os.Getenv("COZY_QA_ASSETS"), "Tiles", "Grass", "Grass_Tiles_3.png"))
+			if err != nil {
+				return err
+			}
+			rawAtlas, err := png.Decode(assetFile)
+			assetFile.Close()
+			if err != nil {
+				return err
+			}
+			shadeSrc := riverPenPortShade(riverPenRimCrop{image: rawAtlas, bounds: image.Rect(0, 80, 48, 160)})
+			shadeExpected := map[image.Point][3]uint8{}
+			for _, cell := range plan.order {
+				if !plan.narrow(cell) {
+					continue
+				}
+				join := func(x, y int) bool { q := cell.Add(y, x); return plan.cells[q] || penRoadCell(q) }
+				grass := func(x, y int) bool {
+					q := cell.Add(y, x)
+					return !plan.gateContact(cell, q) && g.penPathGrassRim(o, v.i, cell, q, plan.dirt)
+				}
+				parts, n := riverPenPortShadeParts(join, grass)
+				for _, part := range parts[:n] {
+					q := cell.Add(part.Neighbor.Y, part.Neighbor.X)
+					if !q.Valid() || r.Land(q) != r.Grass {
+						continue
+					}
+					if _, ok := v.s.Fields[q.ID()]; ok {
+						continue
+					}
+					shade := float32(patch(q, 11))
+					f := [3]float32{.81 + .36*shade, .93 + .16*shade, 1.12 - .26*shade}
+					for y := 0; y < part.Source.Dy(); y++ {
+						for x := 0; x < part.Source.Dx(); x++ {
+							c := shadeSrc.NRGBAAt(part.Source.Min.X+x, part.Source.Min.Y+y)
+							if c.A == 0 {
+								continue
+							}
+							if !riverPenGrassShade(c) || c.R == 124 {
+								return fmt.Errorf("%s non-shadow exterior source", v.name)
+							}
+							at := image.Pt(cell.Col*r.Tile+part.Dest.Min.X+x, cell.Row*r.Tile+part.Dest.Min.Y+y)
+							shadeExpected[at] = [3]uint8{uint8(float32(c.R) * f[0]), uint8(float32(c.G) * f[1]), uint8(float32(c.B) * f[2])}
+						}
+					}
+				}
+			}
+
 			actual := map[r.Cell]bool{}
 			for y := 0; y < r.Rows*r.Tile; y++ {
 				for x := 0; x < r.Cols*r.Tile; x++ {
@@ -234,7 +349,12 @@ func TestCustomPenNativeRendererQA(t *testing.T) {
 					}
 					cell := r.At(y/r.Tile, x/r.Tile)
 					if !allowed[cell] {
-						return fmt.Errorf("%s lane paint escaped authorized cell %v", v.name, cell)
+						want, ok := shadeExpected[image.Pt(x, y)]
+						pixel := lanePixels.RGBAAt(x, y)
+						if !ok || pixel.A != 255 || absRiver(int(pixel.R)-int(want[0])) > 1 || absRiver(int(pixel.G)-int(want[1])) > 1 || absRiver(int(pixel.B)-int(want[2])) > 1 {
+							return fmt.Errorf("%s non-native exterior lane pixel %v at %d,%d: got %v want %v", v.name, cell, x, y, pixel, want)
+						}
+						continue
 					}
 					actual[cell] = true
 				}
