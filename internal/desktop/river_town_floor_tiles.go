@@ -122,7 +122,7 @@ type townFloorKey struct {
 }
 type townFloorPaint struct {
 	mode                      string
-	continuousRim             bool
+	continuousRim, riverPorch bool
 	fill, outer, inner, sheet *image.NRGBA
 	outside                   map[image.Point]bool
 	tiles                     map[townFloorKey]*e.Image
@@ -349,6 +349,9 @@ func (g *riverGame) loadTownFloors(root *os.Root, t *c.TownSpec) error {
 			}
 		}
 		v.prepare()
+		if supportsRiverPorch(p) {
+			v.prepareRiverPorch()
+		}
 		m.paints[p.ID] = v
 	}
 	return nil

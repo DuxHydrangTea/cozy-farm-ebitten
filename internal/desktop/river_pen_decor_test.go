@@ -12,6 +12,8 @@ import (
 	"bytes"
 	r "cozyfarm.local/golang/internal/world/river"
 	"encoding/json"
+
+	"cozyfarm.local/golang/internal/landground"
 )
 
 func TestRiverPenDecorUsesExistingAtlasAndLeavesGateClear(t *testing.T) {
@@ -439,8 +441,21 @@ func TestRiverPenDecorRimClipsNativePerimeterExhaustive(t *testing.T) {
 		parts, n := penDirtRim(joined, grass)
 		var counts [16][16]int
 		for _, p := range parts[:n] {
-			if !p.Source.In(image.Rect(0, 0, 48, 80)) || p.Source.Empty() || !p.Dest.In(image.Rect(0, 0, 16, 16)) || p.Dest.Empty() || p.Source.Size() != p.Dest.Size() || p.Source.Min.X%16 != p.Dest.Min.X || p.Source.Min.Y%16 != p.Dest.Min.Y || p.Source.Min.X >= 32 && p.Source.Min.Y >= 48 {
-				t.Fatal("invalid native strip", mask, p)
+			atlas := image.Rect(0, 0, 48, 80)
+			if !p.Source.In(atlas) || p.Source.Empty() || !p.Dest.In(image.Rect(0, 0, 16, 16)) || p.Dest.Empty() ||
+				p.Source.Size() != p.Dest.Size() || p.Source.Overlaps(image.Rect(32, 48, 48, 80)) {
+				t.Fatal("invalid native, unscaled atlas crop", mask, p)
+			}
+			dx, dy := p.Dest.Min.X/8*2-1, p.Dest.Min.Y/8*2-1
+			shift := image.Point{}
+			if grass(dx, 0) {
+				shift.X = -dx * 6
+			}
+			if grass(0, dy) {
+				shift.Y = -dy * 6
+			}
+			if got := image.Pt(p.Source.Min.X%16, p.Source.Min.Y%16).Sub(p.Dest.Min); got != shift {
+				t.Fatal("wrong authored contour inset", mask, p, got, shift)
 			}
 			for y := p.Dest.Min.Y; y < p.Dest.Max.Y; y++ {
 				for x := p.Dest.Min.X; x < p.Dest.Max.X; x++ {
@@ -462,21 +477,20 @@ func TestRiverPenDecorRimClipsNativePerimeterExhaustive(t *testing.T) {
 				xBand := x < 4 || x >= 12
 				yBand := y < 4 || y >= 12
 				want := 0
-				if (xBand && grass(dx, 0)) || (yBand && grass(0, dy)) || (xBand && yBand && joined(dx, 0) && joined(0, dy) && grass(dx, dy)) {
+				if (grass(dx, 0) && grass(0, dy)) || (xBand && grass(dx, 0)) ||
+					(yBand && grass(0, dy)) || (xBand && yBand && joined(dx, 0) && joined(0, dy) && grass(dx, dy)) {
 					want = 1
 				}
 				if counts[y][x] != want {
 					t.Fatalf("mask=%d pixel=%d,%d rim paints %d want %d", mask, x, y, counts[y][x], want)
 				}
-				if x >= 4 && x < 12 && y >= 4 && y < 12 && counts[y][x] != 0 {
-					t.Fatal("soil core overwritten", mask, x, y)
-				}
 			}
 		}
 	}
-	// Verified Grass_Tiles_3 north edge is atlas [16,80] relative [16,0].
+	// Verified Grass_Tiles_3 north contour starts six pixels into the
+	// [16,80] tile. Sampling the outer four used to copy flat grass only.
 	parts, n := penDirtRim(func(x, y int) bool { return x != 0 || y != -1 }, func(x, y int) bool { return x == 0 && y == -1 })
-	want := []penDirtRimPart{{image.Rect(16, 0, 24, 4), image.Rect(0, 0, 8, 4)}, {image.Rect(24, 0, 32, 4), image.Rect(8, 0, 16, 4)}}
+	want := []penDirtRimPart{{image.Rect(16, 6, 24, 10), image.Rect(0, 0, 8, 4)}, {image.Rect(24, 6, 32, 10), image.Rect(8, 0, 16, 4)}}
 	if !reflect.DeepEqual(parts[:n], want) {
 		t.Fatal("wrong verified north rim", parts[:n])
 	}
@@ -525,5 +539,86 @@ func TestRiverPenDecorRimActualStarterAndJoinedTracks(t *testing.T) {
 	after, _ := json.Marshal(s)
 	if !bytes.Equal(before, after) {
 		t.Fatal("rim geometry mutated state")
+	}
+}
+
+func TestRiverPenRoadQuartersStayInAuthoredAtlas(t *testing.T) {
+	neighbors := [8]image.Point{{-1, -1}, {0, -1}, {1, -1}, {-1, 0}, {1, 0}, {-1, 1}, {0, 1}, {1, 1}}
+	for mask := 0; mask < 6561; mask++ {
+		var slots [3][3]int
+		slots[1][1] = 1
+		v := mask
+		for _, p := range neighbors {
+			slots[p.Y+1][p.X+1] = v % 3
+			v /= 3
+		}
+		road := func(x, y int) bool { return slots[y+1][x+1] == 1 }
+		pen := func(x, y int) bool { return slots[y+1][x+1] == 2 }
+		merged := func(x, y int) bool { return slots[y+1][x+1] != 0 }
+		base, got := landground.Neighborhood(merged), penRoadQuarters(road, pen)
+		for i, a := range got {
+			q := image.Rectangle{Min: a, Max: a.Add(image.Pt(8, 8))}
+			if !q.In(image.Rect(0, 0, 48, 80)) || q.Overlaps(image.Rect(32, 48, 48, 80)) {
+				t.Fatalf("mask=%d quadrant=%d invalid atlas crop %v", mask, i, q)
+			}
+			dx, dy := i%2*2-1, i/2*2-1
+			if a.X != base[i].X && (!pen(0, dy) || pen(-1, dy) || pen(1, dy) || merged(dx, dy)) ||
+				a.Y != base[i].Y && (!pen(dx, 0) || pen(dx, -1) || pen(dx, 1) || merged(dx, dy)) {
+				t.Fatalf("mask=%d quadrant=%d changed outside a real pen outlet: %v→%v", mask, i, base[i], a)
+			}
+		}
+	}
+	// A single diagonal pen can't open a road that is isolated on every side.
+	road := func(x, y int) bool { return x == 0 && y == 0 }
+	pen := func(x, y int) bool { return x == 1 && y == 1 }
+	if got, want := penRoadQuarters(road, pen), landground.Neighborhood(road); got != want {
+		t.Fatalf("diagonal-only contact opened a road: %v want %v", got, want)
+	}
+	// Symmetric native concave chips around the real [36,51]→[37,51]
+	// opening in the owner screenshot keep the center corridor continuous.
+	at := r.At(36, 51)
+	lane := at.Add(1, 0)
+	want := [4]image.Point{image.Pt(16, 16), image.Pt(24, 16), image.Pt(22, 56), image.Pt(2, 56)}
+	if got := terrainQuarters(at, r.Road, map[r.Cell]bool{lane: true}); got != want {
+		t.Fatalf("owner pen-to-road aperture: %v want %v", got, want)
+	}
+	// The same field has a two-cell northern outlet: do not insert
+	// two extra dark edge strokes in the already connected opening.
+	north := r.At(34, 51)
+	wider := map[r.Cell]bool{north.Add(-1, 0): true, north.Add(-1, -1): true}
+	for _, p := range []r.Cell{north, north.Add(0, -1)} {
+		want := landground.Neighborhood(func(dx, dy int) bool {
+			q := p.Add(dy, dx)
+			return r.Land(q) == r.Road || wider[q]
+		})
+		if got := terrainQuarters(p, r.Road, wider); got != want {
+			t.Fatalf("wide outlet altered at %v: %v want %v", p, got, want)
+		}
+	}
+	if got, want := terrainQuarters(at, r.Road, nil), terrainQuarters(at, r.Road); got != want {
+		t.Fatalf("nil pen layer changed the ordinary road: %v want %v", got, want)
+	}
+}
+
+func TestRiverPenGrassRimDoesNotRequireNeighborPlacement(t *testing.T) {
+	s, i, _ := customRenderPenFixture(t, r.Barn)
+	g := &riverGame{s: s}
+	o := s.Objects[i]
+	status, ok := s.PenRenderStatusAt(i)
+	if !ok || status.Reason != r.PenReady || len(status.TroughCells) == 0 {
+		t.Fatal("fixture lost authoritative service layout")
+	}
+	before, _ := json.Marshal(s)
+	for _, q := range status.TroughCells {
+		if r.Land(q) != r.Grass || g.customPenPathCell(status, i, q) || !g.penPathGrassRim(o, i, q) {
+			t.Fatalf("neighbor trough cannot be painted but must still expose the lane rim: %v", q)
+		}
+	}
+	if g.penPathGrassRim(o, i, o.Foot) {
+		t.Fatal("actual house door must retain a flush threshold")
+	}
+	after, _ := json.Marshal(s)
+	if !bytes.Equal(before, after) {
+		t.Fatal("rim lookup changed state")
 	}
 }
