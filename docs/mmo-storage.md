@@ -39,6 +39,38 @@ No licensed art, saves, secrets, production database URLs or test passwords in G
   advisory xact lock. Do not edit applied migrations. Error messages never
   expose password hashes, tokens, DSN or snapshot content.
 
+## M2 tool cadence metadata
+
+Migration 003 adds a nullable, finite `farms.next_action_not_before`
+timestamp. Existing/new/seed-imported farms start with NULL; no offline save
+schema, snapshot bytes, revision or seed receipt changes. Migrations 001/002
+are immutable. A pre-003 server must reject the newer storage schema on
+startup rather than serving tool commands without recovery.
+
+- `CadenceRepository.ApplyWithCooldown(..., CooldownPolicy, Mutator)`
+  shares the same transaction as `Apply`. Ownership, stored request
+  fingerprint/base revision replay, and CAS precede the cooldown check.
+  A replay does not call the clock or mutator and cannot consume recovery.
+- `CooldownPolicy{Now, Recovery}` is exclusively server supplied. Now is a
+  nonblocking trusted clock; Recovery is the remaining native swing
+  recovery (strictly positive, at most 400ms). Observe UTC under the farm
+  row lock and once again after successful mutation/validation. Reject an
+  observation before the durable simulation cursor or a backward
+  second observation. A live deadline rejects with `ErrActionCooldown`
+  and `ActionCooldownError.RetryAt` (UTC); exact equality is eligible.
+- Store the next deadline (rounded upward to PostgreSQL microsecond
+  precision) in the same UPDATE as snapshot/revision and receipt insert.
+  Mutator rejection, context cancellation, stale revision, DB failure or
+  clock rollback do not consume recovery or create a receipt.
+- `NextActionNotBefore` reads only owned metadata, returning zero time for
+  NULL. It is advisory: the transaction still rechecks the deadline.
+  Legacy `Apply` preserves recovery for server sync and non-tool actions.
+- The M2 actor must retain pending/monotonic recovery through commit and
+  route every tool impact through cadence, not the legacy M1 direct
+  command endpoint. Storage does not receive client pose, hold duration,
+  timestamps or level; the server's canonical intent fingerprint excludes
+  server-derived timing. Pending jobs themselves are not durable.
+
 ## Testing
 
 `go test ./internal/mmo/storage` uses optional PG tests skipped by default.

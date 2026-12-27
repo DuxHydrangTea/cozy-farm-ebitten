@@ -8,6 +8,7 @@ import (
 	"errors"
 	"math"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -16,8 +17,17 @@ const farmColumns = "farm_id::text, owner_id::text, schema_version, revision, la
 type scanner interface{ Scan(...any) error }
 
 func scanSnapshot(row scanner) (Snapshot, error) {
+	return scanSnapshotAndDeadline(row, nil)
+}
+
+func scanSnapshotAndDeadline(row scanner, deadline *sql.NullTime) (Snapshot, error) {
 	var v Snapshot
-	err := row.Scan(&v.FarmID, &v.OwnerID, &v.SchemaVersion, &v.Revision, &v.LastSimulatedAt, &v.Data)
+	var err error
+	if deadline == nil {
+		err = row.Scan(&v.FarmID, &v.OwnerID, &v.SchemaVersion, &v.Revision, &v.LastSimulatedAt, &v.Data)
+	} else {
+		err = row.Scan(&v.FarmID, &v.OwnerID, &v.SchemaVersion, &v.Revision, &v.LastSimulatedAt, &v.Data, deadline)
+	}
 	if err != nil {
 		return Snapshot{}, dbError(err)
 	}
@@ -71,7 +81,11 @@ func validRequest(id string) bool {
 // retry whose first response was lost still succeeds after later commands.
 // The callback runs inside the row lock and must not make external writes.
 func (p *Postgres) Apply(ctx context.Context, ownerID, farmID, requestID string, expectedRevision int64, requestHash [32]byte, mutate Mutator) (Receipt, error) {
-	if p == nil || p.db == nil || !validUUID(ownerID) || !validUUID(farmID) || !validRequest(requestID) || expectedRevision < 0 || mutate == nil {
+	return p.apply(ctx, ownerID, farmID, requestID, expectedRevision, requestHash, nil, mutate)
+}
+
+func (p *Postgres) apply(ctx context.Context, ownerID, farmID, requestID string, expectedRevision int64, requestHash [32]byte, cooldown *CooldownPolicy, mutate Mutator) (Receipt, error) {
+	if p == nil || p.db == nil || ctx == nil || !validUUID(ownerID) || !validUUID(farmID) || !validRequest(requestID) || expectedRevision < 0 || mutate == nil {
 		return Receipt{}, ErrInvalid
 	}
 	tx, err := p.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
@@ -79,7 +93,13 @@ func (p *Postgres) Apply(ctx context.Context, ownerID, farmID, requestID string,
 		return Receipt{}, dbError(err)
 	}
 	defer tx.Rollback()
-	current, err := scanSnapshot(tx.QueryRowContext(ctx, "SELECT "+farmColumns+" FROM farms WHERE farm_id=$1 AND owner_id=$2 FOR UPDATE", farmID, ownerID))
+	var current Snapshot
+	var deadline sql.NullTime
+	if cooldown == nil {
+		current, err = scanSnapshot(tx.QueryRowContext(ctx, "SELECT "+farmColumns+" FROM farms WHERE farm_id=$1 AND owner_id=$2 FOR UPDATE", farmID, ownerID))
+	} else {
+		current, err = scanSnapshotAndDeadline(tx.QueryRowContext(ctx, "SELECT "+farmColumns+", next_action_not_before FROM farms WHERE farm_id=$1 AND owner_id=$2 FOR UPDATE", farmID, ownerID), &deadline)
+	}
 	if errors.Is(err, ErrNotFound) {
 		return Receipt{}, ErrForbidden
 	}
@@ -113,6 +133,19 @@ func (p *Postgres) Apply(ctx context.Context, ownerID, farmID, requestID string,
 	if current.Revision == math.MaxInt64 {
 		return Receipt{}, ErrConflict
 	}
+	// Receipt and CAS have already been checked. Time is observed only for a
+	// new action, while the owned farm row is locked. A replay never consults
+	// the clock and cannot extend a recovery deadline.
+	var gate time.Time
+	if cooldown != nil {
+		gate = cooldown.Now().UTC()
+		if gate.IsZero() || gate.Before(current.LastSimulatedAt) {
+			return Receipt{}, ErrClockBackwards
+		}
+		if deadline.Valid && gate.Before(deadline.Time) {
+			return Receipt{}, &ActionCooldownError{RetryAt: deadline.Time.UTC()}
+		}
+	}
 	working := current
 	working.Data = bytes.Clone(current.Data)
 	next, response, err := mutate(working)
@@ -131,7 +164,19 @@ func (p *Postgres) Apply(ctx context.Context, ownerID, farmID, requestID string,
 		return Receipt{}, err
 	}
 	data, reply := bytes.Clone(next.Data), bytes.Clone(response)
-	result, err := tx.ExecContext(ctx, "UPDATE farms SET schema_version=$1,revision=$2,last_simulated_at=$3,snapshot=$4 WHERE farm_id=$5 AND owner_id=$6 AND revision=$7", next.SchemaVersion, next.Revision, next.LastSimulatedAt, data, farmID, ownerID, current.Revision)
+	var result sql.Result
+	if cooldown == nil {
+		// Synchronization and non-tool commands do not consume or clear recovery.
+		result, err = tx.ExecContext(ctx, "UPDATE farms SET schema_version=$1,revision=$2,last_simulated_at=$3,snapshot=$4 WHERE farm_id=$5 AND owner_id=$6 AND revision=$7", next.SchemaVersion, next.Revision, next.LastSimulatedAt, data, farmID, ownerID, current.Revision)
+	} else {
+		after := cooldown.Now().UTC()
+		if after.IsZero() || after.Before(gate) || after.Before(next.LastSimulatedAt) {
+			return Receipt{}, ErrClockBackwards
+		}
+		nextAt := ceilPostgresMicros(after.Add(cooldown.Recovery))
+		// Same row update and transaction as snapshot, revision and receipt.
+		result, err = tx.ExecContext(ctx, "UPDATE farms SET schema_version=$1,revision=$2,last_simulated_at=$3,snapshot=$4,next_action_not_before=$8 WHERE farm_id=$5 AND owner_id=$6 AND revision=$7", next.SchemaVersion, next.Revision, next.LastSimulatedAt, data, farmID, ownerID, current.Revision, nextAt)
+	}
 	if err != nil {
 		return Receipt{}, dbError(err)
 	}

@@ -15,6 +15,9 @@ var initialMigration string
 //go:embed migrations/002_seed_imports.sql
 var seedImportsMigration string
 
+//go:embed migrations/003_farm_action_cooldown.sql
+var actionCooldownMigration string
+
 // Migration metadata, lock and initial DDL are in one transaction. The
 // advisory key spells COZYFARM and is stable across cooperating instances.
 const schemaMigrationLock int64 = 0x434f5a594641524d
@@ -27,6 +30,7 @@ type schemaMigration struct {
 var schemaMigrations = []schemaMigration{
 	{version: 1, sql: initialMigration},
 	{version: 2, sql: seedImportsMigration},
+	{version: 3, sql: actionCooldownMigration},
 }
 
 // Migrate applies only known forward migrations. A changed checksum,
