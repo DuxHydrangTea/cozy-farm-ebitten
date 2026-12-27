@@ -113,12 +113,25 @@ type StallSale struct {
 	Item                FarmItem
 	Quantity, UnitPrice int
 	BasePrice, Percent  int
+	LegacyLot           bool `json:"legacyLot,omitempty"`
 }
 
-func (x StallSale) Total() int { return x.Quantity * x.UnitPrice }
+// checkedCommerceProduct validates before multiplication, even if both
+// inputs came from untrusted saved integer fields.
+func checkedCommerceProduct(qty, price, limit int) (int, bool) {
+	if qty < 0 || price < 0 || limit < 0 || (qty != 0 && int64(price) > int64(limit)/int64(qty)) {
+		return 0, false
+	}
+	return int(int64(qty) * int64(price)), true
+}
+func (x StallSale) Total() int {
+	total, _ := checkedCommerceProduct(x.Quantity, x.UnitPrice, marketMaxInt)
+	return total
+}
 
 type PlayerStall struct {
 	Version                                      int
+	UnitEconomy                                  bool   `json:"unitEconomy,omitempty"`
 	Seed                                         uint32 // fixed at initialization, not River weather RNG
 	Slots                                        [StallSlotCount]StallSlot
 	IsOpen                                       bool
@@ -139,7 +152,7 @@ func stallPrice(base, percent int) (int, bool) {
 	if base <= 0 || base > maxStallBasePrice || (percent != 90 && percent != 100 && percent != 110) {
 		return 0, false
 	}
-	return max(1, (base*percent+50)/100), true
+	return max(1, int((int64(base)*int64(percent)+50)/100)), true
 }
 func StallUnitPrice(item FarmItem, percent int) (int, bool) {
 	info, ok := FarmItemInfo(item)
@@ -147,6 +160,33 @@ func StallUnitPrice(item FarmItem, percent int) (int, bool) {
 		return 0, false
 	}
 	return stallPrice(info.BasePrice, percent)
+}
+func (s *State) StallUnitPrice(item FarmItem, percent int) (int, bool) {
+	if _, ok := StallUnitPrice(item, percent); !ok {
+		return 0, false
+	}
+	return stallPrice(s.ItemPrice(item), percent)
+}
+func (s *State) StallSlotLimit(item FarmItem) int { return StallSlotLimit * s.ItemYield(item) }
+func (m *PlayerStall) balanceLimit() int {
+	if !m.UnitEconomy {
+		return marketMaxInt
+	}
+	s := State{Version: UnitEconomySaveVersion, UnitEconomy: true}
+	return s.CoinBalanceLimit()
+}
+func (m *PlayerStall) lotFactor(item FarmItem) int {
+	if !m.UnitEconomy {
+		return 1
+	}
+	s := State{Version: UnitEconomySaveVersion, UnitEconomy: true}
+	return s.ItemYield(item)
+}
+func (m *PlayerStall) salePriceValid(x StallSale) bool {
+	if x.LegacyLot {
+		return m.UnitEconomy && x.BasePrice%100 == 0 && x.UnitPrice%100 == 0 && stallPriceValid(x.Item, x.BasePrice/100, x.Percent, x.UnitPrice/100)
+	}
+	return stallPriceValid(x.Item, x.BasePrice, x.Percent, x.UnitPrice)
 }
 func stallPriceValid(item FarmItem, base, percent, price int) bool {
 	// The historical base/percent determines price; the canonical catalog
@@ -159,6 +199,10 @@ func (m *PlayerStall) Valid() bool {
 	if m == nil || m.Version != marketDomainVersion || m.LastSimulatedMinute < 0 || m.SaleDay != careDay(m.LastSimulatedMinute) || m.NextSaleIndex < 0 || m.NextSaleIndex > stallAttempts || m.TodayRevenue < 0 || m.TodayCollected < 0 || m.UnclaimedCoins < 0 || m.Revision == ^uint64(0) || len(m.Sales) > m.NextSaleIndex {
 		return false
 	}
+	limit := m.balanceLimit()
+	if m.TodayRevenue > limit || m.TodayCollected > limit || m.UnclaimedCoins > limit {
+		return false
+	}
 	if m.MigrationSalesThrough != 0 && (m.MigrationSalesThrough < m.LastSimulatedMinute || careDay(m.MigrationSalesThrough) != m.SaleDay) {
 		return false
 	}
@@ -166,7 +210,10 @@ func (m *PlayerStall) Valid() bool {
 		return false
 	}
 	for _, slot := range m.Slots {
-		if slot.Quantity < 0 || slot.Quantity > StallSlotLimit || slot.Sold < 0 || slot.Sold > StallSlotLimit || slot.Quantity+slot.Sold > StallSlotLimit {
+		if !slot.Item.valid() {
+			return false
+		}
+		if slot.Quantity < 0 || slot.Quantity > StallSlotLimit*m.lotFactor(slot.Item) || slot.Sold < 0 || slot.Sold > StallSlotLimit*m.lotFactor(slot.Item) || slot.Quantity+slot.Sold > StallSlotLimit*m.lotFactor(slot.Item) {
 			return false
 		}
 		// Only a fully zero slot is absent; a withdrawn lot may retain its
@@ -178,13 +225,23 @@ func (m *PlayerStall) Valid() bool {
 	total := 0
 	prev := -1
 	for _, x := range m.Sales {
-		if x.Slot < 0 || x.Slot >= StallSlotCount || x.Quantity < 1 || x.Quantity > 2 || !stallPriceValid(x.Item, x.BasePrice, x.Percent, x.UnitPrice) || careDay(x.Minute) != m.SaleDay || x.Minute%Day < MarketStart || x.Minute%Day >= MarketEnd || x.Minute%60 != 0 || x.Minute <= prev || x.Minute > max(m.LastSimulatedMinute, m.MigrationSalesThrough) || x.ID != stallSaleID(x.Minute) {
+		if x.Slot < 0 || x.Slot >= StallSlotCount || !x.Item.valid() || x.Quantity < 1 || x.Quantity > m.saleLimit(x) || !m.salePriceValid(x) || careDay(x.Minute) != m.SaleDay || x.Minute%Day < MarketStart || x.Minute%Day >= MarketEnd || x.Minute%60 != 0 || x.Minute <= prev || x.Minute > max(m.LastSimulatedMinute, m.MigrationSalesThrough) || x.ID != stallSaleID(x.Minute) {
 			return false
 		}
 		prev = x.Minute
-		total += x.Total()
+		amount, ok := checkedCommerceProduct(x.Quantity, x.UnitPrice, limit-total)
+		if !ok {
+			return false
+		}
+		total += amount
 	}
 	return total == m.TodayRevenue
+}
+func (m *PlayerStall) saleLimit(x StallSale) int {
+	if x.LegacyLot {
+		return 2
+	}
+	return 2 * m.lotFactor(x.Item)
 }
 func stallSaleID(minute int) string { return fmt.Sprintf("stall/sale/%d", minute) }
 
@@ -225,9 +282,10 @@ func (m *PlayerStall) settleTick(tick int) {
 	if stallRoll(m.Seed, tick, uint64(2+i))%100 >= uint64(chance) {
 		return
 	}
-	n := min(x.Quantity, 1+int(stallRoll(m.Seed, tick, 6)%2))
-	amount := n * x.UnitPrice
-	if m.UnclaimedCoins > marketMaxInt-amount {
+	n := min(x.Quantity, (1+int(stallRoll(m.Seed, tick, 6)%2))*m.lotFactor(x.Item))
+	limit := m.balanceLimit()
+	amount, ok := checkedCommerceProduct(n, x.UnitPrice, min(limit-m.UnclaimedCoins, limit-m.TodayRevenue))
+	if !ok {
 		return
 	} // wallet/ledger saturation never removes stock
 	x.Quantity -= n
@@ -283,7 +341,7 @@ func (m *PlayerStall) Advance(minute int) ([]StallSale, error) {
 	return receipts, nil
 }
 func (m *PlayerStall) Open(s *State) ([]StallSale, error) {
-	if s == nil || !m.Valid() || m.Revision >= ^uint64(0)-1 || s.Minutes%Day < MarketStart || s.Minutes%Day >= MarketEnd {
+	if s == nil || !m.Valid() || m.UnitEconomy != s.UnitEconomyActive() || m.Revision >= ^uint64(0)-1 || s.Minutes%Day < MarketStart || s.Minutes%Day >= MarketEnd {
 		return nil, ErrMarketUnavailable
 	}
 	receipts, err := m.Advance(s.Minutes)
@@ -312,7 +370,7 @@ func (m *PlayerStall) Open(s *State) ([]StallSale, error) {
 	return receipts, nil
 }
 func (m *PlayerStall) Close(s *State) ([]StallSale, error) {
-	if s == nil || !m.Valid() || m.Revision >= ^uint64(0)-1 {
+	if s == nil || !m.Valid() || m.UnitEconomy != s.UnitEconomyActive() || m.Revision >= ^uint64(0)-1 {
 		return nil, ErrMarketUnavailable
 	}
 	receipts, err := m.Advance(s.Minutes)
@@ -327,7 +385,7 @@ func (m *PlayerStall) Close(s *State) ([]StallSale, error) {
 	return receipts, nil
 }
 func (m *PlayerStall) synchronized(s *State) bool {
-	return s != nil && m.Valid() && m.LastSimulatedMinute == s.Minutes
+	return s != nil && m.Valid() && m.UnitEconomy == s.UnitEconomyActive() && m.LastSimulatedMinute == s.Minutes
 }
 
 // QuoteDeposit changes a closed slot by adding stock to its current item, or
@@ -336,17 +394,17 @@ func (m *PlayerStall) QuoteDeposit(s *State, slot int, item FarmItem, qty, perce
 	if !m.synchronized(s) || m.IsOpen || m.Revision >= ^uint64(0)-1 {
 		return nil, ErrMarketUnavailable
 	}
-	price, ok := StallUnitPrice(item, percent)
-	if slot < 0 || slot >= StallSlotCount || !ok || qty < 1 || qty > StallSlotLimit {
+	price, ok := s.StallUnitPrice(item, percent)
+	if slot < 0 || slot >= StallSlotCount || !ok || qty < 1 || qty > s.StallSlotLimit(item) {
 		return nil, ErrMarketSlot
 	}
 	x := m.Slots[slot]
-	if x.Quantity > 0 && (x.Item != item || qty > StallSlotLimit-x.Quantity) {
+	if x.Quantity > 0 && (x.Item != item || qty > s.StallSlotLimit(item)-x.Quantity) {
 		return nil, ErrMarketSlot
 	}
 	t, err := marketTicket(s, m, m.Revision, EconomyTransaction{Inputs: []ItemAmount{{item, qty}}, EventKind: EventEscrow, SourceID: fmt.Sprintf("stall/deposit/%d", slot)}, marketDeposit, slot, qty, price, m.SaleDay, item)
 	if err == nil {
-		t.basePrice = item.Price()
+		t.basePrice = s.ItemPrice(item)
 		t.percent = percent
 	}
 	return t, err
@@ -362,12 +420,12 @@ func (m *PlayerStall) SetPrice(s *State, slot, percent int) error {
 		return ErrMarketSlot
 	}
 	x := &m.Slots[slot]
-	p, ok := StallUnitPrice(x.Item, percent)
+	p, ok := s.StallUnitPrice(x.Item, percent)
 	if !ok {
 		return ErrMarketSlot
 	}
 	x.UnitPrice = p
-	x.BasePrice = x.Item.Price()
+	x.BasePrice = s.ItemPrice(x.Item)
 	x.Percent = percent
 	bumpMarketRevision(&m.Revision)
 	return nil
@@ -387,10 +445,10 @@ func (m *PlayerStall) QuoteWithdraw(s *State, slot, wanted int) (*MarketTicket, 
 	return marketTicket(s, m, m.Revision, EconomyTransaction{Outputs: []ItemAmount{{x.Item, n}}, EventKind: EventEscrow, SourceID: fmt.Sprintf("stall/withdraw/%d", slot)}, marketWithdraw, slot, n, 0, m.SaleDay, x.Item)
 }
 func (m *PlayerStall) QuoteCollect(s *State) (*MarketTicket, error) {
-	if !m.synchronized(s) || s.Coins < 0 || m.UnclaimedCoins <= 0 {
+	if !m.synchronized(s) || s.Coins < 0 || s.Coins > s.CoinBalanceLimit() || m.UnclaimedCoins <= 0 {
 		return nil, ErrMarketUnavailable
 	}
-	n := min(m.UnclaimedCoins, marketMaxInt-s.Coins, marketMaxInt-m.TodayCollected)
+	n := min(m.UnclaimedCoins, s.CoinBalanceLimit()-s.Coins, m.balanceLimit()-m.TodayCollected)
 	if n <= 0 {
 		return nil, ErrEconomyFunds
 	}

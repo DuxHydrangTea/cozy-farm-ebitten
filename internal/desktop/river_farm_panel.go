@@ -118,7 +118,7 @@ func (g *riverGame) openFarmPanel(v farmView, object int) {
 	if v == farmShipping {
 		items := g.farmGridItems()
 		for i, id := range items {
-			if id.Price() > 0 && (g.s.BagQty(id) > 0 || g.s.ShipQty(id) > 0) {
+			if g.s.ItemPrice(id) > 0 && (g.s.BagQty(id) > 0 || g.s.ShipQty(id) > 0) {
 				g.selectShippingItem(items, i)
 				break
 			}
@@ -181,7 +181,7 @@ func (g *riverGame) farmGridItems() []r.FarmItem {
 			switch g.farmPanel.shipFilter {
 			case shipAvailable:
 				return slices.DeleteFunc(items, func(id r.FarmItem) bool {
-					return id.Price() <= 0 || g.s.BagQty(id) == 0
+					return g.s.ItemPrice(id) <= 0 || g.s.BagQty(id) == 0
 				})
 			case shipQueued:
 				return slices.DeleteFunc(items, func(id r.FarmItem) bool {
@@ -1121,7 +1121,7 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 	fill(dst, 126, 82, 1026, 62, farmGreen)
 	u.label(dst, 151, 88, "Sổ nông vụ", 30, farmCream)
 	bagSpace, showBagRoom := g.farmBagSpaceReadout()
-	u.fitLabel(dst, 323, 103, 377, riverBagSpaceHeader(bagSpace), 17, farmCream)
+	u.fitLabel(dst, 323, 103, 377, riverBagSpaceHeader(bagSpace, s), 17, farmCream)
 	u.fitLabel(dst, 718, 99, 300, fmt.Sprintf("Ngày %d    ·    %d xu", s.Minutes/r.Day+1, s.Coins), 21, farmCream)
 	fill(dst, 145, 215, 581, 318, invField)
 	fill(dst, 746, 215, 385, 318, invLight)
@@ -1147,7 +1147,7 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 		}
 		c := p.pick
 		u.fitLabel(dst, 764, 254, 346, c.Name(), 27, bark)
-		u.fitLabel(dst, 764, 297, 350, fmt.Sprintf("Đang có %d hạt   ·   Bán %d xu / quả", s.BagQty(r.SeedItem(c)), r.ProduceItem(c).Price()), 17, bark)
+		u.fitLabel(dst, 764, 297, 350, unitCropDetail(s, c), 17, bark)
 		u.fitLabel(dst, 764, 323, 349, g.riverRealtimeCropSchedule(c), 15, farmMuted)
 	case farmShipping:
 		id := p.item
@@ -1156,8 +1156,8 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 			info := fmt.Sprintf("Trong túi %d     •     Trong giỏ %d", s.BagQty(id), s.ShipQty(id))
 			u.label(dst, 763, 293, info, 17, bark)
 			value := "Giữ lại để dùng, không giao bán."
-			if id.Price() > 0 {
-				value = fmt.Sprintf("Giá giao: %d xu / đơn vị", id.Price())
+			if s.ItemPrice(id) > 0 {
+				value = fmt.Sprintf("Giá giao: %d xu / đơn vị", s.ItemPrice(id))
 			}
 			if p.shipNeedsChoice {
 				value = "Chọn ô món hàng để thao tác tiếp."
@@ -1235,7 +1235,7 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 				id = r.SeedItem(crop)
 				name = crop.Name()
 				selected = crop == p.pick
-				detail = fmt.Sprintf("Có %d · %d xu", s.BagQty(id), r.SeedPrice(crop))
+				detail = fmt.Sprintf("Có %d · %d xu", s.BagQty(id), s.SeedUnitPrice(crop))
 				if glass {
 					id = r.ProduceItem(crop)
 					detail = fmt.Sprintf("Có %d nông sản", s.BagQty(id))
@@ -1324,7 +1324,11 @@ func (g *riverGame) drawLatestFarmReceipt(dst *e.Image) {
 		return
 	}
 	u.fitLabel(dst, 763, 250, 345, fmt.Sprintf("Ngày %d  ·  06:00", receipt.PaidDay+1), 23, bark)
-	u.fitLabel(dst, 763, 287, 346, fmt.Sprintf("%d loại vật phẩm đã giao", len(receipt.Lines)), 17, farmMuted)
+	label := fmt.Sprintf("%d loại vật phẩm đã giao", len(receipt.Lines))
+	if receipt.LegacyLot {
+		label += " · lô cũ"
+	}
+	u.fitLabel(dst, 763, 287, 346, label, 17, farmMuted)
 	for _, line := range receipt.Lines {
 		if line.Item == g.farmPanel.item {
 			u.fitLabel(dst, 763, 337, 344, line.Item.Name(), 23, bark)

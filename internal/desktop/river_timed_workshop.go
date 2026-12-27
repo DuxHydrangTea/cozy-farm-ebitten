@@ -38,7 +38,7 @@ func (g *riverGame) timedRecipe() (r.RecipeDefinition, r.Crop, bool) {
 		return r.RecipeDefinition{}, 0, false
 	}
 	c := crops[max(0, min(p.timedCrop, len(crops)-1))]
-	def, ok := r.TimedRecipe(p.timedKind, c)
+	def, ok := g.s.TimedRecipe(p.timedKind, c)
 	return def, c, ok
 }
 func timedProcessingFeedback(err error) string {
@@ -233,7 +233,7 @@ func (g *riverGame) drawTimedWorkshop(dst *e.Image) {
 			u.fitLabel(dst, 166, 423, 535, schedule, 15, farmMuted)
 		}
 		u.label(dst, 166, 453, "Cỡ mẻ", 17, bark)
-		u.fitLabel(dst, 166, 493, 535, fmt.Sprintf("Giá bán dự kiến: %d xu · Lãi so với bán thô: %d xu", output.Item.Price()*batch, (output.Item.Price()-input.Quantity*input.Item.Price())*batch), 16, farmMuted)
+		u.fitLabel(dst, 166, 493, 535, fmt.Sprintf("Giá bán dự kiến: %d xu · Lãi so với bán thô: %d xu", output.Quantity*s.ItemPrice(output.Item)*batch, (output.Quantity*s.ItemPrice(output.Item)-input.Quantity*s.ItemPrice(input.Item))*batch), 16, farmMuted)
 	}
 	jobs := s.ProcessingJobs(p.object)
 	u.fitLabel(dst, 763, 251, 170, fmt.Sprintf("%s · %d/%d mẻ", r.Catalog[s.Objects[p.object].Kind].Name, len(jobs), r.ProcessingQueueCapacity), 20, bark)

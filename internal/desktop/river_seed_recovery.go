@@ -10,7 +10,7 @@ import (
 // for basic wheat. The hint does not grant anything; it points to actions
 // the current world state already supports.
 func riverSeedRecoveryHint(s *r.State) string {
-	if s.Coins >= r.SeedPrice(r.CropWheat) {
+	if s.Coins >= s.SeedUnitPrice(r.CropWheat) {
 		return ""
 	}
 	for _, c := range r.Crops() {
@@ -27,7 +27,7 @@ func riverSeedRecoveryHint(s *r.State) string {
 		return "Giỏ đã có hàng; nhận xu lúc 06:00 rồi mua hạt."
 	}
 	for item := r.FarmItem(0); item < r.FarmItemCount; item++ {
-		if item.Price() > 0 && s.BagQty(item) > 0 {
+		if s.ItemPrice(item) > 0 && s.BagQty(item) > 0 {
 			return "Có đồ bán trong túi: dùng Giao hàng, nhận xu lúc 06:00."
 		}
 	}
@@ -87,11 +87,11 @@ func riverSeedRecoveryHint(s *r.State) string {
 
 func riverSeedMaterialsAtStall(s *r.State) string {
 	const wheat = r.CropWheat
-	short := r.SeedPrice(wheat) - s.Coins
+	short := s.SeedUnitPrice(wheat) - s.Coins
 	if short <= 0 || s.Coins < 0 || s.Wood < 0 || !s.CanCarry(r.SeedItem(wheat), 1) {
 		return ""
 	}
-	need := 1 + (short-1)/r.StallMaterialPrice
+	need := 1 + (short-1)/s.StallMaterialUnitPrice()
 	stall := -1
 	for i, o := range s.Objects {
 		if o.Kind == r.Stall && s.Fits(o.Door().Center()) {
@@ -115,7 +115,7 @@ func riverSeedMaterialsAtStall(s *r.State) string {
 		}
 		if ref, ok := s.InventoryShedRef(i); ok && s.CanWithdrawAtInventoryDoor(ref, missing) {
 			return fmt.Sprintf("Kho: lấy %d vật liệu (E > Gỗ) > Quầy hàng: bán %d lấy %d xu > mua 1 hạt lúa mì.",
-				missing, need, need*r.StallMaterialPrice)
+				missing, need, need*s.StallMaterialUnitPrice())
 		}
 	}
 	return ""

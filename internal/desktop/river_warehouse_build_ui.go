@@ -10,12 +10,16 @@ import (
 // Override the legacy starter-Shed catalog cost only for the warehouse model.
 // Acquisition and placement remain separate: buying/crafting stock never adds
 // capacity, and placement never purchases the model a second time.
-func warehouseBuildPriceLine(kind r.Kind) string {
+func warehouseBuildPriceLine(kind r.Kind, states ...*r.State) string {
 	if kind != r.Shed {
 		return ""
 	}
 	cost := r.WarehouseBuildPrice
-	return fmt.Sprintf("Mua %d xu · Tạo %d gỗ", cost, (cost+1)/2)
+	coins := cost
+	if len(states) > 0 {
+		coins = states[0].CoinScale(cost)
+	}
+	return fmt.Sprintf("Mua %d xu · Tạo %d gỗ", coins, (cost+1)/2)
 }
 
 // warehouseMapMarkerText describes the actual placed object, not a remote

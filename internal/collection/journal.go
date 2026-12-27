@@ -6,11 +6,12 @@ import (
 )
 
 const (
-	SchemaVersion    = 1
-	maxEventLines    = 64
-	maxEventQuantity = 1_000_000
-	minutesPerDay    = 1440 // River Day, asserted by the future adapter.
-	dawnMinute       = 360
+	SchemaVersion     = 1
+	UnitSchemaVersion = 2
+	maxEventLines     = 64
+	maxEventQuantity  = 1_000_000
+	minutesPerDay     = 1440 // River Day, asserted by the future adapter.
+	dawnMinute        = 360
 )
 
 type Discovery struct {
@@ -53,7 +54,7 @@ func (s State) clone() State {
 // Validate checks save shape independently of the current active catalog.
 // A future caller should also check LastMinute against the authoritative clock.
 func (s State) Validate() error {
-	if s.Schema != 0 && s.Schema != SchemaVersion || s.LastMinute < 0 ||
+	if s.Schema != 0 && s.Schema != SchemaVersion && s.Schema != UnitSchemaVersion || s.LastMinute < 0 ||
 		len(s.Discoveries) > maxRecords || len(s.Milestones) > maxRecords*3 || len(s.ObservedOn) > maxRecords {
 		return ErrState
 	}
@@ -66,7 +67,7 @@ func (s State) Validate() error {
 		}
 		return nil
 	}
-	if s.Schema != SchemaVersion || len(s.Discoveries) == 0 {
+	if s.Schema != SchemaVersion && s.Schema != UnitSchemaVersion || len(s.Discoveries) == 0 {
 		return ErrState
 	}
 	// Historical category evidence is persisted independently of the current
@@ -83,7 +84,7 @@ func (s State) Validate() error {
 	for id, m := range s.Milestones {
 		category, i, ok := milestoneParts(id)
 		if !ok || m.EarnedDay < 1 || m.EarnedDay > historyDay ||
-			m.Reward != v1Reward(category, i) || m.TotalAtEarn < 1 || m.TotalAtEarn > maxRecords ||
+			m.Reward != rewardForSchema(s.Schema, category, i) || m.TotalAtEarn < 1 || m.TotalAtEarn > maxRecords ||
 			m.EarnedCount < threshold(m.TotalAtEarn, milestonePercents[i]) || m.EarnedCount > m.TotalAtEarn {
 			return ErrState
 		}
@@ -196,7 +197,10 @@ func (c Catalog) ApplyCommitted(s State, e Event) (State, Outcome, error) {
 	var outcome Outcome
 	newCategories := map[string]bool{}
 	next := s.clone()
-	next.Schema, next.Cursor, next.LastMinute = SchemaVersion, e.Sequence, e.Minute
+	if next.Schema == 0 {
+		next.Schema = SchemaVersion
+	}
+	next.Cursor, next.LastMinute = e.Sequence, e.Minute
 	// Keep discovery/milestone labels monotone; observation budgets still
 	// use actual 06:00 care-day below. Retire the temporary anchor at the
 	// next committed event on or after the matching calendar date.
@@ -249,7 +253,7 @@ func (c Catalog) ApplyCommitted(s State, e Event) (State, Outcome, error) {
 				next.Milestones = make(map[string]Milestone)
 			}
 			next.Milestones[id] = Milestone{EarnedDay: labelDay, EarnedCount: after.Discovered,
-				TotalAtEarn: after.Total, Reward: v1Reward(category, i)}
+				TotalAtEarn: after.Total, Reward: rewardForSchema(next.Schema, category, i)}
 			outcome.NewMilestones = append(outcome.NewMilestones, id)
 		}
 	}

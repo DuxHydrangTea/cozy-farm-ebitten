@@ -319,6 +319,7 @@ func (g *riverGame) drawPenPanel(dst *e.Image) {
 	if o.Kind == r.Coop {
 		species, good, sprite = penText(vi, "Gà", "Hen"), penText(vi, "trứng", "eggs"), farm.Chicken
 	}
+	goodsCap := unitPenCapacity(s, o.Kind)
 	n, legacy := farmGoods(o)
 	forecast := s.NextPenDawn(i)
 	mode := penText(vi, "Sân có sẵn", "Standard")
@@ -388,13 +389,13 @@ func (g *riverGame) drawPenPanel(dst *e.Image) {
 				stageLabel = "Nghỉ"
 			}
 			u.fitLabel(dst, x+7, y+4, textWidth, fmt.Sprintf("#%d · %s", a.ID, stageLabel), 15, farmGreen)
-			row := fmt.Sprintf("%d/3 %s", a.Goods, good)
+			row := fmt.Sprintf("%d/%d %s", a.Goods, goodsCap, good)
 			if vv.Stage == r.AnimalJuvenile {
 				row = fmt.Sprintf("Lớn: %d/%d bữa", vv.GrowthMeals, vv.GrowthRequired)
 			}
 			u.fitLabel(dst, x+7, y+23, textWidth, row, 14, bark)
 			status, tint := livestockForecastText(vv, forecast.Status[j]), invField
-			if vv.Stage == r.AnimalAdult && vv.Goods >= 3 {
+			if vv.Stage == r.AnimalAdult && vv.Goods >= goodsCap {
 				status = "Đầy · Thu để tiếp tục"
 			}
 			if vv.Stage == r.AnimalRetired || vv.NearExpiry {
@@ -408,7 +409,7 @@ func (g *riverGame) drawPenPanel(dst *e.Image) {
 			continue
 		}
 		u.fitLabel(dst, x+7, y+4, float64(b.w-42), fmt.Sprintf("%s #%d", species, a.ID), 15, farmGreen)
-		u.fitLabel(dst, x+7, y+23, float64(b.w-42), fmt.Sprintf("%d / 3 %s", a.Goods, good), 14, bark)
+		u.fitLabel(dst, x+7, y+23, float64(b.w-42), fmt.Sprintf("%d / %d %s", a.Goods, goodsCap, good), 14, bark)
 		if g.animals != nil {
 			g.animals.Draw(dst, sprite, x+float64(b.w)-21, y+29, 1, 0, a.ID, true, 0, false)
 		}

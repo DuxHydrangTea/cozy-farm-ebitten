@@ -164,7 +164,7 @@ func (s *State) ValidateHives() error {
 		if h == nil || s.Hives == nil || h.ID == 0 || h.ID > s.Hives.NextHiveID {
 			return fmt.Errorf("%w: ID tổ tại %v", bad, o.Foot)
 		}
-		capacity := HiveCapacity(h.Level)
+		capacity := s.HiveCapacity(h.Level)
 		if capacity <= 0 || h.Honey < 0 || h.Honey > capacity {
 			return fmt.Errorf("%w: cấp hoặc lượng mật tại %v", bad, o.Foot)
 		}

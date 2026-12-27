@@ -22,6 +22,7 @@ const (
 
 type shipSendQuote struct {
 	have, queued, unit, max int
+	newUnits                bool
 }
 
 type riverShippingSendReview struct {
@@ -35,7 +36,7 @@ type riverShippingSendReview struct {
 
 func (g *riverGame) quoteShippingSend(item r.FarmItem) shipSendQuote {
 	s := g.s
-	return shipSendQuote{have: s.BagQty(item), queued: s.ShipQty(item), unit: item.Price(), max: s.MaxShip(item)}
+	return shipSendQuote{have: s.BagQty(item), queued: s.ShipQty(item), unit: s.ItemPrice(item), max: s.MaxShip(item), newUnits: s.UnitEconomyActive()}
 }
 
 func (g *riverGame) openShippingSend(at int) {
@@ -48,13 +49,20 @@ func (g *riverGame) openShippingSend(at int) {
 	p.send = riverShippingSendReview{open: true, source: g.s, item: p.item, at: at, quantity: q.max, focus: sendAll, shown: q}
 }
 
+func (q shipSendQuote) presets() (int, int) {
+	if q.newUnits {
+		return 10, 100
+	}
+	return 5, 10
+}
 func shippingSendButtons(p riverShippingSendReview) []farmButton {
+	a, b := p.shown.presets()
 	n, max := p.quantity, p.shown.max
 	return []farmButton{
 		{sendLess, box{364, 333, 64, 42}, "−", n > 1},
 		{sendOne, box{436, 333, 68, 42}, "1", max >= 1},
-		{sendFive, box{512, 333, 68, 42}, "5", max >= 5},
-		{sendTen, box{588, 333, 68, 42}, "10", max >= 10},
+		{sendFive, box{512, 333, 68, 42}, fmt.Sprint(a), max >= a},
+		{sendTen, box{588, 333, 68, 42}, fmt.Sprint(b), max >= b},
 		{sendAll, box{664, 333, 164, 42}, "Tất cả", max > 0},
 		{sendMore, box{836, 333, 78, 42}, "+", n < max},
 		{sendCancel, box{366, 457, 240, 46}, "Không gửi", true},
@@ -198,9 +206,11 @@ func (g *riverGame) activateShippingSend(id int) {
 	case sendOne:
 		g.setShippingSendQuantity(1)
 	case sendFive:
-		g.setShippingSendQuantity(5)
+		a, _ := x.shown.presets()
+		g.setShippingSendQuantity(a)
 	case sendTen:
-		g.setShippingSendQuantity(10)
+		_, b := x.shown.presets()
+		g.setShippingSendQuantity(b)
 	case sendAll:
 		g.setShippingSendQuantity(q.max)
 	case sendMore:
@@ -251,11 +261,13 @@ func (g *riverGame) updateShippingSend() {
 		}
 	}
 	if key(e.KeyPageUp) || farmPadTap(e.StandardGamepadButtonFrontTopRight) {
-		g.setShippingSendQuantity(p.quantity + 10)
+		_, b := p.shown.presets()
+		g.setShippingSendQuantity(p.quantity + b)
 		return
 	}
 	if key(e.KeyPageDown) || farmPadTap(e.StandardGamepadButtonFrontTopLeft) {
-		g.setShippingSendQuantity(p.quantity - 10)
+		_, b := p.shown.presets()
+		g.setShippingSendQuantity(p.quantity - b)
 		return
 	}
 	if key(e.KeyEnter) || key(e.KeySpace) || farmPadTap(e.StandardGamepadButtonRightBottom) {
@@ -277,7 +289,7 @@ func (g *riverGame) drawShippingSend(dst *e.Image) {
 	bevel(dst, 334, 191, 612, 363, farmCream)
 	u.fitLabel(dst, 364, 211, 552, "Gửi hàng · "+p.item.Name(), 28, bark)
 	if p.quantity > 0 {
-		u.fitLabel(dst, 364, 256, 552, fmt.Sprintf("%d × %d xu = %d xu · dự kiến %s", p.quantity, p.shown.unit, p.quantity*p.shown.unit, riverShippingDeparture(g.s)), 22, farmGreen)
+		u.fitLabel(dst, 364, 256, 552, fmt.Sprintf("%d × %d xu = %d xu · dự kiến %s", p.quantity, p.shown.unit, int64(p.quantity)*int64(p.shown.unit), riverShippingDeparture(g.s)), 22, farmGreen)
 		u.fitLabel(dst, 364, 292, 552, fmt.Sprintf(riverShippingQuantityCopy,
 			p.shown.have, p.shown.have-p.quantity, p.shown.queued, p.shown.queued+p.quantity), 18, bark)
 	} else {
@@ -303,5 +315,6 @@ func (g *riverGame) drawShippingSend(dst *e.Image) {
 	if p.note != "" {
 		u.fitLabel(dst, 365, 402, 549, p.note, 16, bark)
 	}
-	u.fitLabel(dst, 364, 515, 552, "Mũi tên / D-pad chọn · PgUp/PgDn / RB/LB ±10 · Enter / A dùng · Esc / B hủy", 14, farmMuted)
+	_, step := p.shown.presets()
+	u.fitLabel(dst, 364, 515, 552, fmt.Sprintf("Mũi tên / D-pad chọn · PgUp/PgDn / RB/LB ±%d · Enter / A dùng · Esc / B hủy", step), 14, farmMuted)
 }

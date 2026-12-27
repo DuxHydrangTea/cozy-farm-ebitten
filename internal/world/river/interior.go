@@ -494,9 +494,9 @@ func (s *State) PreviewInterior(req InteriorRequest) (*InteriorTicket, error) {
 				return nil, ErrInteriorStock
 			}
 			quote.StockAfter = quote.StockBefore + 1
-			quote.Price = d.Price
+			quote.Price = s.CoinScale(d.Price)
 			var err error
-			econ, err = s.PreviewEconomyTransaction(EconomyTransaction{CoinDelta: -d.Price, EventKind: EventTransaction, SourceID: "interior:buy:" + d.ID})
+			econ, err = s.PreviewEconomyTransaction(EconomyTransaction{CoinDelta: -quote.Price, EventKind: EventTransaction, SourceID: "interior:buy:" + d.ID})
 			if err != nil {
 				return nil, err
 			}

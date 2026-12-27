@@ -55,10 +55,14 @@ func (s *State) LocalOrder() LocalOrderOffer {
 		}
 	}
 	spec := localOrderCatalog[serial%len(localOrderCatalog)]
+	lines := append([]LocalOrderLine(nil), spec.lines...)
+	for i, line := range lines {
+		lines[i] = LocalOrderLine(s.AmountUnits(ItemAmount(line)))
+	}
 	return LocalOrderOffer{
 		Sequence:  serial,
-		Lines:     append([]LocalOrderLine(nil), spec.lines...),
-		Reward:    spec.reward,
+		Lines:     lines,
+		Reward:    s.CoinScale(spec.reward),
 		Available: ready,
 	}
 }

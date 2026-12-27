@@ -5,6 +5,20 @@ package river
 // continue for every owned animal, independently of the current purchase cap.
 const MaxPenHerd = PenMaxAnimals
 
+// PenGoodsYield returns one successful feeding cycle's complete product lot.
+func (s *State) PenGoodsYield(kind Kind) int {
+	switch kind {
+	case Coop:
+		return s.ItemYield(EggItem)
+	case Barn:
+		return s.ItemYield(MilkItem)
+	}
+	return 0
+}
+
+// PenGoodsCapacity is three complete feeding cycles per individual animal.
+func (s *State) PenGoodsCapacity(kind Kind) int { return 3 * s.PenGoodsYield(kind) }
+
 // PenDawnStatus describes what will happen to an animal at the next 06:00
 // settlement if its pen has the same feed and stored products.
 type PenDawnStatus uint8

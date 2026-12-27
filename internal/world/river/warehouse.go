@@ -3,6 +3,7 @@ package river
 import (
 	"errors"
 	"maps"
+	"math"
 	"sort"
 
 	"cozyfarm.local/golang/internal/world"
@@ -43,6 +44,15 @@ func WarehouseUpgradeCost(level int) (WarehouseCost, bool) {
 		return WarehouseCost{108, 20, 8}, true
 	}
 	return WarehouseCost{}, false
+}
+
+// WarehouseUpgradeCost scales authored currency, not construction materials.
+func (s *State) WarehouseUpgradeCost(level int) (WarehouseCost, bool) {
+	cost, ok := WarehouseUpgradeCost(level)
+	if ok {
+		cost.Coins = s.CoinScale(cost.Coins)
+	}
+	return cost, ok
 }
 
 func warehouseLevel(o Object) int {
@@ -129,7 +139,7 @@ func (s *State) warehouseUsed() int {
 	if s == nil || s.Warehouse == nil {
 		return 0
 	}
-	return usedSlots(s.Warehouse.Goods)
+	return s.UsedItemSlots(s.Warehouse.Goods)
 }
 
 func (s *State) warehouseNear(i int) bool {
@@ -168,19 +178,37 @@ func (s *State) WarehouseView(i int) WarehouseView {
 	return v
 }
 
+// Warehouse storage can exceed bag slot count by many buildings. Bound
+// additions to portable item quantity before multiplying a large free-slot
+// count. Ordinary transfers use the same per-item stack-room helper as bag.
+func (s *State) warehouseItemRoom(item FarmItem, have, freeSlots int) int {
+	limit := s.ItemStackLimit(item)
+	if !item.valid() || limit <= 0 || have < 0 || freeSlots < 0 || int64(have) > math.MaxInt32 {
+		return 0
+	}
+	room64 := int64(freeSlots) * int64(limit)
+	if rem := have % limit; rem != 0 {
+		room64 += int64(limit - rem)
+	}
+	if room64 > math.MaxInt32 {
+		return math.MaxInt32 - have
+	}
+	return min(math.MaxInt32-have, s.ItemStackRoom(item, have, freeSlots))
+}
+
 func (s *State) WarehouseMaxDeposit(i int, item FarmItem) int {
 	if s == nil || !item.valid() || !s.warehouseNear(i) || s.Economy == nil || s.Economy.Bag == nil {
 		return 0
 	}
 	v := s.WarehouseView(i)
-	return max(0, min(s.BagQty(item), farmStackRoom(s.WarehouseQty(item), v.Free)))
+	return max(0, min(s.BagQty(item), s.warehouseItemRoom(item, s.WarehouseQty(item), v.Free)))
 }
 
 func (s *State) WarehouseMaxWithdraw(i int, item FarmItem) int {
 	if s == nil || !item.valid() || !s.warehouseNear(i) || s.Economy == nil || s.Economy.Bag == nil {
 		return 0
 	}
-	return max(0, min(s.WarehouseQty(item), farmStackRoom(s.BagQty(item), max(0, BagSlots-usedSlots(s.Economy.Bag)))))
+	return max(0, min(s.WarehouseQty(item), s.ItemStackRoom(item, s.BagQty(item), max(0, BagSlots-s.UsedBagSlots()))))
 }
 
 // Capacity check for shared build return integration. Starter Shed remains
@@ -281,13 +309,15 @@ func (s *State) ValidateWarehouse() error {
 	capacity := s.WarehouseCapacity()
 	used := 0
 	for item, n := range s.Warehouse.Goods {
-		if !item.valid() || n <= 0 || n > capacity*StackLimit {
+		limit := s.ItemStackLimit(item)
+		if !item.valid() || limit <= 0 || n <= 0 || int64(n) > int64(capacity)*int64(limit) || s.UnitEconomyActive() && int64(n) > math.MaxInt32 {
 			return bad
 		}
-		used += slotCount(n)
-		if used > capacity {
+		count := s.ItemSlotCount(item, n)
+		if count > capacity-used {
 			return bad
 		}
+		used += count
 	}
 	return nil
 }
@@ -364,7 +394,7 @@ func (s *State) QuoteWarehouseAction(i int, a WarehouseAction, item FarmItem, n 
 			q.Reason = WarehouseQuantity
 			return q
 		}
-		cost, ok := WarehouseUpgradeCost(v.Level)
+		cost, ok := s.WarehouseUpgradeCost(v.Level)
 		if !ok {
 			q.Reason = WarehouseMaxTier
 			return q
@@ -415,7 +445,7 @@ func (s *State) QuoteWarehouseAction(i int, a WarehouseAction, item FarmItem, n 
 		default:
 			return q
 		}
-		q.AfterUsed = v.Used - slotCount(q.Stored) + slotCount(q.StoredAfter)
+		q.AfterUsed = v.Used - s.ItemSlotCount(item, q.Stored) + s.ItemSlotCount(item, q.StoredAfter)
 	}
 	q.Enabled = true
 	q.Reason = WarehouseAvailable

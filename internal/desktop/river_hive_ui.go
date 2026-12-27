@@ -284,7 +284,7 @@ func (g *riverGame) hivePanelButtons(v r.HiveView) []farmButton {
 	if g.hivePanel.ticket != nil {
 		return append(a, farmButton{hiveCancel, box{700, 475, 170, 44}, "Hủy", true}, farmButton{hiveConfirm, box{882, 475, 174, 44}, "Xác nhận", true})
 	}
-	label := fmt.Sprintf("Nâng cấp · %d xu", r.HiveUpgradePrice(v.Level))
+	label := fmt.Sprintf("Nâng cấp · %d xu", g.s.CoinScale(r.HiveUpgradePrice(v.Level)))
 	if v.Level >= 3 {
 		label = "Đã tối đa"
 	}
@@ -507,7 +507,7 @@ func (g *riverGame) drawHivePanel(dst *e.Image) {
 		fill(dst, 226, 352, 416, 8, farmLine)
 		fill(dst, 226, 352, 416*max(0, min(1, progress)), 8, maize)
 	}
-	u.fitLabel(dst, 226, 371, 416, "Mật bán 4 xu / lọ · Hải hoặc giỏ giao hàng", 18, bark)
+	u.fitLabel(dst, 226, 371, 416, fmt.Sprintf("Mật bán %d xu / lọ · Hải hoặc giỏ giao hàng", g.s.ItemPrice(r.HoneyItem)), 18, bark)
 	u.fitLabel(dst, 226, 410, 416, "Cấp 1: 3 ong / 8 mật", 18, farmMuted)
 	u.fitLabel(dst, 226, 438, 416, "Cấp 2: 5 ong / 12 mật", 18, farmMuted)
 	u.fitLabel(dst, 226, 466, 416, "Cấp 3: 7 ong / 18 mật", 18, farmMuted)

@@ -129,7 +129,7 @@ func (s *State) quotePenAction(ref PenRef, action PenAction) (PenActionQuote, Pe
 				return q, conversion
 			}
 		}
-		q.Cost.Coins = PenAnimalPrice(o.Kind)
+		q.Cost.Coins = s.PenAnimalPrice(o.Kind)
 		if q.Cost.Coins <= 0 {
 			return q, conversion
 		}
@@ -147,7 +147,7 @@ func (s *State) quotePenAction(ref PenRef, action PenAction) (PenActionQuote, Pe
 			return q, conversion
 		}
 		q.NewLevel = p.Level + 1
-		cost, ok := PenUpgradePrice(o.Kind, q.NewLevel)
+		cost, ok := s.PenUpgradePrice(o.Kind, q.NewLevel)
 		if !ok {
 			return q, conversion
 		}

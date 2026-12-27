@@ -164,12 +164,12 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int, visitor bool, top riverTo
 				ui.label(dst, 238, y, hiveStockText(s, k), 16, cream)
 			}
 			cost := r.Catalog[g.kind].Cost
-			price := warehouseBuildPriceLine(g.kind)
+			price := warehouseBuildPriceLine(g.kind, s)
 			if g.kind == r.Hive {
-				price = "Mua 96 xu · Không chế tạo"
+				price = fmt.Sprintf("Mua %d xu · Không chế tạo", s.CoinScale(96))
 			}
 			if price == "" {
-				price = fmt.Sprintf("Mua %d xu  •  Tạo %d vật liệu", cost, (cost+1)/2)
+				price = fmt.Sprintf("Mua %d xu  •  Tạo %d vật liệu", s.CoinScale(cost), (cost+1)/2)
 			}
 			ui.fitLabel(dst, 40, 478, 233, price, 15, maize)
 			ui.label(dst, 40, 503, g.riverHint("Cuộn để xem thêm", "LB/RB đổi mẫu"), 15, cream)

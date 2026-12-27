@@ -776,7 +776,7 @@ func (s *State) validate(loading bool) error {
 	if err := s.ValidateRealtimePenTimers(); err != nil {
 		return err
 	}
-	if err := validateGarden(s.CommunityGarden, s.Minutes, loading); err != nil {
+	if err := validateGarden(s.CommunityGarden, s.Minutes, loading, s); err != nil {
 		return err
 	}
 	if err := s.ValidateEconomy(); err != nil {

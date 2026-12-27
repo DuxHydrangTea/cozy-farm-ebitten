@@ -540,19 +540,19 @@ func (s *State) ValidateEconomy() error {
 	if err := s.validatePenDurable(); err != nil {
 		return err
 	}
-	if err := e.ResidentOrders.validate(careDay(s.Minutes)); err != nil {
+	if err := e.ResidentOrders.validate(careDay(s.Minutes), s); err != nil {
 		return fmt.Errorf("dữ liệu đơn cư dân không hợp lệ: %w", err)
 	}
 	if err := e.Affinity.validate(s); err != nil {
 		return fmt.Errorf("dữ liệu thiện cảm không hợp lệ: %w", err)
 	}
-	if e.PlayerStall != nil && (!e.PlayerStall.Valid() || e.PlayerStall.LastSimulatedMinute != s.Minutes) {
+	if e.PlayerStall != nil && (!e.PlayerStall.Valid() || e.PlayerStall.UnitEconomy != s.UnitEconomyActive() || e.PlayerStall.LastSimulatedMinute != s.Minutes) {
 		return fmt.Errorf("dữ liệu quầy hàng không hợp lệ")
 	}
 	if e.ProduceFair != nil && (!e.ProduceFair.Valid() || e.ProduceFair.LastMinute != s.Minutes) {
 		return fmt.Errorf("dữ liệu hội chợ không hợp lệ")
 	}
-	if e.Kitchen != nil && !validKitchenQueue(e.Kitchen) {
+	if e.Kitchen != nil && !validKitchenQueue(e.Kitchen, s) {
 		return fmt.Errorf("dữ liệu bếp không hợp lệ")
 	}
 	for i, n := range e.Bag {

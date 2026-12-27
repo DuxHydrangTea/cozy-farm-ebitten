@@ -66,12 +66,12 @@ func returnPenID(o Object) uint64 {
 	return 0
 }
 
-func emptyOptionalBuilding(o Object) bool {
+func emptyOptionalBuilding(o Object, states ...*State) bool {
 	if optionalBuildingHasKnownPayload(o) {
 		return false
 	}
 	if o.Processing != nil {
-		if !o.timedProcessingStation() || !o.Processing.Valid() {
+		if !o.timedProcessingStation() || !o.Processing.Valid(states...) {
 			return false
 		}
 		o.Processing = nil // idle identity may be retired; global counter never rewinds
@@ -105,7 +105,7 @@ func (s *State) PreviewBuildingReturn(p Cell) (BuildingReturnQuote, BuildingRetu
 	if !o.Foot.Valid() || !o.Covers(p) || !o.OffsetOK() {
 		return BuildingReturnQuote{}, BuildingReturnStale
 	}
-	if !emptyOptionalBuilding(o) || o.Kind == Silo && !s.CanReturnSilo() || o.Kind == Shed && !s.CanReturnWarehouse(i) {
+	if !emptyOptionalBuilding(o, s) || o.Kind == Silo && !s.CanReturnSilo() || o.Kind == Shed && !s.CanReturnWarehouse(i) {
 		return BuildingReturnQuote{}, BuildingReturnHasPayload
 	}
 	stock := s.Stock[o.Kind]

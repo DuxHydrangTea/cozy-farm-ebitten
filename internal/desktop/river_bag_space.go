@@ -7,7 +7,10 @@ import (
 	r "cozyfarm.local/golang/internal/world/river"
 )
 
-func riverBagSpaceHeader(space r.FarmBagSpace) string {
+func riverBagSpaceHeader(space r.FarmBagSpace, states ...*r.State) string {
+	if len(states) > 0 && states[0].UnitEconomyActive() {
+		return fmt.Sprintf("Túi nông sản · %d/%d ô dùng · sức chứa theo món", space.UsedSlots, r.BagSlots)
+	}
 	return fmt.Sprintf("Túi nông sản · %d/%d ô dùng · %d cùng loại/ô", space.UsedSlots, r.BagSlots, r.StackLimit)
 }
 

@@ -2,6 +2,8 @@ package river
 
 const StallMaterialPrice = 2
 
+func (s *State) StallMaterialUnitPrice() int { return s.CoinScale(StallMaterialPrice) }
+
 type StallMaterialSale struct {
 	Quantity, Have, Value, Keep int
 	Ready                       bool
@@ -11,12 +13,16 @@ type StallMaterialSale struct {
 // existing stall. It does not touch produce shipments or receipts.
 func (s *State) PlanStallMaterialSale(i, n int) StallMaterialSale {
 	p := StallMaterialSale{Quantity: n, Have: s.Wood, Keep: s.Wood}
-	maxInt := int(^uint(0) >> 1)
+	limit := s.CoinBalanceLimit()
 	if s.InTown() || i < 0 || i >= len(s.Objects) || s.Objects[i].Kind != Stall ||
-		n <= 0 || n > s.Wood || s.Coins < 0 || n > (maxInt-s.Coins)/StallMaterialPrice {
+		n <= 0 || n > s.Wood || s.Coins < 0 || s.Coins > limit {
 		return p
 	}
-	p.Ready, p.Value, p.Keep = true, n*StallMaterialPrice, s.Wood-n
+	value, ok := checkedCommerceProduct(n, s.StallMaterialUnitPrice(), limit-s.Coins)
+	if !ok {
+		return p
+	}
+	p.Ready, p.Value, p.Keep = true, value, s.Wood-n
 	return p
 }
 

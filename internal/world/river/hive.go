@@ -29,6 +29,11 @@ func HiveUpgradePrice(level int) int {
 	return 0
 }
 
+func (s *State) HiveCapacity(level int) int    { return HiveCapacity(level) * s.ItemYield(HoneyItem) }
+func (s *State) HiveProduction(level int) int  { return HiveBees(level) * s.ItemYield(HoneyItem) }
+func (s *State) HiveBuildCost() int            { return s.CoinScale(HiveBuildPrice) }
+func (s *State) HiveUpgradeCost(level int) int { return s.CoinScale(HiveUpgradePrice(level)) }
+
 type HiveView struct {
 	ID                                            uint64
 	Cell                                          Cell
@@ -47,7 +52,7 @@ func (s *State) hiveView(o Object) (HiveView, bool) {
 		return HiveView{}, false
 	}
 	h := o.Hive
-	return HiveView{ID: h.ID, Cell: o.Foot, Level: h.Level, Bees: HiveBees(h.Level), Honey: h.Honey, Capacity: HiveCapacity(h.Level), NextReadyMinute: h.NextReadyMinute, CanReturn: h.Level == 1 && h.Honey == 0 && s.HiveStock() < MaxHiveStock}, true
+	return HiveView{ID: h.ID, Cell: o.Foot, Level: h.Level, Bees: HiveBees(h.Level), Honey: h.Honey, Capacity: s.HiveCapacity(h.Level), NextReadyMinute: h.NextReadyMinute, CanReturn: h.Level == 1 && h.Honey == 0 && s.HiveStock() < MaxHiveStock}, true
 }
 func (s *State) HiveView(id uint64) (HiveView, bool) {
 	if s != nil && id != 0 {
@@ -110,8 +115,8 @@ func (s *State) advanceHives() {
 		cycle := int64(s.HiveCycleMinutes())
 		cycles := (int64(s.Minutes)-int64(h.NextReadyMinute))/cycle + 1
 		next := int64(h.NextReadyMinute) + cycles*cycle
-		room := HiveCapacity(h.Level) - h.Honey
-		h.Honey += int(min(int64(max(0, room)), cycles*int64(HiveBees(h.Level))))
+		room := s.HiveCapacity(h.Level) - h.Honey
+		h.Honey += int(min(int64(max(0, room)), cycles*int64(s.HiveProduction(h.Level))))
 		h.NextReadyMinute = int(min(next, int64(math.MaxInt32)))
 	}
 }
@@ -214,10 +219,10 @@ func (s *State) QuoteHiveAction(req HiveActionRequest) (HiveQuote, error) {
 	}
 	switch req.Action {
 	case HiveBuy:
-		if req.Quantity != 1 || q.StockBefore >= MaxHiveStock || s.Coins < HiveBuildPrice || s.Economy.TransactionSeq == math.MaxUint64 {
+		if req.Quantity != 1 || q.StockBefore >= MaxHiveStock || s.Coins < s.HiveBuildCost() || s.Economy.TransactionSeq == math.MaxUint64 {
 			return fail("Thiếu xu hoặc kho tổ đã đầy")
 		}
-		q.Price = HiveBuildPrice
+		q.Price = s.HiveBuildCost()
 		q.Quantity = 1
 		q.CoinsAfter -= q.Price
 		q.StockAfter++
@@ -257,7 +262,7 @@ func (s *State) QuoteHiveAction(req HiveActionRequest) (HiveQuote, error) {
 		q.HoneyAfter = 0
 		q.BagAfter += q.Quantity
 	case HiveUpgrade:
-		q.Price = HiveUpgradePrice(q.LevelBefore)
+		q.Price = s.HiveUpgradeCost(q.LevelBefore)
 		if req.Quantity != 0 || !s.hiveNear(s.Index(req.FromCell)) || q.Price == 0 || s.Coins < q.Price || s.Economy.TransactionSeq == math.MaxUint64 {
 			return fail("Đến cửa tổ, cần đủ xu và tổ chưa tối đa")
 		}

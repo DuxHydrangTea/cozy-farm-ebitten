@@ -56,7 +56,7 @@ func (g *riverGame) controlsHUD() []riverControl {
 			{rhBuild, box{967, 651, 177, 43}, "Đóng kho", "B"},
 		}
 		if g.hiveBuildActive() {
-			a[0].label = "Mua 96 xu"
+			a[0].label = fmt.Sprintf("Mua %d xu", g.s.CoinScale(96))
 			a[1].label = "Không chế tạo"
 		}
 		label := "Cây gỗ"
@@ -88,7 +88,7 @@ func (g *riverGame) controlsHUD() []riverControl {
 		{rhBuild, box{680, 613, 150, 40}, "Xây dựng", "B"},
 		{rhAct, box{836, 613, 155, 40}, "Tương tác", "E"},
 		{rhSave, box{997, 613, 150, 40}, save, "F5"},
-		{rhUpgrade, box{680, 658, 311, 40}, "Nâng bình  ·  25 xu", "U"},
+		{rhUpgrade, box{680, 658, 311, 40}, fmt.Sprintf("Nâng bình  ·  %d xu", g.s.CoinScale(25)), "U"},
 		{rhHelp, box{997, 658, 150, 40}, "Trợ giúp", "F1"},
 	}
 	a = append(a, riverControl{rhFarm, box{1050, 157, 155, 40}, "Nông vụ", "F2"}, riverControl{rhMap, box{1050, 204, 155, 40}, "Bản đồ", "F4"})

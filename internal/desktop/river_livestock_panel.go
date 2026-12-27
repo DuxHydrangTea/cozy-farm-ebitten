@@ -222,6 +222,7 @@ func (g *riverGame) drawLifeDetail(dst *e.Image) {
 		u.label(dst, 290, 157, "Đàn đã thay đổi · Mở xem lại", 25, farmCream)
 	} else {
 		o := g.s.Objects[i]
+		goodsCap := unitPenCapacity(g.s, o.Kind)
 		species, sprite, good := "Gà", farm.Chicken, "trứng"
 		if o.Kind == r.Barn {
 			species, sprite, good = "Bò", farm.Cow, "sữa"
@@ -234,7 +235,7 @@ func (g *riverGame) drawLifeDetail(dst *e.Image) {
 			g.animals.Draw(dst, sprite, 380, 345, 3, 0, v.ID, true, 0, false)
 		}
 
-		u.fitLabel(dst, 500, 223, 550, fmt.Sprintf("Sản phẩm đang giữ: %d / 3 %s", v.Goods, good), 23, bark)
+		u.fitLabel(dst, 500, 223, 550, fmt.Sprintf("Sản phẩm đang giữ: %d / %d %s", v.Goods, goodsCap, good), 23, bark)
 		u.fitLabel(dst, 500, 262, 550, livestockNextText(v), 21, bark)
 		if v.Stage == r.AnimalJuvenile {
 			u.fitLabel(dst, 500, 301, 550, fmt.Sprintf("Tăng trưởng: %d/%d bữa đã ăn · chưa cho sản phẩm", v.GrowthMeals, v.GrowthRequired), 20, bark)
@@ -256,8 +257,8 @@ func (g *riverGame) drawLifeDetail(dst *e.Image) {
 		}
 		if p.life.ticket == nil {
 			hint := ""
-			if v.Stage == r.AnimalAdult && v.Goods >= 3 {
-				hint = "Đầy 3/3 · Thu để tiếp tục sản xuất."
+			if v.Stage == r.AnimalAdult && v.Goods >= goodsCap {
+				hint = fmt.Sprintf("Đầy %d/%d · Thu để tiếp tục sản xuất.", goodsCap, goodsCap)
 			} else if v.Stage != r.AnimalRetired {
 				f := g.s.NextPenDawn(i)
 				for j, a := range o.Herd {

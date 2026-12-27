@@ -113,6 +113,7 @@ func GardenReason(err error) GardenBlockReason {
 type GardenProgress struct {
 	ID                   string        `json:"id"`
 	SchemaVersion        int           `json:"schemaVersion"`
+	UnitEconomy          bool          `json:"unitEconomy,omitempty"`
 	Phase                GardenPhase   `json:"phase"`
 	Cost                 GardenAmounts `json:"cost"`
 	Donated              GardenAmounts `json:"donated"`
@@ -140,8 +141,15 @@ func cloneGarden(p *GardenProgress) *GardenProgress {
 	}
 	return &q
 }
-func newGarden() *GardenProgress {
-	return &GardenProgress{ID: GardenProjectID, SchemaVersion: gardenSchemaVersion, Phase: GardenFunding, Cost: gardenCost()}
+func newGarden(states ...*State) *GardenProgress {
+	s := recipeUnitState(states)
+	p := &GardenProgress{ID: GardenProjectID, SchemaVersion: gardenSchemaVersion, Phase: GardenFunding, Cost: gardenCost()}
+	if s != nil && s.UnitEconomyActive() {
+		p.UnitEconomy = true
+		p.Cost.Wheat = s.AmountUnits(ItemAmount{ProduceItem(CropWheat), p.Cost.Wheat}).Quantity
+		p.Cost.Coins = s.CoinScale(p.Cost.Coins)
+	}
+	return p
 }
 func nextGardenDawn(m int) (int, bool) {
 	if m < 0 {
@@ -156,17 +164,27 @@ func nextGardenDawn(m int) (int, bool) {
 	}
 	return m + delta, true
 }
-func validateGarden(p *GardenProgress, minute int, loading bool) error {
+func validateGarden(p *GardenProgress, minute int, loading bool, states ...*State) error {
+	s := recipeUnitState(states)
 	if p == nil {
 		return nil
 	}
 	bad := fmt.Errorf("community garden: invalid progress")
-	if minute < 0 || p.ID != GardenProjectID || p.SchemaVersion != gardenSchemaVersion {
+	if minute < 0 || p.ID != GardenProjectID || p.SchemaVersion != gardenSchemaVersion || p.UnitEconomy != (s != nil && s.UnitEconomyActive()) {
 		return bad
 	}
 	for _, k := range gardenMaterials {
 		c, n := p.Cost.get(k), p.Donated.get(k)
-		if c <= 0 || c > ledgerLimit || n < 0 || n > c {
+		limit := int64(ledgerLimit)
+		if p.UnitEconomy {
+			if k == GardenWheat {
+				limit *= int64(s.ItemYield(ProduceItem(CropWheat)))
+			}
+			if k == GardenCoins {
+				limit *= 100
+			}
+		}
+		if c <= 0 || int64(c) > limit || n < 0 || n > c {
 			return bad
 		}
 	}
@@ -221,7 +239,7 @@ func gardenBoardAvailable() bool {
 	return false
 }
 func (s *State) gardenLocation() GardenBlockReason {
-	if s == nil || s.Economy == nil || s.Economy.Bag == nil || s.collectionWriting || !s.validZoneVersion() || validateGarden(s.CommunityGarden, s.Minutes, false) != nil {
+	if s == nil || s.Economy == nil || s.Economy.Bag == nil || s.collectionWriting || !s.validZoneVersion() || validateGarden(s.CommunityGarden, s.Minutes, false, s) != nil {
 		return GardenInvalidState
 	}
 	if !gardenBoardAvailable() {
@@ -251,7 +269,7 @@ func (s *State) gardenCanCarry() bool {
 	}
 	a := gardenReward()
 	n := s.BagQty(a.Item)
-	return n >= 0 && n <= BagSlots*StackLimit-a.Quantity && usedSlots(s.Economy.Bag)-slotCount(n)+slotCount(n+a.Quantity) <= BagSlots
+	return n >= 0 && int64(n) <= int64(BagSlots)*int64(s.ItemStackLimit(a.Item))-int64(a.Quantity) && recipeUsedSlots(s, s.Economy.Bag)-recipeSlotCount(s, a.Item, n)+recipeSlotCount(s, a.Item, n+a.Quantity) <= BagSlots
 }
 
 type GardenLine struct {
@@ -272,7 +290,7 @@ type GardenView struct {
 
 func (s *State) gardenView(p *GardenProgress, location GardenBlockReason) GardenView {
 	if p == nil {
-		p = newGarden()
+		p = newGarden(s)
 	}
 	v := GardenView{ID: GardenProjectID, Phase: p.Phase, ReadyMinute: p.ReadyMinute, NextClaimDawnDay: p.NextClaimDawnDay, SeedReward: gardenReward(), NearBoard: location == GardenOK, InaugurationPending: p.Phase == GardenCompleted && !p.InaugurationSeen}
 	for i, k := range gardenMaterials {
@@ -415,7 +433,7 @@ func (s *State) PreviewGardenDonate(k GardenMaterial, n int) (*GardenDonateTicke
 	}
 	p := cloneGarden(s.CommunityGarden)
 	if p == nil {
-		p = newGarden()
+		p = newGarden(s)
 	}
 	p.Donated.add(k, n)
 	if p.Donated == p.Cost {
@@ -453,7 +471,7 @@ func (s *State) PreviewGardenDonate(k GardenMaterial, n int) (*GardenDonateTicke
 	q := t.Quote()
 	reward := gardenReward()
 	count := s.BagQty(reward.Item)
-	a.CanCarry = q.SlotsAfter-slotCount(count)+slotCount(count+reward.Quantity) <= BagSlots
+	a.CanCarry = q.SlotsAfter-recipeSlotCount(s, reward.Item, count)+recipeSlotCount(s, reward.Item, count+reward.Quantity) <= BagSlots
 	return &GardenDonateTicket{intent: &gardenIntent{s, cloneGarden(s.CommunityGarden), p, s.Minutes, t, false}, quote: GardenDonateQuote{k, n, b, a, q}}, nil
 }
 func (s *State) PreviewGardenClaim() (*GardenClaimTicket, error) {
@@ -476,7 +494,7 @@ func (s *State) PreviewGardenClaim() (*GardenClaimTicket, error) {
 	a := s.gardenView(p, GardenOK)
 	q := t.Quote()
 	count := s.BagQty(reward.Item) + reward.Quantity
-	a.CanCarry = count <= BagSlots*StackLimit-reward.Quantity && q.SlotsAfter-slotCount(count)+slotCount(count+reward.Quantity) <= BagSlots
+	a.CanCarry = int64(count) <= int64(BagSlots)*int64(s.ItemStackLimit(reward.Item))-int64(reward.Quantity) && q.SlotsAfter-recipeSlotCount(s, reward.Item, count)+recipeSlotCount(s, reward.Item, count+reward.Quantity) <= BagSlots
 	return &GardenClaimTicket{intent: &gardenIntent{s, cloneGarden(s.CommunityGarden), p, s.Minutes, t, false}, quote: GardenClaimQuote{b, a, q}}, nil
 }
 func (s *State) commitGarden(i *gardenIntent) (EconomyEvent, error) {
@@ -491,7 +509,7 @@ func (s *State) commitGarden(i *gardenIntent) (EconomyEvent, error) {
 	if s.Minutes != i.minute || !reflect.DeepEqual(i.before, s.CommunityGarden) {
 		return EconomyEvent{}, GardenStale
 	}
-	if err := validateGarden(i.after, s.Minutes, false); err != nil {
+	if err := validateGarden(i.after, s.Minutes, false, s); err != nil {
 		return EconomyEvent{}, GardenInvalidState
 	}
 	event, err := s.CommitEconomyTransaction(i.ticket)
@@ -526,9 +544,38 @@ func (s *State) CommitGardenClaim(t *GardenClaimTicket) (GardenReceipt, error) {
 
 // Call only from live Update after the completed garden actually enters view.
 func (s *State) MarkGardenInaugurationSeen() bool {
-	if s == nil || !s.InTown() || s.InInterior() || s.collectionWriting || !s.validZoneVersion() || validateGarden(s.CommunityGarden, s.Minutes, false) != nil || s.CommunityGarden == nil || s.CommunityGarden.Phase != GardenCompleted || s.CommunityGarden.InaugurationSeen {
+	if s == nil || !s.InTown() || s.InInterior() || s.collectionWriting || !s.validZoneVersion() || validateGarden(s.CommunityGarden, s.Minutes, false, s) != nil || s.CommunityGarden == nil || s.CommunityGarden.Phase != GardenCompleted || s.CommunityGarden.InaugurationSeen {
 		return false
 	}
 	s.CommunityGarden.InaugurationSeen = true
 	return true
+}
+
+func (s *State) migrateUnitGarden(old *GardenProgress) (*GardenProgress, error) {
+	if old == nil {
+		return nil, nil
+	}
+	if err := validateGarden(old, s.Minutes, true); err != nil {
+		return nil, err
+	}
+	p := cloneGarden(old)
+	for _, a := range []*GardenAmounts{&p.Cost, &p.Donated} {
+		var err error
+		if a.Wheat > 0 {
+			wheat, err := s.ScaleAmountChecked(ItemAmount{ProduceItem(CropWheat), a.Wheat})
+			if err != nil {
+				return nil, err
+			}
+			a.Wheat = wheat.Quantity
+		}
+		a.Coins, err = s.ScaleCoinChecked(a.Coins)
+		if err != nil {
+			return nil, err
+		}
+	}
+	p.UnitEconomy = true
+	if err := validateGarden(p, s.Minutes, true, s); err != nil {
+		return nil, err
+	}
+	return p, nil
 }

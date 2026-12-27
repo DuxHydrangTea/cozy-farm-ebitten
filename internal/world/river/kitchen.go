@@ -80,7 +80,7 @@ func kitchenDefinition(s *State, id CookingID, choices []FarmItem, batch int) (R
 	for _, v := range p.Inputs {
 		inputs = append(inputs, ItemAmount{v.Item, v.Need / batch})
 	}
-	return RecipeDefinition{ID: string(id), StationKind: TimedProcessingStationKind, IconKey: info.IconKey, Inputs: inputs, Outputs: []ItemAmount{{item, c.OutputUnits}}, DurationMinutes: c.DurationMinutes, MaxBatch: c.MaxBatch}, nil
+	return RecipeDefinition{ID: string(id), StationKind: TimedProcessingStationKind, IconKey: info.IconKey, Inputs: inputs, Outputs: []ItemAmount{s.AmountUnits(ItemAmount{item, c.OutputUnits})}, DurationMinutes: c.DurationMinutes, MaxBatch: c.MaxBatch, UnitEconomy: s.UnitEconomyActive()}, nil
 }
 
 type KitchenTicket struct {
@@ -118,8 +118,8 @@ func (s *State) PreviewKitchenStart(id CookingID, choices []FarmItem, batch int)
 	q := s.Economy.Kitchen
 	fresh := q == nil
 	if fresh {
-		q = &ProcessingQueue{StationID: KitchenStationID}
-	} else if !validKitchenQueue(q) {
+		q = &ProcessingQueue{StationID: KitchenStationID, UnitEconomy: s.UnitEconomyActive()}
+	} else if !validKitchenQueue(q, s) {
 		return nil, ErrProcessingStale
 	}
 	t, err := q.PreviewStart(s, def, batch)
@@ -129,7 +129,7 @@ func (s *State) PreviewKitchenStart(id CookingID, choices []FarmItem, batch int)
 	return &KitchenTicket{owner: s, minute: s.Minutes, queue: q, fresh: fresh, start: t, job: t.Job()}, nil
 }
 func (s *State) PreviewKitchenCollect(id uint64) (*KitchenTicket, error) {
-	if !s.AtKitchen() || s.Economy == nil || !validKitchenQueue(s.Economy.Kitchen) {
+	if !s.AtKitchen() || s.Economy == nil || !validKitchenQueue(s.Economy.Kitchen, s) {
 		return nil, ErrProcessingStale
 	}
 	q := s.Economy.Kitchen
@@ -152,12 +152,12 @@ func (s *State) CommitKitchen(t *KitchenTicket) (EconomyEvent, error) {
 		if s.Economy.Kitchen != nil {
 			return EconomyEvent{}, ErrProcessingStale
 		}
-	} else if s.Economy.Kitchen != t.queue || !validKitchenQueue(t.queue) {
+	} else if s.Economy.Kitchen != t.queue || !validKitchenQueue(t.queue, s) {
 		return EconomyEvent{}, ErrProcessingStale
 	}
 	if t.start != nil {
 		c, ok := CookingCandidateByID(CookingID(t.job.RecipeID))
-		if !ok || !s.KitchenUnlocks().Allows(c.Unlock) || !validKitchenJob(t.job) {
+		if !ok || !s.KitchenUnlocks().Allows(c.Unlock) || !validKitchenJob(t.job, s) {
 			return EconomyEvent{}, ErrCookingLocked
 		}
 		e, err := t.queue.CommitStart(s, t.start)
@@ -189,24 +189,25 @@ func (s *State) CommitKitchen(t *KitchenTicket) (EconomyEvent, error) {
 
 // Saved snapshots must identify a real audited product and a possible
 // aggregated ingredient selection. Quantities cannot be forged on reload.
-func validKitchenJob(j ProcessingJob) bool {
+func validKitchenJob(j ProcessingJob, states ...*State) bool {
+	s := recipeUnitState(states)
 	id := CookingID(j.RecipeID)
 	out, ok := KitchenProduct(id)
 	if !ok {
 		return false
 	}
 	c, ok := CookingCandidateByID(id)
-	if !ok || j.Batch < 1 || j.Batch > c.MaxBatch || j.StartMinute < 0 || j.ReadyMinute-j.StartMinute != c.DurationMinutes*j.Batch || !reflect.DeepEqual(j.Outputs, []ItemAmount{{out, c.OutputUnits * j.Batch}}) {
+	if !ok || j.Batch < 1 || j.Batch > c.MaxBatch || j.StartMinute < 0 || j.ReadyMinute-j.StartMinute != c.DurationMinutes*j.Batch || !reflect.DeepEqual(j.Outputs, []ItemAmount{{out, c.OutputUnits * j.Batch * recipeItemFactor(s, out)}}) {
 		return false
 	}
 	var match func(int, []ItemAmount) bool
 	match = func(i int, lines []ItemAmount) bool {
 		if i == len(c.Ingredients) {
-			agg, e := aggregateAmounts(lines)
+			agg, e := recipeAggregateAmounts(s, lines)
 			return e == nil && reflect.DeepEqual(agg, j.Inputs)
 		}
 		for _, item := range c.Ingredients[i].Allowed {
-			if match(i+1, append(lines, ItemAmount{item, c.Ingredients[i].Units * j.Batch})) {
+			if match(i+1, append(lines, ItemAmount{item, c.Ingredients[i].Units * j.Batch * recipeItemFactor(s, item)})) {
 				return true
 			}
 		}
@@ -214,12 +215,13 @@ func validKitchenJob(j ProcessingJob) bool {
 	}
 	return match(0, nil)
 }
-func validKitchenQueue(q *ProcessingQueue) bool {
-	if q == nil || q.StationID != KitchenStationID || !q.Valid() {
+func validKitchenQueue(q *ProcessingQueue, states ...*State) bool {
+	s := recipeUnitState(states)
+	if q == nil || q.StationID != KitchenStationID || !q.Valid(s) {
 		return false
 	}
 	for _, j := range q.Jobs {
-		if !validKitchenJob(j) {
+		if !validKitchenJob(j, s) {
 			return false
 		}
 	}

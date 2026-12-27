@@ -59,6 +59,13 @@ func FairPhaseAt(calendarDay, minute int) FairPhase {
 	return FairOpen
 }
 func FairSpecialOrder() []ItemAmount { return []ItemAmount{{ProduceItem(CropWheat), 2}, {EggItem, 1}} }
+func (s *State) FairSpecialOrder() []ItemAmount {
+	a := FairSpecialOrder()
+	for i := range a {
+		a[i] = s.AmountUnits(a[i])
+	}
+	return a
+}
 func FairEntryCategory(item FarmItem) (ItemCategory, bool) {
 	i, ok := FarmItemInfo(item)
 	if item == HoneyItem || !ok || !i.Sellable {
@@ -229,7 +236,7 @@ func (f *ProduceFair) QuoteEntry(s *State, item FarmItem) (*MarketTicket, error)
 			return nil, ErrMarketSlot
 		}
 	}
-	return marketTicket(s, f, f.Revision, EconomyTransaction{Inputs: []ItemAmount{{item, 1}}, EventKind: EventEscrow, SourceID: x.ID() + fmt.Sprintf("/entry/%d", len(x.Entries))}, fairEnter, len(x.Entries), 1, 0, day, item)
+	return marketTicket(s, f, f.Revision, EconomyTransaction{Inputs: []ItemAmount{{item, s.ItemYield(item)}}, EventKind: EventEscrow, SourceID: x.ID() + fmt.Sprintf("/entry/%d", len(x.Entries))}, fairEnter, len(x.Entries), s.ItemYield(item), 0, day, item)
 }
 func (f *ProduceFair) QuoteReturn(s *State, day, slot int) (*MarketTicket, error) {
 	if !f.synchronized(s) || f.Instance(day).calendarPhase(s.Minutes) != FairClosed {
@@ -240,7 +247,7 @@ func (f *ProduceFair) QuoteReturn(s *State, day, slot int) (*MarketTicket, error
 		return nil, ErrMarketSlot
 	}
 	item := x.Entries[slot].Item
-	return marketTicket(s, f, f.Revision, EconomyTransaction{Outputs: []ItemAmount{{item, 1}}, EventKind: EventEscrow, SourceID: x.ID() + fmt.Sprintf("/return/%d", slot)}, fairReturn, slot, 1, 0, day, item)
+	return marketTicket(s, f, f.Revision, EconomyTransaction{Outputs: []ItemAmount{{item, s.ItemYield(item)}}, EventKind: EventEscrow, SourceID: x.ID() + fmt.Sprintf("/return/%d", slot)}, fairReturn, slot, s.ItemYield(item), 0, day, item)
 }
 func (f *ProduceFair) QuoteSpecialOrder(s *State) (*MarketTicket, error) {
 	if !f.synchronized(s) {
@@ -251,7 +258,7 @@ func (f *ProduceFair) QuoteSpecialOrder(s *State) (*MarketTicket, error) {
 	if f.Instance(day).calendarPhase(s.Minutes) != FairOpen || x.SubmittedOrder {
 		return nil, ErrMarketUnavailable
 	}
-	return marketTicket(s, f, f.Revision, EconomyTransaction{Inputs: FairSpecialOrder(), CoinDelta: fairOrderReward, EventKind: EventOrderFulfilled, SourceID: x.ID() + "/special"}, fairDeliver, 0, 0, 0, day, 0)
+	return marketTicket(s, f, f.Revision, EconomyTransaction{Inputs: s.FairSpecialOrder(), CoinDelta: s.CoinScale(fairOrderReward), EventKind: EventOrderFulfilled, SourceID: x.ID() + "/special"}, fairDeliver, 0, 0, 0, day, 0)
 }
 
 // Each milestone claims exactly once per fair; Bench uses build stock, not bag.
@@ -270,7 +277,7 @@ func (f *ProduceFair) QuoteReward(s *State, day, threshold int) (*MarketTicket, 
 	if threshold != 2 || x.Claimed2 {
 		return nil, ErrMarketUnavailable
 	}
-	return marketTicket(s, f, f.Revision, EconomyTransaction{CoinDelta: fairSmallReward, EventKind: EventFairClaimed, SourceID: x.ID() + "/reward/2"}, fairClaim, 0, 2, 0, day, 0)
+	return marketTicket(s, f, f.Revision, EconomyTransaction{CoinDelta: s.CoinScale(fairSmallReward), EventKind: EventFairClaimed, SourceID: x.ID() + "/reward/2"}, fairClaim, 0, 2, 0, day, 0)
 }
 func (f *ProduceFair) Commit(s *State, t *MarketTicket) (EconomyEvent, error) {
 	if !f.synchronized(s) || t == nil || t.action < fairEnter || t.action > fairClaim {

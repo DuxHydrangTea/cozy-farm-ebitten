@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"math"
 
-	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
@@ -20,9 +19,9 @@ const (
 )
 
 type riverStallReview struct {
-	open                               bool
-	quantity, wood, coins, focus, down int
-	note                               string
+	open                                     bool
+	quantity, wood, coins, unit, focus, down int
+	note                                     string
 }
 
 func (g *riverGame) openRiverStallReview() {
@@ -31,16 +30,29 @@ func (g *riverGame) openRiverStallReview() {
 		p.message = "Không có vật liệu để bán ở quầy."
 		return
 	}
-	p.stall = riverStallReview{open: true, quantity: 1, wood: g.s.Wood, coins: g.s.Coins, focus: stallOne}
+	p.stall = riverStallReview{open: true, quantity: 1, wood: g.s.Wood, coins: g.s.Coins, unit: g.s.StallMaterialUnitPrice(), focus: stallOne}
 }
 
+func (g *riverGame) stallReviewLimit() int {
+	if !g.s.UnitEconomyActive() {
+		return g.s.Wood
+	}
+	return max(0, min(g.s.Wood, (g.s.CoinBalanceLimit()-g.s.Coins)/g.s.StallMaterialUnitPrice()))
+}
+func (g *riverGame) stallReviewPreset() int {
+	if g.s.UnitEconomyActive() {
+		return 100
+	}
+	return 5
+}
 func (g *riverGame) stallReviewButtons() []farmButton {
 	p := g.farmPanel.stall
-	n, have := p.quantity, g.s.Wood
+	n, have := p.quantity, g.stallReviewLimit()
+	preset := g.stallReviewPreset()
 	return []farmButton{
 		{stallLess, box{395, 349, 68, 42}, "−", n > 1},
 		{stallOne, box{473, 349, 68, 42}, "1", have >= 1},
-		{stallFive, box{551, 349, 68, 42}, "5", have >= 5},
+		{stallFive, box{551, 349, 68, 42}, fmt.Sprint(preset), have >= preset},
 		{stallAll, box{629, 349, 144, 42}, "Tất cả", have >= 1},
 		{stallMore, box{783, 349, 68, 42}, "+", n < have},
 		{stallCancel, box{395, 423, 209, 47}, "Không bán", true},
@@ -115,9 +127,9 @@ func (g *riverGame) activateStallReview(id int) {
 		}
 		return
 	case stallConfirm:
-		if g.s.Wood != x.wood || g.s.Coins != x.coins {
-			x.quantity = max(1, min(x.quantity, g.s.Wood))
-			x.wood, x.coins = g.s.Wood, g.s.Coins
+		if g.s.Wood != x.wood || g.s.Coins != x.coins || g.s.StallMaterialUnitPrice() != x.unit {
+			x.quantity = max(1, min(x.quantity, g.stallReviewLimit()))
+			x.wood, x.coins, x.unit = g.s.Wood, g.s.Coins, g.s.StallMaterialUnitPrice()
 			x.note = "Số vật liệu hoặc xu đã đổi. Xem lại rồi xác nhận."
 			return
 		}
@@ -138,13 +150,13 @@ func (g *riverGame) activateStallReview(id int) {
 	case stallOne:
 		x.quantity = 1
 	case stallFive:
-		x.quantity = 5
+		x.quantity = g.stallReviewPreset()
 	case stallAll:
-		x.quantity = g.s.Wood
+		x.quantity = g.stallReviewLimit()
 	case stallMore:
 		x.quantity++
 	}
-	x.wood, x.coins = g.s.Wood, g.s.Coins
+	x.wood, x.coins, x.unit = g.s.Wood, g.s.Coins, g.s.StallMaterialUnitPrice()
 	x.note = ""
 }
 
@@ -200,7 +212,7 @@ func (g *riverGame) drawStallReview(dst *e.Image) {
 	bevel(dst, 369, 213, 516, 301, farmCream)
 	g.ui.center(dst, 627, 232, "Quầy hàng · Bán vật liệu", 28, bark)
 	if plan.Ready {
-		g.ui.center(dst, 627, 280, fmt.Sprintf("%d vật liệu × %d xu = +%d xu", plan.Quantity, r.StallMaterialPrice, plan.Value), 22, farmGreen)
+		g.ui.center(dst, 627, 280, fmt.Sprintf("%d vật liệu × %d xu = +%d xu", plan.Quantity, g.s.StallMaterialUnitPrice(), plan.Value), 22, farmGreen)
 		g.ui.center(dst, 627, 313, fmt.Sprintf(riverStallMaterialCopy, plan.Have, plan.Keep, g.s.Coins+plan.Value), 16, bark)
 	} else {
 		g.ui.center(dst, 627, 282, "Không đủ vật liệu cho số lượng này.", 19, bark)
