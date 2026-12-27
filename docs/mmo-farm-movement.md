@@ -46,7 +46,9 @@ movement lease. The offline game and snapshot schema are unchanged.
   session ID. Legacy `Command` remains for M1 with no movement actor; it
   cannot consume an active session's pose. If a client sees a newer revision
   from checkpoint/catchup, GET the owned committed snapshot and use that
-  revision before issuing a new UUID. Replay of the same UUID is byte-exact.
+  revision before issuing a new UUID. Replay of the same UUID is byte-exact across authenticated sessions of
+  the same account, even after lease handoff. Only a new mutation requires
+  the active movement session; a replay cannot read or attach its RAM pose.
 
 ## Transaction and collision invariants
 

@@ -563,3 +563,41 @@ func TestMovementAmbiguousCommitFreezesStaleGeometry(t *testing.T) {
 		t.Fatal("reopen lost/multiplied commit")
 	}
 }
+
+func TestMovementAccountReceiptReplaysAcrossLeaseHandoff(t *testing.T) {
+	ctx := context.Background()
+	s, repo, _ := testService(t)
+	a, _ := openTest(t, s, owner, farmID, "session-a")
+	move(t, s, a, 1, protocol.DirectionRight, 1)
+	rec, err := s.CommandForSession(ctx, owner, farmID, "session-a", "handoff-sow", 0, sow())
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := openTest(t, s, owner, farmID, "session-b")
+	before := move(t, s, b, 1, protocol.DirectionLeft, 1)
+	snap, _ := stateAt(t, repo, owner, farmID)
+	commits := repo.commits
+	// A remains authenticated but no longer owns the movement lease.
+	for _, session := range []string{"session-a", "session-b", "session-c", ""} {
+		dup, err := s.CommandForSession(ctx, owner, farmID, session, "handoff-sow", 0, sow())
+		if err != nil || !dup.Replayed || !bytes.Equal(dup.Response, rec.Response) || dup.Revision != rec.Revision {
+			t.Fatal("account receipt did not replay", session, err)
+		}
+	}
+	if _, err := s.CommandForSession(ctx, owner, farmID, "session-a", "handoff-sow", 0, water()); !errors.Is(err, storage.ErrRequestConflict) {
+		t.Fatal("changed request replayed", err)
+	}
+	if _, err := s.CommandForSession(ctx, owner, farmID, "session-a", "new-water", snap.Revision, water()); !errors.Is(err, storage.ErrForbidden) {
+		t.Fatal("old session consumed current pose", err)
+	}
+	if _, err := s.CommandForSession(ctx, stranger, farmID, "session-a", "handoff-sow", 0, sow()); !errors.Is(err, storage.ErrForbidden) {
+		t.Fatal("foreign owner replayed", err)
+	}
+	after, _ := stateAt(t, repo, owner, farmID)
+	if getPose(t, s, b) != before || after.Revision != snap.Revision || !bytes.Equal(after.Data, snap.Data) || repo.commits != commits {
+		t.Fatal("replay or rejected command modified state")
+	}
+	if _, err := s.CommandForSession(ctx, owner, farmID, "session-b", "new-water", snap.Revision, water()); err != nil {
+		t.Fatal("current session could not mutate", err)
+	}
+}

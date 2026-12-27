@@ -191,7 +191,9 @@ func (s *Service) Command(ctx context.Context, ownerID, farmID, requestID string
 
 // CommandForSession preserves M1 receipts and binds movement to the
 // authenticated server session. The legacy Command path cannot use another
-// live session's pose. HTTP transport must call this method when M2 is active.
+// live session's pose for a new mutation. Account-scoped receipts replay
+// across authenticated sessions without using the active pose. HTTP transport
+// must call this method when M2 is active.
 func (s *Service) CommandForSession(ctx context.Context, ownerID, farmID, sessionID, requestID string, expectedRevision int64, cmd domain.Command) (storage.Receipt, error) {
 	if requestID == "" || strings.HasPrefix(requestID, internalPosePrefix) || strings.HasPrefix(requestID, internalSyncPrefix) || expectedRevision < 0 || expectedRevision == math.MaxInt64 {
 		return storage.Receipt{}, storage.ErrInvalid
@@ -201,9 +203,6 @@ func (s *Service) CommandForSession(ctx context.Context, ownerID, farmID, sessio
 		return storage.Receipt{}, err
 	}
 	defer s.movement.release(farmID, e)
-	if e.actor != nil && (e.actor.lease.owner != ownerID || e.actor.lease.session != sessionID) {
-		return storage.Receipt{}, storage.ErrForbidden
-	}
 	observed := s.clock.Now().UTC()
 	prepared, err := domain.PrepareCommand(ctx, observed, expectedRevision, cmd)
 	if err != nil {
@@ -218,6 +217,12 @@ func (s *Service) CommandForSession(ctx context.Context, ownerID, farmID, sessio
 		var response []byte
 		var err error
 		if e.actor != nil {
+			// Apply verifies ownership and returns account-scoped receipts
+			// before invoking this mutation. Only a NEW command requires
+			// the active movement session; a retry never consumes its pose.
+			if e.actor.lease.owner != ownerID || e.actor.lease.session != sessionID {
+				return storage.Snapshot{}, nil, storage.ErrForbidden
+			}
 			if e.actor.rev != before.Revision {
 				return storage.Snapshot{}, nil, storage.ErrStaleRevision
 			}
@@ -240,14 +245,15 @@ func (s *Service) CommandForSession(ctx context.Context, ownerID, farmID, sessio
 	if err != nil {
 		// Stale client revision alone must not destroy a valid current
 		// lease. Check the repository revision before invalidating it.
-		if errors.Is(err, storage.ErrStaleRevision) && e.actor != nil {
+		if errors.Is(err, storage.ErrStaleRevision) && e.actor != nil && e.actor.lease.owner == ownerID {
 			if snap, readErr := s.repo.GetFarm(ctx, ownerID, farmID); readErr != nil {
 				e.actor.suspend()
 			} else if snap.Revision != e.actor.rev {
 				e.actor = nil
 			}
 		}
-		if e.actor != nil && !errors.Is(err, storage.ErrStaleRevision) &&
+		if e.actor != nil && e.actor.lease.owner == ownerID && e.actor.lease.session == sessionID &&
+			!errors.Is(err, storage.ErrStaleRevision) &&
 			!errors.Is(err, storage.ErrRequestConflict) && !errors.Is(err, storage.ErrForbidden) &&
 			!errors.Is(err, storage.ErrInvalid) && !errors.Is(err, domain.ErrInvalidAction) &&
 			!errors.Is(err, domain.ErrBagFull) && !errors.Is(err, domain.ErrCatchupRequired) &&

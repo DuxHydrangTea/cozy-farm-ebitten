@@ -166,7 +166,23 @@ func TestPostgresServiceAuthoritativeTransaction(t *testing.T) {
 		if err != nil || !dup.Replayed || !bytes.Equal(rec.Response, dup.Response) || getPose(t, s2, lease).X != pos2.X {
 			t.Fatal("runtime replay", err)
 		}
-		if err = s2.CloseMovement(ctx, lease); err != nil {
+		successor, _ := openTest(t, s2, stranger, strangerFarm, "session-pg-successor")
+		pos3 := move(t, s2, successor, 1, protocol.DirectionRight, 1)
+		durable, _ := stateAt(t, restored, stranger, strangerFarm)
+		for _, session := range []string{"session-pg", "session-pg-successor"} {
+			replay, err := s2.CommandForSession(ctx, stranger, strangerFarm, session, "pg-move-sow", initial.Revision, sow())
+			if err != nil || !replay.Replayed || !bytes.Equal(rec.Response, replay.Response) {
+				t.Fatal("account-scoped cross-session replay", err)
+			}
+		}
+		if _, err := s2.CommandForSession(ctx, stranger, strangerFarm, "session-pg", "pg-wrong-session", durable.Revision, water()); !errors.Is(err, storage.ErrForbidden) {
+			t.Fatal("old session consumed successor pose", err)
+		}
+		unchanged, _ := stateAt(t, restored, stranger, strangerFarm)
+		if unchanged.Revision != durable.Revision || !bytes.Equal(unchanged.Data, durable.Data) || getPose(t, s2, successor) != pos3 {
+			t.Fatal("cross-session replay/denial modified state")
+		}
+		if err = s2.CloseMovement(ctx, successor); err != nil {
 			t.Fatal(err)
 		}
 		reopened.Close()
@@ -178,7 +194,7 @@ func TestPostgresServiceAuthoritativeTransaction(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, last := openTest(t, s3, stranger, strangerFarm, "session-pg-new")
-		if last.X != pos2.X || last.Revision != rec.Revision+1 {
+		if last.X != pos3.X || last.Revision != rec.Revision+2 {
 			t.Fatal("PG reconnect lost checkpoint", last)
 		}
 	})

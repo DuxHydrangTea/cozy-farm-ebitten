@@ -304,7 +304,7 @@ func (g *riverGame) drawTownGround(t *c.TownSpec, ox, oy int) {
 type townLayer struct {
 	y, index                          int
 	npc, player, sign, boundary, yard bool
-	windLeaf                          bool
+	windLeaf, remote                  bool
 }
 
 func townLayers(t *c.TownSpec, py int) []townLayer {
@@ -344,6 +344,10 @@ func (g *riverGame) drawTownFrameWithGarden(screen *e.Image, phase r.GardenPhase
 	lampLighting := riverLampLighting{screen: screen, scene: op, night: night, dim: float32(g.s.Clouds()) * .18}
 	life := g.s.TownLifeAt(g.townPoseTime(), !g.townModalOpen() && !g.debugCollision)
 	layerList := townYardLayers(townActorLayers(t, cam.py/2, life), animals)
+	peers := g.mmoTownPoses()
+	if len(peers) > 0 {
+		layerList = mmoTownLayers(layerList, peers, ox, oy)
+	}
 	if g.wind.active() {
 		for _, f := range t.Fixtures {
 			if g.wind.reg[f.Sprite].leaf == "" {
@@ -367,6 +371,10 @@ func (g *riverGame) drawTownFrameWithGarden(screen *e.Image, phase r.GardenPhase
 		}
 	}
 	for _, l := range layerList {
+		if l.remote {
+			g.drawMMOTownActor(g.view, peers[l.index], ox, oy)
+			continue
+		}
 		if l.windLeaf {
 			g.drawWindLeaf(g.view, g.wind.leaves[l.index], ox, oy)
 			continue
@@ -415,15 +423,18 @@ func (g *riverGame) drawTownFrameWithGarden(screen *e.Image, phase r.GardenPhase
 	screen.DrawImage(g.view, &op)
 	g.view = base
 	if !g.townModalOpen() {
+		g.drawMMONameplates(screen, cam, peers, life, t)
 		g.drawTownLabels(screen, cam, t)
 		g.drawTownChatter(screen, cam, life)
 		if g.debugCollision {
 			g.drawTownCollision(screen, cam)
 		}
 		g.drawTownWorldHUD(screen, t)
+		g.drawMMOTownHUD(screen)
 	}
 	g.drawFishingHUD(screen)
 	g.drawTownOverlay(screen)
+	g.drawMMOChannelPanel(screen)
 }
 
 // Back-to-front alpha composition, shared by gameplay and the survey. Do not
