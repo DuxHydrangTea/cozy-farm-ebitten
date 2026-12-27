@@ -2,10 +2,12 @@ package domain
 
 import (
 	"context"
-	"cozyfarm.local/golang/internal/world"
 	"crypto/sha256"
 	"encoding/json"
 	"time"
+
+	"cozyfarm.local/golang/internal/mmo/protocol"
+	"cozyfarm.local/golang/internal/world"
 )
 
 // PreparedCommand provides an immutable request fingerprint and gameplay
@@ -14,24 +16,49 @@ import (
 // returning the stored response for the same request and rejecting changed
 // payload or expected revision under a reused request ID.
 type PreparedCommand struct {
-	Hash   [32]byte
-	mutate func(Farm, *world.Vec) (Farm, []byte, error)
+	Hash     [32]byte
+	mutate   func(Farm, *world.Vec, *TownCommandPose, *IndoorCommandPose) (Farm, []byte, error)
+	location CommandLocation
 }
 
 func (p PreparedCommand) Mutate(f Farm) (Farm, []byte, error) {
 	if p.mutate == nil {
 		return Farm{}, nil, ErrInvalidAction
 	}
-	return p.mutate(f, nil)
+	return p.mutate(f, nil, nil, nil)
 }
 
-// MutateAt accepts only a trusted server pose captured under the farm actor
-// lock. It is deliberately absent from the canonical client request hash.
-func (p PreparedCommand) MutateAt(f Farm, pose world.Vec) (Farm, []byte, error) {
-	if p.mutate == nil {
+// Location is an explicit server-only command category used by mode admission.
+// Transport checks this only in a new mutation callback after receipt lookup.
+func (p PreparedCommand) Location() CommandLocation { return p.location }
+
+// MutateTownAt applies a town or journal action using a trusted current
+// town lease projection. The immutable fingerprint is identical to Mutate;
+// a replay therefore does not demand a new lease or change its response.
+func (p PreparedCommand) MutateTownAt(f Farm, pose TownCommandPose) (Farm, []byte, error) {
+	if p.mutate == nil || p.location != LocationTown && p.location != LocationJournal {
 		return Farm{}, nil, ErrInvalidAction
 	}
-	return p.mutate(f, &pose)
+	return p.mutate(f, nil, &pose, nil)
+}
+
+// MutateAt installs only the exact authoritative farm movement pose. The
+// canonical client hash never includes location, generation, or either pose.
+func (p PreparedCommand) MutateAt(f Farm, pose world.Vec) (Farm, []byte, error) {
+	if p.mutate == nil || p.location != LocationFarm && p.location != LocationJournal {
+		return Farm{}, nil, ErrInvalidAction
+	}
+	return p.mutate(f, &pose, nil, nil)
+}
+
+// MutateInteriorAt is available only to the four classified furniture
+// actions. Runtime admission remains disabled until an exact live indoor
+// lease/command ticket is wired. The fingerprint is unchanged by mode/pose.
+func (p PreparedCommand) MutateInteriorAt(f Farm, pose IndoorCommandPose) (Farm, []byte, error) {
+	if p.mutate == nil || p.location != LocationInterior {
+		return Farm{}, nil, ErrInvalidAction
+	}
+	return p.mutate(f, nil, nil, &pose)
 }
 
 // PrepareCommand pins the trusted clock observation outside transaction retry.
@@ -44,28 +71,17 @@ func PrepareCommand(ctx context.Context, observed time.Time, expectedRevision in
 	if expectedRevision < 0 {
 		return PreparedCommand{}, ErrInvalidAction
 	}
-	value, err := decodeCommand(cmd)
+	prepared, err := compileCommand(cmd)
 	if err != nil {
 		return PreparedCommand{}, err
 	}
-	// Canonical JSON of typed data: alternate whitespace/key order is the same
-	// request, but all semantically different actions/revisions differ.
-	body, err := json.Marshal(struct {
-		Version  int    `json:"version"`
-		Revision int64  `json:"revision"`
-		Type     string `json:"type"`
-		Row      int    `json:"row"`
-		Col      int    `json:"col"`
-		CropID   int    `json:"crop_id"`
-	}{1, expectedRevision, cmd.Type, value.Row, value.Col, value.CropID})
+	body, err := prepared.fingerprint(expectedRevision)
 	if err != nil {
 		return PreparedCommand{}, err
 	}
-	// The caller may reuse or change a RawMessage after PrepareCommand returns.
-	// Copy it now: the exact validated arguments and hash must remain aligned.
-	copyCmd := Command{Type: cmd.Type, Payload: append(json.RawMessage(nil), cmd.Payload...)}
-	return PreparedCommand{Hash: sha256.Sum256(body), mutate: func(f Farm, pose *world.Vec) (Farm, []byte, error) {
-		next, result, err := executeAt(ctx, f, observed, copyCmd, pose)
+
+	return PreparedCommand{Hash: sha256.Sum256(body), location: LocationsForCommand(protocol.CommandType(cmd.Type)), mutate: func(f Farm, farm *world.Vec, town *TownCommandPose, indoor *IndoorCommandPose) (Farm, []byte, error) {
+		next, result, err := executePreparedWithPose(ctx, f, observed, prepared, farm, town, indoor)
 		if err != nil {
 			return Farm{}, nil, err
 		}

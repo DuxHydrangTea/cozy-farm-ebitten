@@ -47,13 +47,16 @@ func (f *fakeAuth) Authenticate(_ context.Context, token string) (Principal, err
 	}
 	return f.p, f.err
 }
-func (f *fakeAuth) Logout(_ context.Context, token string) error {
+func (f *fakeAuth) Logout(_ context.Context, token string) (RevokedSession, error) {
 	f.calls++
-	if token != testToken {
-		return protocol.ErrorFor(protocol.CodeUnauthenticated)
+	if token != testToken || f.logout {
+		return RevokedSession{}, protocol.ErrorFor(protocol.CodeUnauthenticated)
+	}
+	if f.err != nil {
+		return RevokedSession{}, f.err
 	}
 	f.logout = true
-	return f.err
+	return RevokedSession{f.p.AccountID, f.p.SessionID}, nil
 }
 
 type fakeFarm struct {
