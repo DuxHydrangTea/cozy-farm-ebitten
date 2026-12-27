@@ -116,7 +116,7 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		raw, e := io.ReadAll(r.Body)
 		var b Command
-		if e != nil || json.Unmarshal(raw, &b) != nil || b.RequestID == "" || b.Type != "mock.increment" {
+		if e != nil || json.Unmarshal(raw, &b) != nil || b.RequestID == "" || (b.Type != "mock.increment" && b.Type != "sow") {
 			apiError(w, 400, "INVALID_ACTION")
 			return
 		}

@@ -35,6 +35,8 @@ type Config struct {
 	Clients, Rounds, SetupWorkers, SetupRetries                                        int
 	Timeout, Interval, SetupRetryDelay, SetupRetryMaxWait, SetupRequestInterval        time.Duration
 	CheckRefresh                                                                       bool
+	PacedCommandRate                                                                   int
+	PacedFarmGETInterval                                                               time.Duration
 }
 
 func defaults() Config {
@@ -122,6 +124,9 @@ func newClient(c Config) (*Client, error) {
 	}
 	if c.Clients < 2 || c.Clients > 100 || c.Rounds < 1 || c.Rounds > 20 || c.Timeout <= 0 || c.Interval < 0 {
 		return nil, errors.New("clients 2..100, rounds 1..20, positive timeout required")
+	}
+	if e := c.validatePaced(); e != nil {
+		return nil, e
 	}
 	transport := &http.Transport{
 		Proxy: nil, MaxIdleConns: 200, MaxIdleConnsPerHost: 100, MaxConnsPerHost: 120, IdleConnTimeout: 30 * time.Second,
@@ -769,6 +774,7 @@ func summarize(samples []Sample) []Metric {
 }
 
 type Report struct {
+	Paced                                                                                                                 *PacedReport `json:",omitempty"`
 	Mode                                                                                                                  string
 	Clients, Rounds, Requests, Errors                                                                                     int
 	SetupSeconds, LoadSeconds, RequestsPerSecond, SuccessfulRequestsPerSecond, CommandsPerSecond                          float64
@@ -790,6 +796,9 @@ type Report struct {
 type revisionObservation struct{ initial, final, commands uint64 }
 
 func (c *Client) load(ctx context.Context, accounts []Account) (Report, error) {
+	if c.cfg.PacedCommandRate != 0 {
+		return c.pacedLoad(ctx, accounts)
+	}
 	mode := "loopback no client commands; possible sync writes"
 	if c.cfg.CommandType != "" {
 		mode = "loopback HTTP commands + GET; possible sync writes"
@@ -1071,6 +1080,8 @@ func main() {
 	c := defaults()
 	var optIn bool
 	var payload, conflict string
+	flag.IntVar(&c.PacedCommandRate, "paced-command-rate", 0, "optional finite sow schedule: 10, 20 or 50 commands/s, 100 clients and 1 round")
+	flag.DurationVar(&c.PacedFarmGETInterval, "paced-farm-get-interval", 0, "optional per-account farm poll gap >=1s in paced mode; no overlap")
 	flag.BoolVar(&c.CheckRefresh, "refresh-replay", false, "refresh access token before identical command retry (opt-in)")
 	flag.BoolVar(&optIn, "allow-local-dev", false, "explicitly permit creation of disposable QA accounts on loopback dev server")
 	flag.StringVar(&c.Base, "base", "", "local dev origin (explicit port; no public host)")

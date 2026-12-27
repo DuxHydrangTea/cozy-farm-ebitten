@@ -145,3 +145,67 @@ The isolated sequential/race receipt assertions remain strict: if unrelated
 clock sync happens in that small assertion window, the contract is not proven
 from that run. Run those assertions with deterministic time where possible,
 never disable the actual server rate limiter to force acceptance.
+
+## Optional finite paced sow probe
+
+The existing default burst and no-client-command modes are unchanged. For a
+separate interim HTTP load experiment against an exact local development build
+with disposable test DB, use 100 isolated load accounts and one confirmed valid
+wheat sow per farm. Four additional contract accounts are excluded from load.
+Repeat across rates with fresh generated accounts, never reuse a real farm:
+
+    go run . -allow-local-dev -base http://127.0.0.1:8080 -clients 100 -setup-request-interval 2.1s -type sow -payload '{"row":59,"col":94,"crop_id":0}' -conflict-payload '{"row":59,"col":95,"crop_id":0}' -paced-command-rate 10
+
+Change the last argument to 20 or 50 for separate runs. Optional
+`-paced-farm-get-interval 1s` adds staggered periodic GET /farm requests
+during the finite scheduling window; allowed 1s..1m. Polls and commands never
+overlap on the same account. Slow polls are not replayed as a catch-up burst.
+An account prioritizes its scheduled sow after completing any in-flight read,
+then resumes polling until the scheduling window ends. No polling after a
+failed command/read. Every posted command has a fresh serialized preflight
+GET immediately before it and a verification GET after acknowledged success.
+If a legitimate UTC catch-up still races the request, a stale rejection is
+counted, and the command is **never retried** (nor is a transport ambiguity,
+429, or any other gameplay failure retried). No artificial clock or yield
+adjustment. The paced phase has an overall context bound of planned span plus
+three per-request timeouts and one second.
+
+The schedule assigns one slot per account at offsets i/rate beginning at zero.
+These are target transaction starts (including the preflight GET), not guaranteed
+server arrival times. A slow preflight, poll, client scheduling, or HTTP
+transport can delay actual POST starts. A separate global gate spaces actual
+client POST dispatch claims by at least 1/rate, without holding a lock during
+HTTP. Delayed preflights cannot spend expired slots in a catch-up burst;
+the resulting observed rate can be lower than the target. This additional
+queue delay is included in QueueDelay and a clock race is still an explicit
+stale failure, not a reason to retry. No extra mutations are generated to
+make up a rate deficit. The 100-action schedule spans nominally 9.9/4.95/1.98s
+at 10/20/50 respectively; **this is not a sustained test**, WS test, or evidence
+of 100 users playing simultaneously in town.
+
+The additive `Paced` JSON section includes:
+
+- scheduled/dispatched/completed counts; completed includes failed HTTP/transport
+  attempts; skipped and stale counts; successful verified commands remain in
+  the top-level SuccessfulCommands.
+- Per synthetic index (no identity): planned, actual dispatch and completion
+  offsets in milliseconds from load start, HTTP status (0 without response),
+  and outcome (skipped/error/stale/acknowledged/verified). Acknowledged without
+  successful verification is not a verified command.
+- Actual first-to-last dispatch/completion spans and observed event rates
+  (N-1 divided by the respective span, zero if no meaningful span); top-level
+  CommandsPerSecond instead counts verified commands over entire gameplay window.
+  Planned rates and observed rates are explicitly distinct.
+- QueueDelay p50/p95/p99/max of planned-to-actual POST start, including preflight
+  duration and account scheduling delay; endpoint metrics separately report
+  HTTP request latency (body read included). HTTPStatusCounts are per endpoint
+  and status, with 0 for no response; ErrorCounts classify request failures.
+  Optional actual polls counted separately; no hidden setup requests in load.
+- Any skipped, stale, failed or unverified command makes MetricsComplete false
+  and suppresses the p95 target verdict. Read failures are visible in counts
+  and failures, not ignored.
+
+The default authentication limiter, transport pool and per-request timeout
+remain untouched. Mock tests demonstrate scheduler/account isolation, read
+serialization, catch-up revision accounting, explicit stale failure without
+retry, and cancellation; they do not measure actual server or PostgreSQL.
