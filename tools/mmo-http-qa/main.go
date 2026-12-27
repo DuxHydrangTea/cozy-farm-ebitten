@@ -33,7 +33,7 @@ type Config struct {
 	Payload, ConflictPayload                                                           json.RawMessage
 	IdempotencyStatus, StaleStatus, AuthStatus                                         int
 	Clients, Rounds, SetupWorkers, SetupRetries                                        int
-	Timeout, Interval, SetupRetryDelay, SetupRetryMaxWait                              time.Duration
+	Timeout, Interval, SetupRetryDelay, SetupRetryMaxWait, SetupRequestInterval        time.Duration
 	CheckRefresh                                                                       bool
 }
 
@@ -52,6 +52,8 @@ type Client struct {
 	http                 *http.Client
 	origin               string
 	setup429, setupRetry atomic.Int64
+	setupPaceMu          sync.Mutex
+	setupNext            time.Time
 }
 type Response struct {
 	Status     int
@@ -111,6 +113,9 @@ func newClient(c Config) (*Client, error) {
 	}
 	if c.CommandType == "" && (len(c.Payload) > 0 || len(c.ConflictPayload) > 0) {
 		return nil, errors.New("payloads require explicit command type")
+	}
+	if c.SetupRequestInterval < 0 || c.SetupRequestInterval > time.Minute {
+		return nil, errors.New("setup request interval must be 0..1m")
 	}
 	if c.SetupWorkers < 1 || c.SetupWorkers > 8 || c.SetupRetries < 0 || c.SetupRetries > 5 || c.SetupRetryDelay <= 0 || c.SetupRetryMaxWait < c.SetupRetryDelay || c.SetupRetryMaxWait > time.Minute {
 		return nil, errors.New("setup workers 1..8, retries 0..5, positive fallback delay <= max wait <=1m required")
@@ -316,10 +321,47 @@ func setupRateLimitDelay(value string, now time.Time, fallback, maxWait time.Dur
 	return 0, errors.New("invalid Retry-After on provisioning rate limit")
 }
 
+// Global start-rate gate for provisioning only. A late waking worker does not
+// spend an expired reservation or catch up with a burst. Wait outside mutex,
+// then claim the next actual slot; cancellation never starts another request.
+func (c *Client) waitSetupSlot(ctx context.Context) error {
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if c.cfg.SetupRequestInterval == 0 {
+			return nil
+		}
+		c.setupPaceMu.Lock()
+		if err := ctx.Err(); err != nil {
+			c.setupPaceMu.Unlock()
+			return err
+		}
+		now := time.Now()
+		wait := c.setupNext.Sub(now)
+		if wait <= 0 {
+			c.setupNext = now.Add(c.cfg.SetupRequestInterval)
+			c.setupPaceMu.Unlock()
+			return nil
+		}
+		c.setupPaceMu.Unlock()
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
+}
+
 // Only login/register provisioning may be retried and only explicit HTTP 429.
 // Never retry transport ambiguity, unsuccessful JSON parsing, or a successful mutation.
 func (c *Client) setupRequest(ctx context.Context, method, path string, b []byte) (Response, error) {
 	for attempt := 0; ; attempt++ {
+		if e := c.waitSetupSlot(ctx); e != nil {
+			return Response{}, e
+		}
 		r, e := c.request(ctx, method, path, "", b)
 		if e != nil {
 			return r, e
@@ -732,6 +774,7 @@ type Report struct {
 	SetupSeconds, LoadSeconds, RequestsPerSecond, SuccessfulRequestsPerSecond, CommandsPerSecond float64
 	SetupWorkers, SetupAccounts, SetupErrors                                                     int
 	SetupRateLimited, SetupRetried                                                               int64
+	SetupRequestIntervalSeconds                                                                  float64
 	SetupFailures                                                                                []string
 	ContractPassed, WriteContractPassed, RefreshReplayChecked, ConcurrentContractPassed          bool
 	CommandP95TargetMS                                                                           float64
@@ -883,6 +926,7 @@ func run(ctx context.Context, cfg Config) (Report, error) {
 	for e := range errs {
 		report.SetupFailures = append(report.SetupFailures, e.Error())
 	}
+	report.SetupRequestIntervalSeconds = cfg.SetupRequestInterval.Seconds()
 	report.SetupWorkers = cfg.SetupWorkers
 	report.SetupAccounts = len(accounts)
 	report.SetupErrors = len(report.SetupFailures)
@@ -914,6 +958,7 @@ func run(ctx context.Context, cfg Config) (Report, error) {
 	}
 	report, e = c.load(ctx, accounts[contractClients:])
 	report.SetupSeconds = setupSeconds
+	report.SetupRequestIntervalSeconds = cfg.SetupRequestInterval.Seconds()
 	report.SetupWorkers = cfg.SetupWorkers
 	report.SetupAccounts = len(accounts)
 	report.SetupRateLimited = c.setup429.Load()
@@ -931,6 +976,7 @@ func main() {
 	flag.BoolVar(&c.CheckRefresh, "refresh-replay", false, "refresh access token before identical command retry (opt-in)")
 	flag.BoolVar(&optIn, "allow-local-dev", false, "explicitly permit creation of disposable QA accounts on loopback dev server")
 	flag.StringVar(&c.Base, "base", "", "local dev origin (explicit port; no public host)")
+	flag.DurationVar(&c.SetupRequestInterval, "setup-request-interval", c.SetupRequestInterval, "global gap between register/login attempts, including 429 retries; use >=2.1s with default 30/min/IP")
 	flag.IntVar(&c.SetupWorkers, "setup-workers", c.SetupWorkers, "account provisioning workers; default 2 matches KDF concurrency")
 	flag.IntVar(&c.SetupRetries, "setup-retries", c.SetupRetries, "optional per-register/login 429 retries, default 0, max 5")
 	flag.DurationVar(&c.SetupRetryDelay, "setup-retry-delay", c.SetupRetryDelay, "fallback delay only if 429 lacks Retry-After")

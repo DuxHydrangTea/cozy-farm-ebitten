@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -343,4 +344,115 @@ func TestSetupRetryDelayParsingAndCommandNoRetry(t *testing.T) {
 		t.Fatal("command incorrectly retried", calls, res.Status, e)
 	}
 	t.Log("MOCK setup Retry-After valid/expired/date/delta and malformed/over-budget fail closed; rate-limited gameplay write sends exactly once")
+}
+
+func TestSetupGlobalPaceIncludesRetryAndNotGameplay(t *testing.T) {
+	peer := mockPeer(false)
+	var mu sync.Mutex
+	var times []time.Time
+	calls := map[string]int{}
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/auth/register" || r.URL.Path == "/api/v1/auth/login" {
+			ts := time.Now()
+			raw, e := io.ReadAll(r.Body)
+			if e != nil {
+				t.Error(e)
+				return
+			}
+			r.Body.Close()
+			r.Body = io.NopCloser(strings.NewReader(string(raw)))
+			var b struct{ Username string }
+			if json.Unmarshal(raw, &b) != nil {
+				t.Error("bad auth payload")
+				return
+			}
+			key := r.URL.Path + ":" + b.Username
+			mu.Lock()
+			times = append(times, ts)
+			calls[key]++
+			n := calls[key]
+			mu.Unlock()
+			if n == 1 {
+				w.Header().Set("Retry-After", "0")
+				apiError(w, 429, "RATE_LIMITED")
+				return
+			}
+		}
+		peer.ServeHTTP(w, r)
+	})
+	server := httptest.NewServer(h)
+	defer server.Close()
+	cfg := mockConfig(server, 2, false)
+	cfg.SetupWorkers = 4
+	cfg.SetupRetries = 1
+	cfg.SetupRequestInterval = 50 * time.Millisecond
+	report, e := run(context.Background(), cfg)
+	if e != nil {
+		t.Fatal(e, report.SetupFailures, report.Failures)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(times) != 16 || report.SetupRateLimited != 8 || report.SetupRetried != 8 || report.SetupRequestIntervalSeconds != .05 || report.SetupSeconds < .7 || report.Requests != 4 {
+		t.Fatal(report, len(times))
+	}
+	sort.Slice(times, func(i, j int) bool { return times[i].Before(times[j]) })
+	minGap := time.Hour
+	for i := 1; i < len(times); i++ {
+		gap := times[i].Sub(times[i-1])
+		if gap < minGap {
+			minGap = gap
+		}
+		if gap < 40*time.Millisecond {
+			t.Fatal("global pacing compressed across workers/retries", gap)
+		}
+	}
+	t.Logf("MOCK global auth starts 16 (8 retries), min server-observed spacing=%s, %.3fs setup, gameplay window %.3fs", minGap, report.SetupSeconds, report.LoadSeconds)
+	// Verify gameplay never enters the gate: configure an intentionally long
+	// pending setup slot; authenticated GET and post use the ordinary path.
+	c, e := newClient(cfg)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer c.http.CloseIdleConnections()
+	c.setupPaceMu.Lock()
+	c.setupNext = time.Now().Add(5 * time.Second)
+	c.setupPaceMu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	response, e := c.request(ctx, "GET", cfg.MePath, "", nil)
+	if e != nil || response.Status != 401 {
+		t.Fatal("gameplay unexpectedly waited for setup gate", e, response.Status)
+	}
+}
+func TestCanceledSetupSlotDoesNotSendRequest(t *testing.T) {
+	var mu sync.Mutex
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		reply(w, 200, map[string]bool{"ok": true})
+	}))
+	defer srv.Close()
+	cfg := mockConfig(srv, 2, false)
+	cfg.SetupRequestInterval = 500 * time.Millisecond
+	c, e := newClient(cfg)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer c.http.CloseIdleConnections()
+	if _, e = c.setupRequest(context.Background(), "POST", cfg.RegisterPath, []byte("{}")); e != nil {
+		t.Fatal(e)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if _, e = c.setupRequest(ctx, "POST", cfg.RegisterPath, []byte("{}")); e != context.DeadlineExceeded {
+		t.Fatal("awaited slot cancellation", e)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if calls != 1 {
+		t.Fatal("canceled provision request sent", calls)
+	}
+	t.Log("MOCK canceled pending global slot sends no additional request")
 }

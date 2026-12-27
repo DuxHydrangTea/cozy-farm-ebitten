@@ -95,12 +95,12 @@ That matches the default server KDF concurrency, rather than bypassing
 authentication or password hashing. Setup is separate from gameplay load.
 A 429 causes setup to fail by default; inspect SetupErrors, SetupFailures,
 SetupRateLimited and SetupRetried in JSON, not the gameplay Errors field.
-On a disposable dev server, set its fixture-specific IP quota deliberately
-if needed; never alter production rate limits.
+For acceptance, **do not raise/disable the default IP or KDF limiter**. Use
+client-side global provisioning pacing even in a disposable dev environment.
 
 Optional bounded provisioning-only backoff:
 
-    go run . -allow-local-dev -base http://127.0.0.1:8080 -clients 50 -setup-workers 2 -setup-retries 2
+    go run . -allow-local-dev -base http://127.0.0.1:8080 -clients 50 -setup-workers 2 -setup-request-interval 2.1s -setup-retries 2
 
 Retries default 0 and max 5 per register/login request. Retry only explicit
 JSON HTTP 429 responses, reusing the same provisioning body. Standard
@@ -110,3 +110,13 @@ Retry-After delta-seconds/HTTP-date is respected; missing header uses
 server delay. Transport errors and ambiguous responses are not retried.
 No gameplay or successful registration retry. See mock-harness-auth429-test.log
 for the controlled backoff/negative tests, not backend performance.
+
+-setup-request-interval (default 0 for tiny tests) spaces every register/login
+request globally across workers, including 429 retry attempts. For one
+loopback IP and the default 30 requests/minute limit, use **at least 2.1s**
+between starts. A 100-client write run provisions 104 accounts, 208 auth
+requests (~7.25 minutes plus normal server/auth time). Start with a quiet
+limiter window; other activity on that IP can still count. The auth policy
+remains untouched. SetupRequestIntervalSeconds is reported separately;
+no provisioning pacing or sleep runs inside measured gameplay requests.
+See mock-harness-setup-pace-test.log for controlled concurrent pacing tests.
