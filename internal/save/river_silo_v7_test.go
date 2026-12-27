@@ -22,7 +22,7 @@ func siloSaveJSON(t *testing.T, v any) []byte {
 
 func TestSiloAcquireSaveV7AndCAS(t *testing.T) {
 	s := r.New()
-	if r.Silo != 26 || len(s.Stock) != 27 {
+	if r.Silo != 26 || r.Hive != 27 || len(s.Stock) != 28 {
 		t.Fatal("Silo must append SKU 26 without moving old slots")
 	}
 	s.Coins = 119

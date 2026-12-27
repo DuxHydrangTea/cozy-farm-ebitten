@@ -237,7 +237,7 @@ var (
 func AffinityGiftValue(id string, item FarmItem) int {
 	p, ok := AffinityProfile(id)
 	info, valid := FarmItemInfo(item)
-	if !ok || !valid || !info.Sellable {
+	if item == HoneyItem || !ok || !valid || !info.Sellable {
 		return 0
 	}
 	switch info.Category {

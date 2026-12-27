@@ -125,6 +125,32 @@
         "#fff4d8"
       ],
       "approval": "Variant A reviewed against actual Food/Resources atlas by Dot-On and approved in Slack 1798218586.803719; only A included."
+    },
+    {
+      "slug": "honey_jar",
+      "label_vi": "Mật ong",
+      "file": "honey_jar.png",
+      "width": 16,
+      "height": 16,
+      "color_mode": "RGBA",
+      "byte_size": 199,
+      "opaque_pixels": 135,
+      "transparent_pixels": 121,
+      "sha256": "c996f29a92b0cd30c4a032e26d3c74980abbc5f71ce3cfc4911cff0167ac3ea0",
+      "palette": [
+        "#482b20",
+        "#774125",
+        "#ac5419",
+        "#af7039",
+        "#d28225",
+        "#e1891f",
+        "#edbe77",
+        "#fce39c",
+        "#ffbb38",
+        "#ffdf7a",
+        "#fff5bc"
+      ],
+      "approval": "Dot-On approved original honey jar V3 in Slack 1798352762.220979. Source: custom-sprites/items/honey/source/honey.cjs; runtime file is byte-identical to original approved sprite."
     }
   ],
   "approval": "Dũng approved four food sprites in Slack 1798212563.375369; Dot-On approved original flour sack A after reference atlas comparison in Slack 1798218586.803719. This package registers no gameplay IDs or recipes."

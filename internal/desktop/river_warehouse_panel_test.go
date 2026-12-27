@@ -3,6 +3,7 @@ package desktop
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"testing"
 
 	r "cozyfarm.local/golang/internal/world/river"
@@ -188,5 +189,46 @@ func TestWarehousePanelStaleInputAndOwner(t *testing.T) {
 	g.activateWarehouse(whConfirm)
 	if g.warehousePanel.open || !bytes.Equal(before, warehouseUISnapshot(t, g.s)) {
 		t.Fatal("reload committed old ticket")
+	}
+}
+
+func TestWarehousePanelHoneyProduceFilter(t *testing.T) {
+	g := warehouseUIStarter(t)
+	s := g.s
+	s.Economy.Bag = map[r.FarmItem]int{r.HoneyItem: 3, r.RationItem: 1}
+	before := warehouseUISnapshot(t, s)
+	g.activateWarehouse(whFilter + 2)
+	if !slices.Equal(g.warehouseItems(), []r.FarmItem{r.HoneyItem}) || g.warehousePanel.selected != r.HoneyItem {
+		t.Fatal("honey missing from produce deposit filter")
+	}
+	g.activateWarehouse(whFilter + 5)
+	if slices.Contains(g.warehouseItems(), r.HoneyItem) {
+		t.Fatal("honey misclassified as other")
+	}
+	if !bytes.Equal(before, warehouseUISnapshot(t, s)) {
+		t.Fatal("category filtering mutated save")
+	}
+	g.activateWarehouse(whFilter + 2)
+	g.activateWarehouse(whOne)
+	g.activateWarehouse(whPreview)
+	g.activateWarehouse(whConfirm)
+	if s.WarehouseQty(r.HoneyItem) != 1 || s.BagQty(r.HoneyItem) != 2 {
+		t.Fatal("honey deposit failed")
+	}
+	g.activateWarehouse(whWithdraw)
+	g.activateWarehouse(whFilter + 2)
+	if !slices.Equal(g.warehouseItems(), []r.FarmItem{r.HoneyItem}) || g.warehousePanel.selected != r.HoneyItem {
+		t.Fatal("honey missing from produce withdraw filter")
+	}
+	g.activateWarehouse(whFilter + 5)
+	if slices.Contains(g.warehouseItems(), r.HoneyItem) {
+		t.Fatal("stored honey misclassified as other")
+	}
+	g.activateWarehouse(whFilter + 2)
+	g.activateWarehouse(whOne)
+	g.activateWarehouse(whPreview)
+	g.activateWarehouse(whConfirm)
+	if s.WarehouseQty(r.HoneyItem) != 0 || s.BagQty(r.HoneyItem) != 3 {
+		t.Fatal("honey withdraw failed")
 	}
 }

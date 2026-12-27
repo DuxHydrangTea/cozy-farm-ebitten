@@ -161,10 +161,13 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int, visitor bool, top riverTo
 					fill(dst, 33, y-2, 243, 27, trackDark)
 				}
 				ui.label(dst, 44, y, r.Catalog[k].Name, 17, cream)
-				ui.label(dst, 238, y, fmt.Sprint(s.Stock[k]), 16, cream)
+				ui.label(dst, 238, y, hiveStockText(s, k), 16, cream)
 			}
 			cost := r.Catalog[g.kind].Cost
 			price := warehouseBuildPriceLine(g.kind)
+			if g.kind == r.Hive {
+				price = "Mua 96 xu · Không chế tạo"
+			}
 			if price == "" {
 				price = fmt.Sprintf("Mua %d xu  •  Tạo %d vật liệu", cost, (cost+1)/2)
 			}
@@ -258,7 +261,9 @@ func (g *riverGame) riverHUDText(visitor bool) string {
 		if i := s.Nearby(g.aim); i >= 0 {
 			o := s.Objects[i]
 			action := [9]string{"Ngủ đến 06:00", "Mở kho", "Châm nước", "Mở bảng chuồng bò", "Mở bảng chuồng gà", "Mở Nhà kính", "Chế biến", "Chế biến", "Mở thùng giao hàng"}
-			if o.Kind == r.Silo {
+			if o.Kind == r.Hive {
+				msg = g.riverHint("E", "X") + " · Mở tổ ong"
+			} else if o.Kind == r.Silo {
 				msg = g.riverHint("E", "X") + "    •    Mở silo cám"
 			} else if o.Kind >= 0 && int(o.Kind) < len(action) {
 				msg = g.riverHint("E", "X") + "    " + r.Catalog[o.Kind].Name + "    •    " + action[o.Kind]

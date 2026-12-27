@@ -142,7 +142,7 @@ func stallPrice(base, percent int) (int, bool) {
 }
 func StallUnitPrice(item FarmItem, percent int) (int, bool) {
 	info, ok := FarmItemInfo(item)
-	if !ok || !info.Sellable {
+	if item == HoneyItem || !ok || !info.Sellable {
 		return 0, false
 	}
 	return stallPrice(info.BasePrice, percent)
@@ -152,7 +152,7 @@ func stallPriceValid(item FarmItem, base, percent, price int) bool {
 	// determines eligibility. Never treat a valid non-sellable ID as stock.
 	info, known := FarmItemInfo(item)
 	p, ok := stallPrice(base, percent)
-	return known && info.Sellable && ok && p == price
+	return item != HoneyItem && known && info.Sellable && ok && p == price
 }
 func (m *PlayerStall) Valid() bool {
 	if m == nil || m.Version != marketDomainVersion || m.LastSimulatedMinute < 0 || m.SaleDay != careDay(m.LastSimulatedMinute) || m.NextSaleIndex < 0 || m.NextSaleIndex > stallAttempts || m.TodayRevenue < 0 || m.TodayCollected < 0 || m.UnclaimedCoins < 0 || m.Revision == ^uint64(0) || len(m.Sales) > m.NextSaleIndex {

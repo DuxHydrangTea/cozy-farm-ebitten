@@ -76,7 +76,7 @@ type ObjectDocument struct {
 var stableObjectIDs = [...]string{
 	"house", "shed", "well", "barn", "coop", "glass", "mill", "windmill", "stall",
 	"fence", "gate", "path", "bloom", "bench", "lamp", "oak", "birch", "spruce", "rock", "weed",
-	"barrel", "planter", "hay", "scarecrow", "sign", "picnic", "silo",
+	"barrel", "planter", "hay", "scarecrow", "sign", "picnic", "silo", "hive",
 }
 
 func objInterval(n, lo, hi int) bool { return n >= lo && n <= hi }

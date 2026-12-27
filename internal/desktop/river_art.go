@@ -189,6 +189,9 @@ func (g *riverGame) loadRiver(path string) error {
 			g.art["lampNight"] = cutRiver(src, 32, 0, 16, 48)
 		}
 	}
+	if !g.hiveBeeAtlas.bind(g.art["hive.bees"]) {
+		return fmt.Errorf("sai kích thước hình ong: cần 64×32 hive.bees")
+	}
 	g.loadRiverPenDecor(root)
 	if err := g.loadTownFrames(root, rivercontent.Active().Town.Frames); err != nil {
 		return err
@@ -272,6 +275,12 @@ func (g *riverGame) riverObjectWithLamp(o r.Object, ox, oy int, alpha float32, l
 	a := g.art
 	spec := r.ObjectSpecFor(o.Kind)
 	key := spec.Sprite
+	if o.Kind == r.Hive {
+		candidate := riverHiveSpriteKey(o)
+		if a[candidate] != nil {
+			key = candidate
+		}
+	}
 	im := a[key]
 	if o.Kind == r.Lamp && lampKey != "lamp" && a[lampKey] != nil {
 		im = a[lampKey]
@@ -444,6 +453,7 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 	g.drawRiverInventory(screen)
 	g.drawFarmPanel(screen)
 	g.drawSiloPanel(screen)
+	g.drawHivePanel(screen)
 	g.drawWarehousePanel(screen)
 	g.drawResidentOrders(screen)
 	g.drawRiverMap(screen)
@@ -713,6 +723,9 @@ func (g *riverGame) drawFarmScene(screen *e.Image, cam riverCamera, width, heigh
 	}
 	if !export {
 		g.treeFX.queueOn(g.s, func() *e.Image { return g.view }, g.art, ox, oy, g.treeReduced(), export, add)
+		g.hiveBees.visit(g.s, ox, oy, width, height, g.treeReduced(), export, func(p riverHiveBeePose) {
+			add(p.depth, func() { g.hiveBeeAtlas.draw(g.view, p, ox, oy) })
+		})
 		for _, fx := range g.effects {
 			add((fx.cell.Row+1)*16, func() { g.drawEffect(fx, ox, oy) })
 		}

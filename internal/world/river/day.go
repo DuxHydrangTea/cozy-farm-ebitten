@@ -31,6 +31,14 @@ func (s *State) Rain() float64     { return s.weather().rain() }
 func (s *State) Clouds() float64   { return s.weather().clouds() }
 func GrowthRate(m float64) float64 { return .25 + .75*min(1, max(0, m/60)) }
 func (s *State) Advance(minutes int) {
+	if minutes > 0 && s.Hives != nil {
+		// Portable absolute timer limit. Stop only at the last representable
+		// active-hive minute, rather than wrapping a future due time on WASM.
+		if s.hasPlacedHive() {
+			minutes = min(minutes, max(0, math.MaxInt32-1-s.Minutes))
+		}
+		defer s.advanceHives()
+	}
 	if minutes > 0 && s.CommunityGarden != nil {
 		defer s.settleCommunityGarden()
 	}
@@ -353,6 +361,9 @@ func (s *State) Use(t Tool, p, dir Cell, level int) int {
 	return n
 }
 func (s *State) Acquire(k Kind, craft bool) string {
+	if k == Hive {
+		return "Dùng thao tác tổ ong"
+	}
 	if s.InInterior() {
 		return "Dùng kho nội thất trong nhà"
 	}
