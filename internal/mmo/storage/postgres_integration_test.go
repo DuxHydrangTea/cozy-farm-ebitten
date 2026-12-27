@@ -121,6 +121,16 @@ func TestPostgresIntegrationAccountFarmReceipts(t *testing.T) {
 	if got, err := p.FarmByOwner(ctx, integrationOwner); err != nil || got.FarmID != integrationFarm || !bytes.Equal(got.Data, raw) {
 		t.Fatal("FarmByOwner:", got, err)
 	}
+	var lookup FarmIdentityRepository = p
+	if id, err := lookup.FarmIDByOwner(ctx, integrationOwner); err != nil || id != integrationFarm {
+		t.Fatal("FarmIDByOwner:", id, err)
+	}
+	if id, err := lookup.FarmIDByOwner(ctx, integrationID(999)); id != "" || !errors.Is(err, ErrNotFound) {
+		t.Fatal("unknown owner metadata:", id, err)
+	}
+	if id, err := lookup.FarmIDByOwner(ctx, "invalid"); id != "" || !errors.Is(err, ErrInvalid) {
+		t.Fatal("invalid owner metadata:", id, err)
+	}
 	if a, err := p.AccountByUsername(ctx, "qa_owner"); err != nil || a.ID != integrationOwner || a.PasswordHash == "" || a.UsernameNorm != "qa_owner" {
 		t.Fatal("AccountByUsername:", a.ID, err)
 	}
@@ -356,12 +366,22 @@ func TestPostgresIntegrationRefreshRevokeExpiry(t *testing.T) {
 		t.Fatal("read session:", got, err)
 	}
 
+	preflight, e := p.SessionByRefreshDigest(ctx, oldDigest)
+	if e != nil || preflight.ID != session.ID || preflight.RefreshDigest != oldDigest {
+		t.Fatal("refresh digest read-only lookup", e)
+	}
 	// Rotate one digest atomically, then ensure old tokens cannot be reused.
 	rotationAt := now.Add(time.Minute)
 	expiration := now.Add(2 * time.Hour)
 	rotated, err := p.RotateRefresh(ctx, oldDigest, newDigest, rotationAt, expiration)
 	if err != nil || rotated.ID != session.ID || rotated.AccountID != integrationOwner || rotated.RefreshDigest != newDigest || !rotated.ExpiresAt.Equal(expiration) || rotated.RevokedAt != nil {
 		t.Fatal("rotate refresh:", rotated, err)
+	}
+	if _, e := p.SessionByRefreshDigest(ctx, oldDigest); !errors.Is(e, ErrUnauthenticated) {
+		t.Fatal("consumed read lookup", e)
+	}
+	if current, e := p.SessionByRefreshDigest(ctx, newDigest); e != nil || current.ID != session.ID || current.RefreshDigest != newDigest {
+		t.Fatal("rotated read lookup", e)
 	}
 	if _, err = p.RotateRefresh(ctx, oldDigest, integrationHash("replay"), rotationAt, expiration); !errors.Is(err, ErrUnauthenticated) {
 		t.Fatal("old digest replay:", err)
