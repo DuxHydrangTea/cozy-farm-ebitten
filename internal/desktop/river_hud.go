@@ -185,24 +185,24 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int, visitor bool, top riverTo
 		ui.fitLabel(dst, 359, top.worldY+8, 565, top.text, 17, cream)
 	}
 	if g.help {
-		panel(208, 82, 864, 546)
-		ui.label(dst, 246, 106, "Nông trại bên suối", 32, maize)
+		mocLaDraw(dst, "panel_paper", box{208, 82, 864, 546})
+		ui.label(dst, 246, 106, "Nông trại bên suối", 32, mocLaInk)
 		paused := g.riverClockModalText()
 		if g.path != "" {
 			paused += g.riverHint(" · F5 lưu", " · Lưu trong Túi")
 		} else {
 			paused += " · Không lưu"
 		}
-		ui.fitLabel(dst, 770, 113, 265, paused, 17, maize)
+		ui.fitLabel(dst, 770, 113, 265, paused, 17, mocLaInk)
 		g.drawCurrentRiverMotion(dst, riverMotionFarmHelp)
-		g.drawRiverMotionStatus(dst, 770, 138, 265, maize)
+		g.drawRiverMotionStatus(dst, 770, 138, 265, mocLaMuted)
 
 		for i, line := range g.riverHelpLines(riverFarmHelpKeyboard) {
-			ui.fitLabel(dst, 246, 163+float64(i*31), 790, line, 17, cream)
+			ui.fitLabel(dst, 246, 163+float64(i*31), 790, line, 17, mocLaInk)
 		}
-		ui.label(dst, 246, 581, g.riverHint("F3 bật hoặc ẩn chỉ dẫn làm quen", "RT bật hoặc ẩn chỉ dẫn làm quen"), 17, maize)
-		g.riverButton(dst, riverGuideHelp)
-		g.riverButton(dst, g.riverHelpBack())
+		ui.label(dst, 246, 581, g.riverHint("F3 bật hoặc ẩn chỉ dẫn làm quen", "RT bật hoặc ẩn chỉ dẫn làm quen"), 17, mocLaInk)
+		g.drawMocLaHelpControl(dst, riverGuideHelp)
+		g.drawMocLaHelpControl(dst, g.riverHelpBack())
 	}
 }
 
