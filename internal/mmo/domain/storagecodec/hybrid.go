@@ -4,9 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"sort"
 	"strconv"
-	"time"
+	"strings"
 
 	"cozyfarm.local/golang/internal/mmo/domain"
 	"cozyfarm.local/golang/internal/mmo/persistv2"
@@ -21,81 +22,162 @@ const EconomyVersion = 1
 const objectKind = "river_object"
 
 // Hybrid composes the independently owned S1 economy codec with S2 spatial
-// records. S1 returns all non-economy fields in Aux, including world fields;
-// S2 strips only the two top-level world fields, preserving all remaining
-// raw JSON members (including presence distinctions and exact uint64 values).
+// records. The economy codec handles the small non-world JSON, never the large
+// Fields/Objects maps. Unknown non-world raw members retain their JSON semantics.
 type Hybrid struct {
 	world   *Codec
 	economy persistv2.Codec
+	unique  func([]byte) bool
 }
 
 var _ persistv2.Codec = (*Hybrid)(nil)
 
-func NewHybrid(size int, economy persistv2.Codec) (*Hybrid, error) {
-	if economy == nil {
+// NewHybrid accepts the shared persistv2.ValidateUniqueJSON when S1 is linked.
+// Fallback uses a bounded standard-library token scan, so this S2 source can
+// compile/test prior to the S1 dependency. It must not silently skip the guard.
+func NewHybrid(size int, economy persistv2.Codec, validator ...func([]byte) bool) (*Hybrid, error) {
+	if economy == nil || len(validator) > 1 || len(validator) == 1 && validator[0] == nil {
 		return nil, ErrProjection
 	}
 	w, e := New(size)
 	if e != nil {
 		return nil, e
 	}
-	return &Hybrid{world: w, economy: economy}, nil
+	unique := strictUniqueJSON
+	if len(validator) == 1 {
+		unique = validator[0]
+	}
+	return &Hybrid{world: w, economy: economy, unique: unique}, nil
 }
 func economyOnly(p persistv2.Projection) bool {
 	return p.CodecVersion == EconomyVersion && p.MapID == "" && p.MapDigest == "" && p.ChunkSize == 0 && p.ObjectCount == 0 && len(p.Chunks) == 0 && len(p.Entities) == 0
 }
-func canonicalFarm(raw []byte) (domain.Farm, error) {
-	var cursor struct {
-		Version  int
-		Realtime *struct{ AppliedUnix int64 }
-	}
+
+// strictUniqueJSON is a bounded fallback. Real S1 integration supplies its
+// faster independently fuzzed validator. Both reject decoded duplicate keys,
+// including escaped spellings and nested arrays, and never convert numbers to
+// float64. Limit matches S1 scanner (256 nested levels).
+func strictUniqueJSON(raw []byte) bool {
 	if len(raw) == 0 || len(raw) > domain.MaxSnapshotBytes {
-		return domain.Farm{}, ErrProjection
+		return false
 	}
-	if e := json.Unmarshal(raw, &cursor); e != nil || cursor.Realtime == nil {
-		return domain.Farm{}, ErrProjection
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.UseNumber()
+	var val func(int) bool
+	val = func(depth int) bool {
+		if depth > 256 {
+			return false
+		}
+		t, e := d.Token()
+		if e != nil {
+			return false
+		}
+		delim, ok := t.(json.Delim)
+		if !ok {
+			return true
+		}
+		switch delim {
+		case '{':
+			seen := map[string]bool{}
+			for d.More() {
+				k, e := d.Token()
+				s, ok := k.(string)
+				if e != nil || !ok || seen[s] {
+					return false
+				}
+				seen[s] = true
+				if !val(depth + 1) {
+					return false
+				}
+			}
+			end, e := d.Token()
+			return e == nil && end == json.Delim('}')
+		case '[':
+			for d.More() {
+				if !val(depth + 1) {
+					return false
+				}
+			}
+			end, e := d.Token()
+			return e == nil && end == json.Delim(']')
+		default:
+			return false
+		}
 	}
-	return domain.Farm{SchemaVersion: cursor.Version, LastSimulatedAt: time.Unix(cursor.Realtime.AppliedUnix, 0).UTC(), Data: raw}, nil
+	if !val(0) {
+		return false
+	}
+	_, e := d.Token()
+	return e == io.EOF
 }
-func auxObject(raw []byte) (map[string]json.RawMessage, error) {
+func auxObjectWith(raw []byte, unique func([]byte) bool) (map[string]json.RawMessage, error) {
 	var m map[string]json.RawMessage
-	if e := decodeExact(raw, &m); e != nil || m == nil {
+	if !unique(raw) || json.Unmarshal(raw, &m) != nil || m == nil {
 		return nil, ErrProjection
 	}
 	return m, nil
 }
+func auxObject(raw []byte) (map[string]json.RawMessage, error) {
+	return auxObjectWith(raw, strictUniqueJSON)
+}
+func noWorldAlias(m map[string]json.RawMessage, require bool) bool {
+	for k := range m {
+		if strings.EqualFold(k, "Fields") && (!require || k != "Fields") || strings.EqualFold(k, "Objects") && (!require || k != "Objects") {
+			return false
+		}
+	}
+	return !require || len(m["Fields"]) > 0 && len(m["Objects"]) > 0
+}
+
+// validateTyped uses the same domain load gate as domain.Decode, without
+// an additional parse of a full world JSON document already reconstructed
+// in typed memory. Repository must independently verify the external anchor
+// LastSimulatedAt (not inferred from this payload). This function does not
+// give any cache/representation proof authority over that check.
+func validateTyped(s *r.State) error {
+	if s == nil || s.Version != domain.SchemaVersion || s.Realtime == nil || !s.UnitEconomyActive() {
+		return domain.ErrSnapshot
+	}
+	if err := s.ValidateLoaded(); err != nil {
+		return fmt.Errorf("%w: %v", domain.ErrSnapshot, err)
+	}
+	return nil
+}
+
 func (h *Hybrid) Split(canonicalV12 []byte) (persistv2.Projection, error) {
-	f, e := canonicalFarm(canonicalV12)
+	// Check every raw key once before stripping, then validate full native
+	// state once. Do not round-trip the large world through the economy codec.
+	aux, e := auxObjectWith(canonicalV12, h.unique)
+	if e != nil || !noWorldAlias(aux, true) {
+		return persistv2.Projection{}, ErrProjection
+	}
+	var s r.State
+	if e = json.Unmarshal(canonicalV12, &s); e != nil {
+		return persistv2.Projection{}, e
+	}
+	if e = validateTyped(&s); e != nil {
+		return persistv2.Projection{}, e
+	}
+	w, e := h.world.Project(&s)
 	if e != nil {
 		return persistv2.Projection{}, e
 	}
-	s, e := domain.Decode(f)
+	delete(aux, "Fields")
+	delete(aux, "Objects")
+	small, e := json.Marshal(aux)
 	if e != nil {
 		return persistv2.Projection{}, e
 	}
-	w, e := h.world.Project(s)
-	if e != nil {
-		return persistv2.Projection{}, e
-	}
-	p, e := h.economy.Split(canonicalV12)
+	p, e := h.economy.Split(small)
 	if e != nil {
 		return persistv2.Projection{}, e
 	}
 	if !economyOnly(p) {
 		return persistv2.Projection{}, ErrProjection
 	}
-	aux, e := auxObject(p.Aux)
-	if e != nil {
-		return persistv2.Projection{}, e
-	}
-	if len(aux["Fields"]) == 0 || len(aux["Objects"]) == 0 {
-		return persistv2.Projection{}, fmt.Errorf("%w: S1 aux missing world", ErrProjection)
-	}
-	delete(aux, "Fields")
-	delete(aux, "Objects")
-	p.Aux, e = json.Marshal(aux)
-	if e != nil {
-		return persistv2.Projection{}, e
+	innerAux, e := auxObjectWith(p.Aux, h.unique)
+	if e != nil || !noWorldAlias(innerAux, false) {
+		return persistv2.Projection{}, ErrProjection
 	}
 	p.CodecVersion = HybridVersion
 	p.MapID = w.Meta.MapID
@@ -124,14 +206,8 @@ func (h *Hybrid) Join(p persistv2.Projection) ([]byte, error) {
 	if p.CodecVersion != HybridVersion {
 		return nil, ErrProjection
 	}
-	aux, e := auxObject(p.Aux)
-	if e != nil {
-		return nil, e
-	}
-	if _, ok := aux["Fields"]; ok {
-		return nil, ErrProjection
-	}
-	if _, ok := aux["Objects"]; ok {
+	aux, e := auxObjectWith(p.Aux, h.unique)
+	if e != nil || !noWorldAlias(aux, false) {
 		return nil, ErrProjection
 	}
 	w := Projection{Meta: WorldMeta{MapID: p.MapID, BaseDigest: p.MapDigest, CodecVersion: Version, ChunkSize: p.ChunkSize, ObjectCount: p.ObjectCount}, Chunks: map[ChunkKey][]byte{}, Entities: map[int][]byte{}}
@@ -152,20 +228,8 @@ func (h *Hybrid) Join(p persistv2.Projection) ([]byte, error) {
 		w.Entities[v.Order] = v.Data
 		prior = v.Order
 	}
-	var s r.State
-	if e = h.world.assemble(&s, w, len(p.Aux)); e != nil {
-		return nil, e
-	}
-	aux["Fields"], e = json.Marshal(s.Fields)
-	if e != nil {
-		return nil, e
-	}
-	aux["Objects"], e = json.Marshal(s.Objects)
-	if e != nil {
-		return nil, e
-	}
-	// Reset spatial metadata before delegating economy reconstruction. Do not
-	// alter any input slice/map. The inner codec handles its presence contract.
+	// Reset spatial metadata, then let S1 restore economic data into the small
+	// aux before attaching world rows. Inner cannot claim world ownership.
 	p.CodecVersion = EconomyVersion
 	p.MapID = ""
 	p.MapDigest = ""
@@ -173,27 +237,52 @@ func (h *Hybrid) Join(p persistv2.Projection) ([]byte, error) {
 	p.ObjectCount = 0
 	p.Chunks = nil
 	p.Entities = nil
-	p.Aux, e = json.Marshal(aux)
+	small, e := h.economy.Join(p)
 	if e != nil {
 		return nil, e
 	}
-	raw, e := h.economy.Join(p)
+	aux, e = auxObjectWith(small, h.unique)
+	if e != nil || !noWorldAlias(aux, false) {
+		return nil, ErrProjection
+	}
+	var s r.State
+	if e = json.Unmarshal(small, &s); e != nil {
+		return nil, e
+	}
+	if e = h.world.assemble(&s, w, len(p.Aux)); e != nil {
+		return nil, e
+	}
+	fields, e := json.Marshal(s.Fields)
 	if e != nil {
 		return nil, e
 	}
-	f, e := canonicalFarm(raw)
+	objects, e := json.Marshal(s.Objects)
 	if e != nil {
 		return nil, e
 	}
-	full, e := domain.Decode(f)
+	// Validate the complete typed state once; confirm ValidateLoaded did not
+	// normalize the stored world (same check as the original full Decode path).
+	if e = validateTyped(&s); e != nil {
+		return nil, e
+	}
+	postFields, e := json.Marshal(s.Fields)
 	if e != nil {
 		return nil, e
 	}
-	// S1 Join must not mutate world. Validate exact canonical world projection
-	// equivalent to raw assembled objects, with semantic domain normalization.
-	if !bytes.Equal(aux["Fields"], mustJSON(full.Fields)) || !bytes.Equal(aux["Objects"], mustJSON(full.Objects)) {
+	postObjects, e := json.Marshal(s.Objects)
+	if e != nil {
+		return nil, e
+	}
+	if !bytes.Equal(fields, postFields) || !bytes.Equal(objects, postObjects) {
 		return nil, fmt.Errorf("%w: composed world changed", ErrProjection)
+	}
+	// Preserve original raw non-world semantics: typed marshaling the entire
+	// state would erase explicit zero/null/empty values belonging to S1.
+	aux["Fields"] = fields
+	aux["Objects"] = objects
+	raw, e := json.Marshal(aux)
+	if e != nil || len(raw) > domain.MaxSnapshotBytes {
+		return nil, ErrProjection
 	}
 	return raw, nil
 }
-func mustJSON(v any) []byte { b, _ := json.Marshal(v); return b }
