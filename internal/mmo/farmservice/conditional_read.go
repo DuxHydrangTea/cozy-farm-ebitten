@@ -22,20 +22,21 @@ const viewCapacity = 512
 // Entry values contain no snapshot, state, credentials, or raw client bytes.
 // Fixed-size key avoids retained identity/metadata string backing allocations.
 type viewKey struct {
-	owner, farm [36]byte
-	schema      int
-	revision    int64
-	seconds     int64
-	nanos       int32
-	size        int
-	digest      [32]byte
-	content     [64]byte
-	projection  uint32
+	owner, farm    [36]byte
+	schema         int
+	revision       int64
+	seconds        int64
+	nanos          int32
+	size           int
+	digest         [32]byte
+	representation storage.RepresentationFingerprint
+	content        [64]byte
+	projection     uint32
 }
 
 func fingerprintKey(v storage.FarmFingerprint, content string, projection uint32) (viewKey, bool) {
 	var key viewKey
-	if len(v.OwnerID) != 36 || len(v.FarmID) != 36 || v.SchemaVersion != domain.SchemaVersion || v.Revision < 0 || v.LastSimulatedAt.IsZero() || v.Size <= 0 || v.Size > domain.MaxSnapshotBytes || len(content) != 64 || projection == 0 {
+	if len(v.OwnerID) != 36 || len(v.FarmID) != 36 || v.SchemaVersion != domain.SchemaVersion || v.Revision < 0 || v.LastSimulatedAt.IsZero() || len(content) != 64 || projection == 0 {
 		return key, false
 	}
 	copy(key.owner[:], v.OwnerID)
@@ -45,8 +46,20 @@ func fingerprintKey(v storage.FarmFingerprint, content string, projection uint32
 	key.revision = v.Revision
 	key.seconds = v.LastSimulatedAt.Unix()
 	key.nanos = int32(v.LastSimulatedAt.Nanosecond())
-	key.size = v.Size
-	key.digest = v.Digest
+	if v.Representation == (storage.RepresentationFingerprint{}) {
+		if v.Size <= 0 || v.Size > domain.MaxSnapshotBytes {
+			return viewKey{}, false
+		}
+		key.size = v.Size
+		key.digest = v.Digest
+	} else {
+		if !v.Representation.Valid() {
+			return viewKey{}, false
+		}
+		// A projected representation's size/digest are not canonical JSON
+		// byte length/hash. Do not compare those distinct namespaces.
+		key.representation = v.Representation
+	}
 	key.projection = projection
 	return key, true
 }
@@ -218,13 +231,28 @@ func invalidateActorOnKnownDrift(e *movementEntry, snap storage.Snapshot, known 
 	if string(known.owner[:]) != snap.OwnerID || string(known.farm[:]) != snap.FarmID {
 		return
 	}
-	if known.schema != snap.SchemaVersion || known.seconds != snap.LastSimulatedAt.Unix() || known.nanos != int32(snap.LastSimulatedAt.Nanosecond()) || known.size != len(snap.Data) || known.digest != sha256.Sum256(snap.Data) || string(known.content[:]) != rc.Active().Digest() {
+	if known.schema != snap.SchemaVersion || known.seconds != snap.LastSimulatedAt.Unix() || known.nanos != int32(snap.LastSimulatedAt.Nanosecond()) || !matchesRepresentation(*known, snap) || string(known.content[:]) != rc.Active().Digest() {
 		e.actor = nil
 	}
 }
 
+// The comparison is also performed inside the owned row-lock callback.
+// An absent, malformed, different-layout or different-codec proof must never
+// authorize reuse of a known same-revision actor's possibly stale geometry.
+func matchesRepresentation(known viewKey, snap storage.Snapshot) bool {
+	legacy := storage.RepresentationFingerprint{}
+	if known.representation == legacy {
+		return snap.Representation == legacy && known.size == len(snap.Data) && known.digest == sha256.Sum256(snap.Data)
+	}
+	return snap.Representation.Valid() && known.representation == snap.Representation
+}
+
 func proofForRead(snap storage.Snapshot, stateCursor realtime.Cursor, content string, projection uint32) *viewProof {
-	key, ok := fingerprintKey(storage.FarmFingerprint{OwnerID: snap.OwnerID, FarmID: snap.FarmID, SchemaVersion: snap.SchemaVersion, Revision: snap.Revision, LastSimulatedAt: snap.LastSimulatedAt, Size: len(snap.Data), Digest: sha256.Sum256(snap.Data)}, content, projection)
+	v := storage.FarmFingerprint{OwnerID: snap.OwnerID, FarmID: snap.FarmID, SchemaVersion: snap.SchemaVersion, Revision: snap.Revision, LastSimulatedAt: snap.LastSimulatedAt, Representation: snap.Representation}
+	if snap.Representation == (storage.RepresentationFingerprint{}) {
+		v.Size, v.Digest = len(snap.Data), sha256.Sum256(snap.Data)
+	}
+	key, ok := fingerprintKey(v, content, projection)
 	if !ok {
 		return nil
 	}

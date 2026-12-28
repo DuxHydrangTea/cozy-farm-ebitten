@@ -8,8 +8,9 @@ import (
 	"time"
 )
 
-// FarmFingerprint describes the exact currently persisted raw BYTEA, without
-// transmitting it. Digest is internal and must never be exposed to clients.
+// FarmFingerprint describes exact currently persisted data without composing
+// the canonical snapshot. Legacy Size/Digest describe raw BYTEA; V2 uses
+// Representation instead. Neither digest may be exposed to clients.
 type FarmFingerprint struct {
 	OwnerID, FarmID string
 	SchemaVersion   int
@@ -17,6 +18,7 @@ type FarmFingerprint struct {
 	LastSimulatedAt time.Time
 	Size            int
 	Digest          [sha256.Size]byte
+	Representation  RepresentationFingerprint `json:"-"`
 }
 
 // Optional interface. Repositories without it retain full read semantics.

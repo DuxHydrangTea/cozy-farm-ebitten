@@ -38,7 +38,11 @@ func (f *fingerprintRepo) GetOwnedFarmFingerprint(ctx context.Context, who, id s
 	if !ok || v.OwnerID != who {
 		return storage.FarmFingerprint{}, storage.ErrForbidden
 	}
-	return storage.FarmFingerprint{OwnerID: v.OwnerID, FarmID: v.FarmID, SchemaVersion: v.SchemaVersion, Revision: v.Revision, LastSimulatedAt: v.LastSimulatedAt, Size: len(v.Data), Digest: sha256.Sum256(v.Data)}, nil
+	fp := storage.FarmFingerprint{OwnerID: v.OwnerID, FarmID: v.FarmID, SchemaVersion: v.SchemaVersion, Revision: v.Revision, LastSimulatedAt: v.LastSimulatedAt, Representation: v.Representation}
+	if v.Representation == (storage.RepresentationFingerprint{}) {
+		fp.Size, fp.Digest = len(v.Data), sha256.Sum256(v.Data)
+	}
+	return fp, nil
 }
 func conditionalFixture(t *testing.T) (*Service, *fingerprintRepo, *realtime.FakeClock) {
 	t.Helper()
