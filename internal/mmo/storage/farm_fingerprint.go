@@ -17,6 +17,7 @@ type FarmFingerprint struct {
 	LastSimulatedAt time.Time
 	Size            int
 	Digest          [sha256.Size]byte
+	Representation  RepresentationFingerprint `json:"-"`
 }
 
 // Optional interface. Repositories without it retain full read semantics.

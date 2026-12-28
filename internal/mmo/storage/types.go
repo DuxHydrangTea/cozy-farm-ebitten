@@ -37,12 +37,35 @@ type Session struct {
 	CreatedAt, ExpiresAt time.Time
 	RevokedAt            *time.Time
 }
+
+// RepresentationFingerprint identifies the exact currently read storage rows.
+// A zero value denotes the legacy single BYTEA representation. Nonzero
+// values must be minted from the same coherent read as the validated snapshot,
+// not copied from a previous revision or derived from client bytes.
+type RepresentationFingerprint struct {
+	Layout, Codec, Framing uint16
+	Rows                   uint32
+	Size                   int64
+	Digest                 [32]byte
+}
+
+const MaxRepresentationRows = 1 << 16
+const MaxRepresentationBytes = 64 << 20
+
+func (v RepresentationFingerprint) Valid() bool {
+	return v.Layout == 2 && (v.Codec == 1 || v.Codec == 2) && v.Framing == 1 &&
+		v.Rows > 0 && v.Rows <= MaxRepresentationRows &&
+		v.Size > 0 && v.Size <= MaxRepresentationBytes &&
+		v.Digest != ([32]byte{})
+}
+
 type Snapshot struct {
 	FarmID, OwnerID string
 	SchemaVersion   int
 	Revision        int64
 	LastSimulatedAt time.Time
 	Data            []byte
+	Representation  RepresentationFingerprint `json:"-"`
 }
 type Receipt struct {
 	RequestID              string
