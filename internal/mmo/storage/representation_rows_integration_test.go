@@ -274,6 +274,29 @@ func TestPostgresIntegrationRepresentationRowsParityAndDrift(t *testing.T) {
 					projectionExec(t, ctx, db, "UPDATE farm_projections SET map_digest=$1 WHERE farm_id=$2", projected.MapDigest, base.FarmID)
 				}, true, false)
 			}
+			// An isolated CHECK bypass simulates an impossible active BYTEA on a
+			// projected anchor. Neither the header nor the actual row CTE may
+			// certify unchanged. Restore and re-install the constraint.
+			t.Run("active-snapshot-corrupt", func(t *testing.T) {
+				projectionExec(t, ctx, db, "ALTER TABLE farms DROP CONSTRAINT farms_storage_snapshot_mode")
+				defer projectionExec(t, ctx, db, "ALTER TABLE farms ADD CONSTRAINT farms_storage_snapshot_mode CHECK ((storage_schema_version=1 AND snapshot IS NOT NULL) OR (storage_schema_version=2 AND snapshot IS NULL))")
+				defer projectionExec(t, ctx, db, "UPDATE farms SET snapshot=NULL WHERE farm_id=$1", base.FarmID)
+				projectionExec(t, ctx, db, "UPDATE farms SET snapshot=$1 WHERE farm_id=$2", initial.Data, base.FarmID)
+				if _, e := p.GetOwnedFarmFingerprint(ctx, base.OwnerID, base.FarmID); !errors.Is(e, ErrUnavailable) {
+					t.Fatal("corrupt active BYTEA proof", e)
+				}
+				// Exercise the actual representation-only CTE too, avoiding the
+				// initial header guard that may have run before the drift.
+				if _, e := p.getRepresentationFingerprint(ctx, base.OwnerID, base.FarmID); !errors.Is(e, ErrUnavailable) {
+					t.Fatal("corrupt active BYTEA CTE proof", e)
+				}
+				if _, e := p.GetFarm(ctx, base.OwnerID, base.FarmID); !errors.Is(e, ErrUnavailable) {
+					t.Fatal("corrupt active BYTEA read", e)
+				}
+			})
+			if got := requireRepresentationParity(t, ctx, p, base); got.Representation != base.Representation {
+				t.Fatal("active BYTEA restore")
+			}
 			// Isolated test-only corruption witness: an administrator who bypasses
 			// the immutable trigger and changes archived source bytes/digest must
 			// NOT affect active proof. Restore archive, then re-enable guard.

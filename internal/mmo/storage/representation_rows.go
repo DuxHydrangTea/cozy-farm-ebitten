@@ -20,7 +20,7 @@ import (
 // No archive snapshot/hash, raw client input or persisted digest is used.
 const representationTag = "cozyfarm-storage-v2-framing-1\n"
 const representationRowsCTE = `WITH owned AS MATERIALIZED (
- SELECT farm_id,owner_id,schema_version,revision,last_simulated_at,next_action_not_before,storage_schema_version FROM farms WHERE farm_id=$1 AND owner_id=$2 AND storage_schema_version=2
+ SELECT farm_id,owner_id,schema_version,revision,last_simulated_at,next_action_not_before,storage_schema_version FROM farms WHERE farm_id=$1 AND owner_id=$2 AND storage_schema_version=2 AND snapshot IS NULL
 ), records AS (
  SELECT 0 AS rk,0 AS k1,0 AS k2,
    pg_catalog.jsonb_build_object('farm_id',a.farm_id::text,'owner_id',a.owner_id::text,'schema',a.schema_version,'revision',a.revision,'cursor_us',(extract(epoch FROM a.last_simulated_at)*1000000)::bigint,'deadline_us',CASE WHEN a.next_action_not_before IS NULL THEN NULL ELSE (extract(epoch FROM a.next_action_not_before)*1000000)::bigint END,'layout',a.storage_schema_version) AS meta,NULL::bytea AS payload FROM owned a
@@ -272,7 +272,9 @@ func (p *Postgres) getRepresentationFingerprint(ctx context.Context, owner, farm
 	if err != nil {
 		e := dbError(err)
 		if errors.Is(e, ErrNotFound) {
-			return FarmFingerprint{}, ErrForbidden
+			// Initial owned-header lookup succeeded. Cutover/corruption/deletion
+			// between statements cannot be an unchanged proof; full read rechecks.
+			return FarmFingerprint{}, ErrUnavailable
 		}
 		return FarmFingerprint{}, e
 	}

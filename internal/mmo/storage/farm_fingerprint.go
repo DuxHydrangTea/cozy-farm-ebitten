@@ -35,7 +35,7 @@ func (p *Postgres) GetOwnedFarmFingerprint(ctx context.Context, ownerID, farmID 
 	var v FarmFingerprint
 	var digest []byte
 	var layout int
-	err := p.db.QueryRowContext(ctx, "SELECT farm_id::text,owner_id::text,schema_version,revision,last_simulated_at,COALESCE(octet_length(snapshot),0),pg_catalog.sha256(snapshot),storage_schema_version FROM farms WHERE farm_id=$1 AND owner_id=$2", farmID, ownerID).Scan(&v.FarmID, &v.OwnerID, &v.SchemaVersion, &v.Revision, &v.LastSimulatedAt, &v.Size, &digest, &layout)
+	err := p.db.QueryRowContext(ctx, "SELECT farm_id::text,owner_id::text,schema_version,revision,last_simulated_at,COALESCE(octet_length(snapshot),0),CASE WHEN storage_schema_version=1 THEN pg_catalog.sha256(snapshot) END,storage_schema_version FROM farms WHERE farm_id=$1 AND owner_id=$2", farmID, ownerID).Scan(&v.FarmID, &v.OwnerID, &v.SchemaVersion, &v.Revision, &v.LastSimulatedAt, &v.Size, &digest, &layout)
 	if err != nil {
 		err = dbError(err)
 		if errors.Is(err, ErrNotFound) {
@@ -47,7 +47,7 @@ func (p *Postgres) GetOwnedFarmFingerprint(ctx context.Context, ownerID, farmID 
 	// one statement; never use the V1 archive. Return its own metadata, since
 	// another valid action can commit between the two read-only statements.
 	if layout == layoutEconomy {
-		if p.codec == nil {
+		if p.codec == nil || v.Size != 0 || len(digest) != 0 {
 			return FarmFingerprint{}, ErrUnavailable
 		}
 		return p.getRepresentationFingerprint(ctx, ownerID, farmID)
