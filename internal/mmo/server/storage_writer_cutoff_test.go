@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"os"
 	"testing"
 	"time"
 )
@@ -69,7 +70,12 @@ func readStorageWriterCutoff(ctx context.Context, db *sql.DB) (storageWriterCuto
 	if err != nil {
 		return v, err
 	}
-	if err = requireStorageWriterV1Snapshots(nullSnapshots); err != nil {
+	layout := os.Getenv("COZYFARM_S1_REAL_AB")
+	if layout == "16" || layout == "32" {
+		if nullSnapshots != v.stats.rows {
+			return v, fmt.Errorf("mixed active layout: null=%d rows=%d", nullSnapshots, v.stats.rows)
+		}
+	} else if err = requireStorageWriterV1Snapshots(nullSnapshots); err != nil {
 		return v, err
 	}
 	var rows []storageWriterRow

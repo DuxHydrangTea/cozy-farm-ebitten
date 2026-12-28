@@ -21,6 +21,8 @@ import (
 
 	"cozyfarm.local/golang/internal/mmo/auth"
 	"cozyfarm.local/golang/internal/mmo/domain"
+	"cozyfarm.local/golang/internal/mmo/domain/storagecodec"
+	"cozyfarm.local/golang/internal/mmo/persistv2"
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	"cozyfarm.local/golang/internal/mmo/storage"
 	"cozyfarm.local/golang/internal/mmo/town"
@@ -46,6 +48,9 @@ func seedStorageWriterFarm(ctx context.Context, before storage.Snapshot, large b
 	m.duration("setup.fixture_decode_validate_ms", time.Since(start))
 	if err != nil {
 		return storage.Snapshot{}, nil, err
+	}
+	if os.Getenv("COZYFARM_S1_REAL_AB") != "" && os.Getenv("COZYFARM_S1_REAL_ACTION") == "ship" {
+		s.Economy.Bag[r.ProduceItem(r.CropWheat)] = 100
 	}
 	if large {
 		planted := 0
@@ -272,6 +277,26 @@ func testPostgresStorageWriters(t *testing.T, comparative bool) {
 		t.Fatal("schema mismatch")
 	}
 	repo := storage.New(db)
+	layout := os.Getenv("COZYFARM_S1_REAL_AB")
+	if layout != "" {
+		if n != 4 || !comparative || (layout != "1" && layout != "16" && layout != "32") || (os.Getenv("COZYFARM_S1_REAL_ACTION") != "sow" && os.Getenv("COZYFARM_S1_REAL_ACTION") != "ship") {
+			t.Fatal("explicit four-writer comparative layout")
+		}
+		if layout != "1" {
+			size, _ := strconv.Atoi(layout)
+			codec, e := storagecodec.NewHybrid(size, persistv2.EconomyCodec{}, persistv2.ValidateUniqueJSON)
+			if e != nil {
+				t.Fatal(e)
+			}
+			repo, e = storage.NewWithProjection(db, codec, func(s storage.Snapshot) error {
+				_, e := domain.Decode(domain.Farm{SchemaVersion: s.SchemaVersion, LastSimulatedAt: s.LastSimulatedAt, Data: s.Data})
+				return e
+			})
+			if e != nil {
+				t.Fatal(e)
+			}
+		}
+	}
 	if err = repo.Migrate(ctx); err != nil {
 		t.Fatal("migration")
 	}
@@ -322,6 +347,15 @@ func testPostgresStorageWriters(t *testing.T, comparative bool) {
 		if e != nil {
 			t.Fatalf("fixture %d: %v", i, e)
 		}
+		if layout != "1" && layout != "" {
+			v, e := repo.GetFarm(ctx, p.auth.Account.ID, p.auth.FarmID)
+			if e != nil {
+				t.Fatal(e)
+			}
+			if _, e = repo.MigrateFarmV2(ctx, p.auth.Account.ID, p.auth.FarmID, v.Revision, sha256.Sum256(v.Data)); e != nil {
+				t.Fatal(e)
+			}
+		}
 		fixtures++
 		players = append(players, p)
 		if (i+1)%25 == 0 {
@@ -351,6 +385,11 @@ func testPostgresStorageWriters(t *testing.T, comparative bool) {
 		t.Fatal("all farm sockets not fresh")
 	}
 	setupReady = true
+	var tokens []pauliRealToken
+	if layout != "" {
+		tokens = pauliRealReadPhase(t, q, db, players)
+		pauliRealSizes(t, ctx, db, repo, players, "before", layout)
+	}
 	t.Logf("setup profile=%s clients=%d duration=%s", profile, n, time.Since(setup))
 	// Exclude synthetic setup from both WAL and pool counters.
 	var receiptBefore, receiptAfter, totalBefore, totalAfter int64
@@ -425,7 +464,13 @@ func testPostgresStorageWriters(t *testing.T, comparative bool) {
 		go func(p *mixedPlayer, scheduled, admitted time.Time, attempt *storageWriterAttempt) {
 			defer wg.Done()
 			m.duration("writer.admission_to_start_ms", time.Since(admitted))
-			if e := q.actionObserved(p, protocol.CommandSow, r.At(59, 96), scheduled, attempt); e != nil {
+			var e error
+			if layout != "" && os.Getenv("COZYFARM_S1_REAL_ACTION") == "ship" {
+				e = pauliRealShip(q, p, attempt)
+			} else {
+				e = q.actionObserved(p, protocol.CommandSow, r.At(59, 96), scheduled, attempt)
+			}
+			if e != nil {
 				m.count("writer.failed")
 				t.Errorf("writer: %v", e)
 			}
@@ -500,7 +545,7 @@ func testPostgresStorageWriters(t *testing.T, comparative bool) {
 		t.Fatal("WAL difference")
 	}
 	m.mu.Lock()
-	verified := m.counts["cadence.verified"]
+	verified := m.counts["cadence.verified"] + m.counts["bag.verified"]
 	errors := 0
 	for k, v := range m.counts {
 		if strings.HasPrefix(k, "invariant.") || k == "ws.unexpected_close" || k == "ws.write_error" {
@@ -534,7 +579,9 @@ func testPostgresStorageWriters(t *testing.T, comparative bool) {
 		}
 	}
 	t.Logf("SOCKETS fresh_at_end=%d/%d (snapshot within 1s; coalescing may delay frames)", fresh, n)
-	t.Logf("STORAGE logical_snapshot_bytes_before=%d after=%d pg_column_size_sum_before=%d after=%d farms_total_relation_bytes_before=%d after=%d receipts_total_relation_bytes_before=%d after=%d", before.logical, after.logical, before.physical, after.physical, before.farms, after.farms, before.receipts, after.receipts)
+	if layout == "" || layout == "1" {
+		t.Logf("STORAGE logical_snapshot_bytes_before=%d after=%d pg_column_size_sum_before=%d after=%d farms_total_relation_bytes_before=%d after=%d receipts_total_relation_bytes_before=%d after=%d", before.logical, after.logical, before.physical, after.physical, before.farms, after.farms, before.receipts, after.receipts)
+	}
 	t.Logf("POOL wait_count=%d wait_ms=%.2f max_open=%d", after.pool.WaitCount-before.pool.WaitCount, float64(after.pool.WaitDuration-before.pool.WaitDuration)/float64(time.Millisecond), after.pool.MaxOpenConnections)
 	t.Logf("WAL cluster_insert_bytes=%d (includes catchup and background writes)", wal)
 	if comparative {
@@ -545,6 +592,10 @@ func testPostgresStorageWriters(t *testing.T, comparative bool) {
 		}
 	} else if committed > 0 {
 		t.Logf("WAL_cluster_bytes_per_gameplay_receipt_row=%.2f", float64(wal)/float64(committed))
+	}
+	if layout != "" {
+		pauliRealSizes(t, ctx, db, repo, players, "after", layout)
+		pauliRealMissPhase(t, q, players, tokens, attempts)
 	}
 	if verified != n || committed != int64(n) || errors != 0 {
 		t.Errorf("incomplete writer witness: verified=%d/%d receipt_delta=%d invariants/socket errors=%d", verified, n, committed, errors)
