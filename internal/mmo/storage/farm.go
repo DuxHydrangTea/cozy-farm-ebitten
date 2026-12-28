@@ -12,47 +12,21 @@ import (
 	"unicode/utf8"
 )
 
-const farmColumns = "farm_id::text, owner_id::text, schema_version, revision, last_simulated_at, snapshot"
-
-type scanner interface{ Scan(...any) error }
-
-func scanSnapshot(row scanner) (Snapshot, error) {
-	return scanSnapshotAndDeadline(row, nil)
-}
-
-func scanSnapshotAndDeadline(row scanner, deadline *sql.NullTime) (Snapshot, error) {
-	var v Snapshot
-	var err error
-	if deadline == nil {
-		err = row.Scan(&v.FarmID, &v.OwnerID, &v.SchemaVersion, &v.Revision, &v.LastSimulatedAt, &v.Data)
-	} else {
-		err = row.Scan(&v.FarmID, &v.OwnerID, &v.SchemaVersion, &v.Revision, &v.LastSimulatedAt, &v.Data, deadline)
-	}
-	if err != nil {
-		return Snapshot{}, dbError(err)
-	}
-	v.LastSimulatedAt = v.LastSimulatedAt.UTC()
-	if err = validateSnapshot(v); err != nil {
-		return Snapshot{}, ErrUnavailable
-	}
-	v.Data = bytes.Clone(v.Data)
-	return v, nil
-}
 func (p *Postgres) GetFarm(ctx context.Context, ownerID, farmID string) (Snapshot, error) {
-	if p == nil || p.db == nil || !validUUID(ownerID) || !validUUID(farmID) {
+	if p == nil || p.db == nil || ctx == nil || !validUUID(ownerID) || !validUUID(farmID) {
 		return Snapshot{}, ErrInvalid
 	}
-	v, err := scanSnapshot(p.db.QueryRowContext(ctx, "SELECT "+farmColumns+" FROM farms WHERE farm_id=$1 AND owner_id=$2", farmID, ownerID))
+	v, err := p.readCanonical(ctx, "farm_id=$1 AND owner_id=$2", farmID, ownerID)
 	if errors.Is(err, ErrNotFound) {
 		return Snapshot{}, ErrForbidden
 	}
 	return v, err
 }
 func (p *Postgres) FarmByOwner(ctx context.Context, ownerID string) (Snapshot, error) {
-	if p == nil || p.db == nil || !validUUID(ownerID) {
+	if p == nil || p.db == nil || ctx == nil || !validUUID(ownerID) {
 		return Snapshot{}, ErrInvalid
 	}
-	return scanSnapshot(p.db.QueryRowContext(ctx, "SELECT "+farmColumns+" FROM farms WHERE owner_id=$1", ownerID))
+	return p.readCanonical(ctx, "owner_id=$1", ownerID)
 }
 
 // FarmIDByOwner is the metadata-only ownership lookup for authentication.
@@ -93,13 +67,9 @@ func (p *Postgres) apply(ctx context.Context, ownerID, farmID, requestID string,
 		return Receipt{}, dbError(err)
 	}
 	defer tx.Rollback()
-	var current Snapshot
-	var deadline sql.NullTime
-	if cooldown == nil {
-		current, err = scanSnapshot(tx.QueryRowContext(ctx, "SELECT "+farmColumns+" FROM farms WHERE farm_id=$1 AND owner_id=$2 FOR UPDATE", farmID, ownerID))
-	} else {
-		current, err = scanSnapshotAndDeadline(tx.QueryRowContext(ctx, "SELECT "+farmColumns+", next_action_not_before FROM farms WHERE farm_id=$1 AND owner_id=$2 FOR UPDATE", farmID, ownerID), &deadline)
-	}
+	h, err := scanFarmHeader(tx.QueryRowContext(ctx, "SELECT "+farmColumns+" FROM farms WHERE farm_id=$1 AND owner_id=$2 FOR UPDATE", farmID, ownerID))
+	current := h.Snapshot
+	deadline := h.deadline
 	if errors.Is(err, ErrNotFound) {
 		return Receipt{}, ErrForbidden
 	}
@@ -146,6 +116,11 @@ func (p *Postgres) apply(ctx context.Context, ownerID, farmID, requestID string,
 			return Receipt{}, &ActionCooldownError{RetryAt: deadline.Time.UTC()}
 		}
 	}
+	// Receipt/CAS/cooldown precede potentially expensive canonical reconstruction.
+	current, before, err := p.loadCanonical(ctx, tx, h)
+	if err != nil {
+		return Receipt{}, err
+	}
 	working := current
 	working.Data = bytes.Clone(current.Data)
 	next, response, err := mutate(working)
@@ -164,18 +139,36 @@ func (p *Postgres) apply(ctx context.Context, ownerID, farmID, requestID string,
 		return Receipt{}, err
 	}
 	data, reply := bytes.Clone(next.Data), bytes.Clone(response)
-	var result sql.Result
-	if cooldown == nil {
-		// Synchronization and non-tool commands do not consume or clear recovery.
-		result, err = tx.ExecContext(ctx, "UPDATE farms SET schema_version=$1,revision=$2,last_simulated_at=$3,snapshot=$4 WHERE farm_id=$5 AND owner_id=$6 AND revision=$7", next.SchemaVersion, next.Revision, next.LastSimulatedAt, data, farmID, ownerID, current.Revision)
-	} else {
+	if h.layout == layoutEconomy {
+		// Split trusted domain output, not client dirty IDs. All validation and
+		// writes are still rollback-able before the final clock observation.
+		projected, e := p.splitCanonical(next)
+		if e != nil {
+			return Receipt{}, e
+		}
+		if e = updateProjection(ctx, tx, h, requestID, before, projected); e != nil {
+			return Receipt{}, e
+		}
+	}
+	var nextAt time.Time
+	if cooldown != nil {
 		after := cooldown.Now().UTC()
 		if after.IsZero() || after.Before(gate) || after.Before(next.LastSimulatedAt) {
 			return Receipt{}, ErrClockBackwards
 		}
-		nextAt := ceilPostgresMicros(after.Add(cooldown.Recovery))
-		// Same row update and transaction as snapshot, revision and receipt.
-		result, err = tx.ExecContext(ctx, "UPDATE farms SET schema_version=$1,revision=$2,last_simulated_at=$3,snapshot=$4,next_action_not_before=$8 WHERE farm_id=$5 AND owner_id=$6 AND revision=$7", next.SchemaVersion, next.Revision, next.LastSimulatedAt, data, farmID, ownerID, current.Revision, nextAt)
+		nextAt = ceilPostgresMicros(after.Add(cooldown.Recovery))
+	}
+	var result sql.Result
+	if h.layout == layoutEconomy {
+		if cooldown == nil {
+			result, err = tx.ExecContext(ctx, "UPDATE farms SET schema_version=$1,revision=$2,last_simulated_at=$3 WHERE farm_id=$4 AND owner_id=$5 AND revision=$6 AND storage_schema_version=2", next.SchemaVersion, next.Revision, next.LastSimulatedAt, farmID, ownerID, current.Revision)
+		} else {
+			result, err = tx.ExecContext(ctx, "UPDATE farms SET schema_version=$1,revision=$2,last_simulated_at=$3,next_action_not_before=$7 WHERE farm_id=$4 AND owner_id=$5 AND revision=$6 AND storage_schema_version=2", next.SchemaVersion, next.Revision, next.LastSimulatedAt, farmID, ownerID, current.Revision, nextAt)
+		}
+	} else if cooldown == nil {
+		result, err = tx.ExecContext(ctx, "UPDATE farms SET schema_version=$1,revision=$2,last_simulated_at=$3,snapshot=$4 WHERE farm_id=$5 AND owner_id=$6 AND revision=$7 AND storage_schema_version=1", next.SchemaVersion, next.Revision, next.LastSimulatedAt, data, farmID, ownerID, current.Revision)
+	} else {
+		result, err = tx.ExecContext(ctx, "UPDATE farms SET schema_version=$1,revision=$2,last_simulated_at=$3,snapshot=$4,next_action_not_before=$8 WHERE farm_id=$5 AND owner_id=$6 AND revision=$7 AND storage_schema_version=1", next.SchemaVersion, next.Revision, next.LastSimulatedAt, data, farmID, ownerID, current.Revision, nextAt)
 	}
 	if err != nil {
 		return Receipt{}, dbError(err)

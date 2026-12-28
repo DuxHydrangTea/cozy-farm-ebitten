@@ -4,14 +4,30 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+
+	"cozyfarm.local/golang/internal/mmo/persistv2"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
 // Postgres uses PostgreSQL's transaction and constraint semantics. No DSN,
 // password hash, token, snapshot or command payload is included in errors.
-type Postgres struct{ db *sql.DB }
+type Postgres struct {
+	db                *sql.DB
+	codec             persistv2.Codec
+	validateCanonical func(Snapshot) error
+}
 
 func New(db *sql.DB) *Postgres { return &Postgres{db: db} }
+
+// NewWithProjection is an explicitly opt-in server/operator prototype. A
+// regular New never migrates accounts or serves layout-2 canonical reads.
+// Validator must run the existing domain validation with trusted metadata.
+func NewWithProjection(db *sql.DB, codec persistv2.Codec, validator func(Snapshot) error) (*Postgres, error) {
+	if db == nil || codec == nil || validator == nil {
+		return nil, ErrInvalid
+	}
+	return &Postgres{db: db, codec: codec, validateCanonical: validator}, nil
+}
 
 // Open is useful for server bootstrap. The caller owns the returned DB and
 // sets pool/timeouts according to deployment limits.

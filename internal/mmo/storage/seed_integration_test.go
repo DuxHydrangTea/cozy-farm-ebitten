@@ -19,7 +19,7 @@ func seedReceiptEqual(a, b SeedImportReceipt) bool {
 
 // Run against the isolated schema created by postgresIntegrationDB. The
 // witness begins with already-applied migration 001 and existing account
-// data, then confirms forward-only migrations 002/003 and exact receipt replay.
+// data, then confirms forward-only migrations 002/003/004 and exact receipt replay.
 func TestPostgresIntegrationSeedUpgradeAndReplay(t *testing.T) {
 	ctx, db, _ := postgresIntegrationDB(t)
 	p := New(db)
@@ -66,7 +66,7 @@ CREATE TABLE schema_migrations (
 	var count int
 	var retainedDigest []byte
 	var retainedTime time.Time
-	if err = db.QueryRowContext(ctx, "SELECT count(*) FROM schema_migrations").Scan(&count); err != nil || count != 3 {
+	if err = db.QueryRowContext(ctx, "SELECT count(*) FROM schema_migrations").Scan(&count); err != nil || count != len(schemaMigrations) {
 		t.Fatal("schema version count", count, err)
 	}
 	if err = db.QueryRowContext(ctx, "SELECT checksum,applied_at FROM schema_migrations WHERE version=1").Scan(&retainedDigest, &retainedTime); err != nil ||

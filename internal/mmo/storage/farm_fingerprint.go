@@ -33,13 +33,20 @@ func (p *Postgres) GetOwnedFarmFingerprint(ctx context.Context, ownerID, farmID 
 	}
 	var v FarmFingerprint
 	var digest []byte
-	err := p.db.QueryRowContext(ctx, "SELECT farm_id::text,owner_id::text,schema_version,revision,last_simulated_at,octet_length(snapshot),pg_catalog.sha256(snapshot) FROM farms WHERE farm_id=$1 AND owner_id=$2", farmID, ownerID).Scan(&v.FarmID, &v.OwnerID, &v.SchemaVersion, &v.Revision, &v.LastSimulatedAt, &v.Size, &digest)
+	var layout int
+	err := p.db.QueryRowContext(ctx, "SELECT farm_id::text,owner_id::text,schema_version,revision,last_simulated_at,COALESCE(octet_length(snapshot),0),pg_catalog.sha256(snapshot),storage_schema_version FROM farms WHERE farm_id=$1 AND owner_id=$2", farmID, ownerID).Scan(&v.FarmID, &v.OwnerID, &v.SchemaVersion, &v.Revision, &v.LastSimulatedAt, &v.Size, &digest, &layout)
 	if err != nil {
 		err = dbError(err)
 		if errors.Is(err, ErrNotFound) {
 			return FarmFingerprint{}, ErrForbidden
 		}
 		return FarmFingerprint{}, err
+	}
+	// Layout 2 does not have a single authoritative BYTEA. A full coherent
+	// read/validation is required until a same-revision-drift-safe fingerprint
+	// is measured; never use a stale archived digest as an unchanged proof.
+	if layout != layoutSnapshot {
+		return FarmFingerprint{}, ErrUnavailable
 	}
 	if v.OwnerID != ownerID || v.FarmID != farmID {
 		return FarmFingerprint{}, ErrForbidden
