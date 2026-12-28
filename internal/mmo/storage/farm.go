@@ -50,6 +50,43 @@ func validRequest(id string) bool {
 	return len(id) > 0 && len(id) <= RequestIDLimit && utf8.ValidString(id) && strings.TrimSpace(id) == id && !strings.ContainsRune(id, '\x00')
 }
 
+// lockReceiptGate is shared by mutations and trusted pending-action probes.
+// Caller holds the transaction until the receipt or current row is resolved.
+// No reconstruction, clock observation or writes take place here.
+func lockReceiptGate(ctx context.Context, tx *sql.Tx, ownerID, farmID, requestID string, expectedRevision int64, requestHash [32]byte) (farmHeader, *Receipt, error) {
+	h, err := scanFarmHeader(tx.QueryRowContext(ctx, "SELECT "+farmColumns+" FROM farms WHERE farm_id=$1 AND owner_id=$2 FOR UPDATE", farmID, ownerID))
+	if errors.Is(err, ErrNotFound) {
+		return farmHeader{}, nil, ErrForbidden
+	}
+	if err != nil {
+		return farmHeader{}, nil, err
+	}
+	var prior Receipt
+	var hash []byte
+	err = tx.QueryRowContext(ctx, "SELECT request_id,request_hash,base_revision,result_revision,response FROM farm_command_receipts WHERE farm_id=$1 AND request_id=$2", farmID, requestID).Scan(&prior.RequestID, &hash, &prior.BaseRevision, &prior.Revision, &prior.Response)
+	if err == nil {
+		if len(hash) != len(requestHash) || subtle.ConstantTimeCompare(hash, requestHash[:]) != 1 || prior.BaseRevision != expectedRevision {
+			return farmHeader{}, nil, ErrRequestConflict
+		}
+		if prior.BaseRevision < 0 || prior.BaseRevision == math.MaxInt64 || prior.Revision != prior.BaseRevision+1 || len(prior.Response) == 0 || len(prior.Response) > ResponseLimit {
+			return farmHeader{}, nil, ErrUnavailable
+		}
+		prior.Response = bytes.Clone(prior.Response)
+		prior.Replayed = true
+		return h, &prior, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return farmHeader{}, nil, dbError(err)
+	}
+	if h.Revision != expectedRevision {
+		return farmHeader{}, nil, ErrStaleRevision
+	}
+	if h.Revision == math.MaxInt64 {
+		return farmHeader{}, nil, ErrConflict
+	}
+	return h, nil, nil
+}
+
 // Apply serializes commands per owned farm. Ownership precedes receipt
 // lookup. A committed receipt is checked before the expected revision: a
 // retry whose first response was lost still succeeds after later commands.
@@ -67,42 +104,17 @@ func (p *Postgres) apply(ctx context.Context, ownerID, farmID, requestID string,
 		return Receipt{}, dbError(err)
 	}
 	defer tx.Rollback()
-	h, err := scanFarmHeader(tx.QueryRowContext(ctx, "SELECT "+farmColumns+" FROM farms WHERE farm_id=$1 AND owner_id=$2 FOR UPDATE", farmID, ownerID))
-	current := h.Snapshot
-	deadline := h.deadline
-	if errors.Is(err, ErrNotFound) {
-		return Receipt{}, ErrForbidden
-	}
+	h, prior, err := lockReceiptGate(ctx, tx, ownerID, farmID, requestID, expectedRevision, requestHash)
 	if err != nil {
 		return Receipt{}, err
 	}
-	var prior Receipt
-	var hash []byte
-	err = tx.QueryRowContext(ctx, "SELECT request_id,request_hash,base_revision,result_revision,response FROM farm_command_receipts WHERE farm_id=$1 AND request_id=$2", farmID, requestID).Scan(&prior.RequestID, &hash, &prior.BaseRevision, &prior.Revision, &prior.Response)
-	if err == nil {
-		if len(hash) != len(requestHash) || subtle.ConstantTimeCompare(hash, requestHash[:]) != 1 || prior.BaseRevision != expectedRevision {
-			return Receipt{}, ErrRequestConflict
-		}
-		if prior.BaseRevision < 0 || prior.BaseRevision == math.MaxInt64 || prior.Revision != prior.BaseRevision+1 || len(prior.Response) == 0 || len(prior.Response) > ResponseLimit {
-			return Receipt{}, ErrUnavailable
-		}
-		// No writes needed for a replay; commit closes row lock cleanly.
+	if prior != nil {
 		if err = tx.Commit(); err != nil {
 			return Receipt{}, dbError(err)
 		}
-		prior.Response = bytes.Clone(prior.Response)
-		prior.Replayed = true
-		return prior, nil
+		return *prior, nil
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return Receipt{}, dbError(err)
-	}
-	if current.Revision != expectedRevision {
-		return Receipt{}, ErrStaleRevision
-	}
-	if current.Revision == math.MaxInt64 {
-		return Receipt{}, ErrConflict
-	}
+	current, deadline := h.Snapshot, h.deadline
 	// Receipt and CAS have already been checked. Time is observed only for a
 	// new action, while the owned farm row is locked. A replay never consults
 	// the clock and cannot extend a recovery deadline.

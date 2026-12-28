@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	rc "cozyfarm.local/golang/content/river"
 	"cozyfarm.local/golang/internal/mmo/domain"
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	"cozyfarm.local/golang/internal/mmo/storage"
@@ -57,6 +58,9 @@ type MovementEvent struct {
 type movementActor struct {
 	lease                                 MovementLease
 	view                                  *r.State // decoded, validated and exclusively owned collision view
+	viewRegistry                          *rc.Registry
+	viewProof                             cadenceProof
+	viewProjected                         bool // prior validated V2 provenance, not a current row proof
 	pos                                   world.Vec
 	rev                                   int64
 	direction, facing                     protocol.Direction
@@ -226,6 +230,7 @@ func (e *movementEntry) publish(snap storage.Snapshot, rev int64) {
 		e.actor = nil
 		return
 	}
+	registry := rc.Active()
 	v, err := domain.Decode(fromSnapshot(snap))
 	if err != nil || v.InTown() || v.InInterior() || !v.FarmSweepClear(v.Player, v.Player) {
 		e.actor = nil
@@ -235,6 +240,10 @@ func (e *movementEntry) publish(snap storage.Snapshot, rev int64) {
 		a.retirePending()
 	}
 	a.view = v
+	a.viewRegistry = registry
+	// A committed candidate is canonical state, not proof of actual SQL
+	// representation. The next ARM must verify weak evidence afresh.
+	a.viewProof = cadenceProof{}
 	a.pos = v.Player
 	a.rev = rev
 	a.dirtySince = 0
@@ -283,6 +292,7 @@ func (s *Service) OpenMovement(ctx context.Context, owner, farm, session string)
 	if err != nil {
 		return MovementLease{}, FarmPose{}, err
 	}
+	registry := rc.Active()
 	v, err := domain.Decode(fromSnapshot(read.Snapshot))
 	if err != nil {
 		return MovementLease{}, FarmPose{}, err
@@ -316,7 +326,7 @@ func (s *Service) OpenMovement(ctx context.Context, owner, farm, session string)
 	}
 	tick := s.movement.tick.Load()
 	l := MovementLease{owner, farm, session, generation}
-	e.actor = &movementActor{lease: l, view: v, pos: v.Player, rev: read.Snapshot.Revision, direction: protocol.DirectionStop, facing: protocol.DirectionDown, lastTouch: tick, lastInput: tick, recoveryUntil: recoveryUntil, cadenceLast: cadenceLast}
+	e.actor = &movementActor{lease: l, view: v, viewRegistry: registry, viewProof: makeCadenceProof(read.Snapshot, registry), viewProjected: read.Snapshot.Representation.Valid(), pos: v.Player, rev: read.Snapshot.Revision, direction: protocol.DirectionStop, facing: protocol.DirectionDown, lastTouch: tick, lastInput: tick, recoveryUntil: recoveryUntil, cadenceLast: cadenceLast}
 	return l, e.actor.pose(tick), nil
 }
 

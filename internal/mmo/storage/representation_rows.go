@@ -263,18 +263,32 @@ func readFramedProjection(ctx context.Context, tx *sql.Tx, h farmHeader) (persis
 // aggregate proof. Incomplete/corrupt rows will not match the previously
 // validated proof. The owner predicate is part of the same statement.
 func (p *Postgres) getRepresentationFingerprint(ctx context.Context, owner, farm string) (FarmFingerprint, error) {
+	v, err := queryRepresentationFingerprint(ctx, p.db, owner, farm)
+	if errors.Is(err, ErrRepresentationDrift) {
+		// Legacy full-read fallback retains its usual unavailable result.
+		return FarmFingerprint{}, ErrUnavailable
+	}
+	return v, err
+}
+
+type representationQueryer interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+// Unlike the public fingerprint helper, this accepts the already-owned
+// transaction. Only a successful query with absent/invalid authoritative rows
+// is definite drift; database/transport failures remain unresolved.
+func queryRepresentationFingerprint(ctx context.Context, q representationQueryer, owner, farm string) (FarmFingerprint, error) {
 	var v FarmFingerprint
 	var codec int
 	var complete bool
 	var n, size int64
 	var digest []byte
-	err := p.db.QueryRowContext(ctx, fingerprintRepresentationSQL, farm, owner, representationTag).Scan(&v.FarmID, &v.OwnerID, &v.SchemaVersion, &v.Revision, &v.LastSimulatedAt, &codec, &n, &size, &digest, &complete)
+	err := q.QueryRowContext(ctx, fingerprintRepresentationSQL, farm, owner, representationTag).Scan(&v.FarmID, &v.OwnerID, &v.SchemaVersion, &v.Revision, &v.LastSimulatedAt, &codec, &n, &size, &digest, &complete)
 	if err != nil {
 		e := dbError(err)
 		if errors.Is(e, ErrNotFound) {
-			// Initial owned-header lookup succeeded. Cutover/corruption/deletion
-			// between statements cannot be an unchanged proof; full read rechecks.
-			return FarmFingerprint{}, ErrUnavailable
+			return FarmFingerprint{}, ErrRepresentationDrift
 		}
 		return FarmFingerprint{}, e
 	}
@@ -282,13 +296,13 @@ func (p *Postgres) getRepresentationFingerprint(ctx context.Context, owner, farm
 		return FarmFingerprint{}, ErrForbidden
 	}
 	if !complete || v.SchemaVersion != 12 || v.Revision < 0 || v.LastSimulatedAt.IsZero() || n <= 0 || n > MaxRepresentationRows || size <= 0 || size > MaxRepresentationBytes || len(digest) != sha256.Size || (codec != persistv2.EconomyCodecVersion && codec != persistv2.HybridCodecVersion) {
-		return FarmFingerprint{}, ErrUnavailable
+		return FarmFingerprint{}, ErrRepresentationDrift
 	}
 	v.LastSimulatedAt = v.LastSimulatedAt.UTC()
 	v.Representation = RepresentationFingerprint{Layout: 2, Codec: uint16(codec), Framing: 1, Rows: uint32(n), Size: size}
 	copy(v.Representation.Digest[:], digest)
 	if !v.Representation.Valid() {
-		return FarmFingerprint{}, ErrUnavailable
+		return FarmFingerprint{}, ErrRepresentationDrift
 	}
 	return v, nil
 }

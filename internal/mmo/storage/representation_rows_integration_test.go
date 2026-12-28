@@ -35,7 +35,8 @@ func TestPostgresIntegrationRepresentationRowsParityAndDrift(t *testing.T) {
 				}
 				codec = h
 			}
-			p, err := NewWithProjection(db, codec, func(s Snapshot) error { _, err := projectionDomainState(s); return err })
+			validations := 0
+			p, err := NewWithProjection(db, codec, func(s Snapshot) error { validations++; _, err := projectionDomainState(s); return err })
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -116,6 +117,44 @@ func TestPostgresIntegrationRepresentationRowsParityAndDrift(t *testing.T) {
 				t.Fatal("RC callback", err, calls)
 			}
 
+			pendingProof := FarmFingerprint{OwnerID: base.OwnerID, FarmID: base.FarmID, SchemaVersion: base.SchemaVersion, Revision: base.Revision, LastSimulatedAt: base.LastSimulatedAt, Representation: base.Representation}
+			probeID := "qa_pending_proof"
+			probeHash := integrationHash(probeID)
+			probe := func() (Receipt, bool, error) {
+				return p.ProbePendingReceipt(ctx, base.OwnerID, base.FarmID, probeID, base.Revision, probeHash, pendingProof)
+			}
+			checkDrift := func(t *testing.T) {
+				t.Helper()
+				prior := validations
+				rec, absent, err := probe()
+				if !errors.Is(err, ErrRepresentationDrift) || absent || rec.Replayed || validations != prior {
+					t.Fatal("pending drift absence/reconstruction", err, absent, validations-prior)
+				}
+			}
+			beforeProbe := validations
+			for range 3 {
+				rec, absent, e := probe()
+				if e != nil || !absent || rec.Replayed || validations != beforeProbe {
+					t.Fatal("proof probe joined or missed", e, absent, validations-beforeProbe)
+				}
+			}
+			if _, absent, e := p.ProbePendingReceipt(ctx, other.OwnerID, base.FarmID, probeID, base.Revision, probeHash, pendingProof); !errors.Is(e, ErrForbidden) || absent {
+				t.Fatal("foreign probe", e)
+			}
+			if _, absent, e := p.ProbePendingReceipt(ctx, base.OwnerID, base.FarmID, probeID, base.Revision+1, probeHash, pendingProof); !errors.Is(e, ErrStaleRevision) || absent {
+				t.Fatal("stale CAS probe", e)
+			}
+			badProof := pendingProof
+			badProof.Representation = RepresentationFingerprint{}
+			if _, absent, e := p.ProbePendingReceipt(ctx, base.OwnerID, base.FarmID, probeID, base.Revision, probeHash, badProof); !errors.Is(e, ErrInvalid) || absent {
+				t.Fatal("weak probe proof", e)
+			}
+			cancelled, cancel := context.WithCancel(ctx)
+			cancel()
+			if _, absent, e := p.ProbePendingReceipt(cancelled, base.OwnerID, base.FarmID, probeID, base.Revision, probeHash, pendingProof); e == nil || errors.Is(e, ErrRepresentationDrift) || absent {
+				t.Fatal("transient cancellation became absence/drift", e)
+			}
+
 			projected, err := codec.Split(initial.Data)
 			if err != nil {
 				t.Fatal(err)
@@ -132,6 +171,7 @@ func TestPostgresIntegrationRepresentationRowsParityAndDrift(t *testing.T) {
 				t.Run(name, func(t *testing.T) {
 					mutate()
 					defer restore()
+					checkDrift(t)
 					fp, e := p.GetOwnedFarmFingerprint(ctx, base.OwnerID, base.FarmID)
 					if e == nil {
 						if !fp.Representation.Valid() || fp.Representation.Digest == base.Representation.Digest || fp.Revision != base.Revision || !fp.LastSimulatedAt.Equal(base.LastSimulatedAt) {
@@ -245,6 +285,7 @@ func TestPostgresIntegrationRepresentationRowsParityAndDrift(t *testing.T) {
 					t.Run(row.name, func(t *testing.T) {
 						row.remove()
 						defer row.restore()
+						checkDrift(t)
 						fp, e := p.GetOwnedFarmFingerprint(ctx, base.OwnerID, base.FarmID)
 						if e != nil || !fp.Representation.Valid() || fp.Representation.Digest == base.Representation.Digest || fp.Representation.Rows+1 != base.Representation.Rows {
 							t.Fatal("deleted row hidden", e)
@@ -309,6 +350,45 @@ func TestPostgresIntegrationRepresentationRowsParityAndDrift(t *testing.T) {
 					t.Fatal("archive altered active proof")
 				}
 			})
+			// A writer waiting on the owned anchor must observe the actual
+			// committed rows after acquiring it, not a pre-lock hash.
+			t.Run("pending-lock-fresh-after-wait", func(t *testing.T) {
+				tx, e := db.BeginTx(ctx, nil)
+				if e != nil {
+					t.Fatal(e)
+				}
+				defer tx.Rollback()
+				if _, e = tx.ExecContext(ctx, "SELECT farm_id FROM farms WHERE farm_id=$1 FOR UPDATE", base.FarmID); e != nil {
+					t.Fatal(e)
+				}
+				if _, e = tx.ExecContext(ctx, "UPDATE player_wallets SET balance=balance+1 WHERE account_id=$1", base.OwnerID); e != nil {
+					t.Fatal(e)
+				}
+				type result struct {
+					rec    Receipt
+					absent bool
+					err    error
+				}
+				done := make(chan result, 1)
+				go func() { rec, absent, err := probe(); done <- result{rec, absent, err} }()
+				select {
+				case got := <-done:
+					t.Fatal("probe bypassed owner row lock", got.err)
+				case <-time.After(60 * time.Millisecond):
+				}
+				if e = tx.Commit(); e != nil {
+					t.Fatal(e)
+				}
+				defer projectionExec(t, ctx, db, "UPDATE player_wallets SET balance=$1 WHERE account_id=$2", projected.Wallet, base.OwnerID)
+				select {
+				case got := <-done:
+					if !errors.Is(got.err, ErrRepresentationDrift) || got.absent || got.rec.Replayed {
+						t.Fatal("prelock proof accepted", got.err)
+					}
+				case <-time.After(5 * time.Second):
+					t.Fatal("probe lock wait")
+				}
+			})
 			// Archive is untouched; active representation has no raw snapshot.
 			var archived, active []byte
 			if err = db.QueryRowContext(ctx, "SELECT m.source_snapshot,f.snapshot FROM farm_storage_migrations m JOIN farms f ON f.farm_id=m.farm_id WHERE f.farm_id=$1", base.FarmID).Scan(&archived, &active); err != nil || !bytes.Equal(archived, initial.Data) || active != nil {
@@ -321,6 +401,38 @@ func TestPostgresIntegrationRepresentationRowsParityAndDrift(t *testing.T) {
 			}
 			if deadline, e := p.NextActionNotBefore(ctx, base.OwnerID, base.FarmID); e != nil || !deadline.IsZero() {
 				t.Fatal("read changed cooldown", e)
+			}
+			// A real new command still reconstructs/validates; its exact
+			// receipt wins before any old proof or revision check.
+			rec, e := p.Apply(ctx, base.OwnerID, base.FarmID, probeID, base.Revision, probeHash, func(before Snapshot) (Snapshot, []byte, error) {
+				next, _, err := domain.Execute(ctx, domain.Farm{SchemaVersion: before.SchemaVersion, LastSimulatedAt: before.LastSimulatedAt, Data: before.Data}, now, domain.Command{Type: "sow", Payload: json.RawMessage(`{"row":59,"col":95,"crop_id":0}`)})
+				if err != nil {
+					return Snapshot{}, nil, err
+				}
+				before.Data = next.Data
+				before.LastSimulatedAt = next.LastSimulatedAt
+				before.Representation = RepresentationFingerprint{}
+				return before, []byte(`{"accepted":true}`), nil
+			})
+			if e != nil || rec.Replayed || rec.Revision != base.Revision+1 {
+				t.Fatal("real commit", e)
+			}
+			count := validations
+			replayed, absent, e := probe()
+			if e != nil || absent || !replayed.Replayed || !bytes.Equal(replayed.Response, rec.Response) || validations != count {
+				t.Fatal("receipt lost before proof/CAS", e)
+			}
+			if _, absent, e = p.ProbePendingReceipt(ctx, base.OwnerID, base.FarmID, probeID, base.Revision, integrationHash("different request"), pendingProof); !errors.Is(e, ErrRequestConflict) || absent {
+				t.Fatal("wrong hash replay", e)
+			}
+			if _, absent, e = p.ProbePendingReceipt(ctx, base.OwnerID, base.FarmID, probeID, base.Revision+1, probeHash, pendingProof); !errors.Is(e, ErrRequestConflict) || absent {
+				t.Fatal("wrong base replay", e)
+			}
+			if _, absent, e = p.ProbePendingReceipt(ctx, base.OwnerID, base.FarmID, "missing_stale", base.Revision, probeHash, pendingProof); !errors.Is(e, ErrStaleRevision) || absent {
+				t.Fatal("missing stale probe", e)
+			}
+			if validations != count || projectionCount(t, ctx, db, "SELECT count(*) FROM farm_command_receipts WHERE farm_id=$1", base.FarmID) != 1 {
+				t.Fatal("probe validation/write regression")
 			}
 		})
 	}
