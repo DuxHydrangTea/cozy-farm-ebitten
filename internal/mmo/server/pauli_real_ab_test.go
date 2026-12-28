@@ -133,10 +133,15 @@ func pauliRealMissPhase(t *testing.T, q *mixedRun, ps []*mixedPlayer, tokens []p
 			}
 			q.m.duration("real.after_mutation_miss_ms", d)
 			q.m.sample("real.miss_bytes", float64(n))
-			if tokens[i].revision == attempts[i].baseRevision && next.revision == attempts[i].baseRevision+1 && next.cursor.Equal(tokens[i].cursor) {
+			if !next.cursor.Equal(tokens[i].cursor) {
+				q.m.count("real.miss_cursor_changed")
+			}
+			q.m.sample("real.miss_revision_before_extra", float64(attempts[i].baseRevision-tokens[i].revision))
+			q.m.sample("real.miss_revision_after_extra", float64(next.revision-attempts[i].baseRevision-1))
+			if tokens[i].revision == attempts[i].baseRevision && next.revision == attempts[i].baseRevision+1 {
 				q.m.duration("real.mutation_only_miss_ms", d)
 			} else {
-				q.m.duration("real.clock_plus_mutation_miss_ms", d)
+				q.m.duration("real.extra_revision_and_mutation_miss_ms", d)
 			}
 		}(i, p)
 	}

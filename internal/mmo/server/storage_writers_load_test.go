@@ -278,6 +278,7 @@ func testPostgresStorageWriters(t *testing.T, comparative bool) {
 	}
 	repo := storage.New(db)
 	layout := os.Getenv("COZYFARM_S1_REAL_AB")
+	var trace *pauliRealJoinTrace
 	if layout != "" {
 		if n != 4 || !comparative || (layout != "1" && layout != "16" && layout != "32") || (os.Getenv("COZYFARM_S1_REAL_ACTION") != "sow" && os.Getenv("COZYFARM_S1_REAL_ACTION") != "ship") {
 			t.Fatal("explicit four-writer comparative layout")
@@ -288,7 +289,13 @@ func testPostgresStorageWriters(t *testing.T, comparative bool) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			repo, e = storage.NewWithProjection(db, codec, func(s storage.Snapshot) error {
+			var actual persistv2.Codec = codec
+			if os.Getenv("COZYFARM_S1_JOIN_TRACE") == "1" {
+				trace = &pauliRealJoinTrace{inner: codec, counts: map[string]int{}}
+				actual = trace
+				defer trace.report(t)
+			}
+			repo, e = storage.NewWithProjection(db, actual, func(s storage.Snapshot) error {
 				_, e := domain.Decode(domain.Farm{SchemaVersion: s.SchemaVersion, LastSimulatedAt: s.LastSimulatedAt, Data: s.Data})
 				return e
 			})
@@ -387,7 +394,11 @@ func testPostgresStorageWriters(t *testing.T, comparative bool) {
 	setupReady = true
 	var tokens []pauliRealToken
 	if layout != "" {
-		tokens = pauliRealReadPhase(t, q, db, players)
+		if trace != nil {
+			tokens = pauliTraceReadPhase(t, q, db, players, trace)
+		} else {
+			tokens = pauliRealReadPhase(t, q, db, players)
+		}
 		pauliRealSizes(t, ctx, db, repo, players, "before", layout)
 	}
 	t.Logf("setup profile=%s clients=%d duration=%s", profile, n, time.Since(setup))
@@ -595,7 +606,9 @@ func testPostgresStorageWriters(t *testing.T, comparative bool) {
 	}
 	if layout != "" {
 		pauliRealSizes(t, ctx, db, repo, players, "after", layout)
+		trace.setPhase("after-mutation")
 		pauliRealMissPhase(t, q, players, tokens, attempts)
+		trace.setPhase("other")
 	}
 	if verified != n || committed != int64(n) || errors != 0 {
 		t.Errorf("incomplete writer witness: verified=%d/%d receipt_delta=%d invariants/socket errors=%d", verified, n, committed, errors)
