@@ -86,6 +86,10 @@ S1 gate compares all -100..300 ID values, actual Split/Join for zero and
 positive quantities, and rejects noncanonical alias keys. PG witness applies
 actual migrations on an isolated schema and evaluates the installed CHECK
 predicates for inventory_items and economy_ledger against the same 75 IDs.
+An additional synthetic V1 save imports through the official V1→V12 seed chain,
+then checks all 28 crop identities, legacy crop aliases/hotbar, unit quantity
+scaling, absent starter plot, byte-unchanged source, and canonical parity with
+both chunk sizes.
 The fresh-process S2 restart fixture uses actual sow, a baseline plot
 tombstone, native swap-last natural object removal, canonical V12 and
 the real Hybrid+EconomyCodec. Test each 16 and 32 chunk size: original
