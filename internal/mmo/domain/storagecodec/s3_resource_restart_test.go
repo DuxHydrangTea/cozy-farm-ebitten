@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -99,7 +100,7 @@ func TestS3HiddenResourceChild(t *testing.T) {
 	if os.Getenv("COZYFARM_S3_SIZE") == "32" {
 		size = 32
 	}
-	codec, e := storagecodec.NewHybrid(size, p.EconomyCodec{})
+	codec, e := storagecodec.NewHybrid(size, p.EconomyCodec{}, p.ValidateUniqueJSON)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -161,6 +162,9 @@ func TestS3HiddenResourceChild(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
+		if proj.MapDigest != id.PersistenceDigest {
+			t.Fatal("wrong map identity", proj.MapDigest, id.PersistenceDigest)
+		}
 		raw, e := json.Marshal(resourceFixture{proj, canonicalS3(t, s), id, f.LastSimulatedAt})
 		if e != nil {
 			t.Fatal(e)
@@ -183,10 +187,13 @@ func TestS3HiddenResourceChild(t *testing.T) {
 	}
 	got, e := codec.Join(f.Projection)
 	if mode == "changed" {
-		if id.PersistenceDigest == f.Identity.PersistenceDigest || e == nil {
+		if id.PersistenceDigest == f.Identity.PersistenceDigest || f.Projection.MapDigest != f.Identity.PersistenceDigest || !errors.Is(e, storagecodec.ErrMapDigestMismatch) {
 			t.Fatal("hidden resource catalog drift accepted")
 		}
 		return
+	}
+	if f.Projection.MapDigest != id.PersistenceDigest {
+		t.Fatal("same catalog wrong map identity")
 	}
 	if e != nil {
 		t.Fatal(e)

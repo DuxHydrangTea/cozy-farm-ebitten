@@ -14,6 +14,7 @@ import (
 
 	"cozyfarm.local/golang/internal/mmo/domain"
 	"cozyfarm.local/golang/internal/mmo/domain/storagecodec"
+	"cozyfarm.local/golang/internal/mmo/persistcatalog"
 	p "cozyfarm.local/golang/internal/mmo/persistv2"
 	"cozyfarm.local/golang/internal/mmo/seed"
 	r "cozyfarm.local/golang/internal/world/river"
@@ -77,13 +78,17 @@ func TestS3LegacySeedCatalogParity(t *testing.T) {
 		t.Fatal("legacy removed starter plot revived")
 	}
 	for _, size := range []int{16, 32} {
-		codec, e := storagecodec.NewHybrid(size, p.EconomyCodec{})
+		codec, e := storagecodec.NewHybrid(size, p.EconomyCodec{}, p.ValidateUniqueJSON)
 		if e != nil {
 			t.Fatal(e)
 		}
 		proj, e := codec.Split(f.Data)
 		if e != nil {
 			t.Fatal(e)
+		}
+		identity, e := persistcatalog.Capture()
+		if e != nil || proj.MapDigest != identity.PersistenceDigest {
+			t.Fatal("legacy map digest", e)
 		}
 		got, e := codec.Join(proj)
 		if e != nil {

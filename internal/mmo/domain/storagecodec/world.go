@@ -4,8 +4,6 @@ package storagecodec
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,13 +14,18 @@ import (
 
 	content "cozyfarm.local/golang/content/river"
 	"cozyfarm.local/golang/internal/mmo/domain"
+	"cozyfarm.local/golang/internal/mmo/persistcatalog"
 	r "cozyfarm.local/golang/internal/world/river"
 )
 
 const Version = 1
-const MapID = "river-v12"
+const MapID = persistcatalog.MapID
 
 var ErrProjection = errors.New("invalid farm world projection")
+
+// ErrMapDigestMismatch identifies baseline incompatibility, not a malformed
+// row or an in-process content change. Requires a deliberate pinned migration.
+var ErrMapDigestMismatch = fmt.Errorf("%w: persisted private farm baseline digest mismatch", ErrProjection)
 
 // ChunkKey uses X=column block, Y=row block. Ordering is Y then X.
 type ChunkKey struct{ X, Y int }
@@ -62,16 +65,23 @@ type Codec struct {
 	objects       map[int]r.Object // immutable, static base slots only
 }
 
-// New builds a pinned base instance from authored content and River geometry.
-// The digest covers actual base plots, objects, terrain and content registry;
-// a mismatch rejects rather than interpreting old tombstones on a new map.
-// The RNG Seed in State is weather progress, not this immutable map identity.
+// New pins S3's private farm persistence identity, separate from the full
+// gameplay/art registry digest, which remains an in-process consistency guard.
+// Previously written pilot digests are intentionally incompatible; never
+// rewrite a stored marker or reinterpret sparse overrides on a different base.
 func New(size int) (*Codec, error) {
 	if size != 16 && size != 32 {
 		return nil, fmt.Errorf("%w: chunk size", ErrProjection)
 	}
+	identity, err := persistcatalog.Capture()
+	if err != nil {
+		return nil, err
+	}
+	if identity.MapID != MapID || identity.BaselineVersion != persistcatalog.BaselineVersion || identity.PersistenceDigest == "" {
+		return nil, ErrProjection
+	}
 	base := r.New()
-	c := &Codec{size: size, contentDigest: content.Active().Digest(), fields: base.Fields, objects: make(map[int]r.Object)}
+	c := &Codec{size: size, digest: identity.PersistenceDigest, contentDigest: identity.RegistryDigest, fields: base.Fields, objects: make(map[int]r.Object)}
 	for k := r.Kind(0); k < r.Count; k++ {
 		c.chunkKinds[k] = k.Decor() || k.Natural()
 	}
@@ -80,21 +90,9 @@ func New(size int) (*Codec, error) {
 			c.objects[i] = o
 		}
 	}
-	terrain := make([]byte, r.Size)
-	for i := range terrain {
-		terrain[i] = byte(r.Land(r.From(i)))
+	if content.Active().Digest() != identity.RegistryDigest {
+		return nil, fmt.Errorf("%w: registry changed while capturing world", ErrProjection)
 	}
-	manifest, err := json.Marshal(struct {
-		Map, Content string
-		Fields       map[int]r.Plot
-		Objects      map[int]r.Object
-		Terrain      []byte
-	}{MapID, c.contentDigest, c.fields, c.objects, terrain})
-	if err != nil {
-		return nil, err
-	}
-	sum := sha256.Sum256(manifest)
-	c.digest = hex.EncodeToString(sum[:])
 	return c, nil
 }
 func (c *Codec) chunkOwned(o r.Object) bool {
@@ -250,8 +248,11 @@ func (c *Codec) Compose(aux domain.Farm, p Projection) (*r.State, error) {
 // composed S1 economy codec. s must be newly allocated with no world fields.
 func (c *Codec) assemble(s *r.State, p Projection, auxBytes int) error {
 	m := p.Meta
-	if c.contentDigest != content.Active().Digest() || m.MapID != MapID || m.BaseDigest != c.digest || m.CodecVersion != Version || m.ChunkSize != c.size || m.ObjectCount < 3 || m.ObjectCount > r.Size || len(p.Chunks) > (r.Rows+c.size-1)/c.size*((r.Cols+c.size-1)/c.size) || len(p.Entities) > m.ObjectCount {
+	if c.contentDigest != content.Active().Digest() || m.MapID != MapID || m.CodecVersion != Version || m.ChunkSize != c.size || m.ObjectCount < 3 || m.ObjectCount > r.Size || len(p.Chunks) > (r.Rows+c.size-1)/c.size*((r.Cols+c.size-1)/c.size) || len(p.Entities) > m.ObjectCount {
 		return ErrProjection
+	}
+	if m.BaseDigest != c.digest {
+		return ErrMapDigestMismatch
 	}
 	s.Fields = make(map[int]r.Plot, len(c.fields))
 	for id, f := range c.fields {
