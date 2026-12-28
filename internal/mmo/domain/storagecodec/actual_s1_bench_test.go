@@ -3,6 +3,7 @@
 package storagecodec
 
 import (
+	"bytes"
 	"cozyfarm.local/golang/internal/mmo/domain"
 	"cozyfarm.local/golang/internal/mmo/persistv2"
 	"fmt"
@@ -35,7 +36,11 @@ func TestActualS1CodecContract(t *testing.T) {
 					if e != nil || !persistv2.EqualJSON(f.Data, raw) {
 						t.Fatal("actual lossless join", e)
 					}
+					before := canonical(t, load(t, f))
 					f.Data = raw
+					if !bytes.Equal(before, canonical(t, load(t, f))) {
+						t.Fatal("actual typed state differs")
+					}
 					if _, e = domain.Decode(f); e != nil {
 						t.Fatal("anchor validate", e)
 					}
@@ -125,5 +130,17 @@ func TestActualS1CodecRejectAmbiguity(t *testing.T) {
 		if _, e = h.Join(bad); e == nil {
 			t.Fatalf("Join accepted %s", member)
 		}
+	}
+}
+
+func TestActualS1RecoveryAliases(t *testing.T) {
+	for _, size := range []int{16, 32} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			h, err := NewHybrid(size, persistv2.EconomyCodec{}, persistv2.ValidateUniqueJSON)
+			if err != nil {
+				t.Fatal(err)
+			}
+			verifyRecoveryAliases(t, h)
+		})
 	}
 }

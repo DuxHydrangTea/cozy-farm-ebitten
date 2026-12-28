@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -144,11 +145,35 @@ func validateTyped(s *r.State) error {
 	return nil
 }
 
+// rawWorldMatches proves that projection cannot silently normalize or drop
+// spatial members. Exact bytes are fast for server-encoded snapshots; accept
+// reordered/whitespace-only objects by comparing decoded raw numbers (never
+// float64). Unique keys have already been checked by the caller.
+func rawWorldMatches(raw []byte, typed any) bool {
+	canonical, err := json.Marshal(typed)
+	if err != nil {
+		return false
+	}
+	if bytes.Equal(raw, canonical) {
+		return true
+	}
+	decode := func(b []byte) (any, error) {
+		d := json.NewDecoder(bytes.NewReader(b))
+		d.UseNumber()
+		var v any
+		err := d.Decode(&v)
+		return v, err
+	}
+	a, e := decode(raw)
+	b, f := decode(canonical)
+	return e == nil && f == nil && reflect.DeepEqual(a, b)
+}
+
 func (h *Hybrid) Split(canonicalV12 []byte) (persistv2.Projection, error) {
 	// Check every raw key once before stripping, then validate full native
 	// state once. Do not round-trip the large world through the economy codec.
 	aux, e := auxObjectWith(canonicalV12, h.unique)
-	if e != nil || !noWorldAlias(aux, true) {
+	if e != nil || !noWorldAlias(aux, true) || domain.ValidateV12AuxMembers(aux) != nil {
 		return persistv2.Projection{}, ErrProjection
 	}
 	var s r.State
@@ -157,6 +182,12 @@ func (h *Hybrid) Split(canonicalV12 []byte) (persistv2.Projection, error) {
 	}
 	if e = validateTyped(&s); e != nil {
 		return persistv2.Projection{}, e
+	}
+	// Comparing after ValidateLoaded also rejects load-time normalization of
+	// world fields (unknown fields, type aliases, explicit null/zero loss,
+	// alternate numeric map keys, and non-exact numeric tokens).
+	if !rawWorldMatches(aux["Fields"], s.Fields) || !rawWorldMatches(aux["Objects"], s.Objects) {
+		return persistv2.Projection{}, fmt.Errorf("%w: lossy world split", ErrProjection)
 	}
 	w, e := h.world.Project(&s)
 	if e != nil {
@@ -176,7 +207,7 @@ func (h *Hybrid) Split(canonicalV12 []byte) (persistv2.Projection, error) {
 		return persistv2.Projection{}, ErrProjection
 	}
 	innerAux, e := auxObjectWith(p.Aux, h.unique)
-	if e != nil || !noWorldAlias(innerAux, false) {
+	if e != nil || !noWorldAlias(innerAux, false) || domain.ValidateV12AuxMembers(innerAux) != nil {
 		return persistv2.Projection{}, ErrProjection
 	}
 	p.CodecVersion = HybridVersion
@@ -207,7 +238,7 @@ func (h *Hybrid) Join(p persistv2.Projection) ([]byte, error) {
 		return nil, ErrProjection
 	}
 	aux, e := auxObjectWith(p.Aux, h.unique)
-	if e != nil || !noWorldAlias(aux, false) {
+	if e != nil || !noWorldAlias(aux, false) || domain.ValidateV12AuxMembers(aux) != nil {
 		return nil, ErrProjection
 	}
 	w := Projection{Meta: WorldMeta{MapID: p.MapID, BaseDigest: p.MapDigest, CodecVersion: Version, ChunkSize: p.ChunkSize, ObjectCount: p.ObjectCount}, Chunks: map[ChunkKey][]byte{}, Entities: map[int][]byte{}}
@@ -242,7 +273,7 @@ func (h *Hybrid) Join(p persistv2.Projection) ([]byte, error) {
 		return nil, e
 	}
 	aux, e = auxObjectWith(small, h.unique)
-	if e != nil || !noWorldAlias(aux, false) {
+	if e != nil || !noWorldAlias(aux, false) || domain.ValidateV12AuxMembers(aux) != nil {
 		return nil, ErrProjection
 	}
 	var s r.State
