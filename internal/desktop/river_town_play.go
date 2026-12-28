@@ -476,9 +476,9 @@ func (g *riverGame) drawTownOverlay(dst *e.Image) {
 func (g *riverGame) drawTownBook(dst *e.Image, help bool) {
 	u := g.ui
 	fill(dst, 0, 0, 1280, 720, rgb{15, 32, 25, 156})
-	bevel(dst, 238, 90, 804, 540, farmCream)
-	fill(dst, 250, 102, 780, 80, farmGreen)
-	g.riverButton(dst, townBookClose)
+	mocLaDraw(dst, "panel_paper", box{238, 90, 804, 540})
+	mocLaDraw(dst, "panel_forest", box{250, 102, 780, 80})
+	g.drawMocLaHelpControl(dst, townBookClose)
 	if help {
 		u.label(dst, 284, 121, "Sổ tay phố chợ", 30, farmCream)
 		g.drawCurrentRiverMotion(dst, riverMotionTownHelp)

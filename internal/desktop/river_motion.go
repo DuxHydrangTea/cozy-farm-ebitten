@@ -183,18 +183,10 @@ func (g *riverGame) drawRiverMotionOption(dst *e.Image, b box, p *riverMotionPre
 	if g.ui == nil || p == nil {
 		return
 	}
-	x, y, w, h := float64(b.x), float64(b.y), float64(b.w), float64(b.h)
-	bg := invLight
-	if p.reduced {
-		bg = rgb{224, 236, 198, 255}
-	}
-	fill(dst, x, y, w, h, bg)
-	border(dst, x, y, w, h, 2, farmGreen)
-	if armed {
-		border(dst, x+3, y+3, w-6, h-6, 2, maize)
-	}
-	g.ui.fitLabel(dst, x+8, y+5, w-16, p.label(), 19, bark)
-	g.ui.fitLabel(dst, x+8, y+26, w-16, "F7 / A · Bật/tắt", 13, invInk)
+	x, y, w := float64(b.x), float64(b.y), float64(b.w)
+	fg := mocLaButton(dst, b, p.reduced, true, armed, false)
+	g.ui.fitLabel(dst, x+8, y+3, w-16, p.label(), 19, fg)
+	g.ui.fitLabel(dst, x+8, y+24, w-16, "F7 / A · Bật/tắt", 13, fg)
 }
 
 // Only the ordinary River profile enables persistence. A check, a preview,
@@ -316,15 +308,25 @@ func (g *riverGame) riverInteriorHelpFrame(in riverInteriorInput, closeMouse boo
 }
 func (g *riverGame) drawRiverInteriorHelp(dst *e.Image) {
 	fill(dst, 0, 0, 1280, 720, rgb{15, 32, 25, 156})
-	bevel(dst, 304, 160, 672, 320, farmCream)
-	g.ui.center(dst, 640, 184, "Trợ giúp · Nhà của bạn", 28, bark)
+	mocLaDraw(dst, "panel_paper", box{304, 160, 672, 320})
+	g.ui.center(dst, 640, 184, "Trợ giúp · Nhà của bạn", 28, mocLaInk)
 	g.drawCurrentRiverMotion(dst, riverMotionInteriorHelp)
 	g.drawRiverMotionStatus(dst, 490, 296, 300, bark)
 	g.ui.center(dst, 640, 330, g.riverClockModalText()+" · Không thay đổi đồ đạc", 17, bark)
 	b := riverMotionInteriorClose
-	fill(dst, float64(b.x), float64(b.y), float64(b.w), float64(b.h), invGreen)
-	if g.motionCloseGate.armed {
-		border(dst, float64(b.x)+3, float64(b.y)+3, float64(b.w)-6, float64(b.h)-6, 2, maize)
+	fg := mocLaButton(dst, b, true, true, g.motionCloseGate.armed, false)
+	g.ui.center(dst, 640, mocLaLabelY(b, 17), g.riverHint("Trở về · F1/Esc", "Trở về · R3/B"), 17, fg)
+}
+
+// Draw-only skin for the existing modal Help controls; control identity and
+// presentControl keyboard/controller hints stay unchanged.
+func (g *riverGame) drawMocLaHelpControl(dst *e.Image, c riverControl) {
+	c = g.riverPresentControl(c)
+	b := c.b
+	fg := mocLaButton(dst, b, false, true, g.pressedHUD == c.id, g.hoverHUD() == c.id)
+	label := c.label
+	if c.key != "" {
+		label += " · " + c.key
 	}
-	g.ui.center(dst, 640, 390, g.riverHint("Trở về · F1/Esc", "Trở về · R3/B"), 17, white)
+	g.ui.fitLabel(dst, float64(b.x+8), mocLaLabelY(b, 17), float64(b.w-16), label, 17, fg)
 }

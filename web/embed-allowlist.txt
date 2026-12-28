@@ -31,3 +31,4 @@ internal/desktop/art/original_ui/kitchen_recipe.png
 internal/desktop/art/original_ui/market_stall.png
 internal/desktop/art/original_ui/milestone_reward.png
 internal/desktop/art/original_ui/resident_order.png
+internal/desktop/mocla/atlas.png

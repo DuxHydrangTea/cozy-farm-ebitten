@@ -1117,16 +1117,26 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 	s, u := g.s, g.ui
 	fill(dst, 0, 0, 1280, 720, rgb{15, 32, 25, 175})
 	fill(dst, 123, 80, 1046, 558, rgb{20, 33, 24, 128})
-	bevel(dst, 116, 72, 1046, 558, farmCream)
-	fill(dst, 126, 82, 1026, 62, farmGreen)
+	if p.mode == farmShipping {
+		mocLaDraw(dst, "panel_paper", box{116, 72, 1046, 558})
+		mocLaDraw(dst, "panel_forest", box{126, 82, 1026, 62})
+	} else {
+		bevel(dst, 116, 72, 1046, 558, farmCream)
+		fill(dst, 126, 82, 1026, 62, farmGreen)
+	}
 	u.label(dst, 151, 88, "Sổ nông vụ", 30, farmCream)
 	bagSpace, showBagRoom := g.farmBagSpaceReadout()
 	u.fitLabel(dst, 323, 103, 377, riverBagSpaceHeader(bagSpace, s), 17, farmCream)
 	u.fitLabel(dst, 718, 99, 300, fmt.Sprintf("Ngày %d    ·    %d xu", s.Minutes/r.Day+1, s.Coins), 21, farmCream)
-	fill(dst, 145, 215, 581, 318, invField)
-	fill(dst, 746, 215, 385, 318, invLight)
-	border(dst, 145, 215, 581, 318, 1, farmLine)
-	border(dst, 746, 215, 385, 318, 1, farmLine)
+	if p.mode == farmShipping {
+		mocLaDrawScale(dst, "panel_tooltip", box{145, 215, 581, 318}, 1)
+		mocLaDrawScale(dst, "panel_tooltip", box{746, 215, 385, 318}, 1)
+	} else {
+		fill(dst, 145, 215, 581, 318, invField)
+		fill(dst, 746, 215, 385, 318, invLight)
+		border(dst, 145, 215, 581, 318, 1, farmLine)
+		border(dst, 746, 215, 385, 318, 1, farmLine)
+	}
 	if p.mode != farmShipping {
 		u.label(dst, 159, 217, []string{"", "GIỐNG CÂY   /   DANH MỤC", "SỔ TAY CHẾ BIẾN", "NHẬT KÝ CHUỒNG", "HÀNG ĐÃ GIAO", "YÊU CẦU CỦA KHÁCH"}[p.mode], 15, farmGreen)
 	}
@@ -1223,8 +1233,16 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 			bg = invGreen
 			fg = white
 		}
-		fill(dst, x, y, w, h, bg)
-		border(dst, x, y, w, h, 1, farmLine)
+		if p.mode == farmShipping {
+			if isItem {
+				mocLaDrawScale(dst, "slot_normal", b, 1)
+			} else {
+				fg = mocLaButton(dst, b, bg == farmGreen || c.id == fClose, c.enabled, false, b.contains(mx, my))
+			}
+		} else {
+			fill(dst, x, y, w, h, bg)
+			border(dst, x, y, w, h, 1, farmLine)
+		}
 		if isItem {
 			at := p.page*8 + c.id - fCell
 			var id r.FarmItem
@@ -1252,7 +1270,11 @@ func (g *riverGame) drawFarmPanel(dst *e.Image) {
 				detail = fmt.Sprintf("Túi %d · Giỏ %d", s.BagQty(id), s.ShipQty(id))
 			}
 			if selected {
-				fill(dst, x+1, y+1, w-2, h-2, rgb{235, 230, 179, 255})
+				if p.mode == farmShipping {
+					mocLaDrawScale(dst, "slot_selected", b, 1)
+				} else {
+					fill(dst, x+1, y+1, w-2, h-2, rgb{235, 230, 179, 255})
+				}
 				fill(dst, x+2, y+2, 5, h-4, farmGreen)
 			}
 			g.farmIcon(dst, id, x+w/2, y+22)
