@@ -21,6 +21,8 @@ const mmoFarmViewPoseFreshness = time.Second
 
 type mmoFarmViewUI struct {
 	next             time.Time
+	anchor           mmoFarmViewAnchor
+	ackWaitSince     time.Time
 	proof            *client.ValidatedFarmView
 	request          *mmoFarmViewRequest
 	keys             []e.Key
@@ -29,6 +31,28 @@ type mmoFarmViewUI struct {
 	retired          *mmoPending
 	interruptedFrame int
 }
+
+// Timer identity deliberately excludes volatile ACK/tick numbers. A change
+// of owner, stream, scope/floor or actual feet restarts the idle interval.
+type mmoFarmViewAnchor struct {
+	socket  *client.FarmSocket
+	owner   *r.State
+	auth    client.Auth
+	profile client.Profile
+	scope   client.FarmViewScope
+	x, y    float64
+	facing  protocol.Direction
+}
+
+func (g *mmoShell) farmViewAnchor(scope client.FarmViewScope, p client.FarmPose) mmoFarmViewAnchor {
+	return mmoFarmViewAnchor{g.movement.socket, g.preview.s, g.auth, g.loaded.Profile, scope, p.X, p.Y, p.Facing}
+}
+func (g *mmoShell) resetFarmViewTimer() {
+	g.farmView.next = time.Time{}
+	g.farmView.anchor = mmoFarmViewAnchor{}
+	g.farmView.ackWaitSince = time.Time{}
+}
+
 type mmoFarmViewRequest struct {
 	api                    *client.HTTP
 	auth                   client.Auth
@@ -85,59 +109,99 @@ func (g *mmoShell) drainMMOFarmView() {
 	}
 }
 func (g *mmoShell) quietFarmView(now time.Time) (client.FarmViewScope, bool) {
-	scope, valid := g.farmViewScope(now)
-	if !valid {
-		return client.FarmViewScope{}, false
-	}
-	p, _, live := g.movement.socket.StoppedWitness()
-	_, unresolved := g.unresolved[g.commandOwner()]
-	preview := g.preview
-	if g.helpBlocksInput() || g.farmMap.phase != "" || !live || p.Moving || g.inputFocusBlocked || g.indoor.mode != "" || g.fishingLocked() || g.shipping.open || g.shipping.armed || g.journal.ui.open || g.journal.read != nil || g.townShop.open || g.townMarket.open || g.townMarket.read != nil || g.productive.open || g.building.open || g.building.review != nil || g.building.source != nil || g.building.specialSource != nil || g.refillAnomalyLocked() || g.commands.busy || g.commands.retry != nil || unresolved || g.cadencePending() || g.cadenceVisualActive() ||
-
-		preview.fishingModal() || preview.fishing.selected || preview.fishingOtherModal() {
-		return client.FarmViewScope{}, false
-	}
-	return scope, true
+	scope, _, valid := g.quietFarmViewWitness(now, false)
+	return scope, valid
 }
 
+// scheduleOnly permits ONLY an already acknowledged stop run with a repeated
+// Stop pending. This advisory witness is never used to dispatch or install.
+func (g *mmoShell) quietFarmViewWitness(now time.Time, scheduleOnly bool) (client.FarmViewScope, client.FarmPose, bool) {
+	scope, p, valid := g.farmViewWitness(now, scheduleOnly)
+	if !valid {
+		return client.FarmViewScope{}, client.FarmPose{}, false
+	}
+	_, unresolved := g.unresolved[g.commandOwner()]
+	preview := g.preview
+	if g.helpBlocksInput() || g.farmMap.phase != "" || p.Moving || g.inputFocusBlocked || g.indoor.mode != "" || g.fishingLocked() || g.shipping.open || g.shipping.armed || g.journal.ui.open || g.journal.read != nil || g.townShop.open || g.townMarket.open || g.townMarket.read != nil || g.productive.open || g.building.open || g.building.review != nil || g.building.source != nil || g.building.specialSource != nil || g.refillAnomalyLocked() || g.commands.busy || g.commands.retry != nil || unresolved || g.cadencePending() || g.cadenceVisualActive() ||
+		preview.fishingModal() || preview.fishing.selected || preview.fishingOtherModal() {
+		return client.FarmViewScope{}, client.FarmPose{}, false
+	}
+	return scope, p, true
+}
+func (g *mmoShell) sameFarmViewPose(q *mmoFarmViewRequest, p client.FarmPose) bool {
+	return q != nil && q.socket != nil && g.movement.socket == q.socket && !p.Moving && p.Generation == q.pose.Generation && p.X == q.pose.X && p.Y == q.pose.Y && p.Facing == q.pose.Facing
+}
 func (g *mmoShell) sameIdleFarmPose(q *mmoFarmViewRequest) bool {
 	if q == nil || q.socket == nil || g.movement.socket != q.socket {
 		return false
 	}
 	p, _, ok := q.socket.StoppedWitness()
-	return ok && !p.Moving && p.Generation == q.pose.Generation && p.X == q.pose.X && p.Y == q.pose.Y && p.Facing == q.pose.Facing
+	return ok && g.sameFarmViewPose(q, p)
+}
+
+// Bound a transient repeated Stop ACK wait. A stale ACK cannot keep a request
+// alive indefinitely even when the server continues broadcasting fresh poses.
+func (g *mmoShell) withinFarmViewACKWait(now time.Time) bool {
+	if g.farmView.ackWaitSince.IsZero() {
+		g.farmView.ackWaitSince = now
+	}
+	return !now.Before(g.farmView.ackWaitSince) && now.Sub(g.farmView.ackWaitSince) < mmoFarmViewPoseFreshness
+}
+
+// The scheduler may wait for an ACK but not after hard invalidation. The
+// current scope's floor may rise due to the in-flight GET itself; the strict
+// full/unchanged receipt-path still reconciles that floor at installation.
+func (g *mmoShell) canWaitFarmViewACK(now time.Time) bool {
+	q := g.farmView.request
+	if !g.farmView.quiet || q == nil || q.epoch != g.farmView.epoch || g.api != q.api || g.auth != q.auth || g.loaded.Profile != q.profile || g.preview == nil || g.preview.s != q.owner || g.loaded.Farm.Revision != q.revision || !g.loaded.Farm.ServerTime.Equal(q.observed) || g.loaded.Farm.ModeCommandsBound != q.modeBound || g.loaded.Farm.NatureReady != q.natureReady || g.farmView.proof != q.proof {
+		return false
+	}
+	scope, p, safe := g.quietFarmViewWitness(now, true)
+	return safe && scope.Connection == q.scope.Connection && scope.Generation == q.scope.Generation && g.sameFarmViewPose(q, p) && g.withinFarmViewACKWait(now)
 }
 
 // Called before poll, before movement or any new foreground input dispatch.
-// A physically pressed/released gesture or lost focus wins over even a
-// buffered valid full/unchanged response.
+// A gesture or lost focus wins even over a buffered valid full response.
+// A repeated Stop in flight only delays installation until strict ACK returns.
 func (g *mmoShell) prePollMMOFarmView(now time.Time, physicalQuiet bool) {
 	g.drainMMOFarmView()
 	g.farmView.quiet = physicalQuiet && !g.inputFocusBlocked
 	if p := g.pending; p != nil && p.backgroundView {
-		_, safe := g.quietFarmView(now)
-		if !g.farmView.quiet || !safe || !g.sameIdleFarmPose(g.farmView.request) {
+		_, pose, strict := g.quietFarmViewWitness(now, false)
+		if !g.farmView.quiet || (strict && !g.sameFarmViewPose(g.farmView.request, pose)) || (!strict && !g.canWaitFarmViewACK(now)) {
 			g.interruptMMOFarmView()
+		} else if strict {
+			g.farmView.ackWaitSince = time.Time{}
 		}
 	}
 	if !physicalQuiet || g.inputFocusBlocked {
-		g.farmView.next = time.Time{}
+		g.resetFarmViewTimer()
 	}
 }
 
 func (g *mmoShell) farmViewScope(now time.Time) (client.FarmViewScope, bool) {
+	scope, _, valid := g.farmViewWitness(now, false)
+	return scope, valid
+}
+func (g *mmoShell) farmViewWitness(now time.Time, scheduleOnly bool) (client.FarmViewScope, client.FarmPose, bool) {
 	m := &g.movement
 	if !m.enabled || m.socket == nil || !m.hasPose || g.preview == nil || g.preview.s == nil || g.townBlocksFarm() || g.preview.s.InTown() || g.preview.s.InInterior() || m.at.IsZero() || now.Before(m.at) || now.Sub(m.at) > mmoFarmViewPoseFreshness {
-		return client.FarmViewScope{}, false
+		return client.FarmViewScope{}, client.FarmPose{}, false
 	}
-	p, l, live := m.socket.StoppedWitness()
+	var p client.FarmPose
+	var l client.CadenceLease
+	var live bool
+	if scheduleOnly {
+		p, l, live = m.socket.IdleReadScheduleWitness()
+	} else {
+		p, l, live = m.socket.StoppedWitness()
+	}
 	if !live || l.AccountID != g.auth.Account.ID || l.FarmID != g.auth.FarmID || p.Generation != l.Generation || m.pose.Generation != l.Generation || l.Connection == 0 || l.Generation == 0 || g.loaded.Profile.Account != g.auth.Account || g.loaded.Profile.FarmID != g.auth.FarmID || g.loaded.Profile.AppearanceID != protocol.DefaultAppearanceKey || g.loaded.Farm.FarmID != g.auth.FarmID {
-		return client.FarmViewScope{}, false
+		return client.FarmViewScope{}, client.FarmPose{}, false
 	}
 	floor := max(g.loaded.Farm.Revision, g.lastRevision, g.acknowledgedFloor[g.commandOwner()], p.Revision)
-	return client.FarmViewScope{Mode: client.FarmViewFarm, Connection: l.Connection, Generation: l.Generation, RevisionFloor: floor}, true
+	return client.FarmViewScope{Mode: client.FarmViewFarm, Connection: l.Connection, Generation: l.Generation, RevisionFloor: floor}, p, true
 }
-
 func (g *mmoShell) farmViewIdle(inputReady bool) bool {
 	if !inputReady {
 		return false
@@ -164,19 +228,35 @@ func (g *mmoShell) tickMMOFarmView(now time.Time, idle bool) {
 	if !ok || g.pending != nil || g.farmView.request != nil || g.farmView.retired != nil {
 		return
 	}
-	scope, valid := g.quietFarmView(now)
-	p, live := client.FarmPose{}, false
-	if valid {
-		p, _, live = g.movement.socket.StoppedWitness()
-	}
-	if !g.farmView.quiet || !valid || !live || scope.RevisionFloor != g.loaded.Farm.Revision || p.Revision != g.loaded.Farm.Revision {
-		g.farmView.next = time.Time{}
-		if !valid {
-			g.farmView.proof = nil
-		}
+	scope, p, strict := g.quietFarmViewWitness(now, false)
+	if !g.farmView.quiet {
+		g.resetFarmViewTimer()
 		return
 	}
-	if g.farmView.next.IsZero() {
+	if !strict {
+		// Only retain an existing timer for the exact same idle anchor.
+		// Start/dispatch always requires a fully ACKed Stop.
+		advisory, pose, safe := g.quietFarmViewWitness(now, true)
+		if safe && advisory.RevisionFloor == g.loaded.Farm.Revision && pose.Revision == g.loaded.Farm.Revision &&
+			!g.farmView.next.IsZero() && g.farmView.anchor == g.farmViewAnchor(advisory, pose) && g.withinFarmViewACKWait(now) {
+			return
+		}
+		g.resetFarmViewTimer()
+		g.farmView.proof = nil
+		return
+	}
+	g.farmView.ackWaitSince = time.Time{}
+	if scope.RevisionFloor != g.loaded.Farm.Revision || p.Revision != g.loaded.Farm.Revision {
+		g.resetFarmViewTimer()
+		g.farmView.proof = nil
+		return
+	}
+	anchor := g.farmViewAnchor(scope, p)
+	if g.farmView.next.IsZero() || g.farmView.anchor != anchor {
+		if g.farmView.anchor != (mmoFarmViewAnchor{}) && g.farmView.anchor != anchor {
+			g.farmView.proof = nil
+		}
+		g.farmView.anchor = anchor
 		g.farmView.next = now.Add(mmoFarmViewInterval)
 		return
 	}
@@ -200,15 +280,19 @@ func (g *mmoShell) tickMMOFarmView(now time.Time, idle bool) {
 }
 
 func (g *mmoShell) finishMMOFarmView(out *mmoFarmViewResult, now time.Time) {
+	scope, p, live := g.quietFarmViewWitness(now, false)
+	g.finishMMOFarmViewWitness(out, now, scope, p, live)
+}
+
+func (g *mmoShell) finishMMOFarmViewWitness(out *mmoFarmViewResult, now time.Time, scope client.FarmViewScope, pose client.FarmPose, live bool) {
 	if out == nil || out.request == nil || g.farmView.request != out.request || out.request.epoch != g.farmView.epoch || !g.farmView.quiet {
 		return
 	}
 	q := out.request
 	g.farmView.request = nil
 	g.farmView.next = now.Add(mmoFarmViewInterval)
-	scope, live := g.quietFarmView(now)
 	_, unresolved := g.unresolved[g.commandOwner()]
-	if g.commands.busy || g.commands.retry != nil || unresolved || g.cadencePending() || !live || !g.sameIdleFarmPose(q) || g.inputFocusBlocked || g.api != q.api || g.auth != q.auth || g.loaded.Profile != q.profile || g.movement.socket != q.socket || g.preview.s != q.owner || scope.Connection != q.scope.Connection || scope.Generation != q.scope.Generation || g.loaded.Farm.Revision != q.revision || !g.loaded.Farm.ServerTime.Equal(q.observed) || g.loaded.Farm.ModeCommandsBound != q.modeBound || g.loaded.Farm.NatureReady != q.natureReady || g.farmView.proof != q.proof {
+	if g.commands.busy || g.commands.retry != nil || unresolved || g.cadencePending() || !live || !g.sameFarmViewPose(q, pose) || g.inputFocusBlocked || g.api != q.api || g.auth != q.auth || g.loaded.Profile != q.profile || g.movement.socket != q.socket || g.preview.s != q.owner || scope.Connection != q.scope.Connection || scope.Generation != q.scope.Generation || g.loaded.Farm.Revision != q.revision || !g.loaded.Farm.ServerTime.Equal(q.observed) || g.loaded.Farm.ModeCommandsBound != q.modeBound || g.loaded.Farm.NatureReady != q.natureReady || g.farmView.proof != q.proof {
 		g.clearMMOFarmView()
 		return
 	}
@@ -251,6 +335,7 @@ func (g *mmoShell) finishMMOFarmView(out *mmoFarmViewResult, now time.Time) {
 			proof = nil
 		}
 		g.farmView.proof = proof
+		g.farmView.anchor = g.farmViewAnchor(scope, pose)
 		return
 	}
 	full, ok := out.view.Full()
@@ -296,5 +381,6 @@ func (g *mmoShell) finishMMOFarmView(out *mmoFarmViewResult, now time.Time) {
 		proof = nil
 	}
 	g.farmView.proof = proof
+	g.farmView.anchor = g.farmViewAnchor(scope, pose)
 	g.farmView.next = now.Add(mmoFarmViewInterval)
 }

@@ -345,6 +345,20 @@ func (g *mmoShell) poll() {
 	if g.pending == nil {
 		return
 	}
+	// Keep a completed background result buffered during a benign Stop
+	// keepalive ACK gap, with the original cancel/epoch identity still live.
+	// Foreground preemption runs before poll and can retire this channel.
+	var viewNow time.Time
+	var viewScope client.FarmViewScope
+	var viewPose client.FarmPose
+	var viewLive bool
+	if g.pending.backgroundView {
+		viewNow = time.Now()
+		viewScope, viewPose, viewLive = g.quietFarmViewWitness(viewNow, false)
+		if !viewLive && g.canWaitFarmViewACK(viewNow) {
+			return
+		}
+	}
 	select {
 	case result := <-g.pending.done:
 		defer g.recoveryObserve(result)
@@ -368,7 +382,11 @@ func (g *mmoShell) poll() {
 			return
 		}
 		if result.farmView != nil {
-			g.finishMMOFarmView(result.farmView, time.Now())
+			if !viewNow.IsZero() {
+				g.finishMMOFarmViewWitness(result.farmView, viewNow, viewScope, viewPose, viewLive)
+			} else {
+				g.finishMMOFarmView(result.farmView, time.Now())
+			}
 			return
 		}
 		if result.indoor != nil {

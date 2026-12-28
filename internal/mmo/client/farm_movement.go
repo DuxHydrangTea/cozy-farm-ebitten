@@ -73,23 +73,25 @@ func nextFarmConnection() (uint64, bool) {
 // not an unbounded queue. It does not update the durable snapshot or own
 // simulation. The connection is explicitly closed on mode/session change.
 type FarmSocket struct {
-	conn          *websocket.Conn
-	origin        *HTTP
-	accessDigest  [32]byte
-	ctx           context.Context
-	cancel        context.CancelFunc
-	done          chan struct{}
-	workers       sync.WaitGroup
-	closeOnce     sync.Once
-	mu            sync.Mutex
-	pose          FarmPose
-	lastReceived  time.Time // monotonic last accepted authoritative frame
-	desired       protocol.Direction
-	sentDirection protocol.Direction // last successfully written direction
-	sent          uint64             // last successfully written seq, never a speculative ACK
-	sending       uint64             // reserved seq while Write is in flight (0 means idle)
-	lease         CadenceLease
-	err           error
+	conn             *websocket.Conn
+	origin           *HTTP
+	accessDigest     [32]byte
+	ctx              context.Context
+	cancel           context.CancelFunc
+	done             chan struct{}
+	workers          sync.WaitGroup
+	closeOnce        sync.Once
+	mu               sync.Mutex
+	pose             FarmPose
+	lastReceived     time.Time // monotonic last accepted authoritative frame
+	desired          protocol.Direction
+	sentDirection    protocol.Direction // last successfully written direction
+	sent             uint64             // last successfully written seq, never a speculative ACK
+	sendingDirection protocol.Direction // exact direction of reserved write
+	stopAckFloor     uint64             // first Stop after a non-Stop write; repeated Stop may be pending
+	sending          uint64             // reserved seq while Write is in flight (0 means idle)
+	lease            CadenceLease
+	err              error
 }
 
 func (h *HTTP) OpenFarmSocket(ctx context.Context, a Auth) (*FarmSocket, error) {
@@ -202,6 +204,24 @@ func (s *FarmSocket) StoppedWitness() (FarmPose, CadenceLease, bool) {
 	}
 	return s.pose, s.lease, true
 }
+
+// IdleReadScheduleWitness is advisory, for retaining an idle READ timer
+// during a repeated Stop keepalive only. It is NOT a stopped witness and must
+// never be used to authorize a request, apply a response, or admit a command.
+// The initial Stop after movement must already have been ACKed. A pending
+// non-Stop write, desired movement, stale pose, or changed lease fails closed.
+func (s *FarmSocket) IdleReadScheduleWitness() (FarmPose, CadenceLease, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.freshLocked(time.Now()) || s.pose.Moving || s.desired != protocol.DirectionStop ||
+		s.sentDirection != protocol.DirectionStop || s.sending != 0 && s.sendingDirection != protocol.DirectionStop ||
+		s.pose.AckSeq < s.stopAckFloor ||
+		s.pose.Generation == 0 || s.pose.Generation != s.lease.Generation || s.lease.Connection == 0 {
+		return FarmPose{}, CadenceLease{}, false
+	}
+	return s.pose, s.lease, true
+}
+
 func (s *FarmSocket) SetDirection(d protocol.Direction) bool {
 	if !farmDirection(d, true) {
 		return false
@@ -291,6 +311,7 @@ func (s *FarmSocket) writeLoop() {
 			seq := s.sent + 1
 			direction := s.desired
 			s.sending = seq
+			s.sendingDirection = direction
 			deadline := s.lastReceived.Add(farmPoseFreshness)
 			s.mu.Unlock()
 			raw, e := json.Marshal(protocol.MoveRequest{Type: protocol.MoveMessageType, Seq: seq, Direction: direction})
@@ -307,8 +328,12 @@ func (s *FarmSocket) writeLoop() {
 			}
 			s.mu.Lock()
 			s.sent = seq
+			if direction == protocol.DirectionStop && s.sentDirection != protocol.DirectionStop {
+				s.stopAckFloor = seq
+			}
 			s.sentDirection = direction
 			s.sending = 0
+			s.sendingDirection = protocol.DirectionStop
 			s.mu.Unlock()
 			lastAt = now
 		}

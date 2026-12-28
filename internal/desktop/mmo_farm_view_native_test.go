@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,6 +18,8 @@ import (
 	"cozyfarm.local/golang/internal/mmo/client"
 	"cozyfarm.local/golang/internal/mmo/domain"
 	"cozyfarm.local/golang/internal/mmo/protocol"
+	r "cozyfarm.local/golang/internal/world/river"
+	"github.com/coder/websocket"
 )
 
 type nativeViewWire struct {
@@ -69,6 +72,10 @@ func (w *nativeViewWire) serve(dst http.ResponseWriter, req *http.Request) {
 	}
 }
 func nativeViewFixture(t *testing.T) (*mmoShell, *nativeViewWire, time.Time) {
+	return nativeViewFixtureWithMovement(t, serveMovementWitness)
+}
+
+func nativeViewFixtureWithMovement(t *testing.T, movement func(http.ResponseWriter, *http.Request, *r.State, int64, <-chan struct{})) (*mmoShell, *nativeViewWire, time.Time) {
 	t.Helper()
 	f := mmoTestSnapshot(t)
 	state, err := decodeMMOFarm(f)
@@ -103,7 +110,7 @@ func nativeViewFixture(t *testing.T) (*mmoShell, *nativeViewWire, time.Time) {
 		case protocol.RouteFarm:
 			wire.serve(w, req)
 		case protocol.RouteFarmWS:
-			serveMovementWitness(w, req, state, f.Revision, disconnect)
+			movement(w, req, state, f.Revision, disconnect)
 		default:
 			t.Error("unexpected periodic endpoint", req.URL.Path)
 			w.WriteHeader(404)
@@ -540,6 +547,226 @@ func TestMMOFarmViewCapabilityDowngradeClearsProof(t *testing.T) {
 			defer w.mu.Unlock()
 			if len(w.headers) != 3 || w.headers[2] != "init" || g.loaded.Farm.ModeCommandsBound {
 				t.Fatal("old capability proof reused")
+			}
+		})
+	}
+}
+
+// Keep sending fresh authoritative poses while a Stop heartbeat ACK is held.
+// A released latch ACKs the exact received seq, never a speculative command.
+func serveIdleViewACKLatch(hold *atomic.Bool) func(http.ResponseWriter, *http.Request, *r.State, int64, <-chan struct{}) {
+	return func(w http.ResponseWriter, req *http.Request, st *r.State, rev int64, disconnect <-chan struct{}) {
+		conn, err := websocket.Accept(w, req, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
+		if err != nil {
+			return
+		}
+		defer conn.CloseNow()
+		ctx, cancel := context.WithCancel(req.Context())
+		defer cancel()
+		input := make(chan protocol.MoveRequest, 2)
+		go func() {
+			for {
+				kind, raw, e := conn.Read(ctx)
+				if e != nil || kind != websocket.MessageText {
+					cancel()
+					return
+				}
+				q, e := protocol.DecodeMove(raw)
+				if e != nil {
+					cancel()
+					return
+				}
+				select {
+				case input <- q:
+				case <-ctx.Done():
+					return
+				}
+			}
+		}()
+		p := client.FarmPose{Type: "farm_pose", Generation: 7, Revision: rev, ServerTick: 1, X: st.Player.X, Y: st.Player.Y, Facing: protocol.DirectionDown}
+		write := func() bool { raw, _ := json.Marshal(p); return conn.Write(ctx, websocket.MessageText, raw) == nil }
+		if !write() {
+			return
+		}
+		var last uint64
+		tick := time.NewTicker(25 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-disconnect:
+				return
+			case q := <-input:
+				if q.Seq > last {
+					last = q.Seq
+				}
+			case <-tick.C:
+				p.ServerTick++
+				if !hold.Load() {
+					p.AckSeq = last
+				}
+				if !write() {
+					return
+				}
+			}
+		}
+	}
+}
+func awaitIdleACK(t *testing.T, g *mmoShell, wantStrict bool) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		_, _, strict := g.movement.socket.StoppedWitness()
+		_, _, advisory := g.movement.socket.IdleReadScheduleWitness()
+		if advisory && strict == wantStrict {
+			return
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	t.Fatal("expected strict ACK state", wantStrict)
+}
+func TestMMOFarmViewRepeatedStopKeepsDeadlineAndDefersInstall(t *testing.T) {
+	var hold atomic.Bool
+	g, w, now := nativeViewFixtureWithMovement(t, serveIdleViewACKLatch(&hold))
+	tick := func() { g.movement.at = time.Now(); g.tickMMOFarmView(g.movement.at, true) }
+	poll := func() { g.movement.at = time.Now(); g.prePollMMOFarmView(g.movement.at, true); g.poll() }
+	awaitIdleACK(t, g, true)
+	tick()
+	originalDeadline := g.farmView.next
+	if originalDeadline.IsZero() || originalDeadline.Before(now.Add(19*time.Second)) {
+		t.Fatal("no 20s timer")
+	}
+	hold.Store(true)
+	awaitIdleACK(t, g, false)
+	tick()
+	if g.farmView.next != originalDeadline || g.pending != nil {
+		t.Fatal("heartbeat reset timer or sent early")
+	}
+	g.farmView.next = time.Now().Add(-time.Millisecond)
+	due := g.farmView.next
+	tick()
+	if g.pending != nil || g.farmView.next != due || w.count() != 0 {
+		t.Fatal("dispatched without strict Stop or lost due timer")
+	}
+	hold.Store(false)
+	awaitIdleACK(t, g, true)
+	tick()
+	if g.pending == nil {
+		t.Fatal("no GET at recovered strict ACK")
+	}
+	// Buffer a real completed HTTP response, then create another Stop gap.
+	deadline := time.Now().Add(time.Second)
+	for len(g.pending.done) == 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if len(g.pending.done) == 0 {
+		t.Fatal("response never buffered")
+	}
+	original := g.preview.s
+	oldClock := g.loaded.Farm.ServerTime
+	hold.Store(true)
+	awaitIdleACK(t, g, false)
+	pending := g.pending
+	poll()
+	if g.pending != pending || g.preview.s != original || !g.loaded.Farm.ServerTime.Equal(oldClock) || g.farmView.proof != nil {
+		t.Fatal("pending keepalive applied/dropped result")
+	}
+	hold.Store(false)
+	awaitIdleACK(t, g, true)
+	poll()
+	if g.pending != nil || g.preview.s != original || g.farmView.proof == nil || g.loaded.Farm.ServerTime.Equal(oldClock) || w.count() != 1 {
+		t.Fatal("full response not accepted at exact ACK")
+	}
+	g.farmView.next = time.Now().Add(-time.Millisecond)
+	tick()
+	viewFinish(t, g, time.Now())
+	if w.count() != 2 || g.preview.s != original || g.farmView.proof == nil {
+		t.Fatal("second GET or proof lost")
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.headers[0] != "init" || w.headers[1] != w.token {
+		t.Fatal("expected exactly one full and one conditional")
+	}
+}
+func TestMMOFarmViewStaleStopAndMotionInvalidateTimer(t *testing.T) {
+	var hold atomic.Bool
+	g, w, _ := nativeViewFixtureWithMovement(t, serveIdleViewACKLatch(&hold))
+	tick := func() { g.movement.at = time.Now(); g.tickMMOFarmView(g.movement.at, true) }
+	awaitIdleACK(t, g, true)
+	tick()
+	hold.Store(true)
+	awaitIdleACK(t, g, false)
+	tick()
+	g.farmView.ackWaitSince = time.Now().Add(-2 * mmoFarmViewPoseFreshness)
+	tick()
+	if !g.farmView.next.IsZero() || g.pending != nil || w.count() != 0 {
+		t.Fatal("stale ACK retained or dispatched")
+	}
+	hold.Store(false)
+	awaitIdleACK(t, g, true)
+	tick()
+	if g.farmView.next.IsZero() {
+		t.Fatal("fresh stop failed to reschedule")
+	}
+	if !g.movement.socket.SetDirection(protocol.DirectionRight) {
+		t.Fatal("could not request motion")
+	}
+	tick()
+	if !g.farmView.next.IsZero() || g.pending != nil || w.count() != 0 {
+		t.Fatal("motion did not invalidate idle timer")
+	}
+}
+
+// A genuinely stale ACK or closed socket must retire a buffered full result;
+// recovery never applies it after a later ACK or starts a duplicate GET.
+func TestMMOFarmViewStaleACKOrDisconnectRetiresBufferedResult(t *testing.T) {
+	for _, closeSocket := range []bool{false, true} {
+		t.Run(fmt.Sprint("disconnect=", closeSocket), func(t *testing.T) {
+			var hold atomic.Bool
+			g, w, _ := nativeViewFixtureWithMovement(t, serveIdleViewACKLatch(&hold))
+			tick := func() { g.movement.at = time.Now(); g.tickMMOFarmView(g.movement.at, true) }
+			awaitIdleACK(t, g, true)
+			tick()
+			g.farmView.next = time.Now().Add(-time.Millisecond)
+			tick()
+			if g.pending == nil {
+				t.Fatal("GET not started")
+			}
+			deadline := time.Now().Add(time.Second)
+			for len(g.pending.done) == 0 && time.Now().Before(deadline) {
+				time.Sleep(time.Millisecond)
+			}
+			if len(g.pending.done) == 0 {
+				t.Fatal("response not buffered")
+			}
+			owner, clock, pending := g.preview.s, g.loaded.Farm.ServerTime, g.pending
+			hold.Store(true)
+			awaitIdleACK(t, g, false)
+			g.movement.at = time.Now()
+			g.prePollMMOFarmView(g.movement.at, true)
+			if g.pending != pending {
+				t.Fatal("premature cancel")
+			}
+			if closeSocket {
+				g.movement.socket.Close()
+			} else {
+				g.farmView.ackWaitSince = time.Now().Add(-2 * mmoFarmViewPoseFreshness)
+			}
+			g.movement.at = time.Now()
+			g.prePollMMOFarmView(g.movement.at, true)
+			g.poll()
+			if g.pending != nil || g.preview.s != owner || !g.loaded.Farm.ServerTime.Equal(clock) || g.farmView.proof != nil || w.count() != 1 {
+				t.Fatal("stale result applied, retained or duplicated")
+			}
+			hold.Store(false)
+			if !closeSocket {
+				awaitIdleACK(t, g, true)
+				tick()
+				if g.pending != nil || w.count() != 1 || g.farmView.next.Before(time.Now().Add(19*time.Second)) {
+					t.Fatal("no fresh idle interval after stale ACK")
+				}
 			}
 		})
 	}

@@ -369,3 +369,51 @@ func TestFarmSocketDuplicateTickDoesNotRenewFreshness(t *testing.T) {
 		t.Fatal("duplicate tick not rejected", s.Err())
 	}
 }
+
+// Scheduling alone may survive a repeated Stop ACK gap, but only after
+// the first Stop of the current run was actually acknowledged.
+func TestIdleReadScheduleWitnessNeverAuthorizesStop(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	newSocket := func() *FarmSocket {
+		p := farmStoppedQAFrame()
+		p.AckSeq = 4
+		return &FarmSocket{ctx: ctx, lastReceived: time.Now(), pose: p, lease: CadenceLease{AccountID: "a", FarmID: "f", Connection: 1, Generation: farmStoppedQAGeneration}, sent: 5, stopAckFloor: 4, desired: protocol.DirectionStop, sentDirection: protocol.DirectionStop, sendingDirection: protocol.DirectionStop}
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(*FarmSocket)
+		want   bool
+	}{
+		{"repeated Stop unacked", func(s *FarmSocket) {}, true},
+		{"repeated Stop writing", func(s *FarmSocket) { s.sending = 6 }, true},
+		{"first Stop unacked", func(s *FarmSocket) { s.stopAckFloor = 5 }, false},
+		{"moving desired", func(s *FarmSocket) { s.desired = protocol.DirectionRight }, false},
+		{"nonstop write in flight", func(s *FarmSocket) { s.sending = 6; s.sendingDirection = protocol.DirectionRight }, false},
+		{"last write moving", func(s *FarmSocket) { s.sentDirection = protocol.DirectionRight }, false},
+		{"authoritative moving", func(s *FarmSocket) { s.pose.Moving = true }, false},
+		{"stale pose", func(s *FarmSocket) { s.lastReceived = time.Now().Add(-farmPoseFreshness) }, false},
+		{"foreign generation", func(s *FarmSocket) { s.pose.Generation-- }, false},
+		{"missing connection", func(s *FarmSocket) { s.lease.Connection = 0 }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newSocket()
+			tc.change(s)
+			if _, _, ok := s.IdleReadScheduleWitness(); ok != tc.want {
+				t.Fatal("advisory witness", ok, tc.want)
+			}
+			if _, _, ok := s.StoppedWitness(); ok {
+				t.Fatal("strict witness weakened")
+			}
+		})
+	}
+	s := newSocket()
+	s.pose.AckSeq = s.sent
+	if _, _, ok := s.StoppedWitness(); !ok {
+		t.Fatal("confirmed Stop blocked")
+	}
+	cancel()
+	if _, _, ok := s.IdleReadScheduleWitness(); ok {
+		t.Fatal("disconnected advisory witness")
+	}
+}
