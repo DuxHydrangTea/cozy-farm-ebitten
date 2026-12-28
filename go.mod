@@ -1,8 +1,9 @@
 module cozyfarm.local/golang
 
-go 1.25.0
+go 1.26.0
 
 require (
+	github.com/coder/websocket v1.8.17
 	github.com/hajimehoshi/ebiten/v2 v2.10.7
 	github.com/jackc/pgx/v5 v5.14.1
 	golang.org/x/crypto v0.55.0

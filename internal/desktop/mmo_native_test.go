@@ -91,7 +91,13 @@ func TestMMOTextPolicy(t *testing.T) {
 func TestMMOAsyncCancelAndNoDuplicate(t *testing.T) {
 	g := &mmoShell{password: "discard"}
 	started := make(chan struct{})
-	g.start(func(ctx context.Context) mmoResult { close(started); <-ctx.Done(); return mmoResult{err: ctx.Err()} })
+	finished := make(chan struct{})
+	g.start(func(ctx context.Context) mmoResult {
+		defer close(finished)
+		close(started)
+		<-ctx.Done()
+		return mmoResult{err: ctx.Err()}
+	})
 	<-started
 	p := g.pending
 	g.start(func(ctx context.Context) mmoResult { panic("duplicate submit") })
@@ -103,7 +109,7 @@ func TestMMOAsyncCancelAndNoDuplicate(t *testing.T) {
 		t.Fatal("cancel retained UI credential")
 	}
 	select {
-	case <-p.done:
+	case <-finished: // cancel owns the result-channel drain; test worker completion separately.
 	case <-time.After(time.Second):
 		t.Fatal("cancel did not stop worker")
 	}

@@ -705,7 +705,7 @@ func (g *riverGame) drawFarmScene(screen *e.Image, cam riverCamera, width, heigh
 		playerOp.GeoM.Scale(scale, scale)
 		playerOp.GeoM.Translate(float64(cam.px-cam.x-64)*scale/2, float64(cam.py-cam.y-82)*scale/2)
 		screen.DrawImage(g.playerLayer, &playerOp)
-		if action {
+		if action && !g.mmoPoseOnly {
 			g.cropGesture(px-ox, py-oy, ox, oy, a)
 		}
 	})
