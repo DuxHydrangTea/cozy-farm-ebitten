@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	c "cozyfarm.local/golang/content/river"
 	"cozyfarm.local/golang/internal/mmo/domain"
 	"cozyfarm.local/golang/internal/mmo/domain/storagecodec"
+	"cozyfarm.local/golang/internal/mmo/persistcatalog"
 	p "cozyfarm.local/golang/internal/mmo/persistv2"
 	r "cozyfarm.local/golang/internal/world/river"
 )
@@ -138,7 +140,11 @@ func TestS3StorageRestartChild(t *testing.T) {
 	if os.Getenv("COZYFARM_S3_SIZE") == "32" {
 		size = 32
 	}
-	codec, e := storagecodec.NewHybrid(size, p.EconomyCodec{})
+	codec, e := storagecodec.NewHybrid(size, p.EconomyCodec{}, p.ValidateUniqueJSON)
+	if e != nil {
+		t.Fatal(e)
+	}
+	identity, e := persistcatalog.Capture()
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -179,6 +185,9 @@ func TestS3StorageRestartChild(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
+		if proj.MapDigest != identity.PersistenceDigest {
+			t.Fatal("wrong stored map identity", proj.MapDigest, identity.PersistenceDigest)
+		}
 		if len(proj.Chunks) < 1 || len(proj.Entities) < 3 {
 			t.Fatal("missing overrides")
 		}
@@ -204,10 +213,13 @@ func TestS3StorageRestartChild(t *testing.T) {
 	}
 	got, e := codec.Join(f.Projection)
 	if mode == "base" || mode == "geometry" {
-		if e == nil {
-			t.Fatal("silently accepted incompatible base")
+		if !errors.Is(e, storagecodec.ErrMapDigestMismatch) || f.Projection.MapDigest == identity.PersistenceDigest {
+			t.Fatalf("wrong incompatible map result %v", e)
 		}
 		return
+	}
+	if f.Projection.MapDigest != identity.PersistenceDigest {
+		t.Fatal("compatible pack changed stored identity")
 	}
 	if e != nil {
 		t.Fatal("compatible restart failed:", e)
