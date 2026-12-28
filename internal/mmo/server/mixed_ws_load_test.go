@@ -436,6 +436,12 @@ func (q *mixedRun) snapshot(p *mixedPlayer) (storage.Snapshot, *r.State, error) 
 	return snap, st, e
 }
 func (q *mixedRun) action(p *mixedPlayer, kind protocol.CommandType, cell r.Cell, scheduled time.Time) error {
+	return q.actionObserved(p, kind, cell, scheduled, nil)
+}
+
+// Optional measuring witness for the comparative storage benchmark only.
+// The baseline/mixed workload uses nil and retains its original behavior.
+func (q *mixedRun) actionObserved(p *mixedPlayer, kind protocol.CommandType, cell r.Cell, scheduled time.Time, observed *storageWriterAttempt) error {
 	q.m.count("cadence.attempt")
 	q.m.duration("cadence.schedule_to_start_ms", time.Since(scheduled))
 	start := time.Now()
@@ -462,9 +468,14 @@ func (q *mixedRun) action(p *mixedPlayer, kind protocol.CommandType, cell r.Cell
 	if kind == protocol.CommandSow {
 		payload = fmt.Sprintf(`{"row":%d,"col":%d,"crop_id":0}`, cell.Row, cell.Col)
 	}
-	id, e := auth.GenerateUUID()
-	if e != nil {
-		return e
+	var id string
+	if observed != nil {
+		id = observed.key.request
+	} else {
+		id, e = auth.GenerateUUID()
+		if e != nil {
+			return e
+		}
 	}
 	req := protocol.ToolActionRequest{RequestID: id, ExpectedRevision: view.Revision, Type: kind, Payload: json.RawMessage(payload)}
 	intent, e := domain.PrepareToolIntent(req)
@@ -474,6 +485,11 @@ func (q *mixedRun) action(p *mixedPlayer, kind protocol.CommandType, cell r.Cell
 	if _, e = domain.LockTool(st, world.Vec{X: pose.X, Y: pose.Y}, intent); e != nil {
 		return fmt.Errorf("fixture target not ready: %s", kind)
 	}
+	if observed != nil {
+		observed.baseRevision = view.Revision
+		observed.hasIntent = true
+		observed.armStart = time.Now()
+	}
 	arm, e := q.call("POST", protocol.RouteFarmActionArm, p.auth.AccessToken, gen, req, 200)
 	if e != nil {
 		return e
@@ -482,14 +498,24 @@ func (q *mixedRun) action(p *mixedPlayer, kind protocol.CommandType, cell r.Cell
 	if json.Unmarshal(arm, &ack) != nil || ack.Phase != protocol.ActionArmed || ack.Generation != pose.Generation || ack.RequestID != id {
 		return fmt.Errorf("invalid arm ack")
 	}
+	if observed != nil {
+		observed.armAck = time.Now()
+		observed.releaseStart = time.Now()
+	}
 	release, e := q.call("POST", protocol.RouteFarmActionRelease, p.auth.AccessToken, gen, req, 200)
 	if e != nil {
 		return e
 	}
-	if json.Unmarshal(release, &ack) != nil || ack.Phase != protocol.ActionScheduled || ack.Generation != pose.Generation || ack.ImpactAt == nil {
+	if observed != nil {
+		ack = protocol.FarmActionAck{}
+	}
+	if json.Unmarshal(release, &ack) != nil || ack.Phase != protocol.ActionScheduled || ack.Generation != pose.Generation || ack.ImpactAt == nil || (observed != nil && ack.RequestID != id) {
 		return fmt.Errorf("invalid release ack")
 	}
 	released := time.Now()
+	if observed != nil {
+		observed.releaseAck = released
+	}
 	time.Sleep(intent.ImpactDelay() + 80*time.Millisecond)
 	var receipt []byte
 	var committed protocol.CommandResponse
@@ -516,6 +542,10 @@ func (q *mixedRun) action(p *mixedPlayer, kind protocol.CommandType, cell r.Cell
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
+	if observed != nil && len(receipt) != 0 {
+		observed.receiptAt = time.Now()
+		observed.receipt = bytes.Clone(receipt)
+	}
 	if len(receipt) == 0 || committed.Revision != before.Revision+1 {
 		return fmt.Errorf("receipt missing/wrong revision")
 	}
@@ -536,7 +566,7 @@ func (q *mixedRun) action(p *mixedPlayer, kind protocol.CommandType, cell r.Cell
 	seed := r.SeedItem(r.CropWheat)
 	switch kind {
 	case protocol.CommandSow:
-		if post.BagQty(seed) != st.BagQty(seed)-1 || !post.Fields[cell.ID()].Planted {
+		if post.BagQty(seed) != st.BagQty(seed)-1 || !post.Fields[cell.ID()].Planted || (observed != nil && !storageWriterWheat(post.Fields[cell.ID()])) {
 			return fmt.Errorf("sow conservation")
 		}
 	case protocol.CommandWater:
@@ -550,6 +580,9 @@ func (q *mixedRun) action(p *mixedPlayer, kind protocol.CommandType, cell r.Cell
 	}
 	p.lastReq, p.lastReceipt = req, receipt
 	q.m.count("cadence.verified")
+	if observed != nil {
+		observed.verifiedAt = time.Now()
+	}
 	return nil
 }
 func (q *mixedRun) reconnect(p *mixedPlayer) error {
