@@ -37,6 +37,7 @@ type mmoTownRuntime struct {
 	frame          client.TownFrame
 	hasFrame       bool
 	stride         float64
+	presentation   mmoTownPresentation // render only; no authoritative pose replacement
 	requireNeutral bool
 	focusBlocked   bool
 	uncertain      bool
@@ -124,6 +125,7 @@ func (g *mmoShell) closeTownStream() {
 	t.pump = nil
 	t.hasFrame = false
 	t.stride = 0
+	t.presentation = mmoTownPresentation{}
 	t.frame = client.TownFrame{}
 	if t.panel != nil {
 		t.panel.peers.Leave()
@@ -242,6 +244,7 @@ func (g *mmoShell) beginTownJoin(epoch uint64, channel string, retry bool) {
 	} else if t.mode != "recover_join" || channel != t.target {
 		return
 	}
+	t.presentation = mmoTownPresentation{}
 	t.mode = "joining"
 	t.revisionFloor = max(t.revisionFloor, g.loaded.Farm.Revision, g.lastRevision, g.acknowledgedFloor[g.commandOwner()])
 	if g.movement.socket != nil {
@@ -367,6 +370,11 @@ func (g *mmoShell) pollTownStream() {
 			t.target = t.joined.ChannelID
 			t.uncertain = true
 			return
+		}
+		if t.mode == "town" && t.hasFrame && !t.focusBlocked && !t.requireNeutral {
+			t.presentation = nextMMOTownPresentation(t.presentation, t.frame, f, t.stride)
+		} else {
+			t.presentation = mmoTownPresentation{}
 		}
 		if t.hasFrame && f.Self.Motion == protocol.MotionWalk {
 			previous := world.Vec{X: t.frame.Self.X, Y: t.frame.Self.Y}
@@ -553,6 +561,7 @@ func (g *mmoShell) beginTownLeave(retry bool) {
 		g.recoverFarmMode()
 		return
 	}
+	t.presentation = mmoTownPresentation{}
 	t.mode = "leaving"
 	t.pump.set(protocol.DirectionStop)
 	conn := t.conn
@@ -645,6 +654,7 @@ func (g *mmoShell) advanceMMOTown(inputReady bool) bool {
 		g.townShop.interrupt()
 		g.townMarket.interrupt()
 		t.focusBlocked = true
+		t.presentation = mmoTownPresentation{}
 		t.pump.set(townInputEdge(protocol.DirectionStop, false, false, &t.requireNeutral))
 		if t.panel != nil {
 			t.panel.press = ""
@@ -758,9 +768,26 @@ func (g *mmoShell) drawNativeTown(screen *e.Image) bool {
 			p.frame = g.frame
 			p.walk = t.frame.Self.Motion == protocol.MotionWalk
 			p.stride = t.stride
+			oldPresentation := p.townRenderPosition
+			// Always isolate the online camera from stale farm follow, even
+			// for idle or suppressed interpolation. The detached state stays
+			// at the exact server pose. Accepted movement is essential spatial
+			// presentation, not a cosmetic FX or reduced-motion clock.
+			p.townRenderPosition = &cp.Player
+			if !t.focusBlocked && !t.requireNeutral && !p.debugCollision && !g.fishingLocked() && t.presentation.matches(t.frame) {
+				pos, stride := t.presentation.sample(t.frame, time.Now(), t.stride)
+				p.townRenderPosition = &pos
+				p.stride = stride
+			} else {
+				// A suppressed visual segment must not reappear if a modal
+				// or debug view closes inside the interpolation window.
+				t.presentation = mmoTownPresentation{}
+			}
 			p.idle = float64(g.frame%120) / 60
 			p.dir = map[protocol.Direction]r.Cell{protocol.DirectionUp: r.At(-1, 0), protocol.DirectionDown: r.At(1, 0), protocol.DirectionLeft: r.At(0, -1), protocol.DirectionRight: r.At(0, 1)}[t.frame.Self.Facing]
 			p.drawRiverFrame(screen)
+			p.townRenderPosition = oldPresentation
+			p.stride = t.stride
 			p.s = old
 			p.mmoTown = oldTown
 			if !t.panel.open {
