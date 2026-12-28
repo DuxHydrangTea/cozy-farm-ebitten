@@ -64,6 +64,7 @@ type mmoShell struct {
 	unresolvedScopes  map[mmoCommandOwner]client.ModeCommandScope
 	unresolvedMode    map[mmoCommandOwner]client.ModeCommandIntent
 	acknowledgedFloor map[mmoCommandOwner]int64
+	observedFloor     map[mmoCommandOwner]int64 // last applied full read, scoped to owner across re-login
 	refillWitnesses   map[mmoCommandOwner]mmoRefillWitness
 	refillAnomalies   map[mmoCommandOwner]mmoRefillAnomaly
 	notice            string
@@ -433,14 +434,40 @@ func (g *mmoShell) installMMOSnapshot(loaded client.Loaded, state *r.State) bool
 	g.clearMMOFarmView()
 	// Reject a stale same-session response; a reconnect must not visually
 	// roll the player's farm back to an older server revision.
-	if floor, ok := g.acknowledgedFloor[g.commandOwner()]; ok {
-		g.hasRevision = true
-		g.lastRevision = max(g.lastRevision, floor)
+	owner := g.commandOwner()
+	for _, floors := range []map[mmoCommandOwner]int64{g.acknowledgedFloor, g.observedFloor} {
+		if floor, ok := floors[owner]; ok {
+			g.hasRevision = true
+			g.lastRevision = max(g.lastRevision, floor)
+		}
 	}
 	if g.hasRevision && loaded.Farm.Revision < g.lastRevision {
 		g.notice = "Server trả phiên bản cũ. Hãy đồng bộ lại."
 		g.preview = nil
 		g.loaded = client.Loaded{}
+		return false
+	}
+	// Verify the exact current owner again at the common install boundary.
+	// All callers have decoded/validated the detached V12 state before
+	// reaching here; verify its cheap envelope invariants without a second
+	// whole-map decode. Storage layout version is not the wire version.
+	if owner.account == "" || owner.farm == "" || g.auth.AccessToken == "" ||
+		loaded.Profile.Account != g.auth.Account || loaded.Profile.FarmID != owner.farm ||
+		loaded.Farm.FarmID != owner.farm || loaded.Profile.AppearanceID != protocol.DefaultAppearanceKey {
+		g.invalidateMMOModeAuth()
+		g.hideMMOPreview()
+		g.cachedPreview = nil
+		g.notice = mmoNotice(client.ErrIdentity)
+		return false
+	}
+	f := loaded.Farm
+	if state == nil || f.SchemaVersion != r.UnitEconomySaveVersion || state.Version != f.SchemaVersion ||
+		state.Realtime == nil || !state.UnitEconomyActive() || state.DebugGrowth != 0 || f.Revision < 0 ||
+		len(f.Snapshot) == 0 || len(f.Snapshot) > protocol.MaxSnapshotBytes ||
+		!f.LastSimulatedAt.Equal(time.Unix(state.Realtime.AppliedUnix, 0).UTC()) || f.ServerTime.Before(f.LastSimulatedAt) {
+		g.invalidateMMOModeAuth()
+		g.hideMMOPreview()
+		g.notice = mmoNotice(client.ErrResponse)
 		return false
 	}
 	// Install a coherent snapshot only on the update thread. Reuse the
@@ -472,6 +499,10 @@ func (g *mmoShell) installMMOSnapshot(loaded client.Loaded, state *r.State) bool
 	g.cachedPreview = p
 	g.hasRevision = true
 	g.lastRevision = loaded.Farm.Revision
+	if g.observedFloor == nil {
+		g.observedFloor = make(map[mmoCommandOwner]int64)
+	}
+	g.observedFloor[owner] = loaded.Farm.Revision
 	g.journalSnapshotInstalled(loaded.Farm.Revision, time.Now())
 	g.focus = 0
 	g.initCommandSelection()
