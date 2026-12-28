@@ -114,3 +114,18 @@ an allocation of WAL to individual SQL statements. Do not disable
 durability or force checkpoints to produce a favorable result. Use paired
 warmed, repeated baseline and V2 runs in alternate order, with identical
 fixture and oracle, report every failure and the spread across runs.
+
+## Actual S0 100-writer baseline, 2026-12-28
+
+The harness code was unchanged from local test commit `9312cad3aa7423ec264248e876b9440c016497c2` (same test-file blob `ce46fe80da906cd3930ff6d2bc43344901557672` in this PR). Actual isolated PostgreSQL 17.12, real TCP and production-cadence WebSocket, Go GOMAXPROCS=8, fresh synthetic accounts; one sow per account, not sustained throughput. Each profile used its own schema; normal DB durability, no production gate/rate/clock changes. All four schemas were removed and the isolated server stopped after the run.
+
+| Profile | Verified gameplay receipts | Fresh at end | Verified/s (window) | Schedule to receipt p50/p95/p99 (ms) | Release p95 (ms) | Cluster WAL / verified gameplay receipt |
+|---|---:|---:|---:|---|---:|---:|
+| Starter paced nominal10/s | 100/100 | 100/100 | 9.68 (10.332s) | 395.04/428.23/702.00 | 354.71 | 13,773.76 B |
+| Large 8500 plots paced nominal10/s | 100/100 | 100/100 | 9.61 (10.407s) | 785.41/832.93/882.48 | 670.74 | 66,441.92 B |
+| Starter burst | 100/100 | 100/100 | 43.48 (2.300s) | 1745.88/2202.47/2253.86 | 1444.28 | 13,992.64 B |
+| Large 8500 plots burst **FAIL** | 62/100 | 80/100 | 13.49 (4.597s) | 3137.22/3938.22/4110 (success only) | 2232.99 | 95,329.29 B (partial/failure workload) |
+
+Paced starter: observed admission9.95/s, pool wait 0, cluster WAL1,377,376B, logical JSON total20,681,462 to20,684,562B. Large paced: observed admission9.94/s, pool wait0, cluster WAL6,644,192B, logical JSON89,978,038 to89,981,138B after setup catch-up. No internal receipt delta in either paced case. Large paced wrote roughly4.82x WAL per verified receipt.
+
+Starter burst: scheduler admission span7.12ms (not wire arrival), pool wait405 acquisitions/5393.50ms cumulative, cluster WAL1,399,264B, no internal receipt delta. Large burst scheduler claim span0.084ms (not wire arrival), pool wait359 acquisitions/20,254.47ms cumulative, cluster WAL5,910,416B, 85 total receipt rows including 23 internal catch-up. Of 38 unverified attempts, 21 GET503, 13 ARM403, 4 pose/revision-readiness failures; 20 unexpected WS closures. No hidden mutation replay or weakened rate/cadence/validation. Large burst is a failed capacity witness; its successful-only latency and WAL denominator cannot be compared as if all 100 completed. These are local end-to-end measurements, not production SLA, network ping, or FPS. Match future V2 profiles and retain failures; require additional separate economic-only, full GET, reconnect, WAL FPI/checkpoint controls and profiling before deciding layout or claiming capacity.
