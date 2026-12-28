@@ -407,6 +407,10 @@ func (g *mmoShell) poll() {
 		if result.err != nil {
 			if g.auth.AccessToken == "" {
 				g.resetSession()
+			} else {
+				// Even an unchanged access token cannot keep a mode lease
+				// after its owned full-read validation failed.
+				g.invalidateMMOModeAuth()
 			}
 			g.notice = mmoNotice(result.err)
 			g.preview = nil
@@ -442,6 +446,7 @@ func (g *mmoShell) installMMOSnapshot(loaded client.Loaded, state *r.State) bool
 		}
 	}
 	if g.hasRevision && loaded.Farm.Revision < g.lastRevision {
+		g.invalidateMMOModeAuth()
 		g.notice = "Server trả phiên bản cũ. Hãy đồng bộ lại."
 		g.preview = nil
 		g.loaded = client.Loaded{}
