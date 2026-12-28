@@ -797,18 +797,29 @@ var (
 
 func (g *riverGame) invSlot(dst *e.Image, b box, id r.QuickItemID, count int, label string, selected, focused, hover bool) {
 	x, y, w, h := float64(b.x), float64(b.y), float64(b.w), float64(b.h)
-	bg := invField
-	if id != r.QuickEmpty {
-		bg = invLight
+	if g.inv.open {
+		sprite := "slot_normal"
+		if hover {
+			sprite = "slot_hover"
+		}
+		if selected {
+			sprite = "slot_selected"
+		}
+		mocLaDrawScale(dst, sprite, b, 1)
+	} else {
+		bg := invField
+		if id != r.QuickEmpty {
+			bg = invLight
+		}
+		if selected {
+			bg = honey
+		} else if hover {
+			bg = white
+		}
+		fill(dst, x, y, w, h, bg)
+		border(dst, x, y, w, h, 1, invLine)
+		fill(dst, x+2, y+2, w-4, 1, white)
 	}
-	if selected {
-		bg = honey
-	} else if hover {
-		bg = white
-	}
-	fill(dst, x, y, w, h, bg)
-	border(dst, x, y, w, h, 1, invLine)
-	fill(dst, x+2, y+2, w-4, 1, white)
 	if focused {
 		border(dst, x, y, w, h, 3, invGreen)
 	}
@@ -838,8 +849,8 @@ func (g *riverGame) drawRiverInventory(dst *e.Image) {
 	mx, my := v.mouseX, v.mouseY
 	hover := g.invHit(mx, my)
 	fill(dst, 0, 0, 1280, 720, rgb{10, 24, 18, 180})
-	bevel(dst, 218, 77, 844, 590, paper)
-	fill(dst, 230, 89, 820, 54, invGreen)
+	mocLaDraw(dst, "panel_paper", box{218, 77, 844, 590})
+	mocLaDraw(dst, "panel_forest", box{230, 89, 820, 54})
 	u.label(dst, 246, 98, "Vật phẩm", 28, invLight)
 	if !v.review {
 		g.invButton(dst, invSeeds, "Túi hạt · G", !v.dragging, hover)
@@ -864,8 +875,7 @@ func (g *riverGame) drawRiverInventory(dst *e.Image) {
 		b := invGridBox(i)
 		g.invSlot(dst, b, id, g.invQuantity(id), "", selected, !v.review && v.focus == invGrid+i, hover == invGrid+i)
 	}
-	fill(dst, 705, 158, 337, 375, invField)
-	border(dst, 705, 158, 337, 375, 1, invLine)
+	mocLaDrawScale(dst, "panel_tooltip", box{705, 158, 337, 375}, 1)
 	u.label(dst, 725, 169, "CHI TIẾT VẬT PHẨM", 13, invInk)
 	if id := v.selected; id != r.QuickEmpty {
 		g.invSlot(dst, box{725, 195, 73, 71}, id, g.invQuantity(id), "", false, false, false)
@@ -922,7 +932,7 @@ func (g *riverGame) drawRiverInventory(dst *e.Image) {
 	if !v.review {
 		g.invButton(dst, invExit, "Thoát game", !v.dragging, hover)
 	}
-	fill(dst, 230, 554, 820, 101, invGreen)
+	mocLaDraw(dst, "panel_forest", box{230, 554, 820, 101})
 	u.fitLabel(dst, 246, 563, 455, riverInvQuickHint, 21, invLight)
 	if v.shedTab {
 		u.label(dst, 246, 592, "Lấy đồ về túi trước khi gắn ô nhanh.", 15, invLight)
@@ -1004,48 +1014,14 @@ func (g *riverGame) drawInvTransfer(dst *e.Image, hover int) {
 }
 func (g *riverGame) invTabButton(dst *e.Image, id int, label string, active bool, hover int) {
 	b := invBoxes[id]
-	x, y, w, h := float64(b.x), float64(b.y), float64(b.w), float64(b.h)
-	bg := invField
-	ink := bark
-	if hover == id {
-		bg = white
-	}
-	if active {
-		bg = invGreen
-		ink = invLight
-	}
-	fill(dst, x, y, w, h, bg)
-	border(dst, x, y, w, h, 1, invLine)
-	if active {
-		fill(dst, x+2, y+h-3, w-4, 3, maize)
-	}
-	if g.inv.focus == id {
-		border(dst, x, y, w, h, 3, oak)
-	}
-	g.ui.center(dst, x+w/2, y+7, label, 18, ink)
+	fg := mocLaButton(dst, b, active, true, g.inv.focus == id, hover == id)
+	g.ui.center(dst, float64(b.x+b.w/2), mocLaLabelY(b, 18), label, 18, fg)
 }
 func (g *riverGame) invButton(dst *e.Image, id int, label string, enabled bool, hover int) {
 	b := invBoxes[id]
-	x, y, w, h := float64(b.x), float64(b.y), float64(b.w), float64(b.h)
-	bg, ink := invLight, bark
-	if !enabled {
-		bg, ink = invField, invInk
-	}
-	if (id == invDeposit && g.inv.direction == r.InventoryDeposit) || (id == invWithdraw && g.inv.direction == r.InventoryWithdraw) {
-		bg = honey
-	}
-	if id == invConfirm && enabled {
-		bg, ink = invGreen, white
-	}
-	if hover == id && enabled && id != invConfirm {
-		bg = white
-	}
-	fill(dst, x, y, w, h, bg)
-	border(dst, x, y, w, h, 1, invLine)
-	if enabled && id == g.inv.focus {
-		border(dst, x, y, w, h, 3, oak)
-	}
-	g.ui.center(dst, x+w/2, y+(h-22)/2, label, 16, ink)
+	active := id == invConfirm || (id == invDeposit && g.inv.direction == r.InventoryDeposit) || (id == invWithdraw && g.inv.direction == r.InventoryWithdraw)
+	fg := mocLaButton(dst, b, active, enabled, g.inv.focus == id, hover == id)
+	g.ui.fitLabel(dst, float64(b.x+5), mocLaLabelY(b, 16), float64(b.w-10), label, 16, fg)
 }
 func (g *riverGame) nearbyShed() (r.InventoryRef, bool) {
 	i := g.s.Nearby(g.aim)

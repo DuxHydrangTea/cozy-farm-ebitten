@@ -286,7 +286,7 @@ func (g *riverGame) drawShippingSend(dst *e.Image) {
 	p := g.farmPanel.send
 	u := g.ui
 	fill(dst, 0, 0, 1280, 720, rgb{15, 32, 25, 175})
-	bevel(dst, 334, 191, 612, 363, farmCream)
+	mocLaDraw(dst, "panel_paper", box{334, 191, 612, 363})
 	u.fitLabel(dst, 364, 211, 552, "Gửi hàng · "+p.item.Name(), 28, bark)
 	if p.quantity > 0 {
 		u.fitLabel(dst, 364, 256, 552, fmt.Sprintf("%d × %d xu = %d xu · dự kiến %s", p.quantity, p.shown.unit, int64(p.quantity)*int64(p.shown.unit), riverShippingDeparture(g.s)), 22, farmGreen)
@@ -298,19 +298,9 @@ func (g *riverGame) drawShippingSend(dst *e.Image) {
 	mx, my := e.CursorPosition()
 	for _, c := range shippingSendButtons(p) {
 		b := c.b
-		x, y, w, h := float64(b.x), float64(b.y), float64(b.w), float64(b.h)
-		bg, ink := paper, bark
-		if !c.enabled {
-			bg, ink = invField, farmMuted
-		} else if c.id == sendConfirm {
-			bg, ink = farmGreen, white
-		}
-		fill(dst, x, y, w, h, bg)
-		border(dst, x, y, w, h, 1, farmLine)
-		if c.enabled && (p.focus == c.id || b.contains(mx, my)) {
-			border(dst, x+1, y+1, w-2, h-2, 2, farmAmber)
-		}
-		u.center(dst, x+w/2, y+10, c.label, 18, ink)
+		x, w := float64(b.x), float64(b.w)
+		ink := mocLaButton(dst, b, c.id == sendConfirm, c.enabled, p.focus == c.id, b.contains(mx, my))
+		u.center(dst, x+w/2, mocLaLabelY(b, 18), c.label, 18, ink)
 	}
 	if p.note != "" {
 		u.fitLabel(dst, 365, 402, 549, p.note, 16, bark)
