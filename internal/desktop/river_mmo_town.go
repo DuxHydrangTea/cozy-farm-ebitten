@@ -366,7 +366,7 @@ func (g *riverGame) drawMMOTownHUD(dst *e.Image) {
 		}
 	}
 	b := mmoChannelHUD
-	fill(dst, float64(b.x), float64(b.y), float64(b.w), float64(b.h), rgb{36, 55, 49, 244})
+	mocLaDraw(dst, "panel_forest", b)
 	g.ui.label(dst, float64(b.x+12), float64(b.y+11), "F6", 17, townSeed)
 	label = mmoTrimName(label, 190, func(s string) float64 { return g.ui.measure(s, 21) })
 	g.ui.label(dst, float64(b.x+57), float64(b.y+10), label, 21, farmCream)
@@ -379,17 +379,13 @@ func (g *riverGame) drawMMOChannelPanel(dst *e.Image) {
 	u := g.ui
 	rows, pages := m.pageRows()
 	fill(dst, 0, 0, 1280, 720, rgb{15, 32, 25, 168})
-	bevel(dst, 280, 78, 720, 564, farmCream)
-	fill(dst, 292, 90, 696, 68, farmGreen)
+	mocLaDraw(dst, "panel_paper", box{280, 78, 720, 564})
+	mocLaDraw(dst, "panel_forest", box{292, 90, 696, 68})
 	u.label(dst, 310, 107, "Kênh phố chung", 30, farmCream)
 	drawBtn := func(b box, label string, enabled bool) {
-		col, ink := invGreen, white
-		if !enabled {
-			col = rgb{181, 181, 157, 255}
-			ink = bark
-		}
-		fill(dst, float64(b.x), float64(b.y), float64(b.w), float64(b.h), col)
-		u.center(dst, float64(b.x+b.w/2), float64(b.y+10), label, 18, ink)
+		x, y := e.CursorPosition()
+		fg := mocLaButton(dst, b, true, enabled, false, b.contains(x, y))
+		u.center(dst, float64(b.x+b.w/2), mocLaLabelY(b, 18), label, 18, fg)
 	}
 	drawBtn(mmoChannelClose, "Đóng · Esc", true)
 	u.label(dst, 310, 166, "KÊNH", 14, bark)
@@ -397,14 +393,16 @@ func (g *riverGame) drawMMOChannelPanel(dst *e.Image) {
 	for i, c := range rows {
 		b := mmoChannelRow(i)
 		full, current, pending := c.Online == c.Capacity, c.ID == m.channels.Current(), c.ID == m.channels.Pending()
-		bg := rgb{238, 229, 196, 255}
+		row := "slot_normal"
 		if current {
-			bg = rgb{211, 230, 193, 255}
+			row = "slot_selected"
 		}
+		mocLaDrawScale(dst, row, b, 1)
+		// The current channel uses the amber selected fill; navigation focus
+		// adds a separate dark-green inset instead of replacing selection.
 		if m.focus == i {
-			fill(dst, float64(b.x-2), float64(b.y-2), float64(b.w+4), float64(b.h+4), gold)
+			border(dst, float64(b.x+4), float64(b.y+3), float64(b.w-9), float64(b.h-8), 2, invGreen)
 		}
-		fill(dst, float64(b.x), float64(b.y), float64(b.w), float64(b.h), bg)
 		name := mmoTrimName(c.ID, 330, func(s string) float64 { return u.measure(s, 20) })
 		u.label(dst, float64(b.x+14), float64(b.y+11), name, 20, bark)
 		u.center(dst, 757, float64(b.y+11), fmt.Sprintf("%d / %d", c.Online, c.Capacity), 20, bark)
