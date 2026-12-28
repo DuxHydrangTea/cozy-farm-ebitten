@@ -80,6 +80,7 @@ type ActionCompletion struct {
 }
 type pendingAction struct {
 	intent                       domain.ToolIntent
+	proof                        cadenceProof
 	locked                       domain.ToolLock
 	lease                        MovementLease
 	armedAt, impactAt, expiresAt time.Time
@@ -170,11 +171,29 @@ func (s *Service) toolRequest(owner, farm, session string, req protocol.ToolActi
 // lookupToolReceipt goes through the durable owner/receipt/CAS transaction
 // without any mutation. Stale revision can only occur AFTER receipt lookup,
 // hence it proves no matching receipt; other storage errors remain unresolved.
-func (s *Service) lookupToolReceipt(ctx context.Context, owner, farm string, i domain.ToolIntent) (*storage.Receipt, bool, error) {
-	rec, err := s.repo.Apply(ctx, owner, farm, i.ID(), i.Revision(), i.Hash(), func(storage.Snapshot) (storage.Snapshot, []byte, error) {
-		return storage.Snapshot{}, nil, errProbeOnly
-	})
-	if errors.Is(err, errProbeOnly) {
+func (s *Service) lookupToolReceipt(ctx context.Context, owner, farm string, i domain.ToolIntent, proof cadenceProof) (*storage.Receipt, bool, error) {
+	var rec storage.Receipt
+	var err error
+	probe, supported := s.repo.(storage.PendingReceiptRepository)
+	fast := proof.currentContent() && supported
+	if fast {
+		var absent bool
+		rec, absent, err = probe.ProbePendingReceipt(ctx, owner, farm, i.ID(), i.Revision(), i.Hash(), proof.fingerprint)
+		if err == nil && absent && (rec.Replayed || rec.RequestID != "" || rec.BaseRevision != 0 || rec.Revision != 0 || len(rec.Response) != 0) {
+			return nil, false, storage.ErrUnavailable
+		}
+		if err == nil && absent {
+			return nil, false, nil
+		}
+	} else {
+		rec, err = s.repo.Apply(ctx, owner, farm, i.ID(), i.Revision(), i.Hash(), func(before storage.Snapshot) (storage.Snapshot, []byte, error) {
+			if proof.valid() && !proof.matches(before) {
+				return storage.Snapshot{}, nil, storage.ErrRepresentationDrift
+			}
+			return storage.Snapshot{}, nil, errProbeOnly
+		})
+	}
+	if !fast && errors.Is(err, errProbeOnly) {
 		return nil, false, nil
 	}
 	if errors.Is(err, storage.ErrStaleRevision) {
@@ -210,6 +229,8 @@ func (s *Service) ArmAction(ctx context.Context, owner, farm, session string, le
 	}
 	defer s.movement.release(farm, e)
 	var locked domain.ToolLock
+	var proof cadenceProof
+	_, proofSupported := s.repo.(storage.PendingReceiptRepository)
 	now := s.cadence.now()
 	var existing bool
 	rec, err := s.cadence.repo.ApplyWithCooldown(ctx, owner, farm, i.ID(), i.Revision(), i.Hash(),
@@ -242,6 +263,10 @@ func (s *Service) ArmAction(ctx context.Context, owner, farm, session string, le
 				if !sameIntent(a.pending.intent, i) {
 					return reject(ErrActionBusy)
 				}
+				// An existing pending reservation cannot be upgraded or rebound.
+				if a.pending.proof.valid() && !a.pending.proof.matches(before) {
+					return reject(storage.ErrRepresentationDrift)
+				}
 				existing = true
 				return reject(errProbeOnly)
 			}
@@ -252,7 +277,14 @@ func (s *Service) ArmAction(ctx context.Context, owner, farm, session string, le
 				return reject(&storage.ActionCooldownError{RetryAt: s.clock.Now().UTC().Add(a.recoveryUntil.Sub(now))})
 			}
 			var err error
-			locked, err = domain.LockTool(a.view, a.pos, i)
+			view := a.view
+			if proofSupported {
+				view, proof, err = verifyArmView(a, before)
+				if err != nil {
+					return reject(err)
+				}
+			}
+			locked, err = domain.LockTool(view, a.pos, i)
 			if err != nil {
 				return reject(err)
 			}
@@ -267,12 +299,26 @@ func (s *Service) ArmAction(ctx context.Context, owner, farm, session string, le
 		}
 		a := e.actor
 		if !existing {
+			if proof.valid() && !proof.currentContent() {
+				dropCadenceActor(e, lease)
+				return ActionOutcome{}, storage.ErrRepresentationDrift
+			}
 			a.stop()
-			a.pending = &pendingAction{intent: i, locked: locked, lease: lease, armedAt: now, expiresAt: now.Add(MaxToolArmTime)}
+			a.pending = &pendingAction{intent: i, locked: locked, lease: lease, armedAt: now, expiresAt: now.Add(MaxToolArmTime), proof: proof}
+			if proof.valid() {
+				a.viewProof = proof
+				a.viewProjected = true
+			}
+		} else if a.pending.proof.valid() && !a.pending.proof.currentContent() {
+			dropCadenceActor(e, lease)
+			return ActionOutcome{}, storage.ErrRepresentationDrift
 		}
 		return s.ack(i, pendingPhase(a.pending), a.lease.generation, a.pending, now), nil
 	}
 	if err != nil {
+		if errors.Is(err, storage.ErrRepresentationDrift) && samePrincipal(lease, owner, farm, session) {
+			dropCadenceActor(e, lease)
+		}
 		if errors.Is(err, storage.ErrStaleRevision) && e.actor != nil && e.actor.lease == lease && samePrincipal(lease, owner, farm, session) {
 			if snap, readErr := s.repo.GetFarm(ctx, owner, farm); readErr != nil {
 				e.actor.suspend()
@@ -302,13 +348,28 @@ func (s *Service) actionLookup(ctx context.Context, owner, farm, session string,
 		return ActionOutcome{}, err
 	}
 	defer s.movement.release(farm, e)
-	rec, stale, err := s.lookupToolReceipt(ctx, owner, farm, i)
+	// Eligibility is read-only and under the farm lock. A receipt remains
+	// account-scoped: old/cross-session leases still use the full old path.
+	proof := liveCadenceProof(e.actor, lease, owner, farm, session, i, s.movement.tick.Load())
+	rec, stale, err := s.lookupToolReceipt(ctx, owner, farm, i, proof)
 	if err != nil {
+		if proof.valid() && errors.Is(err, storage.ErrRepresentationDrift) {
+			dropCadenceActor(e, lease)
+		}
 		return ActionOutcome{}, err
 	}
 	if rec != nil {
 		s.reconcileReceipt(e, owner, rec)
 		return receiptOutcome(*rec), nil
+	}
+	if proof.valid() {
+		if err = ctx.Err(); err != nil {
+			return ActionOutcome{}, err
+		}
+		if !stale && !proof.currentContent() {
+			dropCadenceActor(e, lease)
+			return ActionOutcome{}, storage.ErrRepresentationDrift
+		}
 	}
 	now := s.cadence.now()
 	a := e.actor
@@ -512,6 +573,9 @@ func (s *Service) commitDueAction(ctx context.Context, l MovementLease, i domain
 			if before.OwnerID != l.owner || before.FarmID != l.farm || a.rev != before.Revision || a.pos != claimed.locked.Pose() {
 				return storage.Snapshot{}, nil, storage.ErrForbidden
 			}
+			if claimed.proof.valid() && !claimed.proof.matches(before) {
+				return storage.Snapshot{}, nil, storage.ErrRepresentationDrift
+			}
 			impactNow := s.cadence.now()
 			if impactNow.Before(now) || impactNow.Before(claimed.impactAt) || !impactNow.Before(claimed.expiresAt) ||
 				s.movement.tick.Load()-a.lastTouch >= MovementLeaseTimeout {
@@ -521,6 +585,9 @@ func (s *Service) commitDueAction(ctx context.Context, l MovementLease, i domain
 			next, result, err := domain.ExecuteToolImpact(ctx, fromSnapshot(before), observed, claimed.locked, claimed.held)
 			if err != nil {
 				return storage.Snapshot{}, nil, err
+			}
+			if claimed.proof.valid() && !claimed.proof.currentContent() {
+				return storage.Snapshot{}, nil, storage.ErrRepresentationDrift
 			}
 			res, err := json.Marshal(result)
 			if err != nil {
@@ -535,7 +602,7 @@ func (s *Service) commitDueAction(ctx context.Context, l MovementLease, i domain
 		})
 	if err != nil {
 		a.retirePending()
-		if errors.Is(err, storage.ErrStaleRevision) {
+		if errors.Is(err, storage.ErrStaleRevision) || errors.Is(err, storage.ErrRepresentationDrift) {
 			e.actor = nil
 		} else if !errors.Is(err, storage.ErrActionCooldown) && !errors.Is(err, storage.ErrClockBackwards) && !errors.Is(err, storage.ErrRequestConflict) && !errors.Is(err, ErrActionNotPending) &&
 			!errors.Is(err, domain.ErrInvalidAction) && !errors.Is(err, domain.ErrBagFull) && !errors.Is(err, domain.ErrCatchupRequired) && !errors.Is(err, domain.ErrClockBackwards) {
