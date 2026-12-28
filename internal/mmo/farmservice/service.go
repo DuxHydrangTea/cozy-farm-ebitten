@@ -66,6 +66,8 @@ func withFarm(s storage.Snapshot, f domain.Farm) storage.Snapshot {
 	s.SchemaVersion = f.SchemaVersion
 	s.LastSimulatedAt = f.LastSimulatedAt
 	s.Data = f.Data
+	// A candidate is not a newly observed committed representation.
+	s.Representation = storage.RepresentationFingerprint{}
 	return s
 }
 
@@ -141,6 +143,12 @@ func (s *Service) readLockedAt(ctx context.Context, ownerID, farmID string, e *m
 		var registry *rc.Registry
 		if projection != 0 {
 			registry = rc.Active()
+		}
+		// A known projected representation mismatch must drop the matching
+		// actor even if the full fallback cannot decode. Legacy raw-byte
+		// fallback retains its existing decode/suspension behavior.
+		if known != nil && (known.representation != (storage.RepresentationFingerprint{}) || snap.Representation != (storage.RepresentationFingerprint{})) {
+			invalidateActorOnKnownDrift(e, snap, known)
 		}
 		state, err := domain.Decode(fromSnapshot(snap))
 		if err != nil {
