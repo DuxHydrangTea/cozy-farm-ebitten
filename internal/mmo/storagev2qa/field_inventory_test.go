@@ -39,7 +39,7 @@ var fieldOwners = map[string]string{
 	"Coins": "wallet", "Wood": "stock.wood", "Harvest": "aux.harvest",
 	"Can": "aux.tools", "Level": "aux.tools", "NextAnimal": "aux.sequence",
 	"Minutes": "anchor.clock", "Phase": "aux.weather", "Remaining": "aux.weather",
-	"Seed": "anchor.seed",
+	"Seed": "anchor.rng-seed",
 }
 
 func inventory(t *testing.T) []byte {

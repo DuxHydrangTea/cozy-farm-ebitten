@@ -90,6 +90,7 @@ func TestCanonicalV12OracleNegativeControls(t *testing.T) {
 		{"collection", func(s *r.State) { s.Collection = nil }},
 		{"growth-rules", func(s *r.State) { s.RealtimeRules.CropMinutes[r.CropWheat]++ }},
 		{"weather", func(s *r.State) { s.Remaining++ }},
+		{"world-rng-seed", func(s *r.State) { s.Seed++ }},
 		{"legacy-wood-counter", func(s *r.State) { s.Wood++ }},
 		{"transaction-seq", func(s *r.State) { s.Economy.TransactionSeq++ }},
 	} {

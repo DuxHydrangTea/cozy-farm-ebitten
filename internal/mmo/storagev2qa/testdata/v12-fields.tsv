@@ -334,7 +334,7 @@ NextAnimal	NextAnimal	int	aux.sequence
 Minutes	Minutes	int	anchor.clock
 Phase	Phase	int	aux.weather
 Remaining	Remaining	int	aux.weather
-Seed	Seed	uint32	anchor.seed
+Seed	Seed	uint32	anchor.rng-seed
 grid	-	[25600]int	transient/not-json
 structureEpoch	-	uint64	transient/not-json
 treeZoneEpoch	-	uint64	transient/not-json
