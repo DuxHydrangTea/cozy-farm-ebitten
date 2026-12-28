@@ -721,25 +721,20 @@ func mmoBorder(dst *e.Image, b box, c rgb) {
 	border(dst, float64(b.x), float64(b.y), float64(b.w), float64(b.h), 2, c)
 }
 func (g *mmoShell) button(dst *e.Image, b box, title string, selected bool) {
-	c := track
-	if b == mmoSubmitBox || b == mmoRetryBox || b == mmoRetryErrorBox {
-		c = maize
-	}
-	mmoRect(dst, b, c)
-	outline := ink
-	if selected {
-		outline = gold
-	}
-	mmoBorder(dst, b, outline)
-	g.ui.center(dst, float64(b.x+b.w/2), float64(b.y+10), title, 23, ink)
+	primary := b == mmoSubmitBox || b == mmoRetryBox || b == mmoRetryErrorBox
+	x, y := e.CursorPosition()
+	fg := mocLaButton(dst, b, primary, true, selected, b.contains(x, y))
+	g.ui.center(dst, float64(b.x+b.w/2), mocLaLabelY(b, 23), title, 23, fg)
 }
 func (g *mmoShell) input(dst *e.Image, b box, value string, selected bool) {
-	mmoRect(dst, b, white)
-	c := wood
+	name := "input_idle"
 	if selected {
-		c = gold
+		name = "input_focus"
 	}
-	mmoBorder(dst, b, c)
+	mocLaDraw(dst, name, b)
+	if selected {
+		border(dst, float64(b.x+2), float64(b.y+2), float64(b.w-5), float64(b.h-5), 2, mocLaGold)
+	}
 	// Show trailing text at fixed, legible size (no unbounded shrink).
 	for g.ui.measure(value, 23) > float64(b.w-24) && len(value) > 0 {
 		rr := []rune(value)
@@ -756,7 +751,7 @@ func (g *mmoShell) noticeLines(dst *e.Image, x, y float64, message string) {
 	for _, word := range strings.Fields(message) {
 		next := strings.TrimSpace(line + " " + word)
 		if g.ui.measure(next, size) > 480 && line != "" {
-			g.ui.label(dst, x, y, line, size, maize)
+			g.ui.label(dst, x, y, line, size, mocLaError)
 			y += 26
 			line = word
 		} else {
@@ -764,7 +759,7 @@ func (g *mmoShell) noticeLines(dst *e.Image, x, y float64, message string) {
 		}
 	}
 	if line != "" {
-		g.ui.label(dst, x, y, line, size, maize)
+		g.ui.label(dst, x, y, line, size, mocLaError)
 	}
 }
 func (g *mmoShell) Draw(screen *e.Image) {
@@ -820,13 +815,11 @@ func (g *mmoShell) Draw(screen *e.Image) {
 		g.drawMMOFishing(screen)
 		return
 	}
-	screen.Fill(dark)
-	fill(screen, 0, 0, 1280, 8, gold)
-	fill(screen, 220, 92, 840, 548, deep)
-	border(screen, 220, 92, 840, 548, 3, track)
+	screen.Fill(mocLaBack)
+	fill(screen, 0, 0, 1280, 6, mocLaGold)
+	mocLaDraw(screen, "panel_paper", box{220, 92, 840, 548})
 	g.ui.center(screen, 640, 24, "COZY FARM  •  ONLINE", 34, cream)
-	fill(screen, 242, 112, 244, 508, ink)
-	border(screen, 242, 112, 244, 508, 2, wood)
+	mocLaDraw(screen, "panel_forest", box{242, 112, 244, 508})
 	g.ui.center(screen, 364, 136, "Nông trại riêng", 25, cream)
 	if g.sprites != nil {
 		g.sprites.DrawPlayer(screen, 364, 312, 5, 0, false, float64(g.frame)/60)
@@ -834,17 +827,17 @@ func (g *mmoShell) Draw(screen *e.Image) {
 	g.ui.center(screen, 364, 348, "Nhân vật mặc định", 20, mint)
 	g.ui.center(screen, 364, 393, "Thời gian thực", 19, cream)
 	g.ui.center(screen, 364, 424, "Tiến trình trên server", 19, cream)
-	g.ui.center(screen, 364, 555, "Bản desktop · Online", 18, track)
+	g.ui.center(screen, 364, 555, "Bản desktop · Online", 18, mocLaCream)
 	if g.pending != nil {
-		g.ui.center(screen, 766, 198, "Đang kết nối…", 31, cream)
-		g.ui.center(screen, 766, 264, "Tải tài khoản và nông trại từ server.", 21, mint)
+		g.ui.center(screen, 766, 198, "Đang kết nối…", 31, mocLaInk)
+		g.ui.center(screen, 766, 264, "Tải tài khoản và nông trại từ server.", 21, mocLaInk)
 		g.button(screen, mmoCancelBox, "Hủy", true)
 		return
 	}
 	if g.auth.AccessToken != "" {
-		g.ui.center(screen, 766, 190, "Chưa tải được nông trại", 28, cream)
+		g.ui.center(screen, 766, 190, "Chưa tải được nông trại", 28, mocLaInk)
 		g.noticeLines(screen, 526, 250, g.notice)
-		g.ui.label(screen, 526, 326, "Không dùng save offline để thay thế.", 20, cream)
+		g.ui.label(screen, 526, 326, "Không dùng save offline để thay thế.", 20, mocLaInk)
 		retry, logout := g.actionBoxes()
 		g.button(screen, retry, "Kết nối lại", g.focus == 0)
 		g.button(screen, logout, "Đăng xuất", g.focus == 1)
@@ -857,13 +850,13 @@ func (g *mmoShell) Draw(screen *e.Image) {
 		title = "Đăng ký tài khoản"
 		toggle = "Đã có tài khoản? Đăng nhập"
 	}
-	g.ui.center(screen, 766, 136, title, 32, cream)
-	g.ui.label(screen, 526, 202, "Tên tài khoản", 21, cream)
+	g.ui.center(screen, 766, 136, title, 32, mocLaInk)
+	g.ui.label(screen, 526, 202, "Tên tài khoản", 21, mocLaInk)
 	g.input(screen, mmoNameBox, g.username, g.focus == 0)
-	g.ui.label(screen, 526, 291, "Mật khẩu", 21, cream)
+	g.ui.label(screen, 526, 291, "Mật khẩu", 21, mocLaInk)
 	g.input(screen, mmoPassBox, strings.Repeat("*", len([]rune(g.password))), g.focus == 1)
 	g.button(screen, mmoSubmitBox, title, g.focus == 2)
 	g.button(screen, mmoToggleBox, toggle, g.focus == 3)
 	g.noticeLines(screen, 526, 534, g.notice)
-	g.ui.center(screen, 766, 592, "Tab chuyển ô · Enter xác nhận · Esc hủy", 18, mint)
+	g.ui.center(screen, 766, 592, "Tab chuyển ô · Enter xác nhận · Esc hủy", 18, mocLaMuted)
 }

@@ -317,16 +317,9 @@ func shipPresetEnabled(i, n, maxQty int) bool {
 	return false
 }
 func (g *mmoShell) drawShipButton(dst *e.Image, b box, label string, enabled, active bool) {
-	c := track
-	if active {
-		c = maize
-	}
-	if !enabled {
-		c = rgb{138, 131, 111, 255}
-	}
-	mmoRect(dst, b, c)
-	mmoBorder(dst, b, ink)
-	g.ui.center(dst, float64(b.x+b.w/2), float64(b.y+10), label, 18, ink)
+	x, y := e.CursorPosition()
+	fg := mocLaButton(dst, b, active, enabled, false, b.contains(x, y))
+	g.ui.center(dst, float64(b.x+b.w/2), mocLaLabelY(b, 18), label, 18, fg)
 }
 func (g *mmoShell) drawMMOShipping(dst *e.Image) {
 	_, inventoryAPI := g.api.(client.CommandAPI)
@@ -338,8 +331,8 @@ func (g *mmoShell) drawMMOShipping(dst *e.Image) {
 		return
 	}
 	fill(dst, 0, 0, 1280, 720, rgb{10, 24, 18, 185})
-	bevel(dst, 76, 92, 1160, 573, paper)
-	fill(dst, 88, 104, 1136, 54, farmGreen)
+	mocLaDraw(dst, "panel_paper", box{76, 92, 1160, 573})
+	mocLaDraw(dst, "panel_forest", box{88, 104, 1136, 54})
 	title := "Túi nông sản · Giao hàng"
 	if g.shipping.work.open && g.commands.retry == nil {
 		title = "Sổ nông vụ · Công việc"
@@ -365,25 +358,23 @@ func (g *mmoShell) drawMMOShipping(dst *e.Image) {
 		b := mmoShipRow(i)
 		at := page*mmoShipPageSize + i
 		if at >= len(items) {
-			mmoRect(dst, b, invField)
+			mocLaDrawScale(dst, "slot_normal", b, 1)
 			continue
 		}
 		id := items[at]
-		c := invField
+		sprite := "slot_normal"
 		if id == g.shipping.item {
-			c = farmAmber
+			sprite = "slot_selected"
 		}
-		mmoRect(dst, b, c)
-		mmoBorder(dst, b, farmLine)
+		mocLaDrawScale(dst, sprite, b, 1)
 		g.preview.farmIcon(dst, id, float64(b.x+27), float64(b.y+30))
 		g.ui.fitLabel(dst, float64(b.x+56), float64(b.y+5), 244, id.Name(), 19, bark)
-		g.ui.fitLabel(dst, float64(b.x+56), float64(b.y+32), 244, fmt.Sprintf("Túi %d  ·  Giỏ %d", s.BagQty(id), s.ShipQty(id)), 16, invInk)
+		g.ui.fitLabel(dst, float64(b.x+56), float64(b.y+29), 244, fmt.Sprintf("Túi %d  ·  Giỏ %d", s.BagQty(id), s.ShipQty(id)), 16, invInk)
 	}
 	g.drawShipButton(dst, mmoShipPrevious, "Trang trước", page > 0, false)
 	g.drawShipButton(dst, mmoShipNext, "Trang sau", page+1 < pages, false)
 	g.ui.center(dst, 414, 611, fmt.Sprintf("%d / %d", page+1, pages), 20, bark)
-	fill(dst, 754, 178, 464, 462, invField)
-	border(dst, 754, 178, 464, 462, 1, farmLine)
+	mocLaDraw(dst, "panel_tooltip", box{754, 178, 464, 462})
 	id := g.shipping.item
 	if id < 0 {
 		g.ui.label(dst, 775, 205, "Chưa có nông sản", 23, bark)
