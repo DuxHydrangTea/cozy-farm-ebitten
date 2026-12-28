@@ -91,3 +91,37 @@ wal_bytes 80,976/218,662 differed from direct LSN delta as expected for
 lagging statistics. Both timed/requested checkpoint deltas zero.
 This is a functional measurement smoke, not a throughput or comparative
 storage-performance claim.
+
+## Review hardening before matched V2 (follow-up)
+
+This size census is explicitly V1-only. If any farm snapshot column is
+NULL, the comparative test refuses the census; it cannot report zero
+active-store bytes. The V2 adapter must measure the matched current
+authoritative logical contents and physical storage allocation of those
+same farms, using the actual V2 reconstruction/representation. Separately
+report archived V1 snapshots, live table heap/data/BLOB allocation, indexes
+and TOAST, including any auxiliary rows introduced by V2; do not combine
+archive and active bytes into a purported current representation size.
+Do not guess V2 SQL before its migration/schema is finalized.
+
+The comparative output distinguishes actual new UUID census rows from
+exact matched and exact verified counts (and all receipt rows, including
+internal). The per-receipt WAL ratio is suppressed unless every submitted
+attempt has a new, exactly matched and verified row, no late/unverified/
+unexpected/missing/mismatched rows or invariant/socket errors, stable
+post-cutoff receipt census, and all expected WS are fresh at the final
+sample. A missing/stale final socket makes this comparative witness fail;
+historical baseline behavior and its recorded results are unchanged.
+Partial setup logs confirmed registrations, fixture-ready count and
+connections that received their first actual snapshot, even on early
+failure. Comparative fixture validation requires the exact number of
+planted legal Wheat cells on final decoded state; actual sow confirmation
+requires Wheat (not merely any planted crop) and the prior conservation
+witnesses.
+
+One follow-up four-writer large/burst smoke passed exact new/matched/
+verified=4/4/4, fresh sockets=4/4, no late/unverified/missing/unexpected/
+mismatch, setup registrations/fixtures/connections=4/4/4, stable cutoff.
+WAL insert delta 260,928 B, clean verified ratio 65,232 B. The cutoff
+bracket was 0.705 ms, drain 3002.51 ms. This is not a new throughput claim;
+original smoke and all previous 100-writer observations are unchanged.

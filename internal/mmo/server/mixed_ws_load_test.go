@@ -566,7 +566,7 @@ func (q *mixedRun) actionObserved(p *mixedPlayer, kind protocol.CommandType, cel
 	seed := r.SeedItem(r.CropWheat)
 	switch kind {
 	case protocol.CommandSow:
-		if post.BagQty(seed) != st.BagQty(seed)-1 || !post.Fields[cell.ID()].Planted {
+		if post.BagQty(seed) != st.BagQty(seed)-1 || !post.Fields[cell.ID()].Planted || (observed != nil && !storageWriterWheat(post.Fields[cell.ID()])) {
 			return fmt.Errorf("sow conservation")
 		}
 	case protocol.CommandWater:

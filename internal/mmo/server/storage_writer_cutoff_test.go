@@ -49,11 +49,11 @@ WITH receipt_census AS MATERIALIZED (
  FILTER (WHERE request_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'), '[]'::json) AS gameplay
  FROM farm_command_receipts
 ), farm_census AS MATERIALIZED (
- SELECT count(*) AS total,coalesce(sum(octet_length(snapshot)),0) AS logical,
+ SELECT count(*) AS total,count(*) FILTER (WHERE snapshot IS NULL) AS null_snapshots,coalesce(sum(octet_length(snapshot)),0) AS logical,
  coalesce(sum(pg_column_size(snapshot)),0) AS physical FROM farms
 )
 SELECT pg_current_wal_insert_lsn()::text, r.total, r.gameplay, f.total,
- f.logical, f.physical, pg_total_relation_size('farms'),
+ f.null_snapshots, f.logical, f.physical, pg_total_relation_size('farms'),
  pg_total_relation_size('farm_command_receipts')
 FROM receipt_census r CROSS JOIN farm_census f`
 
@@ -62,10 +62,14 @@ func readStorageWriterCutoff(ctx context.Context, db *sql.DB) (storageWriterCuto
 	defer cancel()
 	v := storageWriterCutoff{start: time.Now(), rows: map[storageWriterKey]storageWriterRow{}}
 	var raw []byte
-	err := db.QueryRowContext(ctx, storageWriterCutoffSQL).Scan(&v.stats.lsn, &v.allReceipts, &raw, &v.stats.rows, &v.stats.logical, &v.stats.physical, &v.stats.farms, &v.stats.receipts)
+	var nullSnapshots int64
+	err := db.QueryRowContext(ctx, storageWriterCutoffSQL).Scan(&v.stats.lsn, &v.allReceipts, &raw, &v.stats.rows, &nullSnapshots, &v.stats.logical, &v.stats.physical, &v.stats.farms, &v.stats.receipts)
 	v.end = time.Now()
 	v.stats.pool = db.Stats()
 	if err != nil {
+		return v, err
+	}
+	if err = requireStorageWriterV1Snapshots(nullSnapshots); err != nil {
 		return v, err
 	}
 	var rows []storageWriterRow
@@ -85,7 +89,17 @@ func readStorageWriterCutoff(ctx context.Context, db *sql.DB) (storageWriterCuto
 	return v, nil
 }
 
+// V1 size queries cannot describe a V2 active store with archived/null
+// snapshot columns. Refuse instead of emitting a misleading zero.
+func requireStorageWriterV1Snapshots(nullSnapshots int64) error {
+	if nullSnapshots != 0 {
+		return fmt.Errorf("V1 comparative size census unavailable: %d NULL snapshots; use authoritative V2 adapter", nullSnapshots)
+	}
+	return nil
+}
+
 type storageWriterCensus struct {
+	newRows                                                            int
 	matched, verified, unverified, late, missing, unexpected, mismatch int
 }
 
@@ -130,8 +144,11 @@ func classifyStorageWriterCutoff(attempts []storageWriterAttempt, initial, ended
 		c.verified++
 	}
 	for k := range final.rows {
-		if _, old := initial.rows[k]; !old && !seen[k] {
-			c.unexpected++
+		if _, old := initial.rows[k]; !old {
+			c.newRows++
+			if !seen[k] {
+				c.unexpected++
+			}
 		}
 	}
 	for k, row := range initial.rows {
@@ -145,6 +162,12 @@ func classifyStorageWriterCutoff(attempts []storageWriterAttempt, initial, ended
 		}
 	}
 	return c
+}
+
+func cleanStorageWriterWAL(c storageWriterCensus, n, fresh, errors int, stable bool) bool {
+	return n > 0 && fresh == n && errors == 0 && stable &&
+		c.newRows == n && c.matched == n && c.verified == n &&
+		c.unverified == 0 && c.late == 0 && c.missing == 0 && c.unexpected == 0 && c.mismatch == 0
 }
 
 func cutoffStable(a, b storageWriterCutoff) bool {
@@ -216,7 +239,7 @@ func TestStorageWriterCutoffIdentityAndLate(t *testing.T) {
 	ended := storageWriterCutoff{rows: map[storageWriterKey]storageWriterRow{k: r1}}
 	final := storageWriterCutoff{rows: map[storageWriterKey]storageWriterRow{k: r1, k2: r2, wrongFarm: other}}
 	got := classifyStorageWriterCutoff([]storageWriterAttempt{verified, late}, initial, ended, final)
-	if got != (storageWriterCensus{matched: 2, verified: 1, unverified: 1, late: 1, unexpected: 1}) {
+	if got != (storageWriterCensus{newRows: 3, matched: 2, verified: 1, unverified: 1, late: 1, unexpected: 1}) {
 		t.Fatalf("unexpected census: %+v", got)
 	}
 	if cutoffStable(ended, final) {
@@ -231,5 +254,29 @@ func TestStorageWriterCutoffIdentityAndLate(t *testing.T) {
 	got = classifyStorageWriterCutoff([]storageWriterAttempt{verified, late}, initial, ended, final)
 	if got.missing != 1 || got.mismatch == 0 {
 		t.Fatalf("missing verified accepted: %+v", got)
+	}
+}
+
+func TestStorageWriterCleanWALAndNullSizeGuard(t *testing.T) {
+	if requireStorageWriterV1Snapshots(0) != nil || requireStorageWriterV1Snapshots(1) == nil {
+		t.Fatal("V1 null-snapshot guard")
+	}
+	pass := storageWriterCensus{newRows: 4, matched: 4, verified: 4}
+	if !cleanStorageWriterWAL(pass, 4, 4, 0, true) {
+		t.Fatal("clean run denied")
+	}
+	for _, bad := range []storageWriterCensus{
+		{newRows: 5, matched: 4, verified: 4, unexpected: 1},
+		{newRows: 4, matched: 4, verified: 3, unverified: 1},
+		{newRows: 4, matched: 4, verified: 4, late: 1},
+		{newRows: 4, matched: 4, verified: 4, mismatch: 1},
+		{newRows: 3, matched: 3, verified: 3, missing: 1},
+	} {
+		if cleanStorageWriterWAL(bad, 4, 4, 0, true) {
+			t.Fatal("dirty run permitted")
+		}
+	}
+	if cleanStorageWriterWAL(pass, 4, 3, 0, true) || cleanStorageWriterWAL(pass, 4, 4, 1, true) || cleanStorageWriterWAL(pass, 4, 4, 0, false) {
+		t.Fatal("stale sockets, errors, or unstable cutoff permitted")
 	}
 }
