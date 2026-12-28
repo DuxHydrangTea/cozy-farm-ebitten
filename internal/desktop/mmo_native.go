@@ -797,25 +797,13 @@ func (g *mmoShell) Draw(screen *e.Image) {
 		} else {
 			p.drawRiverFrame(screen)
 		}
-		fill(screen, 0, 0, 1280, 86, dark)
-		g.ui.label(screen, 30, 12, "Cozy Farm ONLINE · Nông trại từ server", 30, white)
-		g.ui.fitLabel(screen, 1000, 19, 260, "F1 / R3 · Trợ giúp", 18, mint)
-		g.ui.fitLabel(screen, 32, 50, 1200, fmt.Sprintf("%s · %d xu · bản V%d · revision %d", g.loaded.Profile.Account.Username, p.s.Coins, g.loaded.Farm.SchemaVersion, g.loaded.Farm.Revision), 21, mint)
+		_, town := g.townAPI()
+		metadata := fmt.Sprintf("%s · %d xu · V%d · rev %d", g.loaded.Profile.Account.Username, p.s.Coins, g.loaded.Farm.SchemaVersion, g.loaded.Farm.Revision)
+		g.drawMMOFarmHeader(screen, metadata, town)
 		fill(screen, 0, 626, 1280, 94, dark)
 		g.drawFarmCommandBar(screen)
-		g.ui.label(screen, 818, 599, "B · Xây & mở rộng", 16, mint)
-		g.ui.label(screen, 1050, 599, "F3 · Sổ nhật ký", 16, mint)
-		g.ui.label(screen, 1050, 618, "F4 · Bản đồ / JPEG", 16, mint)
-		if hint := g.mmoFishingHint(); hint != "" {
-			g.ui.fitLabel(screen, 1050, 573, 205, hint, 18, mint)
-		}
 		g.drawMMORefillHint(screen)
-		if g.canEnterMMOIndoor() {
-			g.ui.label(screen, 820, 573, "E: vào nhà", 18, mint)
-		}
-		if _, ok := g.townAPI(); ok {
-			g.ui.label(screen, 818, 618, "F6 tại cổng: vào phố", 16, mint)
-		}
+		g.drawMMOFarmContextHints(screen, g.canEnterMMOIndoor(), g.mmoFishingHint())
 		syncLabel := "Đồng bộ"
 		if g.commands.retry != nil {
 			syncLabel = "Gửi lại"
@@ -846,7 +834,7 @@ func (g *mmoShell) Draw(screen *e.Image) {
 	g.ui.center(screen, 364, 348, "Nhân vật mặc định", 20, mint)
 	g.ui.center(screen, 364, 393, "Thời gian thực", 19, cream)
 	g.ui.center(screen, 364, 424, "Tiến trình trên server", 19, cream)
-	g.ui.center(screen, 364, 555, "Bản desktop · M1", 18, track)
+	g.ui.center(screen, 364, 555, "Bản desktop · Online", 18, track)
 	if g.pending != nil {
 		g.ui.center(screen, 766, 198, "Đang kết nối…", 31, cream)
 		g.ui.center(screen, 766, 264, "Tải tài khoản và nông trại từ server.", 21, mint)
