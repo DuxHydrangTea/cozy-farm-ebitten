@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"math"
-	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -117,6 +116,9 @@ func splitContainer(kind string, m map[string]json.RawMessage, key string) (Cont
 
 func (EconomyCodec) Split(canonicalV12 []byte) (Projection, error) {
 	p := Projection{CodecVersion: EconomyCodecVersion}
+	if !ValidateUniqueJSON(canonicalV12) {
+		return Projection{}, ErrProjection
+	}
 	m, err := object(canonicalV12)
 	if err != nil {
 		return Projection{}, err
@@ -240,6 +242,9 @@ func (EconomyCodec) Join(p Projection) ([]byte, error) {
 	if err := ValidateEconomyProjection(p); err != nil {
 		return nil, err
 	}
+	if !ValidateUniqueJSON(p.Aux) {
+		return nil, ErrProjection
+	}
 	m, err := object(p.Aux)
 	if err != nil {
 		return nil, err
@@ -282,29 +287,4 @@ func (EconomyCodec) Join(p Projection) ([]byte, error) {
 		return nil, ErrProjection
 	}
 	return b, nil
-}
-
-// EqualJSON compares canonical semantic JSON without lossy float64 conversion.
-// Exact numbers (including uint64 IDs), array ordering, null/missing and zero
-// entries are preserved; whitespace and JSON object key order are irrelevant.
-func EqualJSON(a, b []byte) bool {
-	parse := func(raw []byte) (any, bool) {
-		if len(raw) == 0 || len(raw) > MaxBytes {
-			return nil, false
-		}
-		d := json.NewDecoder(bytes.NewReader(raw))
-		d.UseNumber()
-		var v any
-		if d.Decode(&v) != nil {
-			return nil, false
-		}
-		var extra any
-		if d.Decode(&extra) != io.EOF {
-			return nil, false
-		}
-		return v, true
-	}
-	x, ok := parse(a)
-	y, ok2 := parse(b)
-	return ok && ok2 && reflect.DeepEqual(x, y)
 }

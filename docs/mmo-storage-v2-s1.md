@@ -9,3 +9,28 @@ Layout 1 default reads remain single-query; layout 2 reconstruction checks ancho
 S1 is not a high-performance farm codec: frequent progression metadata or field changes may still rewrite Aux. S2 spatial codec/version 2 will move Fields and Objects to measured chunk/entity storage, with map digest and dimensions pinned, and replace the economy-only layout candidate before integration. Baseline vs phase-one vs hybrid 16/32 comparisons must use comparable real PG workloads; no speed claim from a unit test. The user-authored offline branch remains untouched.
 
 Local checks: actual disposable PostgreSQL 17.12 loopback, existing storage tests including migrations 001–004 and new V2 operator-only cutover with trusted domain NewFarm/BuySeeds/BuyFeed, exact archive/replay, rollback, ownership and immutable ledger. Pure codec test checks V12 round-trip and presence/negative controls. Other domain/native/100 writer acceptance remains pending exact integration. No saves, credentials, purchased assets or private database addresses in Git.
+
+## Hybrid candidate companion (005)
+
+Migration 005 is additive over the exact previously tested 004; existing checksum is unchanged. It supports codec 2 for either 16 or 32 candidate size without choosing a winner, pins map ID/digest and object count on the projection, and stores canonical sparse chunks (Y then X) and entity overrides (numeric ordinal; existing gameplay IDs stay in bytes). Only rows with changed canonical bytes are inserted/updated/deleted; object count changes atomically with overrides. Archive/receipt records the exact target codec, map digest and size; do not switch codec/size by replaying a migration. A configured codec only serves matching layouts. Layout 1 still default; no automatic runtime/CLI activation. Hybrid read validates actual anchor LastSimulatedAt via the mandatory domain validator, and rejects duplicate keys before decoding aux. Conditional read remains conservative full fallback for V2. Both 16 and 32 still need matched real-PG performance gates. `-tags=s1s2_integration` opt-in tests require exact S2 codec source in the integrated tree, not a fake substitute.
+
+Combined local integration witness with exact S2 `72cd636`: PostgreSQL 17.12 TCP `go test -tags=s1s2_integration -race -count=1 ./internal/mmo/storage -run '^TestPostgresIntegrationHybridSpatialDirtyRows$'` PASS (16 and 32 subtests, 38.26s total). Uses the actual V12 domain/Hybrid codec, checks PostgreSQL row xmin/ctid and digest: buy/no-op zero spatial writes; sow/water/harvest each exactly one target chunk and zero entity rewrites; injected receipt rollback, immutable archive, restart/replay, owner/stale/foreign denial. S1 ordinary storage + pure codec tests also passed with 005. This is test-scope correctness, not 100-player throughput or a release gate. No source art or save assets are in the witness.
+
+### First controlled S0 comparison (exploratory, before scanner optimization)
+
+Exact S0 harness adapted only for explicit candidate construction and per-account migration before WS setup; same 4 actual accounts, loopback PostgreSQL17.12, TCP/WS sow at requested 10/s, pool 20, same 12 starter plots or 8,500 additional legal crops. No bypass, receipts verified 32/32 total, no pool wait. Each row below has only four observations; p95 here is effectively the maximum, not a sustained SLA. WAL is cluster LSN delta per verified gameplay receipt, includes any catch-up/FPI/background writes; first experiment did not control cursor boundaries/FPI, so don't select a chunk size from these figures alone.
+
+| Corpus | Candidate | WAL byte/receipt | Schedule → receipt p95 ms |
+|---|---|---:|---:|
+| Starter | V1 | 13,754 | 391 |
+| Starter | economy-only | 14,242 | 965 |
+| Starter | 16 | 1,826 | 1,238 |
+| Starter | 32 | 1,856 | 949 |
+| Large | V1 | 65,284 | 773 |
+| Large | economy-only | 65,752 | 2,023 |
+| Large | 16 | 38,426 | 2,082 |
+| Large | 32 | 5,406 | 1,914 |
+
+This is a latency regression despite lower spatial WAL, **not** an acceptance result. Keep draft; improve CPU/read overhead without weakening validation or authority. The next delta uses standard-library grammar validation plus a linear decoded-key uniqueness pass and exact raw-subtree semantic comparison instead of allocating `Decoder.Token`/entire interface trees on each scan. Differential fuzz: 88,984 inputs, zero mismatches vs independent token reference. Hybrid PG race witness improved 38.26 → 24.22s for the same tests; regression suite total PASS, actual network benchmark rerun still required. Fresh conditional fingerprint and validated delta publication are root/backend follow-ups, not implemented by S1.
+
+Optimized instrumented rerun (same 4-writer profiles, 32/32 verified) showed large V1/economy/16/32 schedule→receipt p95 745/920/1534/2127 ms, WAL 155996/65758/1814/6708 bytes per gameplay receipt. V1 had observed FPI delta 45; large32 had 8 total receipts vs 4 gameplay (catch-up), so do NOT compare WAL size as matched. Large16: 28 Join calls for 4 actions (p50 80.44ms, p95 133.93ms), 32 anchor validations (p50 16.23ms), 4 Splits (p50 53.80ms); reducing repeated verified rehydration is the next architectural performance gate. Initial and rerun metrics/runner patch were shared in the authorized QA thread only, no production data. The final candidate also checks current codec/map identity/chunk size against immutable migration target metadata on every canonical load; latest combined exact race rerun and vet passed, hybrid subtests 24.44s total. No benchmark result is described as a release pass.

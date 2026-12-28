@@ -21,6 +21,9 @@ var actionCooldownMigration string
 //go:embed migrations/004_relational_economy.sql
 var relationalEconomyMigration string
 
+//go:embed migrations/005_spatial_projection.sql
+var spatialProjectionMigration string
+
 // Migration metadata, lock and initial DDL are in one transaction. The
 // advisory key spells COZYFARM and is stable across cooperating instances.
 const schemaMigrationLock int64 = 0x434f5a594641524d
@@ -35,6 +38,7 @@ var schemaMigrations = []schemaMigration{
 	{version: 2, sql: seedImportsMigration},
 	{version: 3, sql: actionCooldownMigration},
 	{version: 4, sql: relationalEconomyMigration},
+	{version: 5, sql: spatialProjectionMigration},
 }
 
 // Migrate applies only known forward migrations. A changed checksum,

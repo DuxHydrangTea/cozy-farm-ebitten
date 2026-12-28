@@ -55,7 +55,7 @@ func (p *Postgres) readProjection(ctx context.Context, tx *sql.Tx, h farmHeader)
 	if p.codec == nil || p.validateCanonical == nil {
 		return out, ErrUnavailable
 	}
-	if err := tx.QueryRowContext(ctx, "SELECT codec_version,aux FROM farm_projections WHERE farm_id=$1", h.FarmID).Scan(&out.CodecVersion, &out.Aux); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT codec_version,map_id,map_digest,chunk_size,object_count,aux FROM farm_projections WHERE farm_id=$1", h.FarmID).Scan(&out.CodecVersion, &out.MapID, &out.MapDigest, &out.ChunkSize, &out.ObjectCount, &out.Aux); err != nil {
 		return out, ErrUnavailable
 	}
 	if err := tx.QueryRowContext(ctx, "SELECT balance FROM player_wallets WHERE account_id=$1 AND currency_id=1", h.OwnerID).Scan(&out.Wallet); err != nil {
@@ -118,7 +118,10 @@ func (p *Postgres) readProjection(ctx context.Context, tx *sql.Tx, h farmHeader)
 		}
 		out.Containers = append(out.Containers, *c)
 	}
-	if persistv2.ValidateEconomyProjection(out) != nil {
+	if err := readSpatial(ctx, tx, h, &out); err != nil {
+		return out, err
+	}
+	if persistv2.ValidateProjection(out) != nil {
 		return out, ErrUnavailable
 	}
 	return out, nil
@@ -145,14 +148,20 @@ func (p *Postgres) loadCanonical(ctx context.Context, tx *sql.Tx, h farmHeader) 
 		v.Data = bytes.Clone(v.Data)
 		return v, persistv2.Projection{}, nil
 	}
-	// A phase-one farm can only be created by migration, not registration.
-	var exists bool
-	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM farm_storage_migrations WHERE farm_id=$1 AND owner_id=$2)", h.FarmID, h.OwnerID).Scan(&exists); err != nil || !exists {
+	// A layout-2 farm can only be created by migration, not registration.
+	// Its immutable target format must also match the active projection. No
+	// read or gameplay commit may silently switch map/codec/size.
+	var codec, size int
+	var mapID, mapDigest string
+	if err := tx.QueryRowContext(ctx, "SELECT codec_version,target_chunk_size,target_map_id,target_map_digest FROM farm_storage_migrations WHERE farm_id=$1 AND owner_id=$2", h.FarmID, h.OwnerID).Scan(&codec, &size, &mapID, &mapDigest); err != nil {
 		return Snapshot{}, persistv2.Projection{}, ErrUnavailable
 	}
 	q, err := p.readProjection(ctx, tx, h)
 	if err != nil {
 		return Snapshot{}, q, err
+	}
+	if q.CodecVersion != codec || q.ChunkSize != size || q.MapID != mapID || q.MapDigest != mapDigest {
+		return Snapshot{}, q, ErrUnavailable
 	}
 	v, err := p.joinProjection(h, q)
 	return v, q, err
@@ -225,7 +234,7 @@ func (p *Postgres) splitCanonical(v Snapshot) (persistv2.Projection, error) {
 		return persistv2.Projection{}, ErrInvalid
 	}
 	q, err := p.codec.Split(bytes.Clone(v.Data))
-	if err != nil || persistv2.ValidateEconomyProjection(q) != nil {
+	if err != nil || persistv2.ValidateProjection(q) != nil {
 		return persistv2.Projection{}, ErrInvalid
 	}
 	rebuilt, err := p.codec.Join(q)
@@ -240,7 +249,7 @@ func (p *Postgres) splitCanonical(v Snapshot) (persistv2.Projection, error) {
 	return q, nil
 }
 func insertProjection(ctx context.Context, tx *sql.Tx, h farmHeader, q persistv2.Projection) error {
-	if err := checkOne(tx.ExecContext(ctx, "INSERT INTO farm_projections(farm_id,codec_version,aux) VALUES($1,$2,$3)", h.FarmID, q.CodecVersion, q.Aux)); err != nil {
+	if err := checkOne(tx.ExecContext(ctx, "INSERT INTO farm_projections(farm_id,codec_version,map_id,map_digest,chunk_size,object_count,aux) VALUES($1,$2,$3,$4,$5,$6,$7)", h.FarmID, q.CodecVersion, q.MapID, q.MapDigest, q.ChunkSize, q.ObjectCount, q.Aux)); err != nil {
 		return err
 	}
 	if err := checkOne(tx.ExecContext(ctx, "INSERT INTO player_wallets(account_id,currency_id,balance) VALUES($1,1,$2)", h.OwnerID, q.Wallet)); err != nil {
@@ -257,7 +266,7 @@ func insertProjection(ctx context.Context, tx *sql.Tx, h farmHeader, q persistv2
 			}
 		}
 	}
-	return nil
+	return insertSpatial(ctx, tx, h, q)
 }
 
 // Application ledger records net changes of authoritative rows, not claimed
@@ -283,7 +292,7 @@ func itemMap(c persistv2.Container) map[int]int64 {
 	return out
 }
 func updateProjection(ctx context.Context, tx *sql.Tx, h farmHeader, request string, old, next persistv2.Projection) error {
-	if persistv2.ValidateEconomyProjection(old) != nil || persistv2.ValidateEconomyProjection(next) != nil || old.CodecVersion != next.CodecVersion {
+	if persistv2.ValidateProjection(old) != nil || persistv2.ValidateProjection(next) != nil || old.CodecVersion != next.CodecVersion {
 		return ErrInvalid
 	}
 	line := 0
@@ -340,8 +349,11 @@ func updateProjection(ctx context.Context, tx *sql.Tx, h farmHeader, request str
 			line++
 		}
 	}
-	if !bytes.Equal(old.Aux, next.Aux) {
-		if err := checkOne(tx.ExecContext(ctx, "UPDATE farm_projections SET aux=$1 WHERE farm_id=$2 AND codec_version=$3", next.Aux, h.FarmID, old.CodecVersion)); err != nil {
+	if err := updateSpatial(ctx, tx, h, old, next); err != nil {
+		return err
+	}
+	if !bytes.Equal(old.Aux, next.Aux) || old.ObjectCount != next.ObjectCount {
+		if err := checkOne(tx.ExecContext(ctx, "UPDATE farm_projections SET aux=$1,object_count=$2 WHERE farm_id=$3 AND codec_version=$4", next.Aux, next.ObjectCount, h.FarmID, old.CodecVersion)); err != nil {
 			return err
 		}
 	}
@@ -351,11 +363,13 @@ func updateProjection(ctx context.Context, tx *sql.Tx, h farmHeader, request str
 // LayoutReceipt identifies a committed cutover, not a gameplay command.
 // Source digest refers to the exact archived bytes; no snapshot content leaks.
 type LayoutReceipt struct {
-	FarmID         string
-	SourceRevision int64
-	SourceSHA256   [32]byte
-	MigratedAt     time.Time
-	Replayed       bool
+	FarmID                  string
+	SourceRevision          int64
+	SourceSHA256            [32]byte
+	CodecVersion, ChunkSize int
+	MapID, MapDigest        string
+	MigratedAt              time.Time
+	Replayed                bool
 }
 
 // MigrateFarmV2 is operator-only; no HTTP route or automatic activation.
@@ -379,7 +393,7 @@ func (p *Postgres) MigrateFarmV2(ctx context.Context, owner, farm string, expect
 	}
 	var r LayoutReceipt
 	var digest []byte
-	err = tx.QueryRowContext(ctx, "SELECT farm_id::text,source_revision,source_sha256,migrated_at FROM farm_storage_migrations WHERE farm_id=$1 AND owner_id=$2", farm, owner).Scan(&r.FarmID, &r.SourceRevision, &digest, &r.MigratedAt)
+	err = tx.QueryRowContext(ctx, "SELECT farm_id::text,source_revision,source_sha256,codec_version,target_chunk_size,target_map_id,target_map_digest,migrated_at FROM farm_storage_migrations WHERE farm_id=$1 AND owner_id=$2", farm, owner).Scan(&r.FarmID, &r.SourceRevision, &digest, &r.CodecVersion, &r.ChunkSize, &r.MapID, &r.MapDigest, &r.MigratedAt)
 	if err == nil {
 		if h.layout != layoutEconomy || len(digest) != 32 {
 			return LayoutReceipt{}, ErrUnavailable
@@ -424,7 +438,7 @@ func (p *Postgres) MigrateFarmV2(ctx context.Context, owner, farm string, expect
 	if err != nil || !persistv2.EqualJSON(h.Data, joined.Data) {
 		return LayoutReceipt{}, ErrUnavailable
 	}
-	if err = tx.QueryRowContext(ctx, `INSERT INTO farm_storage_migrations(farm_id,owner_id,source_schema_version,source_revision,source_last_simulated_at,source_next_action_not_before,source_snapshot,source_sha256,target_storage_schema_version,codec_version) VALUES($1,$2,$3,$4,$5,$6,$7,$8,2,$9) RETURNING migrated_at`, farm, owner, h.SchemaVersion, h.Revision, h.LastSimulatedAt, h.deadline, h.Data, expectedDigest[:], q.CodecVersion).Scan(&r.MigratedAt); err != nil {
+	if err = tx.QueryRowContext(ctx, `INSERT INTO farm_storage_migrations(farm_id,owner_id,source_schema_version,source_revision,source_last_simulated_at,source_next_action_not_before,source_snapshot,source_sha256,target_storage_schema_version,codec_version,target_chunk_size,target_map_id,target_map_digest) VALUES($1,$2,$3,$4,$5,$6,$7,$8,2,$9,$10,$11,$12) RETURNING migrated_at`, farm, owner, h.SchemaVersion, h.Revision, h.LastSimulatedAt, h.deadline, h.Data, expectedDigest[:], q.CodecVersion, q.ChunkSize, q.MapID, q.MapDigest).Scan(&r.MigratedAt); err != nil {
 		return LayoutReceipt{}, dbError(err)
 	}
 	if err = checkOne(tx.ExecContext(ctx, "UPDATE farms SET storage_schema_version=2,snapshot=NULL WHERE farm_id=$1 AND owner_id=$2 AND revision=$3 AND storage_schema_version=1", farm, owner, expectedRevision)); err != nil {
@@ -436,6 +450,10 @@ func (p *Postgres) MigrateFarmV2(ctx context.Context, owner, farm string, expect
 	r.FarmID = farm
 	r.SourceRevision = expectedRevision
 	r.SourceSHA256 = expectedDigest
+	r.CodecVersion = q.CodecVersion
+	r.ChunkSize = q.ChunkSize
+	r.MapID = q.MapID
+	r.MapDigest = q.MapDigest
 	r.MigratedAt = r.MigratedAt.UTC()
 	return r, nil
 }
