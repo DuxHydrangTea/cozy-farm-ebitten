@@ -129,7 +129,7 @@ func TestPersistenceIdentityCompatibility(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if a.PersistenceDigest != "f89d07adce45be6892041cc620e5ce571c9f6b1a755196febcbea0e9c2ee39cb" {
+	if a.PersistenceDigest != "8e9e6af9e789988a28cbe6ed2b30534ed9eaafebefe69d81c1a22155d462a7bf" {
 		t.Fatalf("V12 bundled baseline changed: pin old map and migrate before changing the golden: %s", a.PersistenceDigest)
 	}
 	a2, e := Capture()
@@ -178,4 +178,41 @@ func TestPersistenceIdentityCompatibility(t *testing.T) {
 		t.Fatal("invalid metadata accepted")
 	}
 	t.Logf("map=%s baseline=%d persistence=%s registry=%s", a.MapID, a.BaselineVersion, a.PersistenceDigest, a.RegistryDigest)
+}
+
+func TestFrozenShortcutsRejectBuildabilityDrift(t *testing.T) {
+	original := append([]r.Kind(nil), r.Buildable...)
+	t.Cleanup(func() { r.Buildable = original })
+	for _, kind := range []r.Kind{r.Shed, r.Barn, r.Hive} {
+		r.Buildable = nil
+		for _, v := range original {
+			if v != kind {
+				r.Buildable = append(r.Buildable, v)
+			}
+		}
+		if err := CheckV12Catalog(); err == nil {
+			t.Fatalf("accepted removed shortcut %v", kind)
+		}
+	}
+	r.Buildable = append(append([]r.Kind(nil), original...), r.Path)
+	if err := CheckV12Catalog(); err == nil {
+		t.Fatal("accepted previously nonbuildable shortcut")
+	}
+}
+
+func TestSurfaceCatalogDetached(t *testing.T) {
+	a := r.SurfaceResourceCatalog()
+	if len(a) == 0 {
+		t.Fatal("empty resource catalog")
+	}
+	for i, node := range a {
+		if node.ID == "" || node.Hits < 1 || node.Quantity < 1 || node.RespawnDays < 1 || node.Ground.Empty() || i > 0 && a[i-1].ID >= node.ID {
+			t.Fatalf("invalid resource identity %+v", node)
+		}
+	}
+	original := a[0]
+	a[0].ID = "changed"
+	if r.SurfaceResourceCatalog()[0] != original {
+		t.Fatal("caller changed catalog")
+	}
 }

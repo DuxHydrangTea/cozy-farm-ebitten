@@ -63,6 +63,28 @@ type SurfaceResource struct {
 	Hits, Remaining, Quantity int
 }
 
+// SurfaceResourceIdentity captures immutable authored resource semantics,
+// including nodes that are currently blocked, deferred, or depleted.
+type SurfaceResourceIdentity struct {
+	ID                          string
+	Anchor                      Cell
+	Ground                      image.Rectangle
+	Item                        FarmItem
+	Hits, Quantity, RespawnDays int
+}
+
+// SurfaceResourceCatalog returns detached immutable identities in stable ID
+// order. Unlike State.SurfaceResources it never filters by live visibility.
+func SurfaceResourceCatalog() []SurfaceResourceIdentity {
+	out := make([]SurfaceResourceIdentity, 0, len(surfaceCatalog.order))
+	for _, id := range surfaceCatalog.order {
+		spec := surfaceCatalog.spec[id]
+		item, _ := surfaceMaterial(spec.MaterialKey)
+		out = append(out, SurfaceResourceIdentity{id, spec.Anchor, surfaceCatalog.ground[id], item, spec.Hits, spec.Yield, spec.RespawnDays})
+	}
+	return out
+}
+
 func (s *State) surfaceResource(id string) (SurfaceResource, bool) {
 	spec, exists := surfaceCatalog.spec[id]
 	if !s.surfaceNodesEnabled || !exists {

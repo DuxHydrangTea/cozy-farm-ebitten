@@ -53,7 +53,7 @@ type mapManifest struct {
 	Geometry                  terrainIdentity
 	FarmPortal, FarmArrival   [2]int
 	Starter                   r.Cell
-	Resources                 []r.SurfaceResource
+	Resources                 []r.SurfaceResourceIdentity
 }
 
 // Capture uses the exact current domain baseline, not art bytes and not the
@@ -100,7 +100,7 @@ func Capture() (Identity, error) {
 	for i := 0; i < b.Atlas.Height; i++ {
 		m.Geometry.BlockedRows = append(m.Geometry.BlockedRows, b.Atlas.ContactRow(i))
 	}
-	base.SurfaceResources(func(v r.SurfaceResource) bool { m.Resources = append(m.Resources, v); return true })
+	m.Resources = r.SurfaceResourceCatalog()
 	if reg != c.Active() {
 		return Identity{}, fmt.Errorf("registry changed while capturing private farm baseline")
 	}

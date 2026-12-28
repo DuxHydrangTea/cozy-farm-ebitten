@@ -18,7 +18,9 @@ production deployment. S1 owns DDL; S2 owns projection and digest adoption.
   seed, NOT absent. Explicit quantity-zero entries in Bag/Shipping round-trip
   via sorted/disjoint ZeroIDs. Warehouse goods must be positive. Do not
   convert a hotbar link (seed 256+crop, build 2+kind, materials 1) into item
-  stock or treat the empty shortcut 0 as the wheat seed.
+  stock or treat the empty shortcut 0 as the wheat seed. Freeze exactly
+  three slots and all 65,536 numeric shortcut interpretations, including
+  formerly buildable kinds (Shed, Barn, Hive, etc.) and nonbuildable Path.
 - Object kinds 0–27 are fixed slots (house,shed,well,barn,coop,glass,mill,
   windmill,stall,fence,gate,path,bloom,bench,lamp,oak,birch,spruce,rock,weed,
   barrel,planter,hay,scarecrow,sign,picnic,silo,hive). Keep the mandatory
@@ -42,13 +44,13 @@ strand already-cut-over V12 farm rows.
 actual ordered starter objects (including static tree identities), baseline
 plots, all terrain classifications, resolved geometry/ground/ownership flags,
 tree species roots/harvest profiles, gate/fence/shore collision calibration,
-resource node IDs/geometry, farm-side portal and starter position, and map dimensions. Price and display metadata,
+immutable authored resource catalog (every ID, resolved ground/anchor, item, hits, yield and respawn cadence, regardless of live visibility), farm-side portal and starter position, and map dimensions. Price and display metadata,
 sprite paths/source rectangles/draw shifts, wind/brush, and town-only
 presentation do not determine sparse private-farm reconstruction. The
 full registry digest is separately returned and must retain the existing
 in-process consistency check; never replace that check with a looser one.
 Capture once at startup; not per decode, movement tick, or query. The
-initial bundled golden is `f89d07adce45be6892041cc620e5ce571c9f6b1a755196febcbea0e9c2ee39cb`.
+initial bundled golden is `8e9e6af9e789988a28cbe6ed2b30534ed9eaafebefe69d81c1a22155d462a7bf`.
 
 The digest is not a general-purpose proof of future gameplay compatibility:
 new persisted item/enum meaning, altered resource timer semantics or durable
@@ -112,3 +114,28 @@ including terrain edges, objects/trees, planted stages/quantity, pen/
 hive identities, inventory categories/hotbar, removal tombstones and
 no unexpected respawn/default object. Never export paid raw art or put real
 saves into Git; this lane's synthetic fixture is generated at test runtime.
+
+### Independent review corrections (P1/P2)
+The previous draft used State.SurfaceResources, which excludes depleted
+and deferred resources. Even an authored node currently hidden by a starter
+Oak changes future collisions and rewards. The new detached
+river.SurfaceResourceCatalog captures all authored rows, in stable ID order,
+never live Remaining/visibility. Material is resolved to FarmItem and
+geometry is the same physical rectangle used by the domain. The golden above
+changes **before** V2 cutover; old draft golden f89d07ad is not compatible.
+The full registry digest is unchanged by the independently embedded resource
+catalog, making this separate fingerprint essential.
+
+Standalone tests exercise fixed buildable/nonbuildable shortcuts and detached
+resource values. The opt-in restart witness compiles an alternate executable
+with Go overlay of the embedded resource catalog only, placing a synthetic
+stone at the starter Oak (49,81). It checks hidden visibility before Oak removal, same-catalog restart
+after native Oak removal / bounded UTC catch-up and rejects cross-catalog
+restart even though full registry digest is equal. Run on S1/S2 composition
+after adopting this helper:
+```sh
+COZYFARM_S3_RESOURCE_BUILD=1 go test -tags storagev2_integrated -run '^TestS3HiddenResourceRestart$' -count=1 -v ./internal/mmo/domain/storagecodec
+```
+10/10 fresh child processes passed on unpublished helper substitution with
+S2 4a74647 and S1 583c918, both chunk sizes 16/32. No change to authored
+map JSON, production codec, or storage activation.

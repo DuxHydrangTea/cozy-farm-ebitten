@@ -37,6 +37,15 @@ var kinds = [...]r.Kind{
 	r.Fence, r.Gate, r.Path, r.Bloom, r.Bench, r.Lamp, r.Oak, r.Birch, r.Spruce,
 	r.Rock, r.Weed, r.Barrel, r.Planter, r.Hay, r.Scarecrow, r.Sign, r.Picnic, r.Silo, r.Hive,
 }
+
+// V12 owned-build-stock kinds, not every object kind. Path was removed
+// from player construction; natural objects and mandatory buildings are not
+// shortcuts except Shed, which is explicitly buildable.
+var buildable = [...]bool{
+	false, true, false, true, true, true, true, true, true,
+	true, true, false, true, true, true, false, false, false,
+	false, false, true, true, true, true, true, true, true, true,
+}
 var terrains = [...]r.Terrain{r.Grass, r.Road, r.Water, r.Bridge, r.Falls, r.Dock}
 
 // ValidV12ItemID is deliberately frozen to V12, not the current maximum ID.
@@ -47,6 +56,9 @@ func ValidV12ItemID(id int) bool {
 // CheckV12Catalog catches ID changes before a codec is attached to V12 data.
 // Legacy names are aliases only: they never allocate extra numeric slots.
 func CheckV12Catalog() error {
+	if r.QuickEmpty != 0 || r.QuickMaterials != 1 || r.QuickSlotCount != 3 {
+		return fmt.Errorf("V12 shortcut namespace drift")
+	}
 	if len(r.Crops()) != len(crops) || int(r.FarmItemCount) != 83 || int(r.Count) != len(kinds) {
 		return fmt.Errorf("V12 catalog count drift: explicit migration required")
 	}
@@ -79,8 +91,27 @@ func CheckV12Catalog() error {
 		if int(k) != i || s.Slot != i || s.ID != objectIDs[i] {
 			return fmt.Errorf("V12 object slot %d drift", i)
 		}
-		if q := r.QuickConstruction(k); q != r.QuickEmpty && q != r.QuickItemID(i+2) {
+		want := r.QuickEmpty
+		if buildable[i] {
+			want = r.QuickItemID(i + 2)
+		}
+		got := r.QuickConstruction(k)
+		decoded, ok := r.QuickItemID(i + 2).Construction()
+		if got != want || ok != buildable[i] || ok && decoded != k {
 			return fmt.Errorf("V12 construction shortcut %d drift", i)
+		}
+	}
+	for i := 0; i <= 65535; i++ {
+		id := r.QuickItemID(i)
+		crop, seed := id.Seed()
+		wantSeed := i >= 256 && i < 284
+		if seed != wantSeed || seed && int(crop) != i-256 {
+			return fmt.Errorf("V12 seed shortcut decoding drift at %d", i)
+		}
+		kind, construction := id.Construction()
+		wantConstruction := i >= 2 && i < 2+len(buildable) && buildable[i-2]
+		if construction != wantConstruction || construction && int(kind) != i-2 {
+			return fmt.Errorf("V12 build shortcut decoding drift at %d", i)
 		}
 	}
 	for i, terrain := range terrains {
