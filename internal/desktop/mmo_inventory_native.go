@@ -19,17 +19,18 @@ type mmoShippingUI struct {
 	item                  r.FarmItem
 	page, count           int
 	work                  mmoFarmWorkUI
+	bag                   mmoPersonalBagUI
 	review                *mmoShipmentReview
 }
 
-var mmoInventoryBox = box{1038, 18, 190, 38}
+var mmoInventoryBox = box{1128, 18, 132, 38}
+var mmoPersonalBagBox = box{1038, 18, 82, 38}
 var mmoShipClose = box{1085, 106, 118, 40}
 var mmoShipPrevious = box{96, 603, 132, 42}
 var mmoShipNext = box{599, 603, 132, 42}
 var mmoShipSend = box{771, 300, 210, 43}
 var mmoShipTake = box{990, 300, 210, 43}
 var mmoShipConfirm = box{771, 536, 429, 48}
-var mmoShipRetry = box{771, 592, 429, 43}
 var mmoShipPresets = [6]box{{771, 412, 58, 42}, {837, 412, 58, 42}, {903, 412, 58, 42}, {969, 412, 58, 42}, {1035, 412, 58, 42}, {1101, 412, 99, 42}}
 
 const mmoShipPageSize = 12
@@ -93,7 +94,7 @@ func (g *mmoShell) disarmMMOShipment() {
 	g.shipping.review = nil
 }
 func (g *mmoShell) shipmentContextOK() bool {
-	return g.shipping.open && !g.shipping.work.open && g.farmMap.phase == "" && g.indoor.mode == "" && !g.townBlocksFarm() && !g.fishingLocked() && !g.farmNeutral && !g.inputFocusBlocked && !g.building.open && !g.productive.open && !g.journal.ui.open && g.journal.read == nil && !g.townShop.open && !g.townMarket.open && g.loaded.Farm.ModeCommandsBound
+	return g.shipping.open && !g.shipping.bag.open && !g.shipping.work.open && g.farmMap.phase == "" && g.indoor.mode == "" && !g.townBlocksFarm() && !g.fishingLocked() && !g.farmNeutral && !g.inputFocusBlocked && !g.building.open && !g.productive.open && !g.journal.ui.open && g.journal.read == nil && !g.townShop.open && !g.townMarket.open && g.loaded.Farm.ModeCommandsBound
 }
 func (g *mmoShell) shipmentQuote(view mmoFarmActionView) (mmoShipmentReview, bool) {
 	s := view.state
@@ -146,7 +147,7 @@ func (g *mmoShell) validMMOShipmentReview() bool {
 	return ok && now == *prior
 }
 func (g *mmoShell) confirmMMOShipment() {
-	if !g.shipping.open || !g.shipping.armed || !g.commandAvailable() {
+	if !g.shipping.open || g.shipping.bag.open || !g.shipping.armed || !g.commandAvailable() {
 		if g.shipmentBound() {
 			g.disarmMMOShipment()
 		}
@@ -203,6 +204,14 @@ func (g *mmoShell) updateMMOShipping(x, y int, click, esc bool) bool {
 		return false
 	}
 	toggle := inpututil.IsKeyJustPressed(e.KeyF2)
+	bagTap := inpututil.IsKeyJustPressed(e.KeyI) || click && mmoPersonalBagBox.contains(x, y)
+	if g.shipping.bag.open {
+		return g.updateMMOPersonalBag(x, y, click, esc, bagTap, toggle)
+	}
+	if bagTap && !toggle && g.commands.retry == nil {
+		g.openMMOPersonalBag()
+		return true
+	}
 	if !g.shipping.open {
 		if toggle || click && mmoInventoryBox.contains(x, y) {
 			g.openMMOShipping()
@@ -217,9 +226,6 @@ func (g *mmoShell) updateMMOShipping(x, y int, click, esc bool) bool {
 	if g.commands.retry != nil {
 		g.disarmMMOShipment()
 		g.shipping.work = mmoFarmWorkUI{}
-		if click && mmoShipRetry.contains(x, y) {
-			g.reconnect()
-		}
 		return true
 	}
 	if (click && mmoShipWorkBox.contains(x, y) || inpututil.IsKeyJustPressed(e.KeyTab)) && g.loaded.Farm.ModeCommandsBound {
@@ -317,29 +323,27 @@ func shipPresetEnabled(i, n, maxQty int) bool {
 	return false
 }
 func (g *mmoShell) drawShipButton(dst *e.Image, b box, label string, enabled, active bool) {
-	c := track
-	if active {
-		c = maize
-	}
-	if !enabled {
-		c = rgb{138, 131, 111, 255}
-	}
-	mmoRect(dst, b, c)
-	mmoBorder(dst, b, ink)
-	g.ui.center(dst, float64(b.x+b.w/2), float64(b.y+10), label, 18, ink)
+	x, y := e.CursorPosition()
+	fg := mocLaButton(dst, b, active, enabled, false, b.contains(x, y))
+	g.ui.center(dst, float64(b.x+b.w/2), mocLaLabelY(b, 18), label, 18, fg)
 }
 func (g *mmoShell) drawMMOShipping(dst *e.Image) {
 	_, inventoryAPI := g.api.(client.CommandAPI)
 	if !inventoryAPI || !g.commandAvailable() {
 		return
 	}
-	g.drawShipButton(dst, mmoInventoryBox, "F2 · Túi", true, g.shipping.open)
+	g.drawShipButton(dst, mmoPersonalBagBox, "I · Túi", true, g.shipping.bag.open)
+	g.drawShipButton(dst, mmoInventoryBox, "F2 · Giao", true, g.shipping.open && !g.shipping.bag.open)
+	if g.shipping.bag.open {
+		g.drawMMOPersonalBag(dst)
+		return
+	}
 	if !g.shipping.open {
 		return
 	}
 	fill(dst, 0, 0, 1280, 720, rgb{10, 24, 18, 185})
-	bevel(dst, 76, 92, 1160, 573, paper)
-	fill(dst, 88, 104, 1136, 54, farmGreen)
+	mocLaDraw(dst, "panel_paper", box{76, 92, 1160, 573})
+	mocLaDraw(dst, "panel_forest", box{88, 104, 1136, 54})
 	title := "Túi nông sản · Giao hàng"
 	if g.shipping.work.open && g.commands.retry == nil {
 		title = "Sổ nông vụ · Công việc"
@@ -365,25 +369,23 @@ func (g *mmoShell) drawMMOShipping(dst *e.Image) {
 		b := mmoShipRow(i)
 		at := page*mmoShipPageSize + i
 		if at >= len(items) {
-			mmoRect(dst, b, invField)
+			mocLaDrawScale(dst, "slot_normal", b, 1)
 			continue
 		}
 		id := items[at]
-		c := invField
+		sprite := "slot_normal"
 		if id == g.shipping.item {
-			c = farmAmber
+			sprite = "slot_selected"
 		}
-		mmoRect(dst, b, c)
-		mmoBorder(dst, b, farmLine)
+		mocLaDrawScale(dst, sprite, b, 1)
 		g.preview.farmIcon(dst, id, float64(b.x+27), float64(b.y+30))
 		g.ui.fitLabel(dst, float64(b.x+56), float64(b.y+5), 244, id.Name(), 19, bark)
-		g.ui.fitLabel(dst, float64(b.x+56), float64(b.y+32), 244, fmt.Sprintf("Túi %d  ·  Giỏ %d", s.BagQty(id), s.ShipQty(id)), 16, invInk)
+		g.ui.fitLabel(dst, float64(b.x+56), float64(b.y+29), 244, fmt.Sprintf("Túi %d  ·  Giỏ %d", s.BagQty(id), s.ShipQty(id)), 16, invInk)
 	}
 	g.drawShipButton(dst, mmoShipPrevious, "Trang trước", page > 0, false)
 	g.drawShipButton(dst, mmoShipNext, "Trang sau", page+1 < pages, false)
 	g.ui.center(dst, 414, 611, fmt.Sprintf("%d / %d", page+1, pages), 20, bark)
-	fill(dst, 754, 178, 464, 462, invField)
-	border(dst, 754, 178, 464, 462, 1, farmLine)
+	mocLaDraw(dst, "panel_tooltip", box{754, 178, 464, 462})
 	id := g.shipping.item
 	if id < 0 {
 		g.ui.label(dst, 775, 205, "Chưa có nông sản", 23, bark)
@@ -425,7 +427,7 @@ func (g *mmoShell) drawMMOShipping(dst *e.Image) {
 		msg = "Đang chờ server…"
 	}
 	if g.commands.retry != nil {
-		g.drawShipButton(dst, mmoShipRetry, "Gửi lại đúng lệnh", true, true)
+		g.ui.fitLabel(dst, 775, 599, 425, "Đang xác minh lệnh cũ…", 17, bark)
 	} else {
 		g.ui.fitLabel(dst, 775, 599, 425, msg, 17, bark)
 	}

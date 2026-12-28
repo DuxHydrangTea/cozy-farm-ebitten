@@ -35,7 +35,7 @@ func (g *mmoShell) commandOwner() mmoCommandOwner {
 func (g *mmoShell) restoreUnresolvedCommand() {
 	if q, ok := g.unresolved[g.commandOwner()]; ok {
 		g.commands.retry = &q
-		g.notice = "Còn lệnh chưa xác nhận. Gửi lại đúng lệnh cũ."
+		g.notice = "Còn lệnh chưa xác nhận. Đang tự xác minh đúng lệnh cũ."
 	}
 }
 
@@ -161,7 +161,7 @@ func (g *mmoShell) retryMMOCommand() {
 	g.sendMMOCommand(*g.commands.retry, scope)
 }
 func (g *mmoShell) sendMMOCommand(q protocol.CommandRequest, scope client.ModeCommandScope) {
-	if g.helpBlocksInput() || g.inputFocusBlocked || g.farmMap.phase != "" || g.fishingLocked() || g.refillAnomalyLocked() || g.pending != nil || g.auth.AccessToken == "" || g.cadencePending() {
+	if (!g.recovery.dispatching && (g.helpBlocksInput() || g.inputFocusBlocked)) || g.farmMap.phase != "" || g.fishingLocked() || g.refillAnomalyLocked() || g.pending != nil || g.auth.AccessToken == "" || g.cadencePending() {
 		return
 	}
 	owner := g.commandOwner()
@@ -169,8 +169,11 @@ func (g *mmoShell) sendMMOCommand(q protocol.CommandRequest, scope client.ModeCo
 		return
 	}
 	prior, recovering := g.unresolved[owner]
+	if g.recovery.dispatching && !recovering {
+		return
+	}
 	if recovering && !sameMMORequest(prior, q) {
-		g.notice = "Còn lệnh chưa xác nhận. Gửi lại đúng lệnh cũ."
+		g.notice = "Còn lệnh chưa xác nhận. Đang tự xác minh đúng lệnh cũ."
 		return
 	}
 	if recovering {
@@ -189,7 +192,7 @@ func (g *mmoShell) sendMMOCommand(q protocol.CommandRequest, scope client.ModeCo
 	if modeBound {
 		api, ok := g.api.(client.ModeCommandAPI)
 		if !ok || !retainedBound && !g.loaded.Farm.ModeCommandsBound {
-			g.notice = "Server chưa xác nhận lệnh theo phiên di chuyển. Hãy đồng bộ."
+			g.notice = "Server chưa xác nhận lệnh theo phiên di chuyển. Chờ tự xác minh quyền thao tác."
 			return
 		}
 		modeAPI = api
@@ -376,11 +379,17 @@ func (g *mmoShell) finishFarmCommand(result mmoResult) {
 	if out.RetrySame {
 		// No optimistic changes: hold the old preview solely for context.
 		q := *result.request
-		if result.state != nil && out.ReadErr == nil {
+		if out.ReadErr != nil {
+			// An uncertain POST still owns its immutable UUID, not a live
+			// movement lease after an invalid owned read. Replay remains
+			// receipt-only even when the visible farm is hidden.
+			g.invalidateMMOModeAuth()
+			g.hideMMOPreview()
+		} else if result.state != nil {
 			g.installMMOSnapshot(out.Loaded, result.state)
 		}
 		g.commands.retry = &q
-		g.notice = "Chưa nhận xác nhận. Gửi lại đúng lệnh cũ."
+		g.notice = "Chưa nhận xác nhận. Đang tự xác minh đúng lệnh cũ."
 		return
 	}
 	g.commands.retry = nil
@@ -391,14 +400,16 @@ func (g *mmoShell) finishFarmCommand(result mmoResult) {
 		g.lastRevision = max(g.lastRevision, out.Receipt.Revision)
 	}
 	if out.ReadErr != nil {
-		if g.town.mode != "" {
-			g.recoverTownCommandView()
-		}
+		// The owned read is the authority for the current gameplay view.
+		// A valid receipt proves its mutation and floor, not that the old
+		// mode lease can be retained when the read fails, even when the
+		// access token did not rotate. Explicit R recovery is GET-only.
+		g.invalidateMMOModeAuth()
 		g.hideMMOPreview()
 		if refillMismatch {
-			g.notice = "Kết quả châm bình không khớp. Hãy đồng bộ lại."
+			g.notice = "Kết quả châm bình không khớp. Đang tự xác minh lại."
 		} else if out.Receipt != nil {
-			g.notice = "Server đã xử lý. Đồng bộ lại để thấy kết quả."
+			g.notice = "Server đã xử lý. Đang tự xác minh kết quả."
 		} else {
 			g.notice = "Không đồng bộ được dữ liệu mới. Hãy thử lại."
 		}

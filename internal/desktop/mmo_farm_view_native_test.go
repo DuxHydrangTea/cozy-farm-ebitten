@@ -529,7 +529,7 @@ func TestMMOFarmViewCapabilityDowngradeClearsProof(t *testing.T) {
 				t.Fatal(e)
 			}
 			g.sendFarmCommand(q)
-			if g.pending != nil || g.unresolved[g.commandOwner()].RequestID != "" || g.notice != "Server chưa xác nhận lệnh theo phiên di chuyển. Hãy đồng bộ." {
+			if g.pending != nil || g.unresolved[g.commandOwner()].RequestID != "" || g.notice != "Server chưa xác nhận lệnh theo phiên di chuyển. Chờ tự xác minh quyền thao tác." {
 				t.Fatal("fresh command after capability downgrade")
 			}
 

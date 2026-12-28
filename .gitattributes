@@ -8,3 +8,4 @@
 *.cmd text eol=crlf
 go.mod text eol=lf
 go.sum text eol=lf
+internal/mmo/storage/migrations/*.sql text eol=lf

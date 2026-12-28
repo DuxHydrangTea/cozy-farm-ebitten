@@ -17,7 +17,7 @@ func TestMMOTownHUDNoticeLifetimeAndRetryPriority(t *testing.T) {
 	if n.status(true, false, false) != "Server đã ghi nhận chào hỏi." {
 		t.Fatal("missing notice")
 	}
-	if n.status(true, true, true) != "R: gửi lại đúng lệnh cũ" {
+	if n.status(true, true, true) != "Đang xác minh lệnh cũ" {
 		t.Fatal("retry obscured")
 	}
 	if n.status(true, true, false) != "Đang chờ xác nhận server…" {

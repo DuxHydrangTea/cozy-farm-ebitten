@@ -349,7 +349,7 @@ func (g *mmoShell) updateMMOBuild(x, y int, click, esc bool) bool {
 	}
 	if g.commands.retry != nil {
 		g.closeMMOBuild()
-		return false // shared retry/logout remain reachable
+		return false // logout remain reachable
 	}
 	if b.review != nil {
 		pages := mmoImpactPages(b.review)
@@ -364,7 +364,7 @@ func (g *mmoShell) updateMMOBuild(x, y int, click, esc bool) bool {
 				return true
 			}
 		}
-		if click && (mmoRetryBox.contains(x, y) || mmoLogoutBox.contains(x, y)) {
+		if click && (mmoLogoutBox.contains(x, y)) {
 			g.cancelMMOBuildReview()
 			return false
 		}
@@ -441,9 +441,9 @@ func (g *mmoShell) updateMMOBuild(x, y int, click, esc bool) bool {
 		return true
 	}
 	if click && !mmoBuildPanel.contains(x, y) {
-		// Preserve shared buttons (retry/logout) below the actual world.
+		// Preserve logout control below the actual world.
 		if x < 0 || x >= 1280 || y < 86 || y >= 626 {
-			return !(mmoRetryBox.contains(x, y) || mmoLogoutBox.contains(x, y))
+			return !(mmoLogoutBox.contains(x, y))
 		}
 		if mmoMovementInputDown() {
 			g.notice = "Dừng lại trước khi chọn vị trí."

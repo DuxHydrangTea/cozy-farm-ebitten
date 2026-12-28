@@ -134,6 +134,9 @@ func (q *mmoNativeWitness) Update() error {
 	}
 	g := q.shell
 	g.poll()
+	if q.phase >= 4 && q.phase <= 6 {
+		g.tickMMORecovery(time.Now())
+	}
 	if !q.captured {
 		return nil
 	}
@@ -156,18 +159,21 @@ func (q *mmoNativeWitness) Update() error {
 	case 3:
 		q.firstPreview = g.preview
 		q.fail.Store(true)
+		// Test-only forced full-read fault to capture the real automatic
+		// recovery panel. Recovery itself is never driven by manual sync.
 		g.reconnect()
 	case 4:
 		if g.pending != nil {
 			return nil
 		}
-		if g.preview != nil || g.auth.AccessToken == "" || g.notice == "" {
+		if g.preview != nil || g.auth.AccessToken == "" || g.notice == "" || !g.recovery.active {
 			return fmt.Errorf("reconnect did not hide preview")
 		}
 		q.fail.Store(false)
-		g.reconnect()
+		// The Update-thread coordinator schedules the next exact full read.
+		// No key, click, manual retry or explicit reconnect here.
 	case 5:
-		if g.pending != nil {
+		if g.pending != nil || g.recovery.active {
 			return nil
 		}
 		if g.preview == nil {
@@ -194,7 +200,7 @@ func (q *mmoNativeWitness) Draw(dst *e.Image) {
 	g := q.shell
 	// The asynchronous result drives the error/logout states. Loading
 	// states use the exact same UI as the normal native client.
-	if (q.phase == 4 || q.phase == 7) && g.pending != nil {
+	if (q.phase == 4 || q.phase == 7) && g.pending != nil || q.phase == 4 && !g.recovery.active || q.phase == 5 && g.recovery.active && g.pending == nil {
 		g.Draw(dst)
 		return
 	}
@@ -213,7 +219,7 @@ func (q *mmoNativeWitness) Draw(dst *e.Image) {
 	if q.captured {
 		return
 	}
-	names := []string{"login", "registration-masked", "loading", "farm-read-only", "reconnect-error", "reconnect-loading", "retry-loaded", "logout"}
+	names := []string{"login", "registration-masked", "loading", "farm-read-only", "auto-recovery-outage", "auto-recovery-read", "auto-recovery-complete", "logout"}
 	if q.phase >= len(names) {
 		return
 	}

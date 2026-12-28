@@ -366,7 +366,7 @@ func mmoHelpContent(mode string) (string, []mmoHelpLine) {
 			{"F3", "Sổ nhật ký: bộ sưu tập, cư dân và nhiệm vụ."},
 			{"F", "Câu cá tại vị trí hợp lệ; theo hướng dẫn trạng thái câu."},
 			{"F6", "Chọn kênh phố khác. E tại cổng: về trang trại."},
-			{"R / Esc", "Gửi lại đúng lệnh cũ khi được yêu cầu / đăng xuất."},
+			{"Tự kết nối / Esc", "Mất kết nối sẽ tự xác minh lệnh cũ; Esc đăng xuất."},
 		}
 	case "indoor":
 		return "Trong nhà", []mmoHelpLine{
@@ -376,44 +376,63 @@ func mmoHelpContent(mode string) (string, []mmoHelpLine) {
 			{"Z / X", "Đổi mục nội thất; bấm ô hợp lệ để xem trước."},
 			{"Enter / A", "Xác nhận phiếu; chọn Hủy để không đổi dữ liệu."},
 			{"E / X tại cửa", "Trở ra sân nông trại khi đã đứng yên."},
-			{"R / Esc", "Xác minh lại phòng hoặc lệnh cũ khi được yêu cầu / đăng xuất."},
+			{"Tự kết nối / Esc", "Tự xác minh phòng hoặc lệnh cũ; Esc đăng xuất."},
 		}
 	default:
 		return "Nông trại riêng", []mmoHelpLine{
 			{"WASD / mũi tên", "Di chuyển; dừng trước khi thực hiện thao tác."},
 			{"1–5 / C", "Gieo, tưới, thu hoạch, cuốc, dọn; C đổi hạt giống."},
 			{"Chuột", "Chọn ô trong tầm với; giữ/thả theo hướng dẫn công cụ."},
-			{"F2 / B", "Túi, giao hàng và đơn nông vụ / xây, di chuyển, thu hồi."},
+			{"I / F2 / B", "Túi cá nhân và kho / giao hàng, nông vụ / xây và thu hồi."},
 			{"E tại công trình", "Chuồng, tổ ong, kho, silo, trạm, châm bình hoặc vào nhà."},
 			{"F3 / F4", "Sổ nhật ký / bản đồ, điểm ghim và ảnh JPEG toàn nông trại."},
 			{"F / F6 tại cổng", "Câu cá ở vị trí hợp lệ / chọn kênh phố chung."},
-			{"Đồng bộ / Esc", "Đọc lại tiến trình; gửi lại đúng lệnh cũ khi yêu cầu."},
+			{"Tự kết nối / Esc", "Tự xác minh tiến trình và lệnh cũ; Esc đăng xuất."},
 		}
 	}
 }
+
+// The help sheet shares the approved Mộc & Lá 9-slice atlas. Keep the
+// actual hitboxes and input/recovery bindings in the existing help controller.
 func (g *mmoShell) drawMMOHelp(dst *e.Image) bool {
 	if !g.helpUI.open || g.ui == nil {
 		return false
 	}
-	dst.Fill(dark)
-	panel := box{128, 58, 1024, 585}
-	mmoRect(dst, panel, deep)
-	mmoBorder(dst, panel, wood)
+	dst.Fill(mocLaBack)
+	panel := box{128, 58, 1024, 600}
+	mocLaDraw(dst, "panel_paper", panel)
+	mocLaDraw(dst, "panel_forest", box{144, 74, 992, 50})
 	title, lines := mmoHelpContent(g.helpUI.scope.mode)
-	g.ui.center(dst, 640, 77, "TRỢ GIÚP ONLINE · "+title, 30, cream)
-	g.ui.fitLabel(dst, 175, 130, 930, "Server giữ tiến trình và đồng hồ; mở trợ giúp không dừng thời gian ngoài đời.", 19, mint)
+	g.ui.center(dst, 640, 76, "TRỢ GIÚP ONLINE · "+title, 28, mocLaCream)
+	g.ui.fitLabel(dst, 175, 130, 930, "Server giữ tiến trình và đồng hồ; mở trợ giúp không dừng thời gian ngoài đời.", 19, mocLaInk)
 	for i, v := range lines {
-		y := 174 + i*42
-		g.ui.fitLabel(dst, 176, float64(y), 250, v.key, 21, maize)
-		g.ui.fitLabel(dst, 438, float64(y), 670, v.text, 19, cream)
+		y := 166 + i*42
+		key := box{170, y, 250, 36}
+		mocLaDrawScale(dst, "keycap", key, 1)
+		g.ui.fitLabel(dst, float64(key.x+12), mocLaLabelY(key, 20), float64(key.w-24), v.key, 20, mocLaInk)
+		if i%2 == 0 {
+			fill(dst, 432, float64(y+2), 681, 32, rgb{230, 220, 188, 255})
+		}
+		g.ui.fitLabel(dst, 443, float64(y+7), 660, v.text, 19, mocLaInk)
 	}
+	fill(dst, 174, 524, 932, 2, mocLaMuted)
 	p := &g.helpMotion
-	g.button(dst, mmoHelpMotionBox, p.label()+" · F7 / A", g.helpUI.armed == mmoHelpToggle)
-	g.button(dst, mmoHelpCloseBox, "Đóng · F1 / Esc / B / R3", g.helpUI.armed == mmoHelpClose)
+	g.drawMocLaHelpButton(dst, mmoHelpMotionBox, p.label()+" · F7 / A", p.reduced, g.helpUI.armed == mmoHelpToggle)
+	g.drawMocLaHelpButton(dst, mmoHelpCloseBox, "Đóng · F1 / Esc / B / R3", true, g.helpUI.armed == mmoHelpClose)
 	status := p.status
 	if status == "" {
 		status = "Tùy chọn hiển thị riêng trên thiết bị."
 	}
-	g.ui.fitLabel(dst, 181, 615, 918, fmt.Sprintf("%s · Chỉ thay đổi hiệu ứng hình ảnh, không đổi thưởng hay tiến trình.", status), 16, mint)
+	g.ui.fitLabel(dst, 181, 615, 918, fmt.Sprintf("%s · Chỉ thay đổi hiệu ứng hình ảnh, không đổi thưởng hay tiến trình.", status), 16, mocLaInk)
 	return true
+}
+
+func (g *mmoShell) drawMocLaHelpButton(dst *e.Image, b box, label string, primary, armed bool) {
+	x, y := e.CursorPosition()
+	fg := mocLaButton(dst, b, primary, true, false, b.contains(x, y))
+	if armed {
+		mocLaDraw(dst, "button_pressed", b)
+		fg = mocLaCream
+	}
+	g.ui.center(dst, float64(b.x+b.w/2), mocLaLabelY(b, 23), label, 23, fg)
 }

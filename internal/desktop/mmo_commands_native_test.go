@@ -164,7 +164,7 @@ func TestMMOMalformedReceiptAndLogoutRecovery(t *testing.T) {
 	m.malformed = true
 	g.newFarmCommand(r.At(3, 4))
 	pollCommandQA(t, g)
-	if g.commands.retry == nil || g.notice != "Chưa nhận xác nhận. Gửi lại đúng lệnh cũ." || g.loaded.Farm.Revision != 1 {
+	if g.commands.retry == nil || g.notice != "Chưa nhận xác nhận. Đang tự xác minh đúng lệnh cũ." || g.loaded.Farm.Revision != 1 {
 		t.Fatal("malformed receipt not visibly held")
 	}
 	want := *g.commands.retry
@@ -199,7 +199,7 @@ func TestMMOUnknown4xxResyncDoesNotCommitOrUnlock(t *testing.T) {
 	m.unknown4xx = true
 	g.newFarmCommand(r.At(3, 4))
 	pollCommandQA(t, g)
-	if g.commands.retry == nil || g.preview == nil || g.loaded.Farm.Revision != 2 || g.notice != "Chưa nhận xác nhận. Gửi lại đúng lệnh cũ." {
+	if g.commands.retry == nil || g.preview == nil || g.loaded.Farm.Revision != 2 || g.notice != "Chưa nhận xác nhận. Đang tự xác minh đúng lệnh cũ." {
 		t.Fatal("unknown 4xx must fetch but hold exact intent")
 	}
 	g.newFarmCommand(r.At(9, 9))

@@ -141,16 +141,14 @@ func TestMMORejectStaleRevisionAndClearSession(t *testing.T) {
 		t.Fatal("session data retained")
 	}
 }
-func TestMMOReconnectErrorButtonsMatchHitBoxes(t *testing.T) {
+func TestMMOLogoutOnlyHitBox(t *testing.T) {
 	g := &mmoShell{}
-	a, b := g.actionBoxes()
-	if a != mmoRetryErrorBox || b != mmoLogoutErrorBox || a.contains(b.x, b.y) {
-		t.Fatal("invalid reconnect error hit targets")
+	if b := g.logoutActionBox(); b != mmoLogoutErrorBox || b.contains(526, 404) {
+		t.Fatal("invalid recovery/logout hit target")
 	}
 	g.preview = &riverGame{}
-	a, b = g.actionBoxes()
-	if a != mmoRetryBox || b != mmoLogoutBox || a.contains(b.x, b.y) {
-		t.Fatal("invalid loaded hit targets")
+	if b := g.logoutActionBox(); b != mmoLogoutBox || b.contains(830, 642) {
+		t.Fatal("former sync hit target retained")
 	}
 }
 

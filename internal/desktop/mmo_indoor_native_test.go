@@ -354,10 +354,17 @@ func TestMMOIndoorNativeShellRealTCP(t *testing.T) {
 		t.Fatal("terminal fell back")
 	}
 	time.Sleep(600 * time.Millisecond)
-	if !g.beginMMOIndoorRecovery() {
-		t.Fatal("recovery callback")
+	g.tickMMORecovery(time.Now())
+	if !g.recovery.active || g.preview != nil {
+		t.Fatal("auto recovery did not quarantine stale room")
 	}
-	wait("room recovered", func() bool { return g.pending == nil && g.indoor.mode == "room" })
+	g.tickMMORecovery(g.recovery.next)
+	wait("room recovered automatically", func() bool { return g.pending == nil && g.indoor.mode == "room" })
+	g.tickMMORecovery(time.Now())
+	// Real Update requires a released input frame before accepting fresh controls.
+	if g.mmoFocusInput(true, false, true) || g.mmoFocusInput(true, false, false) || !g.mmoFocusInput(true, false, false) {
+		t.Fatal("auto recovery released held input early or failed to unlock")
+	}
 	p, l, ok = func() (protocol.IndoorPose, client.IndoorLease, bool) {
 		p, pok := g.indoor.socket.LatestPose()
 		l, lok := g.indoor.socket.Lease()

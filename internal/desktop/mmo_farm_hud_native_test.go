@@ -18,7 +18,7 @@ func TestMMOFarmHUDLayoutAndFont(t *testing.T) {
 	u := &Game{font: face, riverMetrics: &riverTextMetrics{}}
 	for _, town := range []bool{false, true} {
 		labels := mmoFarmHUDLabels(town)
-		boxes := []box{mmoFarmHUDTitle, mmoFarmHUDMetadata, mmoInventoryBox}
+		boxes := []box{mmoFarmHUDTitle, mmoFarmHUDMetadata, mmoPersonalBagBox, mmoInventoryBox}
 		for _, label := range labels {
 			b := label.area
 			if b.x < 0 || b.y < 0 || b.x+b.w > 1280 || b.y+b.h > mmoFarmHUDHeight {

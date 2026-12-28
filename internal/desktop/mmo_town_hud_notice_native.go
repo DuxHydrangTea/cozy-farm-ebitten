@@ -31,7 +31,7 @@ func (n *mmoTownHUDNotice) observe(now time.Time, town bool, message string) {
 }
 func (n mmoTownHUDNotice) status(bound, busy, retry bool) string {
 	if retry {
-		return "R: gửi lại đúng lệnh cũ"
+		return "Đang xác minh lệnh cũ"
 	}
 	if busy {
 		return "Đang chờ xác nhận server…"

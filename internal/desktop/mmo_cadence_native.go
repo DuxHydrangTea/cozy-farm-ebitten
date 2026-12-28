@@ -234,7 +234,7 @@ func (g *mmoShell) finishCadence(r *mmoCadenceResult) {
 			// the same UUID; it never auto-arms after reconnect.
 			g.closeFarmMovement()
 			g.notice = "Phiên thao tác đã đầy. Đang kết nối lại để kiểm tra lệnh cũ."
-			g.reconnect()
+			// Shared coordinator will establish a new verified lease.
 			return
 		}
 		g.notice = "Chưa nhận xác nhận. Chỉ kiểm tra lệnh cũ."

@@ -210,7 +210,7 @@ func (g *mmoShell) finishMMOIndoor(v *mmoIndoorResult) {
 	fail := func() {
 		v.close()
 		g.recoverIndoorView()
-		g.notice = "Chưa xác minh được chế độ. R: kiểm tra lại; Esc: đăng xuất."
+		g.notice = "Chưa xác minh được chế độ. Đang tự kiểm tra lại; Esc: đăng xuất."
 	}
 	if v.err != nil || v.state == nil {
 		fail()
@@ -325,7 +325,7 @@ func (g *mmoShell) stepMMOIndoorMovement(d protocol.Direction, ready bool) {
 	p, live := i.socket.LatestPose()
 	if !live {
 		g.recoverIndoorView()
-		g.notice = "Mất kết nối nhà. R để xác minh lại."
+		g.notice = "Mất kết nối nhà. Đang tự xác minh lại."
 		return
 	}
 	if !ready || p.Busy || d == protocol.DirectionStop && i.neutral {
@@ -360,7 +360,7 @@ func (g *mmoShell) advanceMMOIndoor(ready bool) bool {
 		p, live := i.socket.LatestPose()
 		if !live {
 			g.recoverIndoorView()
-			g.notice = "Mất kết nối nhà. R để xác minh lại."
+			g.notice = "Mất kết nối nhà. Đang tự xác minh lại."
 			return true
 		}
 		if g.pending == nil && p.Revision > g.loaded.Farm.Revision && time.Now().After(i.nextRead) {
@@ -410,13 +410,6 @@ func (g *mmoShell) advanceMMOIndoor(ready bool) bool {
 		if inpututil.IsKeyJustPressed(e.KeyEscape) {
 			g.logout()
 		}
-		if i.mode == "recover" && inpututil.IsKeyJustPressed(e.KeyR) {
-			if intent, pending := g.indoorUnresolved(); pending {
-				g.sendMMOIndoorFurniture(intent, true)
-			} else {
-				g.beginMMOIndoorRecovery()
-			}
-		}
 	}
 	return true
 }
@@ -430,7 +423,7 @@ func (g *mmoShell) drawMMOIndoor(dst *e.Image) bool {
 		g.ui.center(dst, 640, 230, "Đang xác minh chế độ nhà online", 31, cream)
 		g.ui.fitLabel(dst, 180, 295, 920, g.notice, 20, mint)
 		if g.indoor.mode == "recover" {
-			g.ui.center(dst, 640, 350, "R: kiểm tra lại · Esc: đăng xuất", 20, cream)
+			g.ui.center(dst, 640, 350, "Đang tự kiểm tra · Esc: đăng xuất", 20, cream)
 		}
 		return true
 	}

@@ -804,9 +804,9 @@ func (g *mmoShell) finishFishing(out *mmoFishingResult) {
 				g.notice = "Đã đọc tiến trình; chưa xác nhận đóng lượt câu."
 			} else if g.auth.AccessToken != "" {
 				if out.startCloseErr != nil {
-					g.notice = "Chưa xác nhận đóng lượt câu; tiến trình chưa xác minh. Đồng bộ lại."
+					g.notice = "Chưa xác nhận đóng lượt câu; tiến trình chưa xác minh. Đang tự xác minh."
 				} else {
-					g.notice = "Chưa xác minh được tiến trình sau lượt câu. Đồng bộ lại."
+					g.notice = "Chưa xác minh được tiến trình sau lượt câu. Đang tự xác minh."
 				}
 			}
 			return
@@ -841,7 +841,7 @@ func (g *mmoShell) finishFishing(out *mmoFishingResult) {
 		}
 		f.confirm = ""
 		if _, pending := g.fishingRecovery[out.owner]; pending {
-			f.message = "Chưa xác nhận lệnh. R gửi lại đúng receipt; không thả câu mới."
+			f.message = "Chưa xác nhận lệnh. Đang tự xác minh receipt; không thả câu mới."
 			return
 		}
 		if out.err != nil {
@@ -944,9 +944,9 @@ func (g *mmoShell) finishFishing(out *mmoFishingResult) {
 			g.notice = "Đã đọc tiến trình; chưa xác nhận đóng lượt câu. Không có phần thưởng tự động."
 		} else if g.auth.AccessToken != "" {
 			if out.err != nil {
-				g.notice = "Chưa xác nhận đóng lượt câu; tiến trình chưa xác minh. Đồng bộ lại."
+				g.notice = "Chưa xác nhận đóng lượt câu; tiến trình chưa xác minh. Đang tự xác minh."
 			} else {
-				g.notice = "Chưa xác minh kết quả. Đồng bộ lại trước khi tiếp tục."
+				g.notice = "Chưa xác minh kết quả. Đang tự xác minh trước khi tiếp tục."
 			}
 		}
 	}
@@ -1037,9 +1037,6 @@ func (g *mmoShell) updateMMOFishing(inputReady bool, now time.Time) bool {
 	// Focus-loss must still cancel its returned handle even if the receipt
 	// or owned GET is not finished. Only the exact durable UUID remains.
 	if recovering {
-		if inputReady && g.pending == nil && inpututil.IsKeyJustPressed(e.KeyR) {
-			g.sendFishingIntent(mmoFishingIntent{}, true)
-		}
 		if inputReady && g.pending == nil && inpututil.IsKeyJustPressed(e.KeyEscape) {
 			g.logout()
 		}
@@ -1218,7 +1215,7 @@ func (g *mmoShell) drawMMOFishing(dst *e.Image) {
 	pendingCatch := false
 	var phase r.FishingPhase
 	if recovery {
-		msg = "Lệnh chưa xác nhận · R kiểm tra lệnh cũ · Esc đăng xuất"
+		msg = "Đang tự xác minh lệnh cũ · Esc đăng xuất"
 	} else if f.view != nil {
 		v := f.view
 		phase = r.FishingPhase(v.Phase)

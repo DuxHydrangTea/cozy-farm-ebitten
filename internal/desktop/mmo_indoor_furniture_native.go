@@ -144,7 +144,7 @@ func (g *mmoShell) confirmIndoorRequest() bool {
 }
 func (g *mmoShell) sendMMOIndoorFurniture(intent client.IndoorFurnitureIntent, replay bool) bool {
 	api, ok := g.api.(client.IndoorCommandAPI)
-	if g.helpBlocksInput() || !ok || g.pending != nil || g.inputFocusBlocked || g.auth.AccessToken == "" || g.commands.retry != nil {
+	if ((!replay || !g.recovery.dispatching) && (g.helpBlocksInput() || g.inputFocusBlocked)) || !ok || g.pending != nil || g.auth.AccessToken == "" || g.commands.retry != nil {
 		return false
 	}
 	owner := g.commandOwner()
@@ -235,12 +235,12 @@ func (g *mmoShell) finishMMOIndoorFurniture(v *mmoIndoorResult) {
 	}
 	if out.RetrySame {
 		g.recoverIndoorView()
-		g.notice = "Chưa có xác nhận. R: gửi lại đúng giao dịch."
+		g.notice = "Chưa có xác nhận. Đang tự xác minh đúng giao dịch."
 		return
 	}
 	if out.ReadErr != nil || v.err != nil || v.state == nil {
 		g.recoverIndoorView()
-		g.notice = "R: xác minh tiến trình nội thất."
+		g.notice = "Đang tự xác minh tiến trình nội thất."
 		return
 	}
 	loaded := out.Loaded
@@ -276,7 +276,7 @@ func (g *mmoShell) finishMMOIndoorFurniture(v *mmoIndoorResult) {
 	// Receipt reconciled but current mode is still unknown. Do not open farm
 	// or recreate an old room lease based on the committed snapshot alone.
 	g.recoverIndoorView()
-	g.notice = "Đã xác minh giao dịch. R: kiểm tra đang ở nhà hay sân."
+	g.notice = "Đã xác minh giao dịch. Đang tự kiểm tra chế độ nhà/sân."
 }
 func (g *mmoShell) toggleMMOIndoorBuild(s *r.State) {
 	b := &g.indoor.build

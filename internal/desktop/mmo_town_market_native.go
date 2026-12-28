@@ -147,7 +147,7 @@ func (g *mmoShell) finishMarketRead(out mmoResult) {
 	p.read = nil
 	current, _, ok := g.marketProjection()
 	if !ok || current != *q || out.err != nil || out.state == nil || out.loaded.Profile.Account != q.auth.Account || out.loaded.Profile.FarmID != q.auth.FarmID || out.loaded.Farm.FarmID != q.auth.FarmID || !out.loaded.Farm.ModeCommandsBound || out.state.InTown() || out.state.InInterior() || out.loaded.Farm.Revision < max(g.lastRevision, g.acknowledgedFloor[g.commandOwner()], g.town.revisionFloor) || out.loaded.Farm.ServerTime.Before(g.loaded.Farm.ServerTime) || out.loaded.Farm.LastSimulatedAt.Before(g.loaded.Farm.LastSimulatedAt) {
-		p.message = "Không xác nhận được quầy/phiên. Đồng bộ lại."
+		p.message = "Không xác nhận được quầy/phiên. Làm mới giá."
 		p.readAt = time.Time{}
 		if out.err != nil {
 			p.message = mmoNotice(out.err)
@@ -194,7 +194,7 @@ func (g *mmoShell) marketAfterFailure(message string, retry bool) {
 	p.readAt = time.Time{}
 	p.message = message
 	if retry {
-		p.message = "Chưa xác nhận · R gửi lại đúng lệnh cũ / Esc đăng xuất."
+		p.message = "Chưa xác nhận · Đang tự xác minh lệnh cũ / Esc đăng xuất."
 	}
 }
 func mmoMarketReceiptMessage(k protocol.CommandType, raw json.RawMessage) string {
@@ -415,7 +415,7 @@ func (g *mmoShell) marketButtons(s *r.State) []farmButton {
 		return b
 	}
 	add(tmClose, 1038, 84, 112, 40, "Đóng", !busy)
-	add(tmRefresh, 840, 84, 182, 40, "Đồng bộ", !busy)
+	add(tmRefresh, 840, 84, 182, 40, "Làm mới giá", !busy)
 	if p.mode == r.MarketStallMode {
 		m := s.PlayerMarketView()
 		add(tmStock, 140, 143, 210, 35, "Hàng trưng bày", !busy)
@@ -646,7 +646,7 @@ func (g *mmoShell) updateMMOTownMarket() bool {
 	}
 	if old := p.review; old != nil && (scope != old.scope || g.preview.s != old.state || g.loaded.Farm.Revision != old.revision || !p.readAt.Equal(old.readAt) || !g.marketFresh(time.Now())) {
 		p.interrupt()
-		p.message = "Phiếu đã đổi hoặc dữ liệu cũ. Đồng bộ và xem lại."
+		p.message = "Phiếu đã đổi hoặc dữ liệu cũ. Làm mới giá và xem lại."
 	}
 	if p.neutral {
 		if marketNeutral() {
@@ -818,9 +818,9 @@ func (g *mmoShell) drawMMOTownMarket(dst *e.Image) {
 	}
 	if !g.marketFresh(time.Now()) && p.review == nil && g.pending == nil {
 		if msg == "" {
-			msg = "Dữ liệu đã cũ · chọn Đồng bộ trước khi giao dịch."
+			msg = "Dữ liệu đã cũ · chọn Làm mới giá trước khi giao dịch."
 		} else {
-			msg += " · Đồng bộ lại trước khi gửi."
+			msg += " · Làm mới giá trước khi gửi."
 		}
 	}
 	g.ui.fitLabel(dst, 140, 600, 1000, msg, 17, mint)

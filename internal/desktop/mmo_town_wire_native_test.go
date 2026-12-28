@@ -672,7 +672,12 @@ func (q *townWireRun) step() {
 			q.fail("stale post-join read did not fail closed at retained floor")
 			return
 		}
-		b.beginTownJoin(b.town.epoch, b.town.target, true)
+		b.tickMMORecovery(time.Now())
+		if b.preview != nil || !b.recovery.active {
+			q.fail("auto town recovery did not quarantine stale view")
+			return
+		}
+		b.tickMMORecovery(b.recovery.next)
 		q.advance()
 	case 9:
 		if !townWireModeReady(a, "town-001") || !townWireModeReady(b, "town-002") {
@@ -685,6 +690,7 @@ func (q *townWireRun) step() {
 			q.fail("retry presented stale farm revision")
 			return
 		}
+		b.tickMMORecovery(time.Now())
 		q.mark("isolated-channels")
 	case 10:
 		if !townWireModeReady(b, "town-002") {
@@ -720,12 +726,18 @@ func (q *townWireRun) step() {
 			q.fail("terminal exposed stale frame or farm input")
 			return
 		}
-		b.beginTownJoin(b.town.epoch, b.town.target, true)
+		b.tickMMORecovery(time.Now())
+		if b.preview != nil || !b.recovery.active {
+			q.fail("auto town recovery did not quarantine stale view")
+			return
+		}
+		b.tickMMORecovery(b.recovery.next)
 		q.advance()
 	case 12:
 		if !townWireModeReady(b, "town-002") {
 			return
 		}
+		b.tickMMORecovery(time.Now())
 		if b.town.conn.Generation() == q.oldGeneration {
 			q.fail("old local generation reused")
 			return

@@ -58,7 +58,7 @@ func (g *mmoShell) finishFarmMovement(result mmoResult) {
 	g.movement.opening = false
 	g.commands.busy = false
 	if result.err != nil || result.movement == nil {
-		g.notice = "Chưa kết nối được di chuyển. Hãy đồng bộ lại."
+		g.notice = "Chưa kết nối được di chuyển. Đang tự xác minh lại."
 		return
 	}
 	socket := result.movement
@@ -183,7 +183,7 @@ func (g *mmoShell) advanceFarmMovement() {
 			m.pose.Moving = false
 			m.at = time.Now()
 		}
-		g.notice = "Mất kết nối di chuyển. Hãy đồng bộ lại."
+		g.notice = "Mất kết nối di chuyển. Đang tự xác minh lại."
 		return
 	}
 	g.acceptFarmPose(pose)

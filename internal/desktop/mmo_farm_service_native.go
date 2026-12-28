@@ -260,7 +260,16 @@ var mmoServicePagePrev = box{190, 378, 130, 32}
 var mmoServicePageNext = box{608, 378, 131, 32}
 
 func mmoServiceChoiceBox(i int) box { return box{190 + (i%2)*279, 198 + (i/2)*29, 274, 27} }
-func mmoServiceJobBox(i int) box    { return box{760, 240 + i*76, 326, 67} }
+
+// Warehouse rows use the original 32px item icon, with room for its shadow;
+// input and Draw share exactly the same expanded cell.
+func mmoServiceChoiceArea(k r.Kind, i int) box {
+	if k == r.Shed {
+		return box{190 + (i%3)*298, 195 + (i/3)*44, 288, 40}
+	}
+	return mmoServiceChoiceBox(i)
+}
+func mmoServiceJobBox(i int) box { return box{760, 240 + i*76, 326, 67} }
 
 const mmoServicePageSize = 12
 
@@ -305,7 +314,7 @@ func (g *mmoShell) updateMMOFarmService(x, y int, click bool) bool {
 		return true
 	}
 	for i := q.page * mmoServicePageSize; i < min(len(choices), (q.page+1)*mmoServicePageSize); i++ {
-		if click && mmoServiceChoiceBox(i%mmoServicePageSize).contains(x, y) {
+		if click && mmoServiceChoiceArea(k, i%mmoServicePageSize).contains(x, y) {
 			q.choice = choices[i]
 			q.selected = true
 			q.quantity = 1
@@ -428,7 +437,7 @@ func (g *mmoShell) drawMMOFarmService(dst *e.Image) {
 	m := p.model.service
 	switch k {
 	case r.Shed:
-		g.ui.fitLabel(dst, 190, 153, 895, fmt.Sprintf("Kho chung %d/%d ô · Trống %d · Gỗ cũ %d (chưa có lệnh online)", m.warehouse.Used, m.warehouse.Capacity, m.warehouse.Free, m.warehouse.StoredWood), 20, mint)
+		g.ui.fitLabel(dst, 190, 153, 895, fmt.Sprintf("Kho chung %d/%d ô · Trống %d · Gỗ cũ %d (chưa có lệnh online)", m.warehouse.Used, m.warehouse.Capacity, m.warehouse.Free, m.warehouse.StoredWood), 20, mocLaInk)
 	case r.Silo:
 		auto := "Tắt"
 		if m.silo.Auto {
@@ -447,13 +456,25 @@ func (g *mmoShell) drawMMOFarmService(dst *e.Image) {
 	page := min(q.page, pages-1)
 	for i := page * mmoServicePageSize; i < min(len(choices), (page+1)*mmoServicePageSize); i++ {
 		v := choices[i]
-		b := mmoServiceChoiceBox(i % mmoServicePageSize)
+		b := mmoServiceChoiceArea(k, i%mmoServicePageSize)
 		c := track
 		if q.selected && q.choice == v {
 			c = maize
 		}
-		mmoRect(dst, b, c)
-		g.preview.farmIcon(dst, v.item, float64(b.x+17), float64(b.y+13))
+		if k == r.Shed {
+			sprite := "slot_normal"
+			if q.selected && q.choice == v {
+				sprite = "slot_selected"
+			}
+			mocLaDrawScale(dst, sprite, b, 1)
+		} else {
+			mmoRect(dst, b, c)
+		}
+		iconX, iconY, labelY := b.x+17, b.y+13, b.y+4
+		if k == r.Shed {
+			iconX, iconY, labelY = b.x+22, b.y+20, b.y+10
+		}
+		g.preview.farmIcon(dst, v.item, float64(iconX), float64(iconY))
 		label := v.item.Name()
 		if k == r.Shed {
 			label += fmt.Sprintf(" · Túi %d / Kho %d", s.BagQty(v.item), s.WarehouseQty(v.item))
@@ -462,12 +483,20 @@ func (g *mmoShell) drawMMOFarmService(dst *e.Image) {
 		} else {
 			label = v.crop.Name()
 		}
-		g.ui.fitLabel(dst, float64(b.x+38), float64(b.y+4), float64(b.w-43), label, 16, ink)
+		start := 38
+		if k == r.Shed {
+			start = 44
+		}
+		g.ui.fitLabel(dst, float64(b.x+start), float64(labelY), float64(b.w-start-5), label, 16, ink)
 	}
 	if pages > 1 {
 		g.button(dst, mmoServicePagePrev, "PgUp · Trước", false)
 		g.button(dst, mmoServicePageNext, "PgDn · Sau", false)
-		g.ui.label(dst, 425, 382, fmt.Sprintf("%d/%d", page+1, pages), 17, cream)
+		color := cream
+		if k == r.Shed {
+			color = mocLaInk
+		}
+		g.ui.label(dst, 425, 382, fmt.Sprintf("%d/%d", page+1, pages), 17, color)
 	}
 	if k == r.Glass && q.selected {
 		plan := s.PlanGreenhouseSeed(s.Index(p.target.foot), q.choice.crop)
@@ -494,7 +523,11 @@ func (g *mmoShell) drawMMOFarmService(dst *e.Image) {
 		for i, b := range mmoServiceQtyBoxes {
 			g.button(dst, b, labels[i], false)
 		}
-		g.ui.fitLabel(dst, 760, 425, 320, fmt.Sprintf("Số lượng %d", q.quantity), 19, cream)
+		color := cream
+		if k == r.Shed {
+			color = mocLaInk
+		}
+		g.ui.fitLabel(dst, 760, 425, 320, fmt.Sprintf("Số lượng %d", q.quantity), 19, color)
 	}
 	switch k {
 	case r.Shed, r.Silo:

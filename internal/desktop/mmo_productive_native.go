@@ -312,7 +312,7 @@ func (g *mmoShell) updateMMOProductive(x, y int, click, esc bool) bool {
 		g.notice = ""
 		return true
 	}
-	if openKey || esc || click && mmoProductiveClose.contains(x, y) {
+	if openKey || esc || p.target.kind == r.Shed && inpututil.IsKeyJustPressed(e.KeyI) || click && mmoProductiveClose.contains(x, y) {
 		g.closeMMOProductive()
 		return true
 	}
@@ -347,7 +347,7 @@ func (g *mmoShell) updateMMOProductive(x, y int, click, esc bool) bool {
 		}
 		return true
 	}
-	if click && (mmoRetryBox.contains(x, y) || mmoLogoutBox.contains(x, y)) {
+	if click && (mmoLogoutBox.contains(x, y)) {
 		g.closeMMOProductive()
 		return false
 	}
@@ -418,10 +418,17 @@ func (g *mmoShell) drawMMOProductive(dst *e.Image) {
 		return
 	}
 	m := p.model
-	mmoRect(dst, mmoProductivePanel, dark)
-	mmoBorder(dst, mmoProductivePanel, wood)
-	g.ui.label(dst, 190, 110, r.Catalog[p.target.kind].Name, 26, cream)
-	g.button(dst, mmoProductiveClose, "E · Đóng", false)
+	if p.target.kind == r.Shed {
+		mocLaDraw(dst, "panel_paper", mmoProductivePanel)
+		mocLaDraw(dst, "panel_forest", box{182, 102, 916, 47})
+		g.ui.label(dst, 190, 110, "Kho nông trại", 26, mocLaCream)
+		g.drawShipButton(dst, mmoProductiveClose, "I / E · Đóng", true, false)
+	} else {
+		mmoRect(dst, mmoProductivePanel, dark)
+		mmoBorder(dst, mmoProductivePanel, wood)
+		g.ui.label(dst, 190, 110, r.Catalog[p.target.kind].Name, 26, cream)
+		g.button(dst, mmoProductiveClose, "E · Đóng", false)
+	}
 	if p.target.kind.Pen() {
 		nearExpiry := 0
 		for _, a := range m.lifecycle {
@@ -489,14 +496,22 @@ func (g *mmoShell) drawMMOProductive(dst *e.Image) {
 		g.drawMMOFarmService(dst)
 	}
 	if p.review != nil {
-		g.ui.fitLabel(dst, 190, 488, 892, p.review.label, 21, maize)
+		reviewColor := maize
+		if p.target.kind == r.Shed {
+			reviewColor = mocLaInk
+		}
+		g.ui.fitLabel(dst, 190, 488, 892, p.review.label, 21, reviewColor)
 		g.button(dst, mmoProductiveConfirm, "Enter · Xác nhận", true)
 		g.button(dst, mmoProductiveCancel, "Hủy", false)
 	} else {
-		label := "Theo lần đọc server · Bấm Đồng bộ để cập nhật thời gian"
+		label := "Theo lần đọc server · Thời gian tự cập nhật khi kết nối"
 		if p.target.kind.Pen() {
-			label = "Tab chọn con · Giờ theo lần đọc server · Đồng bộ để cập nhật"
+			label = "Tab chọn con · Giờ theo lần đọc server · Tự cập nhật khi kết nối"
 		}
-		g.ui.fitLabel(dst, 190, 580, 865, label, 17, cream)
+		textColor := cream
+		if p.target.kind == r.Shed {
+			textColor = mocLaMuted
+		}
+		g.ui.fitLabel(dst, 190, 580, 865, label, 17, textColor)
 	}
 }

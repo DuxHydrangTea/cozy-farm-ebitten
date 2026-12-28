@@ -387,7 +387,7 @@ func (g *mmoShell) pollTownStream() {
 		t.mode = "recover_join"
 		t.target = t.joined.ChannelID
 		t.uncertain = true
-		g.notice = "Mất cập nhật vị trí phố. R thử kết nối lại đúng kênh."
+		g.notice = "Mất cập nhật vị trí phố. Đang tự kết nối lại đúng kênh."
 	}
 }
 func (g *mmoShell) finishTown(res *mmoTownResult) {
@@ -436,7 +436,7 @@ func (g *mmoShell) finishTown(res *mmoTownResult) {
 			}
 			t.mode = "recover_join"
 			t.uncertain = true
-			g.notice = "Chưa xác nhận kênh. R thử lại đúng kênh; F kiểm tra nông trại."
+			g.notice = "Chưa xác nhận kênh. Đang tự xác minh đúng kênh."
 			return
 		}
 		// A typed self frame alone is not mutation/refresh readiness. Require the
@@ -499,7 +499,7 @@ func (g *mmoShell) finishTown(res *mmoTownResult) {
 			} else {
 				t.mode = "recover_leave"
 			}
-			g.notice = "Chưa xác nhận về nông trại. R thử lại; F kiểm tra server."
+			g.notice = "Chưa xác nhận về nông trại. Đang tự xác minh tiến trình."
 			return
 		}
 		if res.auth.Account != g.auth.Account || res.auth.FarmID != g.auth.FarmID || res.loaded.Farm.Revision < t.revisionFloor {
@@ -653,7 +653,7 @@ func (g *mmoShell) advanceMMOTown(inputReady bool) bool {
 	}
 	if t.focusBlocked {
 		held := townDirection() != protocol.DirectionStop || e.IsMouseButtonPressed(e.MouseButtonLeft) || (g.townMarket.open && !marketNeutral())
-		for _, key := range []e.Key{e.KeyF6, e.KeyE, e.KeyR, e.KeyF, e.KeyT, e.KeyEscape, e.KeyEnter, e.KeyPageUp, e.KeyPageDown, e.KeySpace, e.KeyMinus, e.KeyEqual, e.KeyEnd, e.Key1, e.Key2, e.Key3, e.Key5, e.KeyTab} {
+		for _, key := range []e.Key{e.KeyF6, e.KeyE, e.KeyF, e.KeyT, e.KeyEscape, e.KeyEnter, e.KeyPageUp, e.KeyPageDown, e.KeySpace, e.KeyMinus, e.KeyEqual, e.KeyEnd, e.Key1, e.Key2, e.Key3, e.Key5, e.KeyTab} {
 
 			held = held || e.IsKeyPressed(key)
 		}
@@ -669,9 +669,7 @@ func (g *mmoShell) advanceMMOTown(inputReady bool) bool {
 	}
 	if g.commands.retry != nil {
 		t.pump.set(protocol.DirectionStop)
-		if inpututil.IsKeyJustPressed(e.KeyR) {
-			g.retryMMOCommand()
-		} else if inpututil.IsKeyJustPressed(e.KeyEscape) {
+		if inpututil.IsKeyJustPressed(e.KeyEscape) {
 			g.logout()
 		}
 		return true
@@ -730,29 +728,8 @@ func (g *mmoShell) advanceMMOTown(inputReady bool) bool {
 			return true
 		}
 		t.pump.set(townInputEdge(townDirection(), true, false, &t.requireNeutral))
-	case "recover_join":
-		if inpututil.IsKeyJustPressed(e.KeyR) {
-			g.beginTownJoin(t.epoch, t.target, true)
-		}
-		if inpututil.IsKeyJustPressed(e.KeyF) {
-			g.recoverFarmMode()
-		}
-		if inpututil.IsKeyJustPressed(e.KeyEscape) {
-			g.logout()
-		}
-	case "recover_leave":
-		if inpututil.IsKeyJustPressed(e.KeyT) && t.joined.ChannelID != "" {
-			t.mode = "recover_join"
-			t.target = t.joined.ChannelID
-			t.uncertain = true
-			g.beginTownJoin(t.epoch, t.target, true)
-		}
-		if inpututil.IsKeyJustPressed(e.KeyR) {
-			g.beginTownLeave(true)
-		}
-		if inpututil.IsKeyJustPressed(e.KeyF) {
-			g.recoverFarmMode()
-		}
+	case "recover_join", "recover_leave":
+		// Recovery is owned by the shared Update-thread coordinator.
 		if inpututil.IsKeyJustPressed(e.KeyEscape) {
 			g.logout()
 		}
@@ -809,9 +786,9 @@ func (g *mmoShell) drawNativeTown(screen *e.Image) bool {
 	g.ui.center(screen, 640, 230, "Đang kiểm tra chế độ online", 31, cream)
 	g.ui.center(screen, 640, 292, g.notice, 20, mint)
 	if g.commands.retry != nil {
-		g.ui.center(screen, 640, 350, "R: gửi lại đúng lệnh cũ · Esc: đăng xuất", 20, cream)
+		g.ui.center(screen, 640, 350, "Đang xác minh lệnh cũ · Esc: đăng xuất", 20, cream)
 	} else if t.mode == "recover_leave" || t.mode == "recover_join" {
-		g.ui.center(screen, 640, 350, "R: thử lại · F: kiểm tra farm · T: nối lại kênh sau khi rời · Esc: đăng xuất", 20, cream)
+		g.ui.center(screen, 640, 350, "Đang tự xác minh chế độ · Esc: đăng xuất", 20, cream)
 	}
 	return true
 }
