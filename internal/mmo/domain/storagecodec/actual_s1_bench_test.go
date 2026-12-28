@@ -144,3 +144,17 @@ func TestActualS1RecoveryAliases(t *testing.T) {
 		})
 	}
 }
+
+func TestRecoveryFullGuardOnCanonicalFixtures(t *testing.T) {
+	for _, fixture := range []string{"starter", "qa"} {
+		t.Run(fixture, func(t *testing.T) {
+			f := starter(t)
+			if fixture == "qa" {
+				f = localQA(t)
+			}
+			if err := domain.ValidateV12MemberNames(f.Data); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
