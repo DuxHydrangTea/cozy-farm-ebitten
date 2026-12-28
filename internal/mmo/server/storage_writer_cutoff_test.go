@@ -1,0 +1,235 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"testing"
+	"time"
+)
+
+// These are client-side measurement records, never server runtime state.
+type storageWriterKey struct{ farm, request string }
+type storageWriterAttempt struct {
+	key                                                                         storageWriterKey
+	hasIntent                                                                   bool
+	baseRevision                                                                int64
+	admitted, armStart, armAck, releaseStart, releaseAck, receiptAt, verifiedAt time.Time
+	receipt                                                                     []byte
+}
+type storageWriterRow struct {
+	Farm     string `json:"farm"`
+	Request  string `json:"request"`
+	Base     int64  `json:"base"`
+	Revision int64  `json:"revision"`
+	Hex      string `json:"response_hex"`
+}
+
+func (r storageWriterRow) key() storageWriterKey { return storageWriterKey{r.Farm, r.Request} }
+
+type storageWriterCutoff struct {
+	stats       storageWriterStats
+	allReceipts int64
+	rows        map[storageWriterKey]storageWriterRow
+	start, end  time.Time
+}
+
+// One read-only statement for receipt identity, size and WAL insert position.
+// Receipt rows use this statement's MVCC snapshot; the cluster LSN cannot
+// be made transactional. The local interval bounds the observation, not
+// exact atomicity of background WAL with the receipt census.
+const storageWriterCutoffSQL = `
+WITH receipt_census AS MATERIALIZED (
+ SELECT count(*) AS total,
+ coalesce(json_agg(json_build_object('farm',farm_id::text,'request',request_id,
+ 'base',base_revision,'revision',result_revision,'response_hex',encode(response,'hex')))
+ FILTER (WHERE request_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'), '[]'::json) AS gameplay
+ FROM farm_command_receipts
+), farm_census AS MATERIALIZED (
+ SELECT count(*) AS total,coalesce(sum(octet_length(snapshot)),0) AS logical,
+ coalesce(sum(pg_column_size(snapshot)),0) AS physical FROM farms
+)
+SELECT pg_current_wal_insert_lsn()::text, r.total, r.gameplay, f.total,
+ f.logical, f.physical, pg_total_relation_size('farms'),
+ pg_total_relation_size('farm_command_receipts')
+FROM receipt_census r CROSS JOIN farm_census f`
+
+func readStorageWriterCutoff(ctx context.Context, db *sql.DB) (storageWriterCutoff, error) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	v := storageWriterCutoff{start: time.Now(), rows: map[storageWriterKey]storageWriterRow{}}
+	var raw []byte
+	err := db.QueryRowContext(ctx, storageWriterCutoffSQL).Scan(&v.stats.lsn, &v.allReceipts, &raw, &v.stats.rows, &v.stats.logical, &v.stats.physical, &v.stats.farms, &v.stats.receipts)
+	v.end = time.Now()
+	v.stats.pool = db.Stats()
+	if err != nil {
+		return v, err
+	}
+	var rows []storageWriterRow
+	if err = json.Unmarshal(raw, &rows); err != nil {
+		return v, err
+	}
+	for _, row := range rows {
+		k := row.key()
+		if k.farm == "" || k.request == "" || row.Base < 0 || row.Revision <= row.Base {
+			return v, fmt.Errorf("malformed receipt census")
+		}
+		if _, dup := v.rows[k]; dup {
+			return v, fmt.Errorf("duplicate receipt census")
+		}
+		v.rows[k] = row
+	}
+	return v, nil
+}
+
+type storageWriterCensus struct {
+	matched, verified, unverified, late, missing, unexpected, mismatch int
+}
+
+// A verified row matches the actual attempt's farm, UUID, base/result
+// revision and byte-exact successful HTTP body. A late row is first seen
+// in the post-drain census, not proof of its exact commit instant.
+func classifyStorageWriterCutoff(attempts []storageWriterAttempt, initial, ended, final storageWriterCutoff) storageWriterCensus {
+	var c storageWriterCensus
+	seen := make(map[storageWriterKey]bool, len(attempts))
+	for _, a := range attempts {
+		if seen[a.key] {
+			c.mismatch++
+			continue
+		}
+		seen[a.key] = true
+		row, ok := final.rows[a.key]
+		if !ok {
+			c.missing++
+			if !a.verifiedAt.IsZero() {
+				c.mismatch++
+			}
+			continue
+		}
+		if _, existed := initial.rows[a.key]; existed {
+			c.mismatch++
+			continue
+		}
+		c.matched++
+		if _, ok = ended.rows[a.key]; !ok {
+			c.late++
+		}
+		b, err := hex.DecodeString(row.Hex)
+		if !a.hasIntent || row.Base != a.baseRevision || row.Revision != a.baseRevision+1 || err != nil || len(b) == 0 || (len(a.receipt) > 0 && !bytes.Equal(b, a.receipt)) || (!a.verifiedAt.IsZero() && len(a.receipt) == 0) {
+			c.mismatch++
+			c.unverified++
+			continue
+		}
+		if a.verifiedAt.IsZero() {
+			c.unverified++
+			continue
+		}
+		c.verified++
+	}
+	for k := range final.rows {
+		if _, old := initial.rows[k]; !old && !seen[k] {
+			c.unexpected++
+		}
+	}
+	for k, row := range initial.rows {
+		if next, ok := final.rows[k]; !ok || row != next {
+			c.mismatch++
+		}
+	}
+	for k, row := range ended.rows {
+		if next, ok := final.rows[k]; !ok || row != next {
+			c.mismatch++
+		}
+	}
+	return c
+}
+
+func cutoffStable(a, b storageWriterCutoff) bool {
+	if a.allReceipts != b.allReceipts || len(a.rows) != len(b.rows) {
+		return false
+	}
+	for k, r := range a.rows {
+		if b.rows[k] != r {
+			return false
+		}
+	}
+	return true
+}
+
+type storageWriterPGStats struct {
+	walOK, checkpointOK                  bool
+	records, fpi, walBytes               int64
+	checkpointTimed, checkpointRequested int64
+	walReset, checkpointReset            string
+}
+
+func readStorageWriterPGStats(ctx context.Context, db *sql.DB) storageWriterPGStats {
+	var s storageWriterPGStats
+	s.walOK = db.QueryRowContext(ctx, `SELECT wal_records,wal_fpi,wal_bytes::bigint,coalesce(stats_reset::text,'') FROM pg_stat_wal`).Scan(&s.records, &s.fpi, &s.walBytes, &s.walReset) == nil
+	s.checkpointOK = db.QueryRowContext(ctx, `SELECT num_timed,num_requested,coalesce(stats_reset::text,'') FROM pg_stat_checkpointer`).Scan(&s.checkpointTimed, &s.checkpointRequested, &s.checkpointReset) == nil
+	return s
+}
+func reportStorageWriterPGStats(t *testing.T, a, b storageWriterPGStats) {
+	if a.walOK && b.walOK && a.walReset == b.walReset && b.records >= a.records && b.fpi >= a.fpi && b.walBytes >= a.walBytes {
+		t.Logf("PG_STAT_WAL records_delta=%d fpi_delta=%d wal_bytes_delta=%d (cluster cumulative stats, possible flush lag)", b.records-a.records, b.fpi-a.fpi, b.walBytes-a.walBytes)
+	} else {
+		t.Log("PG_STAT_WAL unavailable/reset/invalid; use direct LSN measure")
+	}
+	if a.checkpointOK && b.checkpointOK && a.checkpointReset == b.checkpointReset && b.checkpointTimed >= a.checkpointTimed && b.checkpointRequested >= a.checkpointRequested {
+		t.Logf("PG_STAT_CHECKPOINTER timed_delta=%d requested_delta=%d (cluster cumulative stats, possible flush lag)", b.checkpointTimed-a.checkpointTimed, b.checkpointRequested-a.checkpointRequested)
+	} else {
+		t.Log("PG_STAT_CHECKPOINTER unavailable/reset/invalid")
+	}
+}
+func recordStorageWriterAttempt(m *mixedMetrics, a storageWriterAttempt, finished time.Time) {
+	if !a.armAck.IsZero() {
+		m.duration("comparative.arm_request_to_ack_ms", a.armAck.Sub(a.armStart))
+		m.duration("comparative.admission_to_arm_ack_ms", a.armAck.Sub(a.admitted))
+	}
+	if !a.releaseAck.IsZero() {
+		m.duration("comparative.release_request_to_ack_ms", a.releaseAck.Sub(a.releaseStart))
+		m.duration("comparative.admission_to_release_ack_ms", a.releaseAck.Sub(a.admitted))
+	}
+	if !a.receiptAt.IsZero() {
+		m.duration("comparative.admission_to_receipt_observed_ms", a.receiptAt.Sub(a.admitted))
+	}
+	if !a.verifiedAt.IsZero() {
+		m.duration("comparative.admission_to_verified_ms", a.verifiedAt.Sub(a.admitted))
+		m.duration("comparative.receipt_observed_to_verified_ms", a.verifiedAt.Sub(a.receiptAt))
+	}
+	m.duration("comparative.admission_to_attempt_finished_ms", finished.Sub(a.admitted))
+}
+
+func TestStorageWriterCutoffIdentityAndLate(t *testing.T) {
+	k := storageWriterKey{"farm1", "uuid1"}
+	k2 := storageWriterKey{"farm2", "uuid2"}
+	wrongFarm := storageWriterKey{"farm3", "uuid1"}
+	verified := storageWriterAttempt{key: k, hasIntent: true, baseRevision: 7, receipt: []byte("receipt1"), verifiedAt: time.Now()}
+	late := storageWriterAttempt{key: k2, hasIntent: true, baseRevision: 8}
+	r1 := storageWriterRow{Farm: k.farm, Request: k.request, Base: 7, Revision: 8, Hex: hex.EncodeToString(verified.receipt)}
+	r2 := storageWriterRow{Farm: k2.farm, Request: k2.request, Base: 8, Revision: 9, Hex: "00"}
+	other := storageWriterRow{Farm: wrongFarm.farm, Request: wrongFarm.request, Base: 7, Revision: 8, Hex: r1.Hex}
+	initial := storageWriterCutoff{rows: map[storageWriterKey]storageWriterRow{}}
+	ended := storageWriterCutoff{rows: map[storageWriterKey]storageWriterRow{k: r1}}
+	final := storageWriterCutoff{rows: map[storageWriterKey]storageWriterRow{k: r1, k2: r2, wrongFarm: other}}
+	got := classifyStorageWriterCutoff([]storageWriterAttempt{verified, late}, initial, ended, final)
+	if got != (storageWriterCensus{matched: 2, verified: 1, unverified: 1, late: 1, unexpected: 1}) {
+		t.Fatalf("unexpected census: %+v", got)
+	}
+	if cutoffStable(ended, final) {
+		t.Fatal("late writes hidden")
+	}
+	final.rows[k] = storageWriterRow{Farm: k.farm, Request: k.request, Base: 7, Revision: 8, Hex: "00"}
+	got = classifyStorageWriterCutoff([]storageWriterAttempt{verified, late}, initial, ended, final)
+	if got.verified != 0 || got.unverified != 2 || got.mismatch == 0 {
+		t.Fatalf("changed receipt accepted: %+v", got)
+	}
+	delete(final.rows, k)
+	got = classifyStorageWriterCutoff([]storageWriterAttempt{verified, late}, initial, ended, final)
+	if got.missing != 1 || got.mismatch == 0 {
+		t.Fatalf("missing verified accepted: %+v", got)
+	}
+}

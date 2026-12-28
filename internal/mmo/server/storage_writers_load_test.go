@@ -155,6 +155,17 @@ func reportStorageWriterMetrics(t *testing.T, m *mixedMetrics) {
 // real cadence on every account. Never changes runtime limits, clocks,
 // SQL schema or worker count. One sow per farmer (not a sustained rate).
 func TestPostgresStorageWriters(t *testing.T) {
+	testPostgresStorageWriters(t, false)
+}
+
+func TestPostgresStorageWritersComparative(t *testing.T) {
+	if os.Getenv("COZYFARM_MMO_STORAGE_COMPARATIVE") != "1" {
+		t.Skip("set explicit comparative benchmark flag")
+	}
+	testPostgresStorageWriters(t, true)
+}
+
+func testPostgresStorageWriters(t *testing.T, comparative bool) {
 	nstr := os.Getenv("COZYFARM_MMO_STORAGE_WRITERS")
 	if nstr == "" {
 		t.Skip("set COZYFARM_MMO_STORAGE_WRITERS=4 or 100 on disposable loopback PostgreSQL")
@@ -304,10 +315,38 @@ func TestPostgresStorageWriters(t *testing.T) {
 	t.Logf("setup profile=%s clients=%d duration=%s", profile, n, time.Since(setup))
 	// Exclude synthetic setup from both WAL and pool counters.
 	var receiptBefore, receiptAfter, totalBefore, totalAfter int64
-	if db.QueryRowContext(ctx, storageWriterReceiptCounts).Scan(&receiptBefore, &totalBefore) != nil {
-		t.Fatal("receipt count before")
+	var baseline, attemptsEnded, cutoff storageWriterCutoff
+	var statsBefore, statsAfter storageWriterPGStats
+	var attempts []storageWriterAttempt
+	var before, after storageWriterStats
+	if comparative {
+		attempts = make([]storageWriterAttempt, len(players))
+		for i, p := range players {
+			id, e := auth.GenerateUUID()
+			if e != nil {
+				t.Fatal("attempt UUID")
+			}
+			attempts[i].key = storageWriterKey{p.auth.FarmID, id}
+		}
+		var fsync, syncCommit, fpw, compression, checkpointTimeout, maxWAL string
+		if db.QueryRowContext(ctx, `SELECT current_setting('fsync'),current_setting('synchronous_commit'),current_setting('full_page_writes'),current_setting('wal_compression'), current_setting('checkpoint_timeout'),current_setting('max_wal_size')`).Scan(&fsync, &syncCommit, &fpw, &compression, &checkpointTimeout, &maxWAL) == nil {
+			t.Logf("PG_SETTINGS fsync=%s synchronous_commit=%s full_page_writes=%s wal_compression=%s checkpoint_timeout=%s max_wal_size=%s", fsync, syncCommit, fpw, compression, checkpointTimeout, maxWAL)
+		} else {
+			t.Log("PG_SETTINGS unavailable")
+		}
+		statsBefore = readStorageWriterPGStats(ctx, db)
+		baseline, err = readStorageWriterCutoff(ctx, db)
+		before = baseline.stats
+		receiptBefore, totalBefore = int64(len(baseline.rows)), baseline.allReceipts
+		if receiptBefore != 0 {
+			t.Fatal("unexpected gameplay UUID receipt before workload")
+		}
+	} else {
+		if db.QueryRowContext(ctx, storageWriterReceiptCounts).Scan(&receiptBefore, &totalBefore) != nil {
+			t.Fatal("receipt count before")
+		}
+		before, err = readStorageWriterStats(ctx, db)
 	}
-	before, err := readStorageWriterStats(ctx, db)
 	if err != nil || before.rows != int64(n) {
 		t.Fatal("before stats")
 	}
@@ -335,28 +374,82 @@ func TestPostgresStorageWriters(t *testing.T) {
 		}
 		admittedLast = admitted
 		m.duration("writer.schedule_to_admission_ms", admitted.Sub(scheduled))
+		var attempt *storageWriterAttempt
+		if comparative {
+			attempt = &attempts[i]
+			attempt.admitted = admitted
+		}
 		wg.Add(1)
-		go func(p *mixedPlayer, scheduled, admitted time.Time) {
+		go func(p *mixedPlayer, scheduled, admitted time.Time, attempt *storageWriterAttempt) {
 			defer wg.Done()
 			m.duration("writer.admission_to_start_ms", time.Since(admitted))
-			if e := q.action(p, protocol.CommandSow, r.At(59, 96), scheduled); e != nil {
+			if e := q.actionObserved(p, protocol.CommandSow, r.At(59, 96), scheduled, attempt); e != nil {
 				m.count("writer.failed")
 				t.Errorf("writer: %v", e)
 			}
 			// Record completion independently of pending status/verification.
 			m.duration("writer.admission_to_complete_ms", time.Since(admitted))
 			m.count("writer.completed")
-		}(p, scheduled, admitted)
+			if attempt != nil {
+				recordStorageWriterAttempt(m, *attempt, time.Now())
+			}
+		}(p, scheduled, admitted, attempt)
 	}
 	wg.Wait()
 	finished := time.Now()
-	q.phase.Store(0)
-	after, err := readStorageWriterStats(ctx, db)
+	var fresh int
+	var exact storageWriterCensus
+	if comparative {
+		// Client timeouts remain failures. Allow bounded worker drain with no
+		// extra network commands, while the actual sockets stay connected.
+		attemptsEnded, err = readStorageWriterCutoff(ctx, db)
+		if err != nil {
+			t.Fatal("first exact census")
+		}
+		timer := time.NewTimer(3 * time.Second)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			t.Fatal("drain context canceled")
+		case <-timer.C:
+		}
+		cutoff, err = readStorageWriterCutoff(ctx, db)
+		if err != nil {
+			t.Fatal("final exact census")
+		}
+		for _, p := range players {
+			_, _, _, at := p.sock.latest()
+			if time.Since(at) < time.Second {
+				fresh++
+			}
+		}
+		socketsAt := time.Now()
+		q.phase.Store(0)
+		after = cutoff.stats
+		receiptAfter, totalAfter = int64(len(cutoff.rows)), cutoff.allReceipts
+		exact = classifyStorageWriterCutoff(attempts, baseline, attemptsEnded, cutoff)
+		statsAfter = readStorageWriterPGStats(ctx, db)
+		// Observe a second census as a guard against post-cutoff receipt races;
+		// don't move the denominator or WAL cutoff to hide late mutations.
+		check, e := readStorageWriterCutoff(ctx, db)
+		if e != nil {
+			t.Fatal("post-cutoff receipt probe")
+		}
+		if !cutoffStable(cutoff, check) {
+			t.Errorf("receipt census changed after cutoff; WAL attribution ambiguous (UUID delta=%d, all rows delta=%d)", len(check.rows)-len(cutoff.rows), check.allReceipts-cutoff.allReceipts)
+		}
+		t.Logf("CUTOFF query_start_utc=%s query_end_utc=%s sockets_sample_utc=%s bracket_ms=%.3f drain_ms=%.2f", cutoff.start.UTC().Format(time.RFC3339Nano), cutoff.end.UTC().Format(time.RFC3339Nano), socketsAt.UTC().Format(time.RFC3339Nano), float64(socketsAt.Sub(cutoff.start))/float64(time.Millisecond), float64(cutoff.start.Sub(finished))/float64(time.Millisecond))
+		t.Logf("EXACT offered=%d admitted=%d matched=%d verified=%d committed_unverified=%d late_first_seen_after_attempts=%d missing=%d unexpected=%d mismatch=%d all_receipt_delta=%d", n, n, exact.matched, exact.verified, exact.unverified, exact.late, exact.missing, exact.unexpected, exact.mismatch, totalAfter-totalBefore)
+		reportStorageWriterPGStats(t, statsBefore, statsAfter)
+	} else {
+		q.phase.Store(0)
+		after, err = readStorageWriterStats(ctx, db)
+		if db.QueryRowContext(ctx, storageWriterReceiptCounts).Scan(&receiptAfter, &totalAfter) != nil {
+			t.Fatal("receipt count after")
+		}
+	}
 	if err != nil || after.rows != int64(n) {
 		t.Fatal("after stats")
-	}
-	if db.QueryRowContext(ctx, storageWriterReceiptCounts).Scan(&receiptAfter, &totalAfter) != nil {
-		t.Fatal("receipt count after")
 	}
 	var wal int64
 	if db.QueryRowContext(ctx, "SELECT pg_wal_lsn_diff($1::pg_lsn,$2::pg_lsn)::bigint", after.lsn, before.lsn).Scan(&wal) != nil || wal < 0 {
@@ -372,17 +465,25 @@ func TestPostgresStorageWriters(t *testing.T) {
 	}
 	m.mu.Unlock()
 	committed := receiptAfter - receiptBefore
+	if comparative {
+		committed = int64(exact.matched)
+		if verified != exact.verified || exact.unexpected > 0 || exact.mismatch > 0 || exact.unverified > 0 || exact.late > 0 || exact.missing > 0 {
+			t.Error("exact receipt verification incomplete")
+		}
+		verified = exact.verified
+	}
 	t.Logf("WRITERS profile=%s mode=%s clients=%d admitted=%d verified=%d gameplay_receipt_rows_delta=%d all_receipt_rows_delta=%d window_sec=%.3f completion_per_sec=%.2f", profile, mode, n, n, verified, committed, totalAfter-totalBefore, finished.Sub(admittedFirst).Seconds(), float64(verified)/finished.Sub(admittedFirst).Seconds())
 	if rate == 0 {
 		t.Logf("ADMISSION burst span_ms=%.3f (not wire arrival)", float64(admittedLast.Sub(admittedFirst))/float64(time.Millisecond))
 	} else if admittedLast.After(admittedFirst) {
 		t.Logf("ADMISSION span_sec=%.3f observed_rate=%.2f (not wire arrival)", admittedLast.Sub(admittedFirst).Seconds(), float64(n-1)/admittedLast.Sub(admittedFirst).Seconds())
 	}
-	fresh := 0
-	for _, p := range players {
-		_, _, _, at := p.sock.latest()
-		if time.Since(at) < time.Second {
-			fresh++
+	if !comparative {
+		for _, p := range players {
+			_, _, _, at := p.sock.latest()
+			if time.Since(at) < time.Second {
+				fresh++
+			}
 		}
 	}
 	t.Logf("SOCKETS fresh_at_end=%d/%d (snapshot within 1s; coalescing may delay frames)", fresh, n)
