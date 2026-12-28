@@ -148,23 +148,21 @@ func (p *Postgres) loadCanonical(ctx context.Context, tx *sql.Tx, h farmHeader) 
 		v.Data = bytes.Clone(v.Data)
 		return v, persistv2.Projection{}, nil
 	}
-	// A layout-2 farm can only be created by migration, not registration.
-	// Its immutable target format must also match the active projection. No
-	// read or gameplay commit may silently switch map/codec/size.
-	var codec, size int
-	var mapID, mapDigest string
-	if err := tx.QueryRowContext(ctx, "SELECT codec_version,target_chunk_size,target_map_id,target_map_digest FROM farm_storage_migrations WHERE farm_id=$1 AND owner_id=$2", h.FarmID, h.OwnerID).Scan(&codec, &size, &mapID, &mapDigest); err != nil {
+	// Load data and proof together in the same coherent SQL statement. No
+	// independent digest fetch or reconstruction from migration backup.
+	if p.codec == nil || p.validateCanonical == nil {
 		return Snapshot{}, persistv2.Projection{}, ErrUnavailable
 	}
-	q, err := p.readProjection(ctx, tx, h)
+	q, rep, err := readFramedProjection(ctx, tx, h)
 	if err != nil {
 		return Snapshot{}, q, err
 	}
-	if q.CodecVersion != codec || q.ChunkSize != size || q.MapID != mapID || q.MapDigest != mapDigest {
-		return Snapshot{}, q, ErrUnavailable
-	}
 	v, err := p.joinProjection(h, q)
-	return v, q, err
+	if err != nil {
+		return Snapshot{}, q, err
+	}
+	v.Representation = rep
+	return v, q, nil
 }
 
 // Rehydrate from one MVCC snapshot including marker and revision, even if

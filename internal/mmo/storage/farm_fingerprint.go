@@ -43,9 +43,15 @@ func (p *Postgres) GetOwnedFarmFingerprint(ctx context.Context, ownerID, farmID 
 		}
 		return FarmFingerprint{}, err
 	}
-	// Layout 2 does not have a single authoritative BYTEA. A full coherent
-	// read/validation is required until a same-revision-drift-safe fingerprint
-	// is measured; never use a stale archived digest as an unchanged proof.
+	// A projected representation hashes current owned authoritative rows in
+	// one statement; never use the V1 archive. Return its own metadata, since
+	// another valid action can commit between the two read-only statements.
+	if layout == layoutEconomy {
+		if p.codec == nil {
+			return FarmFingerprint{}, ErrUnavailable
+		}
+		return p.getRepresentationFingerprint(ctx, ownerID, farmID)
+	}
 	if layout != layoutSnapshot {
 		return FarmFingerprint{}, ErrUnavailable
 	}
