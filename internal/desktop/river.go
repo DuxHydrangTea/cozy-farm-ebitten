@@ -32,6 +32,7 @@ type riverGame struct {
 	realtimeSession                             riverRealtimeSession
 	penRimAtlas                                 riverPenRimAtlas
 	penPathCache                                riverPenPathCache
+	soilAtlas                                   riverSoilAtlas
 	treeFX                                      riverTreeFX
 	treeRenderExport                            bool
 	siloPanel                                   riverSiloPanel
