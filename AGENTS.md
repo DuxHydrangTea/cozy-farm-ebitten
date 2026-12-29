@@ -4,7 +4,7 @@ The owner requested this as a **separate Go/Ebitengine port**. Never edit the or
 
 Use the pure farm/world packages for deterministic logic; keep rendering, input, I/O and game progression independent. Test the actual Windows entry point in an isolated directory. Do not describe scripted input or a screenshot as a physical controller test.
 
-Consult the relevant engine-neutral and Ebitengine references from [awesome-gamedev-agent-skills at the project pin](https://github.com/gamedev-skills/awesome-gamedev-agent-skills/tree/47ad654288b1dfa9056d8109af64e0e337e9e4d9). Read the relevant skill after each coding task and record what was checked. No upstream code or assets are bundled.
+Consult the relevant project-local skill in [.agents/skills/](.agents/skills/UPSTREAM.md) before work and during verification; record the concrete rule used. The selected skill packages are vendored from [awesome-gamedev-agent-skills at the project pin](https://github.com/gamedev-skills/awesome-gamedev-agent-skills/tree/47ad654288b1dfa9056d8109af64e0e337e9e4d9) with license and attribution. Sample scripts/templates are reference tooling only, not gameplay dependencies; do not run scaffolding/publishing scripts against this existing project. No purchased sprites or private files are bundled.
 
 ## 2D Environment Design
 
