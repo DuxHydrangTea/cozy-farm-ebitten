@@ -42,6 +42,15 @@ type TownFishingAPI interface {
 
 var _ TownFishingAPI = (*HTTP)(nil)
 
+// TownPredictionAPI is explicit opt-in. A caller can use legacy town APIs
+// when capability is intentionally disabled, but a negotiated stream never
+// silently downgrades after a malformed/unsupported frame.
+type TownPredictionAPI interface {
+	DialTownPrediction(context.Context, string, protocol.JoinResponse) (*TownConnection, error)
+}
+
+var _ TownPredictionAPI = (*HTTP)(nil)
+
 const maxTownWireBytes = 64 << 10
 const maxTownChannels = 128
 
@@ -75,6 +84,12 @@ type townFrameWire struct {
 	Sequence   uint64         `json:"sequence" required:"true"`
 	ServerTick uint64         `json:"server_tick" required:"true"`
 	Peers      []townPeerWire `json:"peers" required:"true"`
+}
+
+type townPredictionFrameWire struct {
+	Type     string                `json:"type" required:"true"`
+	Snapshot townFrameWire         `json:"snapshot" required:"true"`
+	Self     protocol.MovementSelf `json:"self" required:"true"`
 }
 
 func validTownChannel(s string) bool {
@@ -212,10 +227,12 @@ func nextTownConnection() uint64 {
 // differs from its active connection. Self is the authoritative pose, never
 // an inferred local prediction; Snapshot contains self and all visible peers.
 type TownFrame struct {
-	Generation uint64
-	Snapshot   protocol.TownSnapshot
-	Self       protocol.TownPeer
-	Received   time.Time
+	Generation    uint64
+	Snapshot      protocol.TownSnapshot
+	Self          protocol.TownPeer
+	Received      time.Time
+	Prediction    protocol.MovementSelf // private self observation, never position authority
+	HasPrediction bool
 }
 type TownConnection struct {
 	conn                                 *websocket.Conn
@@ -224,11 +241,47 @@ type TownConnection struct {
 	latest                               atomic.Pointer[TownFrame]
 	generation                           uint64
 	fishingGeneration                    uint64 // exact opaque server value; never local stream epoch
+	prediction                           bool
+	lastPrediction                       protocol.MovementSelf
+	lastPredictionSentThrough            uint64     // frozen at accept, under predictionMu
+	predictionMu                         sync.Mutex // atomic private pose + intent observation
+	predictionInputs                     MovementInputRing
+	sendAllocated                        uint64 // under predictionMu; includes in-flight allocated seq
 	selfReady                            atomic.Bool
 	joined                               protocol.JoinResponse
 	readMu, writeMu                      sync.Mutex
 	lastSequence, lastTick, sendSequence uint64
 	closed                               atomic.Bool
+}
+
+// TownPredictionObservation is detached presentation input only. The exact
+// authoritative pose and coherent private metadata are paired with a bounded
+// local history. No public peer slice, state pointer, or bearer is exposed.
+type TownPredictionObservation struct {
+	Pose                                    protocol.TownPeer
+	Self                                    protocol.MovementSelf
+	Generation, Lease, Sequence, ServerTick uint64
+	SentThrough                             uint64 // locally allocated sequence ceiling at this frame acceptance
+	ChannelID                               string
+	Received                                time.Time
+	Inputs                                  MovementInputHistory
+}
+
+func (c *TownConnection) LatestTownPrediction() (TownPredictionObservation, bool) {
+	if c == nil || c.conn == nil || !c.prediction || c.closed.Load() {
+		return TownPredictionObservation{}, false
+	}
+	c.predictionMu.Lock()
+	defer c.predictionMu.Unlock()
+	f := c.latest.Load()
+	if c.closed.Load() || !c.selfReady.Load() || f == nil || !f.HasPrediction || f.Generation != c.generation || f.Prediction.Generation != c.fishingGeneration {
+		return TownPredictionObservation{}, false
+	}
+	return TownPredictionObservation{
+		Pose: f.Self, Self: f.Prediction, Generation: f.Generation, Lease: c.fishingGeneration,
+		Sequence: f.Snapshot.Sequence, ServerTick: f.Snapshot.ServerTick, ChannelID: f.Snapshot.ChannelID,
+		Received: f.Received, Inputs: c.predictionInputs.Snapshot(), SentThrough: c.lastPredictionSentThrough,
+	}, true
 }
 
 func (c *TownConnection) Generation() uint64            { return c.generation }
@@ -244,13 +297,19 @@ func (c *TownConnection) Close() error {
 // header. The first frame must still be read before adopting the mode. The
 // bound Join response is not treated as a connected actor.
 func (h *HTTP) DialTown(ctx context.Context, token string, join protocol.JoinResponse) (*TownConnection, error) {
-	return h.dialTown(ctx, token, join, false)
+	return h.dialTown(ctx, token, join, "")
 }
 
 // DialTownFishing negotiates one explicit protocol and consumes exactly
 // one lease frame before ordinary snapshots. No legacy retry or downgrade.
 func (h *HTTP) DialTownFishing(ctx context.Context, token string, join protocol.JoinResponse) (*TownConnection, error) {
-	return h.dialTown(ctx, token, join, true)
+	return h.dialTown(ctx, token, join, protocol.FishingTownSubprotocol)
+}
+
+// DialTownPrediction inherits the existing server-generation lease handshake,
+// and thereafter accepts only the explicit prediction envelope.
+func (h *HTTP) DialTownPrediction(ctx context.Context, token string, join protocol.JoinResponse) (*TownConnection, error) {
+	return h.dialTown(ctx, token, join, protocol.MovementPredictionSubprotocol)
 }
 
 // FishingModeLease is usable only after a validated self snapshot on this
@@ -264,7 +323,7 @@ func (c *TownConnection) FishingModeLease() (FishingLease, bool) {
 	return FishingLease{TownGeneration: c.fishingGeneration}, true
 }
 
-func (h *HTTP) dialTown(ctx context.Context, token string, join protocol.JoinResponse, fishing bool) (*TownConnection, error) {
+func (h *HTTP) dialTown(ctx context.Context, token string, join protocol.JoinResponse, expectedSubprotocol string) (*TownConnection, error) {
 	digest, e := auth.DigestToken(token)
 	if e != nil || !validTownJoin(join) {
 		return nil, ErrResponse
@@ -278,8 +337,8 @@ func (h *HTTP) dialTown(ctx context.Context, token string, join protocol.JoinRes
 	}
 	head := http.Header{"Authorization": []string{"Bearer " + token}}
 	opts := &websocket.DialOptions{HTTPClient: h.http, HTTPHeader: head, CompressionMode: websocket.CompressionDisabled}
-	if fishing {
-		opts.Subprotocols = []string{protocol.FishingTownSubprotocol}
+	if expectedSubprotocol != "" {
+		opts.Subprotocols = []string{expectedSubprotocol}
 	}
 	handshake, stop := context.WithTimeout(ctx, requestTimeout)
 	defer stop()
@@ -296,8 +355,8 @@ func (h *HTTP) dialTown(ctx context.Context, token string, join protocol.JoinRes
 		return nil, ErrTransport
 	}
 	var fishingGeneration uint64
-	if fishing {
-		if conn.Subprotocol() != protocol.FishingTownSubprotocol {
+	if expectedSubprotocol != "" {
+		if conn.Subprotocol() != expectedSubprotocol {
 			_ = conn.CloseNow()
 			return nil, ErrResponse
 		}
@@ -326,7 +385,7 @@ func (h *HTTP) dialTown(ctx context.Context, token string, join protocol.JoinRes
 		return nil, ErrTransport
 	}
 	conn.SetReadLimit(maxTownWireBytes)
-	return &TownConnection{conn: conn, origin: h, accessDigest: digest, generation: gen, fishingGeneration: fishingGeneration, joined: join}, nil
+	return &TownConnection{conn: conn, origin: h, accessDigest: digest, generation: gen, fishingGeneration: fishingGeneration, prediction: expectedSubprotocol == protocol.MovementPredictionSubprotocol, joined: join}, nil
 }
 func validTownDirection(d protocol.Direction, stop bool) bool {
 	switch d {
@@ -342,6 +401,18 @@ func validTownDirection(d protocol.Direction, stop bool) bool {
 // directions and explicit stop cross the wire. Call at direction changes and
 // a bounded heartbeat interval (e.g. 250 ms while held), never per render draw.
 func (c *TownConnection) SendDirection(ctx context.Context, d protocol.Direction) error {
+	return c.sendDirection(ctx, d, 0, 0)
+}
+
+// SendDirectionWithIntent attaches a local-only visual intent binding to the
+// exact direction selected by the owner input pump. Neither epoch nor ID is
+// sent on wire, changes movement authority, or bypasses the existing gate.
+// Zero-valued/unbound intent is deliberately conservative for legacy callers.
+func (c *TownConnection) SendDirectionWithIntent(ctx context.Context, d protocol.Direction, bindingEpoch, intentID uint64) error {
+	return c.sendDirection(ctx, d, bindingEpoch, intentID)
+}
+
+func (c *TownConnection) sendDirection(ctx context.Context, d protocol.Direction, bindingEpoch, intentID uint64) error {
 	if !validTownDirection(d, true) {
 		return ErrResponse
 	}
@@ -355,15 +426,53 @@ func (c *TownConnection) SendDirection(ctx context.Context, d protocol.Direction
 	if e != nil {
 		return ErrResponse
 	}
+	if c.prediction {
+		c.predictionMu.Lock()
+		c.sendAllocated = c.sendSequence
+		if bindingEpoch == 0 || intentID == 0 {
+			bindingEpoch, intentID = 0, 0
+		}
+		c.predictionInputs.BeginBound(c.sendSequence, d, time.Now(), bindingEpoch, intentID)
+		c.predictionMu.Unlock()
+	}
 	if e = c.conn.Write(ctx, websocket.MessageText, raw); e != nil {
 		_ = c.Close()
 		return ErrTransport
+	}
+	if c.prediction {
+		c.predictionMu.Lock()
+		ok := c.predictionInputs.Confirm(c.sendSequence, time.Now())
+		c.predictionMu.Unlock()
+		if !ok {
+			_ = c.Close()
+			return ErrTransport
+		}
 	}
 	return nil
 }
 func decodeTownFrame(raw []byte, join protocol.JoinResponse, gen uint64, received time.Time) (TownFrame, error) {
 	var wire townFrameWire
-	if protocol.DecodeResponseJSON(bytes.NewReader(raw), maxTownWireBytes, &wire) != nil || wire.Type != protocol.SnapshotMessageType || wire.ChannelID != join.ChannelID || wire.Sequence == 0 || len(wire.Peers) == 0 || len(wire.Peers) > protocol.MaxTownPeers {
+	if protocol.DecodeResponseJSON(bytes.NewReader(raw), maxTownWireBytes, &wire) != nil {
+		return TownFrame{}, ErrResponse
+	}
+	return validateTownFrameWire(wire, join, gen, received)
+}
+
+func decodeTownPredictionFrame(raw []byte, join protocol.JoinResponse, gen, lease uint64, received time.Time) (TownFrame, error) {
+	var wire townPredictionFrameWire
+	if protocol.DecodeResponseJSON(bytes.NewReader(raw), maxTownWireBytes, &wire) != nil || wire.Type != protocol.TownPredictionMessageType || wire.Self.Generation != lease {
+		return TownFrame{}, ErrResponse
+	}
+	out, err := validateTownFrameWire(wire.Snapshot, join, gen, received)
+	if err != nil || !wire.Self.Valid(out.Snapshot.ServerTick, out.Self.Motion == protocol.MotionWalk) {
+		return TownFrame{}, ErrResponse
+	}
+	out.Prediction, out.HasPrediction = wire.Self, true
+	return out, nil
+}
+
+func validateTownFrameWire(wire townFrameWire, join protocol.JoinResponse, gen uint64, received time.Time) (TownFrame, error) {
+	if wire.Type != protocol.SnapshotMessageType || wire.ChannelID != join.ChannelID || wire.Sequence == 0 || len(wire.Peers) == 0 || len(wire.Peers) > protocol.MaxTownPeers {
 		return TownFrame{}, ErrResponse
 	}
 	spec := rc.Active().Town
@@ -406,10 +515,29 @@ func (c *TownConnection) Read(ctx context.Context) (TownFrame, error) {
 		_ = c.Close()
 		return TownFrame{}, ErrResponse
 	}
-	out, e := decodeTownFrame(raw, c.joined, c.generation, time.Now())
+	var out TownFrame
+	received := time.Now()
+	if c.prediction {
+		out, e = decodeTownPredictionFrame(raw, c.joined, c.generation, c.fishingGeneration, received)
+	} else {
+		out, e = decodeTownFrame(raw, c.joined, c.generation, received)
+	}
 	if e != nil || out.Snapshot.Sequence <= c.lastSequence || out.Snapshot.ServerTick < c.lastTick {
 		_ = c.Close()
 		return TownFrame{}, ErrResponse
+	}
+	if c.prediction {
+		c.predictionMu.Lock()
+		defer c.predictionMu.Unlock()
+		// Permit an accepted in-flight write (a fast server may respond
+		// before Write returns). The core will see it separately, never
+		// consider it confirmed, and re-anchor if history is ambiguous.
+		if out.Prediction.AcceptedSeq > c.sendAllocated || c.lastSequence != 0 && !out.Prediction.Follows(c.lastPrediction) {
+			_ = c.Close()
+			return TownFrame{}, ErrResponse
+		}
+		c.lastPrediction = out.Prediction
+		c.lastPredictionSentThrough = c.sendAllocated
 	}
 	c.lastSequence, c.lastTick = out.Snapshot.Sequence, out.Snapshot.ServerTick
 	c.latest.Store(&out)

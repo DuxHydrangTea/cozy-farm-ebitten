@@ -113,9 +113,13 @@ func (g *mmoShell) canEnterMMOIndoor() bool {
 	}
 	return view.state.NearInteriorEntranceAt(view.position)
 }
-func indoorRecoveryResult(ctx context.Context, api client.IndoorTransport, a client.Auth, floor int64, kind string) *mmoIndoorResult {
+func indoorRecoveryResult(ctx context.Context, api client.IndoorTransport, a client.Auth, floor int64, kind string, enabled bool) *mmoIndoorResult {
 	v := &mmoIndoorResult{kind: kind, auth: a, floor: floor}
-	v.recovery, v.err = api.RecoverIndoorMode(ctx, a)
+	if prediction, ok := api.(client.IndoorFarmPredictionRecoveryAPI); enabled && ok {
+		v.recovery, v.err = prediction.RecoverIndoorModeWithFarmPrediction(ctx, a)
+	} else {
+		v.recovery, v.err = api.RecoverIndoorMode(ctx, a)
+	}
 	if v.err == nil {
 		v.state, v.err = decodeMMOFarm(v.recovery.Loaded.Farm)
 	}
@@ -131,7 +135,7 @@ func (g *mmoShell) beginMMOIndoorEnter() bool {
 	if !g.canEnterMMOIndoor() {
 		return false
 	}
-	a, api, s, rev := g.auth, g.api.(client.IndoorTransport), g.movement.socket, g.loaded.Farm.Revision
+	a, api, s, rev, enabled := g.auth, g.api.(client.IndoorTransport), g.movement.socket, g.loaded.Farm.Revision, g.farmPredictionEnabled
 	g.indoor = mmoIndoorRuntime{mode: "entering", neutral: true, floor: rev}
 	s.SetDirection(protocol.DirectionStop)
 	g.start(func(ctx context.Context) mmoResult {
@@ -142,7 +146,7 @@ func (g *mmoShell) beginMMOIndoorEnter() bool {
 			return mmoResult{indoor: &mmoIndoorResult{kind: "enter", auth: a, floor: rev, err: err}}
 		}
 		s.Close()
-		return mmoResult{indoor: indoorRecoveryResult(op, api, a, ack.Revision, "enter")}
+		return mmoResult{indoor: indoorRecoveryResult(op, api, a, ack.Revision, "enter", enabled)}
 	})
 	return true
 }
@@ -160,7 +164,7 @@ func (g *mmoShell) beginMMOIndoorLeave() bool {
 	if !stopped || stop != p || lease != l {
 		return false
 	}
-	a := g.auth
+	a, enabled := g.auth, g.farmPredictionEnabled
 	g.indoor.mode = "leaving"
 	g.indoor.neutral = true
 	g.start(func(ctx context.Context) mmoResult {
@@ -170,7 +174,7 @@ func (g *mmoShell) beginMMOIndoorLeave() bool {
 			return mmoResult{indoor: &mmoIndoorResult{kind: "leave", auth: a, floor: p.Revision, err: err}}
 		}
 		socket.Close()
-		return mmoResult{indoor: indoorRecoveryResult(op, api, a, p.Revision, "leave")}
+		return mmoResult{indoor: indoorRecoveryResult(op, api, a, p.Revision, "leave", enabled)}
 	})
 	return true
 }
@@ -180,11 +184,11 @@ func (g *mmoShell) beginMMOIndoorRecovery() bool {
 	if !ok || unresolved || g.pending != nil || g.auth.AccessToken == "" || g.indoor.mode != "recover" {
 		return false
 	}
-	a, floor := g.auth, g.indoor.floor
+	a, floor, enabled := g.auth, g.indoor.floor, g.farmPredictionEnabled
 	g.start(func(ctx context.Context) mmoResult {
 		op, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
-		return mmoResult{indoor: indoorRecoveryResult(op, api, a, floor, "recover")}
+		return mmoResult{indoor: indoorRecoveryResult(op, api, a, floor, "recover", enabled)}
 	})
 	return true
 }

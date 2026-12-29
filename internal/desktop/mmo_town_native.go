@@ -38,6 +38,7 @@ type mmoTownRuntime struct {
 	hasFrame       bool
 	stride         float64
 	presentation   mmoTownPresentation // render only; no authoritative pose replacement
+	prediction     mmoTownPrediction   // negotiated, detached self-only visual state
 	requireNeutral bool
 	focusBlocked   bool
 	uncertain      bool
@@ -59,9 +60,10 @@ type mmoTownResult struct {
 	err    error
 }
 type mmoTownDirectionPump struct {
-	mu      sync.Mutex
-	desired protocol.Direction
-	changed chan struct{}
+	mu                     sync.Mutex
+	desired                protocol.Direction
+	bindingEpoch, intentID uint64
+	changed                chan struct{}
 }
 
 func newMMOTownDirectionPump(ctx context.Context, c *client.TownConnection) *mmoTownDirectionPump {
@@ -76,11 +78,9 @@ func newMMOTownDirectionPump(ctx context.Context, c *client.TownConnection) *mmo
 			case <-ticker.C:
 			case <-p.changed:
 			}
-			p.mu.Lock()
-			d := p.desired
-			p.mu.Unlock()
+			d, bindingEpoch, intentID := p.directionForWrite()
 			op, stop := context.WithTimeout(ctx, 2*time.Second)
-			err := c.SendDirection(op, d)
+			err := c.SendDirectionWithIntent(op, d, bindingEpoch, intentID)
 			stop()
 			if err != nil {
 				_ = c.Close()
@@ -90,13 +90,29 @@ func newMMOTownDirectionPump(ctx context.Context, c *client.TownConnection) *mmo
 	}()
 	return p
 }
+func (p *mmoTownDirectionPump) directionForWrite() (protocol.Direction, uint64, uint64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.desired, p.bindingEpoch, p.intentID
+}
 func (p *mmoTownDirectionPump) set(d protocol.Direction) {
+	p.setBound(d, 0, 0)
+}
+
+// The sole local direction writer captures the exact direction and binding
+// together. A coalesced edge that was never selected by the pump cannot
+// be bound to any actual transport sequence. All ordinary stops are unbound.
+func (p *mmoTownDirectionPump) setBound(d protocol.Direction, epoch, intentID uint64) {
 	if p == nil {
 		return
 	}
 	p.mu.Lock()
 	changed := p.desired != d
 	p.desired = d
+	if epoch == 0 || intentID == 0 {
+		epoch, intentID = 0, 0
+	}
+	p.bindingEpoch, p.intentID = epoch, intentID
 	p.mu.Unlock()
 	if changed {
 		select {
@@ -126,6 +142,7 @@ func (g *mmoShell) closeTownStream() {
 	t.hasFrame = false
 	t.stride = 0
 	t.presentation = mmoTownPresentation{}
+	t.prediction = mmoTownPrediction{}
 	t.frame = client.TownFrame{}
 	if t.panel != nil {
 		t.panel.peers.Leave()
@@ -258,6 +275,7 @@ func (g *mmoShell) beginTownJoin(epoch uint64, channel string, retry bool) {
 	}
 	t.pump.set(protocol.DirectionStop)
 	auth, api := g.auth, g.api
+	predictionEnabled := g.townPredictionEnabled
 	g.start(func(ctx context.Context) mmoResult {
 		op, stop := context.WithTimeout(ctx, 15*time.Second)
 		defer stop()
@@ -274,12 +292,7 @@ func (g *mmoShell) beginTownJoin(epoch uint64, channel string, retry bool) {
 			res.err = client.ErrResponse
 		}
 		if res.err == nil {
-			if fishing, ok := a.(mmoTownFishingDialer); ok {
-				// Capability is explicit; a declined negotiation never falls back.
-				res.conn, res.err = fishing.DialTownFishing(op, res.auth.AccessToken, joined)
-			} else {
-				res.conn, res.err = a.DialTown(op, res.auth.AccessToken, joined)
-			}
+			res.conn, res.err = dialMMOTownMovement(op, a, res.auth.AccessToken, joined, predictionEnabled)
 		}
 		if res.err == nil {
 			res.frame, res.err = res.conn.Read(op)
@@ -493,6 +506,7 @@ func (g *mmoShell) finishTown(res *mmoTownResult) {
 		t.cancel = cancel
 		t.frames, t.terminal = t.conn.Frames(life)
 		t.pump = newMMOTownDirectionPump(life, t.conn)
+		g.bindTownPrediction()
 		g.notice = "Đã vào phố chung. F6 đổi kênh; E tại cổng để về."
 		t.panel.refreshChannels()
 	case "leave", "recover_farm":
@@ -566,7 +580,7 @@ func (g *mmoShell) beginTownLeave(retry bool) {
 	t.pump.set(protocol.DirectionStop)
 	conn := t.conn
 	auth := g.auth
-	api := g.api
+	api, enabled := g.api, g.farmPredictionEnabled
 	g.start(func(ctx context.Context) mmoResult {
 		op, stop := context.WithTimeout(ctx, 15*time.Second)
 		defer stop()
@@ -576,10 +590,10 @@ func (g *mmoShell) beginTownLeave(retry bool) {
 			return mmoResult{town: &mmoTownResult{kind: "leave", err: err}}
 		}
 		_ = conn.Close()
-		return mmoResult{town: g.loadFarmMode(op, api, auth, "leave")}
+		return mmoResult{town: g.loadFarmMode(op, api, auth, "leave", enabled)}
 	})
 }
-func (g *mmoShell) loadFarmMode(ctx context.Context, api client.API, auth client.Auth, kind string) *mmoTownResult {
+func (g *mmoShell) loadFarmMode(ctx context.Context, api client.API, auth client.Auth, kind string, enabled bool) *mmoTownResult {
 	out := loadMMO(ctx, api, auth)
 	res := &mmoTownResult{kind: kind, auth: out.auth, loaded: out.loaded, state: out.state, err: out.err}
 	if out.err != nil {
@@ -590,7 +604,7 @@ func (g *mmoShell) loadFarmMode(ctx context.Context, api client.API, auth client
 		res.err = client.ErrResponse
 		return res
 	}
-	res.farm, res.err = movement.OpenFarmSocket(ctx, out.auth)
+	res.farm, res.err = dialMMOFarmMovement(ctx, movement, out.auth, enabled)
 	return res
 }
 func (g *mmoShell) recoverFarmMode() {
@@ -600,9 +614,9 @@ func (g *mmoShell) recoverFarmMode() {
 	g.town.recoverFrom = g.town.mode
 	g.town.mode = "recover_leave"
 	g.town.pump.set(protocol.DirectionStop)
-	api, auth := g.api, g.auth
+	api, auth, enabled := g.api, g.auth, g.farmPredictionEnabled
 	g.start(func(ctx context.Context) mmoResult {
-		return mmoResult{town: g.loadFarmMode(ctx, api, auth, "recover_farm")}
+		return mmoResult{town: g.loadFarmMode(ctx, api, auth, "recover_farm", enabled)}
 	})
 }
 func townDirection() protocol.Direction {
@@ -737,7 +751,9 @@ func (g *mmoShell) advanceMMOTown(inputReady bool) bool {
 			g.logout()
 			return true
 		}
-		t.pump.set(townInputEdge(townDirection(), true, false, &t.requireNeutral))
+		physical := townDirection()
+		actual := townInputEdge(physical, true, false, &t.requireNeutral)
+		g.advanceTownPrediction(time.Now(), physical, actual)
 	case "recover_join", "recover_leave":
 		// Recovery is owned by the shared Update-thread coordinator.
 		if inpututil.IsKeyJustPressed(e.KeyEscape) {
@@ -774,7 +790,16 @@ func (g *mmoShell) drawNativeTown(screen *e.Image) bool {
 			// at the exact server pose. Accepted movement is essential spatial
 			// presentation, not a cosmetic FX or reduced-motion clock.
 			p.townRenderPosition = &cp.Player
-			if !t.focusBlocked && !t.requireNeutral && !p.debugCollision && !g.fishingLocked() && t.presentation.matches(t.frame) {
+			facing := t.frame.Self.Facing
+			if visual, ok := g.sampleTownPrediction(time.Now()); ok {
+				p.townRenderPosition = &visual.Position
+				p.walk = visual.Moving
+				facing = visual.Facing
+				p.stride = townPredictedStride(t.stride, cp.Player, visual)
+				// Do not reveal an earlier accepted interpolation segment when
+				// the predictor expires or is suspended.
+				t.presentation = mmoTownPresentation{}
+			} else if !t.focusBlocked && !t.requireNeutral && !p.debugCollision && !g.fishingLocked() && t.presentation.matches(t.frame) {
 				pos, stride := t.presentation.sample(t.frame, time.Now(), t.stride)
 				p.townRenderPosition = &pos
 				p.stride = stride
@@ -784,10 +809,12 @@ func (g *mmoShell) drawNativeTown(screen *e.Image) bool {
 				t.presentation = mmoTownPresentation{}
 			}
 			p.idle = float64(g.frame%120) / 60
-			p.dir = map[protocol.Direction]r.Cell{protocol.DirectionUp: r.At(-1, 0), protocol.DirectionDown: r.At(1, 0), protocol.DirectionLeft: r.At(0, -1), protocol.DirectionRight: r.At(0, 1)}[t.frame.Self.Facing]
+			p.dir = map[protocol.Direction]r.Cell{protocol.DirectionUp: r.At(-1, 0), protocol.DirectionDown: r.At(1, 0), protocol.DirectionLeft: r.At(0, -1), protocol.DirectionRight: r.At(0, 1)}[facing]
 			p.drawRiverFrame(screen)
 			p.townRenderPosition = oldPresentation
 			p.stride = t.stride
+			p.walk = t.frame.Self.Motion == protocol.MotionWalk
+			p.dir = map[protocol.Direction]r.Cell{protocol.DirectionUp: r.At(-1, 0), protocol.DirectionDown: r.At(1, 0), protocol.DirectionLeft: r.At(0, -1), protocol.DirectionRight: r.At(0, 1)}[t.frame.Self.Facing]
 			p.s = old
 			p.mmoTown = oldTown
 			if !t.panel.open {
