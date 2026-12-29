@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -271,6 +270,9 @@ func TestFEEL01FarmRolloutLoopbackMotion(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// Marshalling the large fixture is setup, not part of the UI
+			// frame cadence. Rewarm after it, especially under -race.
+			feelMovementUntil(t, "post-fixture neutral", ready)
 			start := time.Now()
 			var fast, slow time.Duration
 			var firstPrivate bool
@@ -310,43 +312,37 @@ func TestFEEL01FarmRolloutLoopbackMotion(t *testing.T) {
 			})
 			old := v2.movement.socket
 			oldLease, _ := old.CadenceLease()
-			v2.closeFarmMovement()
+			old.Close()
+			<-old.Done()
+			link.delay.Store(false)
+			// Actual Update recovery path: retire stale presentation, reload
+			// the owned checkpoint and negotiate a fresh socket with bounded
+			// backoff, rather than a single optimistic manual dial.
+			if !v2.tickMMORecovery(time.Now()) || v2.preview != nil ||
+				v2.movement.socket != nil || !v2.recovery.active {
+				t.Fatal("closed connection not quarantined")
+			}
 			if _, ok := old.LatestFarmPrediction(); ok || v2.movement.prediction.drawReady {
 				t.Fatal("closed scope renderable")
 			}
-			// Reconnect loads the current authoritative revision before opening,
-			// because an actual movement checkpoint may have advanced it.
-			link.delay.Store(false)
-			<-old.Done()
-			// A local socket Done only confirms client workers exited; the
-			// server may still own the close/checkpoint gate. Retry only the
-			// transient UNAVAILABLE read, never a rejected identity or action.
-			var res mmoResult
-			deadline := time.Now().Add(6 * time.Second)
-			for {
-				res = loadMMO(context.Background(), api, v2.auth)
-				if res.err == nil {
-					break
+			deadline := time.Now().Add(12 * time.Second)
+			for time.Now().Before(deadline) {
+				v2.poll()
+				busy := v2.tickMMORecovery(time.Now())
+				if !busy && v2.farmMovementReady() {
+					l, ok := v2.movement.socket.CadenceLease()
+					o, pred := v2.movement.socket.LatestFarmPrediction()
+					if ok && pred && l.Connection != oldLease.Connection && o.Lease == l {
+						if !v2.farmNeutral || !v2.inputFocusBlocked {
+							t.Fatal("recovery did not require fresh physical neutral")
+						}
+						return
+					}
 				}
-				var unavailable *client.Error
-				if !errors.As(res.err, &unavailable) || unavailable.Status != 503 || time.Now().After(deadline) {
-					t.Fatal("reload after close", res.err)
-				}
-				time.Sleep(500 * time.Millisecond)
+				time.Sleep(16 * time.Millisecond)
 			}
-			if !v2.installMMOSnapshot(res.loaded, res.state) {
-				t.Fatal("reload", v2.notice)
-			}
-			v2.openFarmMovement()
-			feelMovementUntil(t, "fresh reconnect", func() bool {
-				feelMovementFrame(v2, protocol.DirectionStop)
-				if !v2.farmMovementReady() {
-					return false
-				}
-				l, ok := v2.movement.socket.CadenceLease()
-				o, pred := v2.movement.socket.LatestFarmPrediction()
-				return ok && pred && l.Connection != oldLease.Connection && o.Lease == l
-			})
+			t.Fatalf("fresh reconnect timeout: notice=%q recovery=%+v", v2.notice, v2.recovery)
+
 		})
 	}
 }
