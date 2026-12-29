@@ -45,3 +45,6 @@ func (RiverNavigator) Step(p world.Vec, d protocol.Direction) world.Vec {
 	}
 	return p
 }
+
+// NearExit uses the exact shipped town portal reach rules.
+func (RiverNavigator) NearExit(pos world.Vec) bool { return finite(pos) && r.TownPortalReach(pos) }

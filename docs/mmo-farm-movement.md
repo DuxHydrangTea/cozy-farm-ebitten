@@ -30,7 +30,7 @@ movement lease. The offline game and snapshot schema are unchanged.
 - After 2 seconds of no fresh move input, stop. After 30 seconds of no
   authenticated input/heartbeat, expire and checkpoint if dirty. Call
   `CheckpointMovement(ctx)` on a separate bounded periodic worker (e.g. 1s);
-  due dirty poses checkpoint at about 30s under the per-farm lock. SQL failure
+  dirty poses become eligible at 28s (2s healthy codec/IO headroom toward 30s) under the per-farm lock. SQL failure
   is reported, not silently dropped; retry with bounded context, no tick burst.
   This is tick-time with a healthy scheduler/DB, not an unconditional latency
   guarantee. A failed/expired dirty actor remains bounded until retry.
@@ -42,7 +42,8 @@ movement lease. The offline game and snapshot schema are unchanged.
   reconnect to farm while in town; this patch does not allocate rooms or
   perform a mode transition. Return-to-farm rules/authoritative town session
   remain a transport/room task. A client cannot use these Go methods directly.
-- HTTP command handler must call `CommandForSession` with authenticated
+- HTTP command handler must call `CommandForSession` (actual combined edge
+  uses stricter `CommandForMode` with new-mutation mode admission) with authenticated
   session ID. Legacy `Command` remains for M1 with no movement actor; it
   cannot consume an active session's pose. If a client sees a newer revision
   from checkpoint/catchup, GET the owned committed snapshot and use that

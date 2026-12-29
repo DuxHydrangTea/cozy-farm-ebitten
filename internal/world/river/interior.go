@@ -156,9 +156,17 @@ func (s *State) NearInteriorExit() bool {
 	if room == nil || !s.InInterior() {
 		return false
 	}
-	v := s.InteriorPosition()
+	return interiorNearExit(room, s.Interior.Placements, s.InteriorPosition())
+}
+
+// Shared native portal reach; MMO and local indoor navigation must use
+// precisely the same distance and swept path.
+func interiorNearExit(room *rc.InteriorRoom, placements []InteriorPlacement, v world.Vec) bool {
+	if room == nil {
+		return false
+	}
 	d := interiorDoor(room)
-	return world.Dist2(v, d) <= 12*12 && interiorEdge(room, s.Interior.Placements, v, d)
+	return world.Dist2(v, d) <= 12*12 && interiorEdge(room, placements, v, d)
 }
 func (s *State) LeaveInterior() bool {
 	if !s.NearInteriorExit() || s.collectionWriting {

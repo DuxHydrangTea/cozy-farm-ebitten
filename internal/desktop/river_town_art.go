@@ -196,11 +196,17 @@ func townCamAxis(center float64, tiles, screen int) int {
 }
 func (g *riverGame) townCamera() riverCamera {
 	cols, rows := r.TownDimensions()
-	center := g.s.Player
-	if g.follow.ready && g.follow.last == g.s.Player {
+	player := g.s.Player
+	center := player
+	if g.townRenderPosition != nil && g.mmoTown != nil {
+		// Ignore the stale farm camera follow state for a temporary online
+		// town render. All state-based checks still see the exact server pose.
+		player = *g.townRenderPosition
+		center = player
+	} else if g.follow.ready && g.follow.last == player {
 		center = g.follow.center
 	}
-	return riverCamera{townCamAxis(center.X, cols, 1280), townCamAxis(center.Y-42, rows, 720), int(math.Round(2 * g.s.Player.X)), int(math.Round(2 * g.s.Player.Y))}
+	return riverCamera{townCamAxis(center.X, cols, 1280), townCamAxis(center.Y-42, rows, 720), int(math.Round(2 * player.X)), int(math.Round(2 * player.Y))}
 }
 func townPt(a [2]int) r.Cell { return r.At(a[0], a[1]) }
 func (g *riverGame) paintTownGround(dst *e.Image, t *c.TownSpec, p r.Cell, x, y int) {

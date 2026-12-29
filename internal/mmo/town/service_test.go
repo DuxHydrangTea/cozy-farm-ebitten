@@ -434,3 +434,93 @@ func TestTickCounterOverflowFailsClosed(t *testing.T) {
 	_, err = s.Join(principal(1), "")
 	errIs(t, err, protocol.CodeUnavailable)
 }
+
+func TestTownPortalLeaveRequiresCurrentConnectedLeaseAndActualReach(t *testing.T) {
+	s := NewService(RiverNavigator{})
+	id := Identity{AccountID: "portal-account", SessionID: "portal-session", DisplayName: "portal-farmer"}
+	if _, err := s.Join(id, "town-001"); err != nil {
+		t.Fatal(err)
+	}
+	l, _, err := s.Reconnect(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, f, e := s.CommandPose(l); e != nil || p != (RiverNavigator{}).Spawn() || f != protocol.DirectionDown {
+		t.Fatal("current town pose capture", e)
+	}
+	if err = s.CanLeaveAtPortal(l); protocol.ErrorCodeOf(err) != protocol.CodeInvalidAction {
+		t.Fatal("arrival incorrectly treated as exit")
+	}
+	if err = s.ApplyInput(l, protocol.MoveRequest{Type: protocol.MoveMessageType, Seq: 1, Direction: protocol.DirectionDown}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 10; i++ {
+		s.Tick()
+		if s.CanLeaveAtPortal(l) == nil {
+			break
+		}
+	}
+	if err = s.CanLeaveAtPortal(l); err != nil {
+		t.Fatal("actual exit unreachable", err)
+	}
+	if err = s.ApplyInput(l, protocol.MoveRequest{Type: protocol.MoveMessageType, Seq: 2, Direction: protocol.DirectionStop}); err != nil {
+		t.Fatal(err)
+	}
+	successor, _, err := s.Reconnect(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, e := s.CommandPose(l); protocol.ErrorCodeOf(e) != protocol.CodeUnauthenticated {
+		t.Fatal("stale generation command pose")
+	}
+	if err = s.LeaveAtPortal(l); protocol.ErrorCodeOf(err) != protocol.CodeUnauthenticated {
+		t.Fatal("stale generation left town")
+	}
+	s.Disconnect(successor)
+	if _, _, e := s.CommandPose(successor); protocol.ErrorCodeOf(e) != protocol.CodeUnauthenticated {
+		t.Fatal("disconnected command pose")
+	}
+	if err = s.LeaveAtPortal(successor); protocol.ErrorCodeOf(err) != protocol.CodeUnauthenticated {
+		t.Fatal("disconnected lease left town")
+	}
+	current, _, err := s.Reconnect(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range ConnectionTimeoutTicks + ReservationTicks + 1 {
+		s.Tick()
+	}
+	if _, _, e := s.CommandPose(current); protocol.ErrorCodeOf(e) != protocol.CodeUnauthenticated {
+		t.Fatal("expired command pose")
+	}
+	if err = s.LeaveAtPortal(current); protocol.ErrorCodeOf(err) != protocol.CodeUnauthenticated {
+		t.Fatal("expired lease left town")
+	}
+	if present, _ := s.Membership(id.AccountID, id.SessionID); present {
+		t.Fatal("expired membership retained")
+	}
+}
+
+func TestTownRestartGenerationAndEntropyFailClosed(t *testing.T) {
+	for _, entropy := range [][]byte{nil, {1, 2}, make([]byte, 8)} {
+		if s, e := newServiceWithGeneration(fakeNav{}, strings.NewReader(string(entropy))); s != nil || e == nil {
+			t.Fatal("invalid entropy created room service")
+		}
+	}
+	a, e := newServiceWithGeneration(fakeNav{}, strings.NewReader("abcdefgh"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	b, e := newServiceWithGeneration(fakeNav{}, strings.NewReader("ijklmnop"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	old, _ := mustJoin(t, a, 1, "town-001")
+	live, _ := mustJoin(t, b, 1, "town-001")
+	if old.Generation() == live.Generation() {
+		t.Fatal("restart wire alias")
+	}
+	if _, _, e = b.FishingPose(old); protocol.ErrorCodeOf(e) != protocol.CodeUnauthenticated {
+		t.Fatal("old room lease admitted", e)
+	}
+}

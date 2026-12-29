@@ -656,3 +656,28 @@ func TestMovementAlternateStaleRequestCannotSuspendActiveSession(t *testing.T) {
 		t.Fatal("uncertain current geometry remained active", err)
 	}
 }
+
+func TestFarmRestartGenerationAndEntropyFailClosed(t *testing.T) {
+	_, repo, clock := testService(t)
+	for _, entropy := range [][]byte{nil, {1, 2}, make([]byte, 8)} {
+		if s, err := newWithGeneration(repo, clock, bytes.NewReader(entropy)); s != nil || !errors.Is(err, storage.ErrUnavailable) {
+			t.Fatal("invalid entropy created movement service", err)
+		}
+	}
+	a, err := newWithGeneration(repo, clock, bytes.NewReader([]byte("abcdefgh")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := newWithGeneration(repo, clock, bytes.NewReader([]byte("ijklmnop")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, p := openTest(t, a, owner, farmID, "same-durable-session")
+	live, q := openTest(t, b, owner, farmID, "same-durable-session")
+	if old.generation == live.generation || p.Revision != q.Revision || p.X != q.X || p.Y != q.Y {
+		t.Fatal("restart lease alias")
+	}
+	if _, err = b.MovementPose(old); !errors.Is(err, storage.ErrUnauthenticated) {
+		t.Fatal("old generation admitted", err)
+	}
+}

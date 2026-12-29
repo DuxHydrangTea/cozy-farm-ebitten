@@ -91,7 +91,13 @@ func TestMMOTextPolicy(t *testing.T) {
 func TestMMOAsyncCancelAndNoDuplicate(t *testing.T) {
 	g := &mmoShell{password: "discard"}
 	started := make(chan struct{})
-	g.start(func(ctx context.Context) mmoResult { close(started); <-ctx.Done(); return mmoResult{err: ctx.Err()} })
+	finished := make(chan struct{})
+	g.start(func(ctx context.Context) mmoResult {
+		defer close(finished)
+		close(started)
+		<-ctx.Done()
+		return mmoResult{err: ctx.Err()}
+	})
 	<-started
 	p := g.pending
 	g.start(func(ctx context.Context) mmoResult { panic("duplicate submit") })
@@ -103,7 +109,7 @@ func TestMMOAsyncCancelAndNoDuplicate(t *testing.T) {
 		t.Fatal("cancel retained UI credential")
 	}
 	select {
-	case <-p.done:
+	case <-finished: // cancel owns the result-channel drain; test worker completion separately.
 	case <-time.After(time.Second):
 		t.Fatal("cancel did not stop worker")
 	}
@@ -135,16 +141,14 @@ func TestMMORejectStaleRevisionAndClearSession(t *testing.T) {
 		t.Fatal("session data retained")
 	}
 }
-func TestMMOReconnectErrorButtonsMatchHitBoxes(t *testing.T) {
+func TestMMOLogoutOnlyHitBox(t *testing.T) {
 	g := &mmoShell{}
-	a, b := g.actionBoxes()
-	if a != mmoRetryErrorBox || b != mmoLogoutErrorBox || a.contains(b.x, b.y) {
-		t.Fatal("invalid reconnect error hit targets")
+	if b := g.logoutActionBox(); b != mmoLogoutErrorBox || b.contains(526, 404) {
+		t.Fatal("invalid recovery/logout hit target")
 	}
 	g.preview = &riverGame{}
-	a, b = g.actionBoxes()
-	if a != mmoRetryBox || b != mmoLogoutBox || a.contains(b.x, b.y) {
-		t.Fatal("invalid loaded hit targets")
+	if b := g.logoutActionBox(); b != mmoLogoutBox || b.contains(830, 642) {
+		t.Fatal("former sync hit target retained")
 	}
 }
 
