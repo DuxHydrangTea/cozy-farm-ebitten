@@ -111,9 +111,7 @@ func (g *mmoShell) canEnterMMOIndoor() bool {
 	if !ok {
 		return false
 	}
-	cp := *view.state
-	cp.Player = view.position
-	return cp.NearInteriorEntrance()
+	return view.state.NearInteriorEntranceAt(view.position)
 }
 func indoorRecoveryResult(ctx context.Context, api client.IndoorTransport, a client.Auth, floor int64, kind string) *mmoIndoorResult {
 	v := &mmoIndoorResult{kind: kind, auth: a, floor: floor}

@@ -14,6 +14,7 @@ import (
 	"cozyfarm.local/golang/internal/mmo/auth"
 	"cozyfarm.local/golang/internal/mmo/client"
 	"cozyfarm.local/golang/internal/mmo/protocol"
+	"cozyfarm.local/golang/internal/world"
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
@@ -120,20 +121,39 @@ func mmoFishingFacing(d protocol.Direction) r.FishingFacing {
 	}
 	return 0
 }
-func (g *mmoShell) fishingScopeFresh() (mmoFishingScope, *r.State, bool) {
+
+// Ephemeral geometry: never expose the borrowed State to gameplay mutation.
+// Town still has its original detached scene projection, including the
+// introduce query's existing fishing binding semantics.
+type mmoFishingGeometry struct {
+	state  *r.State
+	feet   world.Vec
+	town   bool
+	facing r.FishingFacing
+}
+
+func (v mmoFishingGeometry) spot() (r.FishingSpot, bool) {
+	return v.state.FishingSpotAtPosition(v.feet, v.facing)
+}
+
+func (v mmoFishingGeometry) canIntroduce() bool {
+	return v.town && v.state.FishingCanIntroduce(r.FishingInput{Facing: v.facing})
+}
+
+func (g *mmoShell) fishingScopeFresh() (mmoFishingScope, mmoFishingGeometry, bool) {
 	a := g.auth
 	q := mmoFishingScope{owner: g.commandOwner(), account: a}
 	if g.preview == nil || g.preview.s == nil || !g.loaded.Farm.ModeCommandsBound || g.loaded.Profile.Account != a.Account || g.loaded.Profile.FarmID != a.FarmID || g.loaded.Farm.FarmID != a.FarmID || g.loaded.Farm.Revision != g.lastRevision || g.loaded.Farm.Revision < g.acknowledgedFloor[q.owner] {
-		return q, nil, false
+		return q, mmoFishingGeometry{}, false
 	}
 	if g.town.mode == "town" {
 		cp, ok := g.townCommandProjection()
 		if !ok {
-			return q, nil, false
+			return q, mmoFishingGeometry{}, false
 		}
 		lease, ok := g.town.conn.FishingModeLease()
 		if !ok {
-			return q, nil, false
+			return q, mmoFishingGeometry{}, false
 		}
 		f := g.town.frame.Self
 		q.lease = lease
@@ -141,20 +161,18 @@ func (g *mmoShell) fishingScopeFresh() (mmoFishingScope, *r.State, bool) {
 		q.x = f.X
 		q.y = f.Y
 		q.facing = f.Facing
-		return q, cp, true
+		return q, mmoFishingGeometry{state: cp, feet: world.Vec{X: q.x, Y: q.y}, town: true, facing: mmoFishingFacing(q.facing)}, true
 	}
 	v, ok := g.plainFarmView()
 	if !ok {
-		return q, nil, false
+		return q, mmoFishingGeometry{}, false
 	}
 	q.farm = g.movement.socket
 	q.lease.FarmGeneration = v.lease.Generation
 	q.x = v.position.X
 	q.y = v.position.Y
 	q.facing = v.facing
-	cp := *v.state
-	cp.Player = v.position
-	return q, &cp, true
+	return q, mmoFishingGeometry{state: v.state, feet: v.position, facing: mmoFishingFacing(q.facing)}, true
 }
 func (g *mmoShell) fishingLive(q mmoFishingScope) bool {
 	if g.commandOwner() != q.owner || g.auth != q.account || g.preview == nil || !g.loaded.Farm.ModeCommandsBound {
@@ -204,7 +222,7 @@ func (g *mmoShell) fishOpen() bool {
 	if !g.fishCanOpen() {
 		return false
 	}
-	q, cp, ok := g.fishingScopeFresh()
+	q, geometry, ok := g.fishingScopeFresh()
 	if !ok {
 		return false
 	}
@@ -212,11 +230,11 @@ func (g *mmoShell) fishOpen() bool {
 	if err != nil {
 		return false
 	}
-	_, spot := cp.FishingSpotAt(mmoFishingFacing(q.facing))
+	_, spot := geometry.spot()
 	if view.Pending == nil && !spot {
 		return false
 	}
-	intro := !rod && q.town != nil && cp.FishingCanIntroduce(r.FishingInput{Facing: mmoFishingFacing(q.facing)})
+	intro := !rod && geometry.canIntroduce()
 	if !rod && !intro {
 		return false
 	}
@@ -1083,7 +1101,7 @@ func (g *mmoShell) updateMMOFishing(inputReady bool, now time.Time) bool {
 	if g.pending != nil || !inputReady {
 		return true
 	}
-	q, cp, ok := g.fishingScopeFresh()
+	q, geometry, ok := g.fishingScopeFresh()
 	if !ok {
 		return true
 	}
@@ -1104,7 +1122,7 @@ func (g *mmoShell) updateMMOFishing(inputReady bool, now time.Time) bool {
 		if inpututil.IsKeyJustPressed(e.KeyEnter) || (f.neutral && edge) {
 			switch f.confirm {
 			case "introduce":
-				if !rod && cp.FishingCanIntroduce(r.FishingInput{Facing: mmoFishingFacing(q.facing)}) {
+				if !rod && geometry.canIntroduce() {
 					g.fishIntent("introduce", 0, true)
 				}
 			case "release":
@@ -1136,7 +1154,7 @@ func (g *mmoShell) updateMMOFishing(inputReady bool, now time.Time) bool {
 		return true
 	}
 	if rod && edge && f.neutral {
-		if _, ok := cp.FishingSpotAt(mmoFishingFacing(q.facing)); ok {
+		if _, ok := geometry.spot(); ok {
 			g.fishIntent("start", 0, false)
 		}
 	}
@@ -1150,7 +1168,7 @@ func (g *mmoShell) mmoFishingHint() string {
 	if g.fishingLocked() || !g.fishCanOpen() {
 		return ""
 	}
-	q, cp, ok := g.fishingScopeFresh()
+	_, geometry, ok := g.fishingScopeFresh()
 	if !ok {
 		return ""
 	}
@@ -1161,14 +1179,14 @@ func (g *mmoShell) mmoFishingHint() string {
 	if view.Pending != nil && rod {
 		return "F · Thu cá"
 	}
-	_, spot := cp.FishingSpotAt(mmoFishingFacing(q.facing))
+	_, spot := geometry.spot()
 	if !spot {
 		return ""
 	}
 	if rod {
 		return "F · Câu cá"
 	}
-	if q.town != nil && cp.FishingCanIntroduce(r.FishingInput{Facing: mmoFishingFacing(q.facing)}) {
+	if geometry.canIntroduce() {
 		return "F · Nhận cần câu"
 	}
 	return ""

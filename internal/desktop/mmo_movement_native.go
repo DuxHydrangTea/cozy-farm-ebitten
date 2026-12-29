@@ -22,6 +22,7 @@ type mmoMovementUI struct {
 	hasPose                   bool
 	from, to, lastVisual      world.Vec
 	at, nextRead              time.Time
+	presentation              *mmoFarmPresentation
 }
 
 func (g *mmoShell) closeFarmMovement() {
@@ -204,6 +205,49 @@ func (g *mmoShell) advanceFarmMovement() {
 		})
 	}
 }
+
+// One render-owned scratch per movement session. State contains a large
+// inline tile grid; allocating a second State for each Draw or camera hit
+// test produces substantial GC pressure. The borrowed State is only a
+// shallow presentation copy, never an authoritative or writable snapshot.
+type mmoFarmPresentation struct {
+	state r.State
+	busy  bool
+}
+
+// withPresentation is synchronous on the Ebitengine UI thread. Borrowed
+// state must not leave the callback or be used for gameplay mutations.
+// Reentrant callers get independent scratch and the original pointer (even
+// another presentation) is restored on return or panic.
+func (m *mmoMovementUI) withPresentation(p *riverGame, pose world.Vec, draw func()) {
+	if m.presentation == nil {
+		m.presentation = new(mmoFarmPresentation)
+	}
+	scratch := m.presentation
+	if scratch.busy {
+		scratch = new(mmoFarmPresentation)
+	}
+	original := p.s
+	scratch.busy = true
+	scratch.state = *original
+	scratch.state.Player = pose
+	p.s = &scratch.state
+	defer func() {
+		p.s = original
+		// The pen visual cache is keyed by State pointer. A render copy
+		// previously got a distinct pointer on every borrow; retaining
+		// this key would allow stale geometry on a subsequent snapshot.
+		if p.penPathCache.owner == &scratch.state {
+			p.penPathCache = riverPenPathCache{}
+		}
+		// Do not retain authoritative snapshot references between borrows
+		// or after the movement session is replaced during a callback.
+		scratch.state = r.State{}
+		scratch.busy = false
+	}()
+	draw()
+}
+
 func (g *mmoShell) withFarmPose(draw func()) {
 	p := g.preview
 	m := &g.movement
@@ -211,14 +255,7 @@ func (g *mmoShell) withFarmPose(draw func()) {
 		draw()
 		return
 	}
-	original := p.s
-	// Transient rendering copy: never overwrite the durable Player in
-	// the validated snapshot, never run River.Update/Use/Move here.
-	presentation := *original
-	presentation.Player = m.visualAt(time.Now())
-	p.s = &presentation
-	defer func() { p.s = original }()
-	draw()
+	m.withPresentation(p, m.visualAt(time.Now()), draw)
 }
 func (g *mmoShell) mmoCamera() riverCamera {
 	p, m := g.preview, &g.movement
@@ -227,12 +264,9 @@ func (g *mmoShell) mmoCamera() riverCamera {
 	}
 	// Input uses the feet drawn in the last frame, not a different
 	// interpolated camera that the player hasn't seen yet.
-	original := p.s
-	presentation := *original
-	presentation.Player = m.lastVisual
-	p.s = &presentation
-	defer func() { p.s = original }()
-	return p.cameraPixels()
+	var cam riverCamera
+	m.withPresentation(p, m.lastVisual, func() { cam = p.cameraPixels() })
+	return cam
 }
 func (g *mmoShell) drawMMOFarmScene(screen *e.Image) {
 	p, m := g.preview, &g.movement
