@@ -162,6 +162,7 @@ func (g *riverGame) drawInteriorFrame(dst *e.Image) {
 	}
 	u.fitLabel(dst, 74, 76, 550, clock, 18, cream)
 	u.label(dst, 910, 28, fmt.Sprintf("Xu %d", g.s.Coins), 28, cream)
+	g.drawRiverXP(dst, riverInteriorXPBox)
 	if g.notice > 0 && g.msg != "" {
 		u.fitLabel(dst, 700, 76, 520, g.msg, 16, cream)
 	}

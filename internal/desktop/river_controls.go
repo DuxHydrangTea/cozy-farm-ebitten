@@ -309,12 +309,12 @@ func (g *riverGame) riverStatus(dst *e.Image) {
 	u.fitLabel(dst, 39, 25, 271, g.riverRealtimeClockText(), 22, bark)
 	u.fitLabel(dst, 39, 55, 271, fmt.Sprintf("%s   /   %d xu   /   %d vật liệu", riverHUDWeather(s), s.Coins, s.Wood), 16, bark)
 	bevel(dst, 972, 20, 285, 70, paper)
-	u.label(dst, 990, 28, fmt.Sprintf("Bình  %d / %d     •     Cấp %d", s.Can, s.Capacity(), s.Level+1), 19, bark)
-	fill(dst, 990, 60, 249, 14, bark)
-	fill(dst, 992, 62, 245, 10, deep)
+	u.fitLabel(dst, 990, 24, 249, fmt.Sprintf("Bình %d / %d · Cấp bình %d", s.Can, s.Capacity(), s.Level+1), 17, bark)
+	fill(dst, 990, 44, 249, 7, bark)
+	fill(dst, 992, 46, 245, 3, deep)
 	w := 245 * float64(s.Can) / float64(s.Capacity())
-	fill(dst, 992, 62, w, 10, rgb{49, 154, 203, 255})
-	fill(dst, 992, 62, w, 3, rgb{151, 236, 244, 255})
+	fill(dst, 992, 46, w, 3, rgb{49, 154, 203, 255})
+	g.drawRiverXP(dst, riverFarmXPBox)
 }
 func (g *riverGame) riverButton(dst *e.Image, c riverControl) {
 	c = g.riverPresentControl(c)

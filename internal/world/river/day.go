@@ -371,6 +371,7 @@ func (s *State) Use(t Tool, p, dir Cell, level int) int {
 			f.Moist = 100
 			s.Can--
 		case Reap:
+			xp := cropHarvestXP(f)      // capture the completed cycle before changing the plot
 			item := ProduceItem(f.Crop) // original crop before annual reset
 			qty := s.ItemYield(item)
 			next, err := s.planCollectionAcquisition(collection.Harvest, []ItemAmount{{item, qty}})
@@ -395,6 +396,7 @@ func (s *State) Use(t Tool, p, dir Cell, level int) int {
 			}
 			s.Fields[id] = f
 			s.installCollection(next) // successful actual yield and plot change
+			s.AwardXP(xp)
 			continue
 		}
 		s.Fields[id] = f
