@@ -29,7 +29,9 @@ type toolSwing struct {
 }
 
 type riverGame struct {
+	farmCropScratch                             []riverFarmCropLayer
 	soilChunks                                  riverSoilChunks
+	grassBatch                                  riverGrassBatch
 	realtimeSession                             riverRealtimeSession
 	penRimAtlas                                 riverPenRimAtlas
 	penPathCache                                riverPenPathCache
