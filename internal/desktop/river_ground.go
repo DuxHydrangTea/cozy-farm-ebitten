@@ -292,6 +292,9 @@ func (g *riverGame) fields(ox, oy int, trace *riverTileSoilTrace) {
 	g.fieldsInView(ox, oy, 640, 360, trace)
 }
 func (g *riverGame) fieldsInView(ox, oy, width, height int, trace *riverTileSoilTrace) {
+	if trace == nil && g.drawSoilChunks(ox, oy, width, height) {
+		return
+	}
 	for row := oy / 16; row <= (oy+height+8)/16; row++ {
 		for col := ox / 16; col <= (ox+width+8)/16; col++ {
 			mask := 0
