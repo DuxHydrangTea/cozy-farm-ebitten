@@ -8,7 +8,6 @@ import (
 	"image/png"
 	"math"
 	"os"
-	"sort"
 	"strings"
 
 	"cozyfarm.local/golang/internal/actors"
@@ -479,6 +478,12 @@ func (g *riverGame) drawRiverFrame(screen *e.Image) {
 // Export renders the entire map in one depth queue at native scale; only
 // viewport UI, aim guides, cutaway alpha and transient tool FX are omitted.
 func (g *riverGame) drawFarmScene(screen *e.Image, cam riverCamera, width, height int, scale float64, export bool) riverTileSourceTrace {
+	return g.drawFarmSceneCropQueue(screen, cam, width, height, scale, export, false)
+}
+
+// forceLegacyCrops is an internal exact A/B oracle, not a gameplay setting.
+// Full-map exports always keep the original closure queue.
+func (g *riverGame) drawFarmSceneCropQueue(screen *e.Image, cam riverCamera, width, height int, scale float64, export, forceLegacyCrops bool) riverTileSourceTrace {
 	previousTreeExport := g.treeRenderExport
 	g.treeRenderExport = export
 	defer func() { g.treeRenderExport = previousTreeExport }()
@@ -522,59 +527,32 @@ func (g *riverGame) drawFarmScene(screen *e.Image, cam riverCamera, width, heigh
 	}
 	// All freestanding sprites share one stable depth queue. Low vegetation
 	// and pathways have already been painted below the feet.
-	type layer struct {
-		foot int
-		draw func()
-	}
-	layers := make([]layer, 0, 128)
-	add := func(y int, draw func()) { layers = append(layers, layer{y, draw}) }
-	// Crop feet use the same stable depth queue as the player and props.
-	for row := oy / 16; row <= min(r.Rows-1, (oy+height+64)/16); row++ {
-		for col := max(0, (ox-32)/16); col <= min(r.Cols-1, (ox+width+32)/16); col++ {
-			p := r.At(row, col)
-			f := g.s.Fields[p.ID()]
-			if f.Bare || !f.Planted {
-				continue
+	layers := make([]riverFarmDepthLayer, 0, 128)
+	add := func(y int, draw func()) { layers = append(layers, riverFarmDepthLayer{y, draw}) }
+	// Crop feet still use the exact same world depth as player and props.
+	// Normal viewport rows are already sorted, so collect value snapshots
+	// once and merge them with the stable noncrop queue during drawing.
+	var crops []riverFarmCropLayer
+	if export || forceLegacyCrops || ox < 0 || oy < 0 || width < 0 || height < 0 || width > 640 || height > 360 {
+		// Preserve the old enqueue/sort path for full JPEG and odd viewports.
+		for row := oy / 16; row <= min(r.Rows-1, (oy+height+64)/16); row++ {
+			for col := max(0, (ox-32)/16); col <= min(r.Cols-1, (ox+width+32)/16); col++ {
+				p := r.At(row, col)
+				f := g.s.Fields[p.ID()]
+				if f.Bare || !f.Planted {
+					continue
+				}
+				c := riverFarmCropLayer{p, f}
+				add(c.foot(), func() { g.drawFarmCropLayer(c, ox, oy, export) })
 			}
-			x, y := float64(col*16-ox+8), float64(row*16-oy+8)
-			add(row*16+12, func() {
-				height, lean := g.cropPose(p)
-				if export {
-					height, lean = 1, 0
-				}
-				brush := g.cropBrush(p, f)
-				treeTip := 0.
-				treePin := 0
-				if g.wind.active() {
-					w := g.wind.cfg.Young
-					if f.Growth >= .5 {
-						w = g.wind.cfg.Mature
-					}
-					woody := f.Crop.Orchard() && f.Growth >= .5
-					if woody {
-						w = g.wind.cfg.Tree
-					}
-					air := g.wind.strength(w, col*16+8, row*16+12)
-					if woody {
-						treeTip, treePin = air, w.Still
-					} else {
-						brush = max(-4., min(4., brush+air))
-					}
-				}
-				lean += g.crop.BrushLean(f.Crop, f.Growth, brush)
-				if !g.crop.DrawCanopyPose(g.view, f.Crop, f.Growth, f.Growth >= 1, x, y, 1, height, lean, treeTip, treePin) {
-					// If the owner's optional sheet is absent, leave a visible plant marker.
-					if height <= 0 {
-						return
-					}
-					h := (2 + 6*f.Growth) * height
-					fill(g.view, x-1, y+4-h, 2, h, mint)
-					if f.Growth >= 1 {
-						fill(g.view, x-3, y+2-h, 6, 3, gold)
-					}
-				}
-			})
 		}
+	} else {
+		if g.farmCropScratch == nil {
+			g.farmCropScratch = make([]riverFarmCropLayer, 0, riverFarmCropScratchMax)
+		}
+		crops = collectRiverFarmCrops(g.farmCropScratch[:0], g.s.Fields, ox, oy, width, height)
+		// Keep only the bounded value buffer. There is no held plot reference.
+		defer func() { clear(crops); g.farmCropScratch = crops[:0] }()
 	}
 	gate := r.FarmTownGate()
 	add(int(gate.Center().Y)+townSignOffsetY, func() { g.drawTownTravelSign(g.view, gate, ox, oy) })
@@ -726,10 +704,7 @@ func (g *riverGame) drawFarmScene(screen *e.Image, cam riverCamera, width, heigh
 			add((fx.cell.Row+1)*16, func() { g.drawEffect(fx, ox, oy) })
 		}
 	}
-	sort.SliceStable(layers, func(i, j int) bool { return layers[i].foot < layers[j].foot })
-	for _, z := range layers {
-		z.draw()
-	}
+	drawRiverFarmDepth(crops, layers, func(c riverFarmCropLayer) { g.drawFarmCropLayer(c, ox, oy, export) })
 	if export {
 		// Same existing cloud sprite/tint, one world-sized deterministic plane.
 		// Camera-local transient leaves are omitted rather than tiled.
