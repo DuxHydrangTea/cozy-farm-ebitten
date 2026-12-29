@@ -121,6 +121,7 @@ func RunMMO(root string, api client.API) error {
 	// reconcile any already-due server receipt; never pause the server.
 	e.SetRunnableOnUnfocused(true)
 	defer g.cancel()
+	defer g.clearMMOSoilChunks()
 	defer g.resetMMOTown()
 	defer g.resetMMOIndoor()
 	defer g.closeFarmMovement()
@@ -207,6 +208,18 @@ func loadMMO(ctx context.Context, api client.API, a client.Auth) mmoResult {
 	state, err := decodeMMOFarm(loaded.Farm)
 	return mmoResult{auth: auth, loaded: loaded, state: state, err: err}
 }
+
+// Only retire renderer-owned resources when the preview is being discarded.
+func (g *mmoShell) clearMMOSoilChunks() {
+	if g.cachedPreview != nil {
+		g.cachedPreview.soilChunks.clear()
+		g.cachedPreview.soilAtlas.clear()
+	}
+	if g.preview != nil && g.preview != g.cachedPreview {
+		g.preview.soilChunks.clear()
+		g.preview.soilAtlas.clear()
+	}
+}
 func (g *mmoShell) resetSession() {
 	g.sessionEpoch++
 	g.recovery = mmoAutoRecovery{}
@@ -227,6 +240,7 @@ func (g *mmoShell) resetSession() {
 	g.cadence.visual = mmoCadenceVisual{}
 	g.auth = client.Auth{}
 	g.loaded = client.Loaded{}
+	g.clearMMOSoilChunks()
 	g.preview = nil
 	g.cachedPreview = nil
 	g.hasRevision = false
@@ -252,6 +266,7 @@ func (g *mmoShell) submit() {
 	g.password = ""
 	g.hasRevision = false
 	g.lastRevision = 0
+	g.clearMMOSoilChunks()
 	g.cachedPreview = nil
 	api := g.api
 	g.start(func(ctx context.Context) mmoResult {
@@ -483,6 +498,7 @@ func (g *mmoShell) installMMOSnapshot(loaded client.Loaded, state *r.State) bool
 		loaded.Profile.Account != g.auth.Account || loaded.Profile.FarmID != owner.farm ||
 		loaded.Farm.FarmID != owner.farm || loaded.Profile.AppearanceID != protocol.DefaultAppearanceKey {
 		g.invalidateMMOModeAuth()
+		g.clearMMOSoilChunks()
 		g.hideMMOPreview()
 		g.cachedPreview = nil
 		g.notice = mmoNotice(client.ErrIdentity)

@@ -29,6 +29,7 @@ type toolSwing struct {
 }
 
 type riverGame struct {
+	soilChunks                                  riverSoilChunks
 	realtimeSession                             riverRealtimeSession
 	penRimAtlas                                 riverPenRimAtlas
 	penPathCache                                riverPenPathCache
@@ -206,6 +207,8 @@ func runRiverSession(root, path string, check bool, review *riverCropReview, s *
 			return err
 		}
 	}
+	defer g.soilChunks.clear()
+	defer g.soilAtlas.clear()
 	err = e.RunGame(g)
 	if err == nil && review != nil {
 		return review.err

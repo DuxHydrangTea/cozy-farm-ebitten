@@ -114,6 +114,7 @@ func riverRenderSources(reg *rivercontent.Registry) ([]artSource, error) {
 
 func (g *riverGame) loadRiver(path string) error {
 	g.penPathCache = riverPenPathCache{}
+	g.soilChunks.resetArt()
 	g.wind.init(rivercontent.Active())
 	sources, err := riverRenderSources(rivercontent.Active())
 	if err != nil {
@@ -179,6 +180,7 @@ func (g *riverGame) loadRiver(path string) error {
 		if riverSoilLayerIndex(a.key) >= 0 {
 			g.soilAtlas.install(a.key, g.art[a.key], im)
 		}
+		g.soilChunks.rememberArt(a.key, g.art[a.key], im, image.Rect(a.x, a.y, a.x+a.w, a.y+a.h))
 		g.artSourcePaths[a.key] = sourcePath
 		penRimSources.remember(a.key, im, image.Rect(a.x, a.y, a.x+a.w, a.y+a.h))
 		if a.key == "dock" {
