@@ -235,6 +235,7 @@ func TestConcurrentCapacityAndSnapshotRace(t *testing.T) {
 	s := NewService(fakeNav{})
 	var wg sync.WaitGroup
 	errs := make(chan error, 100)
+	leases := make([]Lease, 100)
 	for i := 0; i < 100; i++ {
 		wg.Add(1)
 		go func(i int) {
@@ -250,8 +251,25 @@ func TestConcurrentCapacityAndSnapshotRace(t *testing.T) {
 				errs <- err
 				return
 			}
+			leases[i] = l
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+	// The production scheduler advances at 20Hz; the stress loop below
+	// advances 500 ticks in milliseconds. Finish joining before that loop
+	// so an arbitrarily scheduled goroutine cannot lose its 300-tick
+	// reservation before Reconnect. Expiry is covered by dedicated tests.
+	errs = make(chan error, 100)
+	for _, l := range leases {
+		wg.Add(1)
+		go func(l Lease) {
+			defer wg.Done()
 			for j := 1; j <= 5; j++ {
-				err = s.ApplyInput(l, protocol.MoveRequest{Type: "move", Seq: uint64(j), Direction: protocol.DirectionRight})
+				err := s.ApplyInput(l, protocol.MoveRequest{Type: "move", Seq: uint64(j), Direction: protocol.DirectionRight})
 				if err != nil {
 					errs <- err
 					return
@@ -263,7 +281,7 @@ func TestConcurrentCapacityAndSnapshotRace(t *testing.T) {
 					return
 				}
 			}
-		}(i)
+		}(l)
 	}
 	wg.Wait()
 	close(errs)
