@@ -48,6 +48,7 @@ type riverHiveBees struct {
 	owner             *r.State
 	tick, indexedTick int
 	indexed, reduced  bool
+	mmoProjection     bool // accept only the readonly render copy of the current MMO snapshot
 	chunks            [hiveBeeChunkCols * hiveBeeChunkRows][]int
 	sources           []riverHiveBeeSource
 	bees, spare       [riverHiveBeeCap]hiveBeeSlot
@@ -59,6 +60,7 @@ func (b *riverHiveBees) settle() {
 	b.owner = nil
 	b.n = 0
 	b.indexed = false
+	b.mmoProjection = false
 }
 
 func hiveBeeHash(x uint64) uint64 {
@@ -230,6 +232,16 @@ func hiveBeeBefore(a hiveBeeSlot, h uint64, i int) bool {
 // Called once per active world update, not from Draw. Owner identity is a
 // transient guard; all fields/positions remain strictly read-only.
 func (b *riverHiveBees) update(owner *r.State, tick int, sources []riverHiveBeeSource, reduced bool) {
+	var focus world.Vec
+	if owner != nil {
+		focus = owner.Player
+	}
+	b.updateAt(owner, tick, sources, reduced, focus)
+}
+
+// Only the placement of the bounded cosmetic draw budget depends on focus.
+// Online can use the latest accepted player pose without editing State.Player.
+func (b *riverHiveBees) updateAt(owner *r.State, tick int, sources []riverHiveBeeSource, reduced bool, focus world.Vec) {
 	if owner == nil || owner.InTown() || owner.InInterior() {
 		b.settle()
 		return
@@ -260,7 +272,7 @@ func (b *riverHiveBees) update(owner *r.State, tick int, sources []riverHiveBeeS
 	if total > riverHiveBeeCap {
 		// Keep all bees of an admitted nearby hive rather than spending
 		// the entire budget on old IDs far from the player.
-		player := owner.Player
+		player := focus
 		distance := func(h riverHiveBeeSource) float64 {
 			dx, dy := h.anchor.X-player.X, h.anchor.Y-player.Y
 			return dx*dx + dy*dy
@@ -321,7 +333,10 @@ func (b *riverHiveBees) update(owner *r.State, tick int, sources []riverHiveBeeS
 // Read-only iteration helper. Camera culling includes a full tile of padding;
 // depth follows native flight position so trees/objects keep their old sort.
 func (b *riverHiveBees) visit(owner *r.State, ox, oy, w, h int, reduced, export bool, fn func(riverHiveBeePose)) {
-	if export || owner == nil || b.owner != owner || fn == nil || w <= 0 || h <= 0 {
+	if export || owner == nil || fn == nil || w <= 0 || h <= 0 {
+		return
+	}
+	if b.owner != owner && !b.sameMMOProjection(owner) {
 		return
 	}
 	for _, slot := range b.bees[:b.n] {
@@ -341,6 +356,16 @@ func (b *riverHiveBees) visit(owner *r.State, ox, oy, w, h int, reduced, export 
 		}
 		fn(riverHiveBeePose{x: pos.X, y: pos.Y, depth: int(math.Round(pos.Y)) + 8, row: row, frame: frame, west: slot.west})
 	}
+}
+
+// MMO movement borrows a shallow copy of the exact accepted State for
+// camera rendering. Its Player differs but the cursor and object slice are
+// shared. Never serve stale bee slots to another snapshot or town/room.
+func (b *riverHiveBees) sameMMOProjection(owner *r.State) bool {
+	return b.mmoProjection && b.owner != nil && owner != nil && !owner.InTown() && !owner.InInterior() &&
+		owner.Realtime != nil && owner.Realtime == b.owner.Realtime &&
+		len(owner.Objects) > 0 && len(owner.Objects) == len(b.owner.Objects) &&
+		&owner.Objects[0] == &b.owner.Objects[0]
 }
 
 type riverHiveBeeAtlas struct{ frames [2][4]*e.Image }
@@ -387,6 +412,11 @@ func (g *riverGame) updateHiveBeeState() {
 		g.hiveBees.settle()
 		return
 	}
+	g.collectRiverHiveBeeSources()
+	g.hiveBees.update(g.s, g.frame, g.hiveBeeSources, g.treeReduced())
+}
+
+func (g *riverGame) collectRiverHiveBeeSources() {
 	g.hiveBeeSources = g.hiveBeeSources[:0]
 	if g.s.Hives != nil {
 		for _, o := range g.s.Objects {
@@ -396,7 +426,6 @@ func (g *riverGame) updateHiveBeeState() {
 			g.hiveBeeSources = append(g.hiveBeeSources, riverHiveBeeSource{id: o.Hive.ID, anchor: o.Anchor(), door: o.Door().Center(), count: r.HiveBees(o.Hive.Level)})
 		}
 	}
-	g.hiveBees.update(g.s, g.frame, g.hiveBeeSources, g.treeReduced())
 }
 
 // The second nest cell indicates honey ready, not just a filled capacity.

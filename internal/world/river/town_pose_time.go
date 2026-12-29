@@ -24,6 +24,17 @@ func RealtimeTownPoseTime(secondWithinMinute float64) TownPoseTime {
 	}
 	return TownPoseTime{subtick: min(int(secondWithinMinute*60), 3599), realtime: true}
 }
+
+// RealtimeTownCosmeticPoseTime is only for noninteractive yard sprites.
+// Unlike TownPoseTime used by NPC reach and journal, the elapsed local phase
+// can cross a minute while the accepted snapshot stays unchanged.
+func RealtimeTownCosmeticPoseTime(secondsSinceMinute float64) TownPoseTime {
+	if math.IsNaN(secondsSinceMinute) || secondsSinceMinute < 0 {
+		secondsSinceMinute = 0
+	}
+	return TownPoseTime{subtick: int(min(float64(Day*60), secondsSinceMinute) * 60), realtime: true}
+}
+
 func (p TownPoseTime) ticksPerMinute() int {
 	if p.realtime {
 		return 3600

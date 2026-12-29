@@ -38,6 +38,14 @@ func (g *riverGame) riverLivestockPose(index, slot int) (r.LivestockPose, bool) 
 	if g.s == nil {
 		return r.LivestockPose{}, false
 	}
+	if second, active := g.mmoCosmeticSecond(); active {
+		// Full-map export is pinned to the accepted durable cursor, not the
+		// live presentation phase.
+		if g.treeRenderExport {
+			return g.s.LivestockPoseAtRealtime(index, slot, float64(g.s.Realtime.AppliedUnix%60))
+		}
+		return g.s.LivestockPoseAtCosmeticRealtime(index, slot, second)
+	}
 	active, second := g.realtimeVisualSecond()
 	return g.riverLivestockPoseWithClock(index, slot, active, second)
 }

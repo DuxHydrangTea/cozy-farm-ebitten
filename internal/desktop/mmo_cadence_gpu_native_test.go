@@ -263,6 +263,9 @@ func (q *cadenceNativeWitness) Update() error {
 		if !g.preview.s.Fields[q.tile.ID()].Planted || g.preview.s.BagQty(r.SeedItem(r.CropWheat)) != 11 {
 			return fmt.Errorf("committed snapshot wrong")
 		}
+		if v := g.cadence.feel.impact; v.witness.id == "" || v.fx.cell != q.tile || !v.fx.gesture {
+			return fmt.Errorf("committed sow had no exact visual witness: %+v", v)
+		}
 		g.logout()
 	case 3:
 		if g.preview != nil {

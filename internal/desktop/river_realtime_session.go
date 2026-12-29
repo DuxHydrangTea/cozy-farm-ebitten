@@ -33,6 +33,7 @@ type riverRealtimeSession struct {
 	liveDirty          bool
 	adopted            bool // blocks the current frame after a committed owner transition
 	visualSecond       float64
+	mmoCosmetic        riverMMOCosmeticClock
 	view               riverRealtimeViewState
 	failure            error
 	retryTicks         int // UI retry cadence, never simulation time.

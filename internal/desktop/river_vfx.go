@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"cozyfarm.local/golang/internal/actors"
+	"cozyfarm.local/golang/internal/world"
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
 )
@@ -18,6 +19,10 @@ type fieldEffect struct {
 	age, life       int
 	wet             bool
 	survivingTree   bool
+	gesture         bool
+	gestureCrop     r.Crop
+	gestureActor    world.Vec
+	gestureDir      r.Cell
 }
 
 func (g *riverGame) captureEffects(level int) {
@@ -64,7 +69,7 @@ func (g *riverGame) advanceEffects() {
 }
 
 func (g *riverGame) cropPose(p r.Cell) (float64, float64) {
-	if a := g.swing; a != nil && a.action == actors.Harvest && p == g.aim && a.tick < 2*poseTicks {
+	if a := g.swing; !g.mmoPoseOnly && a != nil && a.action == actors.Harvest && p == g.aim && a.tick < 2*poseTicks {
 		return 1, .11 * math.Sin(float64(a.tick)*1.4)
 	}
 	for _, fx := range g.effects {
@@ -88,6 +93,7 @@ func (g *riverGame) drawEffect(fx fieldEffect, ox, oy int) {
 	center := fx.cell.Center()
 	x, y := int(center.X)-ox, int(center.Y)-oy
 	age := fx.age
+	fx.drawMMOGesture(g, ox, oy)
 	if fx.tool == r.Hoe || fx.tool == r.Pour {
 		g.drawSoilContact(fx, x, y)
 		return
@@ -180,4 +186,25 @@ func (g *riverGame) drawEffect(fx fieldEffect, ox, oy int) {
 		op.ColorScale.ScaleAlpha(float32(min(1, 3*(1-t))))
 		g.view.DrawImage(im, &op)
 	}
+}
+
+// ACK pose animation is anticipation only. For a committed Sow/Harvest
+// the same authored flight is attached to the receipt visual at its exact
+// original target; it never reads the current aim or a predicted position.
+func (fx fieldEffect) drawMMOGesture(g *riverGame, ox, oy int) {
+	if !fx.gesture {
+		return
+	}
+	a := toolSwing{action: actors.Sow, crop: fx.gestureCrop, tick: fx.age + poseTicks}
+	if fx.tool == r.Reap {
+		a.action = actors.Harvest
+		a.tick = fx.age + 2*poseTicks
+		if a.tick >= 6*poseTicks {
+			return
+		}
+	} else if a.tick >= seedLanding {
+		return
+	}
+	x, y := int(fx.gestureActor.X)-ox, int(fx.gestureActor.Y)-oy
+	g.cropGestureAt(x, y, ox, oy, &a, fx.cell, fx.gestureDir)
 }

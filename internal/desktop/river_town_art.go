@@ -337,7 +337,7 @@ func (g *riverGame) drawTownFrameWithGarden(screen *e.Image, phase r.GardenPhase
 	g.drawTownGround(t, ox, oy)
 	g.drawGardenGround(base, soil, ox, oy)
 	t = visual
-	animals := g.s.TownAnimalsAt(g.townPoseTime())
+	animals := g.s.TownAnimalsAt(g.townCosmeticPoseTime())
 	g.drawWaterYards(base, animals, ox, oy)
 	g.drawFishingStand(base, ox, oy)
 	night := float32(math.Min(1, math.Max(0, math.Cos(g.s.Hour()*math.Pi/12)*2+.25)))

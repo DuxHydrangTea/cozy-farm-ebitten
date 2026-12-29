@@ -758,7 +758,11 @@ func (g *riverGame) drawFarmSceneCropQueue(screen *e.Image, cam riverCamera, wid
 // Keep the transient sprites on the actor's depth layer. The flight ends
 // at the selected tile even when the pointer targets a more distant plot.
 func (g *riverGame) cropGesture(x, y, ox, oy int, a *toolSwing) {
-	target := g.aim.Center()
+	g.cropGestureAt(x, y, ox, oy, a, g.aim, g.dir)
+}
+
+func (g *riverGame) cropGestureAt(x, y, ox, oy int, a *toolSwing, cell, dir r.Cell) {
+	target := cell.Center()
 	tx, ty := int(target.X)-ox, int(target.Y)-oy
 	switch a.action {
 	case actors.Sow:
@@ -772,8 +776,8 @@ func (g *riverGame) cropGesture(x, y, ox, oy int, a *toolSwing) {
 				continue
 			}
 			t := float64(a.tick-start) / float64(seedLanding-start)
-			sx, sy := x+5*g.dir.Col, y-6+4*g.dir.Row
-			dx, dy := tx+4*i*g.dir.Row, ty+4*i*g.dir.Col
+			sx, sy := x+5*dir.Col, y-6+4*dir.Row
+			dx, dy := tx+4*i*dir.Row, ty+4*i*dir.Col
 			xx := float64(sx) + float64(dx-sx)*t
 			yy := float64(sy) + float64(dy-sy)*t - float64(28+8*i)*t*(1-t)
 			blitRiver(g.view, grain, int(math.Round(xx))-1, int(math.Round(yy))-1, 1)
@@ -784,7 +788,7 @@ func (g *riverGame) cropGesture(x, y, ox, oy int, a *toolSwing) {
 		}
 		t := float64(a.tick-2*poseTicks) / float64(4*poseTicks)
 		lift := 1 - (1-t)*(1-t)
-		xx := float64(tx) + float64(x-tx)*lift + float64(12*g.dir.Col+16*g.dir.Row)*4*lift*(1-lift)
+		xx := float64(tx) + float64(x-tx)*lift + float64(12*dir.Col+16*dir.Row)*4*lift*(1-lift)
 		yy := float64(ty) + float64(y-27-ty)*lift
 		if a.crop == r.CropWheat {
 			blitRiver(g.view, cutRiver(g.art["wheat"], 16, 0, 16, 16), int(math.Round(xx))-8, int(math.Round(yy))-8, float32(min(1, 4*(1-t))))

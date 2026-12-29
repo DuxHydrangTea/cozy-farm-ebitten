@@ -88,16 +88,27 @@ func livestockFacing(a, b world.Vec) string {
 // LivestockPoseAt retains the authored legacy/QA cadence of two play
 // seconds per simulated minute.
 func (s *State) LivestockPoseAt(index, slot int, frac float64) (LivestockPose, bool) {
-	return s.livestockPoseClock(index, slot, frac, 2)
+	return s.livestockPoseClock(index, slot, frac, 2, false)
 }
 
 // LivestockPoseAtRealtime projects the current settled calendar minute plus
 // continuous real seconds within that minute. It never advances the farm
 // clock and uses the same safe territory, weather and daylight constraints.
 func (s *State) LivestockPoseAtRealtime(index, slot int, secondWithinMinute float64) (LivestockPose, bool) {
-	return s.livestockPoseClock(index, slot, secondWithinMinute/60, 60)
+	return s.livestockPoseClock(index, slot, secondWithinMinute/60, 60, false)
 }
-func (s *State) livestockPoseClock(index, slot int, frac, secondsPerMinute float64) (LivestockPose, bool) {
+
+// LivestockPoseAtCosmeticRealtime is an online presentation-only projection.
+// Unlike the offline settled-minute query, it may cross a minute boundary
+// while the client still holds the last accepted snapshot. Geometry and
+// weather/daylight restrictions come from that snapshot; no world clock,
+// production, RNG or gameplay state is advanced by this query. The bounded
+// preview horizon also limits weather forecast work on a stale connection.
+func (s *State) LivestockPoseAtCosmeticRealtime(index, slot int, secondsSinceMinute float64) (LivestockPose, bool) {
+	return s.livestockPoseClock(index, slot, secondsSinceMinute/60, 60, true)
+}
+
+func (s *State) livestockPoseClock(index, slot int, frac, secondsPerMinute float64, cosmetic bool) (LivestockPose, bool) {
 	if s == nil || index < 0 || index >= len(s.Objects) || math.IsNaN(frac) || math.IsInf(frac, 0) {
 		return LivestockPose{}, false
 	}
@@ -136,7 +147,11 @@ func (s *State) livestockPoseClock(index, slot int, frac, secondsPerMinute float
 	seed := livestockHash(uint64(o.Herd[slot].ID))
 	period := 8.0 + 2.0*livestockUnit(seed+1)
 	offset := period * livestockUnit(seed+2)
-	clock := (float64(s.Minutes)+min(1, max(0, frac)))*secondsPerMinute + offset
+	limit := 1.
+	if cosmetic {
+		limit = Day
+	}
+	clock := (float64(s.Minutes)+min(limit, max(0, frac)))*secondsPerMinute + offset
 	episode := uint64(math.Floor(clock / period))
 	t := math.Mod(clock, period)
 	key := livestockHash(seed ^ episode)
@@ -146,7 +161,9 @@ func (s *State) livestockPoseClock(index, slot int, frac, secondsPerMinute float
 	// weather transition, so a leg cannot start or vanish mid-episode.
 	startMinute := int(math.Floor((float64(episode)*period - offset) / secondsPerMinute))
 	endMinute := int(math.Floor(((float64(episode)+1)*period - offset) / secondsPerMinute))
-	if s.livestockRestEpisode(startMinute, endMinute) {
+	// An accepted night/heavy-rain snapshot must never gain active
+	// livestock just because the cosmetic clock predicts a later time.
+	if cosmetic && (s.Hour() < 6 || s.Hour() >= 19 || s.Rain() >= .5) || s.livestockRestEpisode(startMinute, endMinute) {
 		return LivestockPose{Position: ter.home, Facing: facing, Action: LivestockIdle, Elapsed: t}, true
 	}
 	if ter.count > 0 {
