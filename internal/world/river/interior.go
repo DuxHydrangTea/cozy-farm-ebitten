@@ -112,12 +112,18 @@ func (s *State) houseInteriorReturn() (world.Vec, bool) {
 	return v, door.Valid() && s.contactsFree(v, v) && s.farmRoutes(v, false) == ""
 }
 func (s *State) NearInteriorEntrance() bool {
+	return s != nil && s.NearInteriorEntranceAt(s.Player)
+}
+
+// NearInteriorEntranceAt checks the same outdoor geometry at explicit feet,
+// without changing the persisted player position or copying State.
+func (s *State) NearInteriorEntranceAt(position world.Vec) bool {
 	if s == nil || s.InTown() || s.InInterior() || ActiveInteriorRoom() == nil || len(s.Objects) < 3 || s.Objects[0].Kind != House {
 		return false
 	}
 	// Enter only on the actual outdoor doorstep. Adjacent intended sleep
 	// remains the original interaction; this new action cannot skip dawn.
-	return Locate(s.Player) == s.Objects[0].Door() && s.contactsFree(s.Player, s.Player)
+	return Locate(position) == s.Objects[0].Door() && s.contactsFree(position, position)
 }
 func (s *State) EnterInterior() bool {
 	if !s.NearInteriorEntrance() || s.collectionWriting {

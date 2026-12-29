@@ -1,6 +1,9 @@
 package river
 
-import "cozyfarm.local/golang/internal/collection"
+import (
+	"cozyfarm.local/golang/internal/collection"
+	"cozyfarm.local/golang/internal/world"
+)
 
 // Fishing is attached to the canonical River State, never the desktop panel
 // or an independently saved scene. The public commands below are the only
@@ -150,14 +153,23 @@ func (s *State) FishingSnapshot() (*FishingSave, error) {
 // FishingSpotAt requires the actual current scene, facing, physical dry sole
 // and center-to-water ray. It is not a generic blue-tile interaction.
 func (s *State) FishingSpotAt(facing FishingFacing) (FishingSpot, bool) {
-	if s.InInterior() {
+	if s == nil {
+		return FishingSpot{}, false
+	}
+	return s.FishingSpotAtPosition(s.Player, facing)
+}
+
+// FishingSpotAtPosition is the read-only geometry query for explicit feet in
+// the current scene; it never changes the persisted player or fishing binding.
+func (s *State) FishingSpotAtPosition(position world.Vec, facing FishingFacing) (FishingSpot, bool) {
+	if s == nil || s.InInterior() {
 		return FishingSpot{}, false
 	}
 	for _, spot := range FishingSpots() {
-		if !validFishingSpot(spot) || !fishingStance(s, spot, facing, false) {
+		if !validFishingSpot(spot) || !fishingStanceAt(s, position, spot, facing, false) {
 			continue
 		}
-		if fishingCastClear(s, spot, spot.Targets[0]) {
+		if fishingCastClearAt(s, position, spot, spot.Targets[0]) {
 			return spot, true
 		}
 	}

@@ -103,6 +103,10 @@ func fishingDryCell(site FishingSite, p Cell) bool {
 }
 
 func fishingStance(s *State, spot FishingSpot, facing FishingFacing, blocked bool) bool {
+	return s != nil && fishingStanceAt(s, s.Player, spot, facing, blocked)
+}
+
+func fishingStanceAt(s *State, position world.Vec, spot FishingSpot, facing FishingFacing, blocked bool) bool {
 	if s == nil || blocked || facing != spot.Facing || s.InTown() != (spot.Site == FishingTown) ||
 		s.InTown() && s.TownVisit.Zone != activeTownID() {
 		return false
@@ -110,14 +114,18 @@ func fishingStance(s *State, spot FishingSpot, facing FishingFacing, blocked boo
 	// The whole marked stance tile is eligible, not a hidden circle around
 	// its center. Still require a dry cell and the actual collision-safe
 	// sole; the independent ray check still starts at the player's feet.
-	return s.Fits(s.Player) && Locate(s.Player) == spot.Stance && fishingDryCell(spot.Site, spot.Stance)
+	return s.Fits(position) && Locate(position) == spot.Stance && fishingDryCell(spot.Site, spot.Stance)
 }
 
 func fishingCastClear(s *State, spot FishingSpot, target Cell) bool {
+	return fishingCastClearAt(s, s.Player, spot, target)
+}
+
+func fishingCastClearAt(s *State, position world.Vec, spot FishingSpot, target Cell) bool {
 	if !fishingWater(spot.Site, target) {
 		return false
 	}
-	a, b := s.Player, target.Center()
+	a, b := position, target.Center()
 	hits := func(r image.Rectangle) bool { return fishingSegmentHits(a, b, r) }
 	if spot.Site == FishingTown {
 		clear := true
