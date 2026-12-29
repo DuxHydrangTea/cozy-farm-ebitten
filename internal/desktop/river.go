@@ -30,6 +30,7 @@ type toolSwing struct {
 
 type riverGame struct {
 	soilChunks                                  riverSoilChunks
+	grassBatch                                  riverGrassBatch
 	realtimeSession                             riverRealtimeSession
 	penRimAtlas                                 riverPenRimAtlas
 	penPathCache                                riverPenPathCache

@@ -115,6 +115,7 @@ func riverRenderSources(reg *rivercontent.Registry) ([]artSource, error) {
 func (g *riverGame) loadRiver(path string) error {
 	g.penPathCache = riverPenPathCache{}
 	g.soilChunks.resetArt()
+	g.grassBatch = riverGrassBatch{}
 	g.wind.init(rivercontent.Active())
 	sources, err := riverRenderSources(rivercontent.Active())
 	if err != nil {
@@ -181,6 +182,9 @@ func (g *riverGame) loadRiver(path string) error {
 			g.soilAtlas.install(a.key, g.art[a.key], im)
 		}
 		g.soilChunks.rememberArt(a.key, g.art[a.key], im, image.Rect(a.x, a.y, a.x+a.w, a.y+a.h))
+		if a.key == "grass" {
+			g.grassBatch.rememberArt(g.art[a.key], im)
+		}
 		g.artSourcePaths[a.key] = sourcePath
 		penRimSources.remember(a.key, im, image.Rect(a.x, a.y, a.x+a.w, a.y+a.h))
 		if a.key == "dock" {
@@ -498,16 +502,7 @@ func (g *riverGame) drawFarmScene(screen *e.Image, cam riverCamera, width, heigh
 	customPenStatus := g.customPenRenderStatus()
 	penPathPlans := g.penPathPlans(customPenStatus)
 	penRoadJoins := g.penRoadJoins(customPenStatus, penPathPlans)
-	for row := oy / 16; row <= min(r.Rows-1, (oy+height)/16); row++ {
-		for col := ox / 16; col <= min(r.Cols-1, (ox+width)/16); col++ {
-			p := r.At(row, col)
-			var trace *riverTileSourceTrace
-			if inspectTile && p == g.aim {
-				trace = &tileTrace
-			}
-			g.ground(p, col*16-ox, row*16-oy, trace, penRoadJoins)
-		}
-	}
+	g.drawRiverGroundPass(ox, oy, width, height, inspectTile, &tileTrace, penRoadJoins)
 	// The lower wood overhang crosses into water cells. All animated water and
 	// shoreline detail must already have been drawn before laying down the pilings.
 	var dockTrace *riverTileSourceTrace
