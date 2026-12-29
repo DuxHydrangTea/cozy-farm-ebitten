@@ -600,14 +600,17 @@ func (g *riverGame) drawFarmSceneCropQueue(screen *e.Image, cam riverCamera, wid
 		if !export && (i == g.moving || sprite != nil && o.Solid() && math.Abs(v.X-g.s.Player.X) < float64(o.FootprintSpec().Width*8+10) && foot > py && foot-py < sprite.Bounds().Dy()) {
 			alpha = .45
 		}
+		// Capture the value only after visibility culling. Capturing the range
+		// variable itself makes every Object escape, even when it is culled.
+		drawObject := o
 		if inspectTile && o.Kind == r.Rock && o.Foot == g.aim && r.Land(o.Foot) < r.Water {
 			// Only the aimed world object, not the generic ghost/FX draw,
 			// can produce this part. Don't close over the stack terrain trace.
 			part := new(riverTilePart)
 			aimedRock = part
-			add(foot, func() { g.riverObjectWithLamp(o, ox, oy, alpha, lampKey, part) })
+			add(foot, func() { g.riverObjectWithLamp(drawObject, ox, oy, alpha, lampKey, part) })
 		} else {
-			add(foot, func() { g.drawLitFarmObject(o, ox, oy, alpha, lampKey, lampLighting) })
+			add(foot, func() { g.drawLitFarmObject(drawObject, ox, oy, alpha, lampKey, lampLighting) })
 		}
 		if !o.Kind.Pen() {
 			continue
