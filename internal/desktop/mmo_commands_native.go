@@ -318,6 +318,7 @@ func (g *mmoShell) recoverTownCommandView() {
 	t.uncertain = true
 }
 func (g *mmoShell) hideMMOPreview() {
+	g.clearCadenceFeel()
 	if g.preview != nil {
 		g.cachedPreview = g.preview
 	}

@@ -5,6 +5,7 @@ package desktop
 import (
 	"context"
 	"math"
+	"os"
 	"time"
 
 	"cozyfarm.local/golang/internal/mmo/client"
@@ -38,6 +39,19 @@ func (g *mmoShell) closeFarmMovement() {
 	}
 	enabled := g.movement.enabled
 	g.movement = mmoMovementUI{enabled: enabled}
+}
+
+// configureMMOMovementRollout is called once by the desktop entry point,
+// before authentication or any socket opens. Keep zero-value shells legacy
+// for diagnostics and tests. The kill switch is local configuration only;
+// it is never a server/command capability or a persisted preference.
+func (g *mmoShell) configureMMOMovementRollout() {
+	legacy := os.Getenv("COZY_MMO_MOVEMENT_V1") == "1"
+	_, farm := g.api.(client.FarmPredictionAPI)
+	_, town := g.api.(client.TownPredictionAPI)
+	_, townBase := g.api.(client.TownAPI)
+	g.farmPredictionEnabled = !legacy && g.movement.enabled && farm
+	g.townPredictionEnabled = !legacy && townBase && town
 }
 
 // Capability negotiation is a per-connection rollout choice. A failed V2
@@ -376,6 +390,6 @@ func (g *mmoShell) drawMMOFarmScene(screen *e.Image) {
 			p.swing, p.mmoPoseOnly, p.dir = swing, true, g.cadence.visual.dir
 			defer func() { p.swing, p.mmoPoseOnly, p.dir = oldSwing, oldOnly, oldDir }()
 		}
-		p.drawFarmScene(screen, p.cameraPixels(), 640, 360, 2, false)
+		g.withCadenceFeel(now, func() { p.drawFarmScene(screen, p.cameraPixels(), 640, 360, 2, false) })
 	})
 }

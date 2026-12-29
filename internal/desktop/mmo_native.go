@@ -16,6 +16,7 @@ import (
 	"cozyfarm.local/golang/internal/mmo/auth"
 	"cozyfarm.local/golang/internal/mmo/client"
 	"cozyfarm.local/golang/internal/mmo/protocol"
+	"cozyfarm.local/golang/internal/world"
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
@@ -73,8 +74,8 @@ type mmoShell struct {
 	townHUDNotice     mmoTownHUDNotice
 	frame             int
 
-	townPredictionEnabled bool // explicit, default-off local rollout/QA; never authority
-	farmPredictionEnabled bool // explicit, default-off local rollout/QA; never authority
+	townPredictionEnabled bool // negotiated local presentation rollout; never authority
+	farmPredictionEnabled bool // negotiated local presentation rollout; never authority
 }
 type mmoResult struct {
 	auth        client.Auth
@@ -116,6 +117,7 @@ func RunMMO(root string, api client.API) error {
 	motion := nativeMMOMotionPreference()
 	g := &mmoShell{root: root, api: api, ui: &Game{font: face, riverMetrics: &riverTextMetrics{}, reduced: motion.reduced}, sprites: sprites, helpMotion: motion}
 	_, g.movement.enabled = api.(client.FarmMovementAPI)
+	g.configureMMOMovementRollout()
 	e.SetWindowTitle("Cozy Farm • Online")
 	e.SetWindowSize(1280, 720)
 	e.SetWindowResizingMode(e.WindowResizingModeEnabled)
@@ -224,6 +226,7 @@ func (g *mmoShell) clearMMOSoilChunks() {
 	}
 }
 func (g *mmoShell) resetSession() {
+	g.clearCadenceFeel()
 	g.sessionEpoch++
 	g.recovery = mmoAutoRecovery{}
 	g.helpUI = mmoHelpUI{}
@@ -534,8 +537,6 @@ func (g *mmoShell) installMMOSnapshot(loaded client.Loaded, state *r.State) bool
 	} else {
 		p.adoptRealtimeCandidate(state)
 		p.penPathCache = riverPenPathCache{}
-		p.hiveBees = riverHiveBees{}
-		p.hiveBeeSources = nil
 		p.aim = r.At(-1, -1)
 	}
 	if g.shipping.review != nil && (g.shipping.review.view.state != state || g.shipping.review.view.revision != loaded.Farm.Revision) {
@@ -650,7 +651,36 @@ func (g *mmoShell) mmoFocusInput(focused, mouseDown, movementDown bool) bool {
 	}
 	return true
 }
+
+// Update cosmetics independently of the authoritative simulation. Called after
+// the frame's poll/scene transitions even when a modal consumes input.
+func (g *mmoShell) updateMMOFeel(now time.Time, focused bool) {
+	p := g.preview
+	if p == nil {
+		p = g.cachedPreview
+	}
+	if p == nil {
+		return
+	}
+	owner := g.commandOwner()
+	active := g.preview != nil && p.s != nil && g.auth.AccessToken != "" && focused && !g.recovery.active &&
+		!g.helpUI.open && g.farmMap.phase == "" && g.indoor.mode == "" &&
+		(g.town.mode == "" || g.town.mode == "town") &&
+		(g.pending == nil || g.commands.busy || g.movement.reading || g.pending.backgroundView || g.journal.read != nil || g.fishingLocked())
+	farmScene := active && g.town.mode == "" && !p.s.InTown() && !p.s.InInterior()
+	if !farmScene {
+		g.clearCadenceFeel()
+	}
+	if farmScene && g.movement.hasPose {
+		p.updateMMOCosmetic(owner.account, owner.farm, g.loaded.Farm.ServerTime, now, g.frame, active, farmScene,
+			world.Vec{X: g.movement.pose.X, Y: g.movement.pose.Y})
+	} else {
+		p.updateMMOCosmetic(owner.account, owner.farm, g.loaded.Farm.ServerTime, now, g.frame, active, farmScene)
+	}
+}
+
 func (g *mmoShell) Update() error {
+	defer func() { g.updateMMOFeel(time.Now(), e.IsFocused()) }()
 	defer func() {
 		if g.preview != nil {
 			g.preview.observeRiverXP()

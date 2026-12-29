@@ -66,7 +66,11 @@ func (g *riverGame) townFrame(id string) (*e.Image, image.Point) {
 			return nil, image.Point{}
 		}
 		quiet := loop.spec.OptionalCosmetic && g.townOptionalAmbientQuiet()
-		f := loop.frames[loop.spec.VisualIndex(g.frame, quiet)]
+		tick := g.frame
+		if loop.spec.OptionalCosmetic {
+			tick = g.mmoCosmeticLoopTick(tick)
+		}
+		f := loop.frames[loop.spec.VisualIndex(tick, quiet)]
 		return f.img, f.offset
 	}
 	if f, ok := g.townFrames[id]; ok {

@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"time"
 
 	"cozyfarm.local/golang/internal/mmo/client"
@@ -23,6 +22,7 @@ type mmoCadenceUI struct {
 	nextPoll time.Time
 	busy     bool
 	visual   mmoCadenceVisual
+	feel     mmoCadenceFeel
 }
 
 // Only an accepted scheduled ACK starts a cosmetic swing. No crop
@@ -57,14 +57,8 @@ func (g *mmoShell) startCadenceVisual(t *client.CadenceTracker) {
 	if !ok {
 		return
 	}
-	var target protocol.TilePayload
-	if q.Type == protocol.CommandSow {
-		var sow protocol.SowPayload
-		if json.Unmarshal(q.Payload, &sow) != nil {
-			return
-		}
-		target = protocol.TilePayload{Row: sow.Row, Col: sow.Col}
-	} else if json.Unmarshal(q.Payload, &target) != nil {
+	w := g.cadence.feel.pending
+	if w.id != a.RequestID || w.kind != q.Type || !g.feelScope(w) {
 		return
 	}
 	action := actors.Till
@@ -84,20 +78,7 @@ func (g *mmoShell) startCadenceVisual(t *client.CadenceTracker) {
 	case protocol.CommandStrikeSurface:
 		action = actors.Mine
 	}
-	dir := r.At(1, 0)
-	if g.movement.hasPose {
-		c := r.At(target.Row, target.Col).Center()
-		dx, dy := c.X-g.movement.pose.X, c.Y-g.movement.pose.Y
-		if math.Abs(dx) > math.Abs(dy) && dx != 0 {
-			if dx > 0 {
-				dir = r.At(0, 1)
-			} else {
-				dir = r.At(0, -1)
-			}
-		} else if dy < 0 {
-			dir = r.At(-1, 0)
-		}
-	}
+	dir := w.dir
 	// Server's relative time selects presentation phase only. It never
 	// determines command success, charge or local production.
 	start := time.Now().Add(a.ImpactAt.Sub(a.ServerTime) - delay)
@@ -180,6 +161,7 @@ func (g *mmoShell) beginCadence(q protocol.CommandRequest) bool {
 		return true
 	}
 	g.cadence.live = l
+	g.captureCadenceFeel(q, l)
 	g.sendCadence(ticket)
 	return true
 }
@@ -197,6 +179,7 @@ func (g *mmoShell) sendCadence(ticket *client.CadenceTicket) {
 			t.Fail(*ticket)
 		}
 		g.cadence.visual = mmoCadenceVisual{}
+		g.clearCadenceFeel()
 		g.notice = "Đã mất kết nối; cần kiểm tra lệnh cũ."
 		return
 	}
@@ -221,6 +204,7 @@ func (g *mmoShell) finishCadence(r *mmoCadenceResult) {
 	if !ok || l != r.ticket.Lease {
 		t.Disconnect()
 		g.cadence.visual = mmoCadenceVisual{}
+		g.clearCadenceFeel()
 		g.notice = "Mất kết nối. Kiểm tra lại lệnh trên server."
 		g.cadence.nextPoll = time.Now().Add(time.Second)
 		return
@@ -228,6 +212,7 @@ func (g *mmoShell) finishCadence(r *mmoCadenceResult) {
 	if r.err != nil {
 		t.Fail(r.ticket)
 		g.cadence.visual = mmoCadenceVisual{}
+		g.clearCadenceFeel()
 		if errors.Is(r.err, client.ErrActionLeaseExhausted) {
 			// Invalidate the actual old socket before reauth/read/new
 			// lease. The tracker remains unresolved and only statuses
@@ -248,6 +233,7 @@ func (g *mmoShell) finishCadence(r *mmoCadenceResult) {
 	next, read, err := t.Accept(r.ticket, r.raw)
 	if err != nil {
 		g.cadence.visual = mmoCadenceVisual{}
+		g.clearCadenceFeel()
 		g.notice = "Chưa xác minh được lệnh. Kiểm tra lại."
 		g.cadence.nextPoll = time.Now().Add(time.Second)
 		return
@@ -262,6 +248,7 @@ func (g *mmoShell) finishCadence(r *mmoCadenceResult) {
 			g.notice = "Server đã xử lý. Đang đồng bộ nông trại."
 		} else {
 			g.cadence.visual = mmoCadenceVisual{}
+			g.clearCadenceFeel()
 			g.notice = "Lệnh đã kết thúc. Đang đồng bộ nông trại."
 		}
 		g.startCadenceRead() // known terminal: GET only.
@@ -298,6 +285,7 @@ func (g *mmoShell) advanceCadence(release, escape bool) bool {
 	if !ok || g.cadence.live != l {
 		t.Disconnect()
 		g.cadence.visual = mmoCadenceVisual{}
+		g.clearCadenceFeel()
 		if g.cadence.busy && g.pending != nil {
 			g.cancel()
 			g.cadence.busy = false
@@ -313,6 +301,8 @@ func (g *mmoShell) advanceCadence(release, escape bool) bool {
 		return escape && t.Phase() != client.CadenceReading
 	}
 	if escape {
+		g.cadence.visual = mmoCadenceVisual{}
+		g.clearCadenceFeel()
 		g.sendCadence(t.Cancel(l))
 		return true
 	}
@@ -372,6 +362,7 @@ func (g *mmoShell) settleCadenceRead(revision int64) {
 		return
 	}
 	if committed {
+		g.commitCadenceFeel(intent, receipt, revision, time.Now())
 		g.notice = "Server đã xử lý thao tác."
 		// Receipt was validated strictly by the tracker. Decode only
 		// presentation quantity; never update the farm locally.
@@ -399,6 +390,7 @@ func (g *mmoShell) settleCadenceRead(revision int64) {
 			}
 		}
 	} else {
+		g.clearCadenceFeel()
 		g.notice = "Đã kiểm tra trạng thái server. Chọn thao tác mới."
 	}
 }
