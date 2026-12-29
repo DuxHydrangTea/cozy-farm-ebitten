@@ -245,6 +245,9 @@ func (q *ProcessingQueue) CommitCollect(s *State, t *ProcessingCollectTicket) (E
 				return EconomyEvent{}, err
 			}
 			q.Jobs = append(q.Jobs[:i], q.Jobs[i+1:]...)
+			// The job retains its validated input batch count. A completed
+			// atomic collect is equivalent to collecting those batches singly.
+			s.AwardXP(int64(j.Batch) * XPFor(XPProcess, processingXPCycleMinutes(j)))
 			return e, nil
 		}
 	}
@@ -261,4 +264,22 @@ func (q *ProcessingQueue) processingContextOK(s *State) bool {
 		return s.AtKitchen()
 	}
 	return !s.InTown()
+}
+
+// processingXPCycleMinutes derives normal duration per recipe batch from the
+// catalog. Do not use elapsed/ready-minus-start: migrations and QA clocks can
+// shift those timestamps. Unknown historical or test recipes get H=0.
+func processingXPCycleMinutes(j ProcessingJob) int64 {
+	if c, ok := CookingCandidateByID(CookingID(j.RecipeID)); ok {
+		return int64(c.DurationMinutes)
+	}
+	for kind := 0; kind < 2; kind++ {
+		for _, crop := range TimedRecipeCrops(kind) {
+			d, ok := TimedRecipe(kind, crop)
+			if ok && d.ID == j.RecipeID {
+				return int64(d.DurationMinutes)
+			}
+		}
+	}
+	return 0
 }

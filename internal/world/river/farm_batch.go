@@ -85,5 +85,8 @@ func (s *State) ProcessFarmBatch(recipe, batches int) bool {
 		return false
 	}
 	s.installCollection(next)
+	// Instant recipes have no timed duration (H=0). The validated batch
+	// count is independent of output units and equals sequential processing.
+	s.AwardXP(int64(batches) * XPFor(XPProcess, 0))
 	return true
 }

@@ -578,12 +578,13 @@ func (g *riverGame) drawTownWorldHUD(dst *e.Image, t *c.TownSpec) {
 	}
 	g.ui.fitLabel(dst, 45, 25, panelW-28, area, 13, townSeed)
 	g.ui.fitLabel(dst, 44, 44, panelW-28, t.Name, 25, cream)
-	fill(dst, 985, 21, 267, 55, rgb{36, 55, 49, 244})
+	fill(dst, 985, 21, 267, 93, rgb{36, 55, 49, 244})
 	clock := fmt.Sprintf("%02d:%02d     •     %d xu", g.s.Minutes/60%24, g.s.Minutes%60, g.s.Coins)
 	if g.riverRealClockActive() {
 		clock = fmt.Sprintf("%02d:%02d · giờ thực · %d xu", g.s.Minutes/60%24, g.s.Minutes%60, g.s.Coins)
 	}
 	g.ui.fitLabel(dst, 998, 35, 242, clock, 21, cream)
+	g.drawRiverXP(dst, riverTownXPBox)
 	g.drawTownNotice(dst)
 	g.drawGardenCeremonyNotice(dst)
 	a := g.townActionCaption()

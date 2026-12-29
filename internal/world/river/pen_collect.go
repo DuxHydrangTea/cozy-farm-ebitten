@@ -60,12 +60,25 @@ func (s *State) CollectPenYield(i int) PenCollectPlan {
 		}
 	}
 	o := &s.Objects[i]
+	var xp int64
 	if p.ProductToBag > 0 {
+		// The herd stores a quantity, not independently identifiable cycles.
+		// Award exactly once when a product-bearing animal is fully drained.
+		// Use normal 1:1 catalog timing, even for accelerated QA or legacy clocks.
+		rules := DefaultRealtimeProductionRules()
+		cycle := rules.HenCycleMinutes
+		if o.Kind == Barn {
+			cycle = rules.CowCycleMinutes
+		}
+		award := XPFor(XPAnimal, int64(cycle))
 		s.Economy.Bag[p.Item] += p.ProductToBag
 		left := p.ProductToBag
 		for j := range o.Herd {
 			n := min(left, o.Herd[j].Goods)
 			o.Herd[j].Goods -= n
+			if n > 0 && o.Herd[j].Goods == 0 {
+				xp += award
+			}
 			left -= n
 			if left == 0 {
 				break
@@ -77,5 +90,6 @@ func (s *State) CollectPenYield(i int) PenCollectPlan {
 		o.LegacyGoods -= p.LegacyToBag
 	}
 	s.installCollection(next)
+	s.AwardXP(xp)
 	return p
 }

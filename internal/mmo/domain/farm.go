@@ -99,6 +99,9 @@ func Decode(f Farm) (*r.State, error) {
 	if err := json.Unmarshal(f.Data, &s); err != nil {
 		return nil, fmt.Errorf("%w: JSON", ErrSnapshot)
 	}
+	if !validSnapshotXP(f.Data) {
+		return nil, fmt.Errorf("%w: total_xp", ErrSnapshot)
+	}
 	if s.Version != SchemaVersion || !s.UnitEconomyActive() || s.Realtime == nil ||
 		!f.LastSimulatedAt.Equal(time.Unix(s.Realtime.AppliedUnix, 0).UTC()) {
 		return nil, fmt.Errorf("%w: version/cursor", ErrSnapshot)

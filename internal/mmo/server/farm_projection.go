@@ -29,7 +29,7 @@ func projectFarmSnapshot(src []byte) ([]byte, bool) {
 	seedStart, seedEnd := -1, -1
 	found := false
 	seen := make(map[string]bool)
-	ok := scanProjectionObject(src, func(key string, start, end int) bool {
+	ok := protocol.VisitValidatedObjectFields(src, func(key string, start, end int) bool {
 		if seen[key] {
 			return false
 		}
@@ -45,7 +45,7 @@ func projectFarmSnapshot(src []byte) ([]byte, bool) {
 		found = true
 		var version, progress bool
 		fields := make(map[string]bool, 3)
-		return scanProjectionObject(src[start:end], func(k string, l, h int) bool {
+		return protocol.VisitValidatedObjectFields(src[start:end], func(k string, l, h int) bool {
 			if fields[k] {
 				return false
 			}
@@ -91,122 +91,4 @@ func projectFarmSnapshot(src []byte) ([]byte, bool) {
 	out = append(out, fishingSeedProjection...)
 	out = append(out, src[seedEnd:]...)
 	return out, true
-}
-
-func projectionWS(b []byte, i int) int {
-	for i < len(b) {
-		switch b[i] {
-		case ' ', '\t', '\r', '\n':
-			i++
-		default:
-			return i
-		}
-	}
-	return i
-}
-
-// The source has already passed json.Valid. Scan complete string spans,
-// accounting for escaped quotes/backslashes. No raw secret is interpreted
-// as a string diagnostic.
-func projectionStringEnd(b []byte, i int) int {
-	for i++; i < len(b); i++ {
-		switch b[i] {
-		case '\\':
-			i++
-		case '"':
-			return i + 1
-		}
-	}
-	return -1
-}
-
-// Skip one valid JSON value without allocating a RawMessage for each field.
-// Only the small key strings are decoded. This keeps the scan linear even
-// for the maximum-size Fields/Objects arrays and avoids recursive stack use.
-func projectionValueEnd(b []byte, i int) int {
-	if i >= len(b) {
-		return -1
-	}
-	switch b[i] {
-	case '"':
-		return projectionStringEnd(b, i)
-	case '{', '[':
-		depth := 1
-		for j := i + 1; j < len(b); j++ {
-			switch b[j] {
-			case '"':
-				k := projectionStringEnd(b, j)
-				if k < 0 {
-					return -1
-				}
-				j = k - 1
-			case '{', '[':
-				depth++
-			case '}', ']':
-				depth--
-				if depth == 0 {
-					return j + 1
-				}
-			}
-		}
-		return -1
-	default:
-		j := i
-		for j < len(b) {
-			switch b[j] {
-			case ',', '}', ']', ' ', '\t', '\r', '\n':
-				return j
-			default:
-				j++
-			}
-		}
-		return j
-	}
-}
-
-// scanProjectionObject walks exactly one object and exposes value ranges
-// within its original bytes. Call only on the already-validated JSON source.
-func scanProjectionObject(b []byte, visit func(string, int, int) bool) bool {
-	i := projectionWS(b, 0)
-	if i >= len(b) || b[i] != '{' {
-		return false
-	}
-	i = projectionWS(b, i+1)
-	if i < len(b) && b[i] == '}' {
-		return projectionWS(b, i+1) == len(b)
-	}
-	for i < len(b) {
-		if b[i] != '"' {
-			return false
-		}
-		j := projectionStringEnd(b, i)
-		if j < 0 {
-			return false
-		}
-		var key string
-		if json.Unmarshal(b[i:j], &key) != nil {
-			return false
-		}
-		i = projectionWS(b, j)
-		if i >= len(b) || b[i] != ':' {
-			return false
-		}
-		i = projectionWS(b, i+1)
-		j = projectionValueEnd(b, i)
-		if j <= i || j > len(b) || !visit(key, i, j) {
-			return false
-		}
-		i = projectionWS(b, j)
-		if i >= len(b) {
-			return false
-		}
-		if b[i] == '}' {
-			return projectionWS(b, i+1) == len(b)
-		}
-		if b[i] != ',' {
-			return false
-		}
-		i = projectionWS(b, i+1)
-	}
-	return false
 }
