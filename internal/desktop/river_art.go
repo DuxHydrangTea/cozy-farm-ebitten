@@ -124,6 +124,7 @@ func (g *riverGame) loadRiver(path string) error {
 		return err
 	}
 	defer root.Close()
+	g.soilAtlas.clear()
 	g.art = map[string]*e.Image{}
 	if err := g.loadOriginalFood(); err != nil {
 		return err
@@ -175,6 +176,9 @@ func (g *riverGame) loadRiver(path string) error {
 		g.wind.remember(a.key, im, image.Rect(a.x, a.y, a.x+a.w, a.y+a.h))
 		src := e.NewImageFromImage(im)
 		g.art[a.key] = src.SubImage(image.Rect(a.x, a.y, a.x+a.w, a.y+a.h)).(*e.Image)
+		if riverSoilLayerIndex(a.key) >= 0 {
+			g.soilAtlas.install(a.key, g.art[a.key], im)
+		}
 		g.artSourcePaths[a.key] = sourcePath
 		penRimSources.remember(a.key, im, image.Rect(a.x, a.y, a.x+a.w, a.y+a.h))
 		if a.key == "dock" {
