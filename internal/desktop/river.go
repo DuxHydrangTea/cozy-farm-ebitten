@@ -29,6 +29,7 @@ type toolSwing struct {
 }
 
 type riverGame struct {
+	xpHUD                                       riverXPHUD
 	farmCropScratch                             []riverFarmCropLayer
 	soilChunks                                  riverSoilChunks
 	grassBatch                                  riverGrassBatch
@@ -405,6 +406,10 @@ func riverControls() riverInput {
 }
 func (g *riverGame) charge() int { return min(g.s.Level, g.held/24) }
 func (g *riverGame) Update() (updateErr error) {
+	if !g.xpHUD.seen {
+		g.observeRiverXP()
+	}
+	defer g.observeRiverXP()
 	g.pollFarmJPEG()
 	// Realtime reconciliation precedes every gameplay/pause/menu input.
 	// Keep the failed-save overlay operable; the next normal frame reconciles.

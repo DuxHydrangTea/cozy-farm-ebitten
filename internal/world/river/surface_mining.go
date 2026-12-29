@@ -409,6 +409,7 @@ func (s *State) StrikeSurface(want SurfaceResource) (ResourceHit, EconomyEvent) 
 	}
 	if hit == ResourceHitDepleted {
 		s.structureEpoch++
+		s.AwardXP(XPFor(XPResource, 0))
 	}
 	return hit, event
 }

@@ -110,6 +110,10 @@ func (s *State) strikeTree(i int) bool {
 		s.NextWoodID++
 		s.WoodDrops = append(s.WoodDrops, WoodDrop{ID: s.NextWoodID, Pos: from, Landing: landing, Radius: p.Radius})
 	}
+	// Award once for a completed resource tree, not for each strike/drop.
+	if p.Yield > 0 {
+		s.AwardXP(XPFor(XPTree, 0))
+	}
 	return true
 }
 func (d WoodDrop) Height() int {

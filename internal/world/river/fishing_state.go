@@ -274,6 +274,7 @@ func (s *State) FishingClaim(castID uint64) (EconomyEvent, error) {
 		return EconomyEvent{}, err
 	}
 	s.installCollection(next)
+	s.AwardXP(XPFor(XPFish, 0))
 	return event, nil
 }
 

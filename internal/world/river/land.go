@@ -173,6 +173,7 @@ func (o Object) Solid() bool {
 }
 
 type State struct {
+	TotalXP                    int64                    `json:"total_xp,omitempty"`
 	UnitEconomy                bool                     `json:"unitEconomy,omitempty"`
 	LivestockLifecycle         bool                     `json:"livestockLifecycle,omitempty"`
 	RealtimeFirstPartialMinute bool                     `json:"realtimeFirstPartialMinute,omitempty"`
@@ -769,6 +770,9 @@ func (s *State) ValidateLoaded() error {
 	return s.validate(true)
 }
 func (s *State) validate(loading bool) error {
+	if s.TotalXP < 0 || s.TotalXP > MaxTotalXP {
+		return fmt.Errorf("invalid total_xp: %d", s.TotalXP)
+	}
 	s.clearPenLayoutProjections()
 	if err := s.validateRealtimeState(); err != nil {
 		return err
