@@ -2,9 +2,13 @@ package desktop
 
 import (
 	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
 	"math"
 	"slices"
 	"strings"
+	"sync"
 
 	"cozyfarm.local/golang/internal/world"
 	r "cozyfarm.local/golang/internal/world/river"
@@ -1378,19 +1382,73 @@ func farmCropTiming(c r.Crop) string {
 	}
 	return fmt.Sprintf("Đủ ẩm: ~%s ngày · thu một vụ", days(schedule.FirstWetDays))
 }
-func farmWorldBadge(dst *e.Image, x, y float64, ripe bool) {
-	if ripe {
-		fill(dst, x-6, y-17, 13, 13, bark)
-		fill(dst, x-4, y-15, 9, 9, farmAmber)
-		fill(dst, x-3, y-12, 2, 3, farmGreen)
-		fill(dst, x-1, y-10, 2, 2, farmGreen)
-		fill(dst, x+1, y-13, 2, 4, farmGreen)
-	} else {
-		fill(dst, x-1, y-18, 3, 3, white)
-		fill(dst, x-3, y-15, 7, 4, white)
-		fill(dst, x-4, y-11, 9, 4, farmBlue)
-		fill(dst, x-2, y-8, 5, 2, farmBlue)
+
+// The original badge rectangles are fixed, opaque pixel art. All ordinary
+// world badge anchors are integral logical pixels; precompose them into one
+// small immutable atlas so each badge submits just one image draw. The
+// fractional path retains legacy vector rasterization for any unusual caller.
+type farmWorldBadgeRect struct {
+	x, y, w, h int
+	tint       rgb
+}
+
+var (
+	farmWorldRipeRects = [...]farmWorldBadgeRect{
+		{-6, -17, 13, 13, bark},
+		{-4, -15, 9, 9, farmAmber},
+		{-3, -12, 2, 3, farmGreen},
+		{-1, -10, 2, 2, farmGreen},
+		{1, -13, 2, 4, farmGreen},
 	}
+	farmWorldWaterRects = [...]farmWorldBadgeRect{
+		{-1, -18, 3, 3, white},
+		{-3, -15, 7, 4, white},
+		{-4, -11, 9, 4, farmBlue},
+		{-2, -8, 5, 2, farmBlue},
+	}
+	farmWorldBadgeOnce                        sync.Once
+	farmWorldRipeSprite, farmWorldWaterSprite *e.Image
+)
+
+func bakeFarmWorldBadges() *image.RGBA {
+	// Ripe bounds [-6,-17) to (7,-4), water [-4,-18) to (5,-6).
+	// Two disjoint cells sharing one texture; transparent pixels remain zero.
+	atlas := image.NewRGBA(image.Rect(0, 0, 22, 13))
+	paint := func(rects []farmWorldBadgeRect, dx, dy int) {
+		for _, r := range rects {
+			dst := image.Rect(r.x+dx, r.y+dy, r.x+dx+r.w, r.y+dy+r.h)
+			draw.Draw(atlas, dst, image.NewUniform(color.RGBA(r.tint)), image.Point{}, draw.Src)
+		}
+	}
+	paint(farmWorldRipeRects[:], 6, 17)
+	paint(farmWorldWaterRects[:], 17, 18)
+	return atlas
+}
+
+func farmWorldBadge(dst *e.Image, x, y float64, ripe bool) {
+	if x != math.Trunc(x) || y != math.Trunc(y) {
+		rects := farmWorldWaterRects[:]
+		if ripe {
+			rects = farmWorldRipeRects[:]
+		}
+		for _, r := range rects {
+			fill(dst, x+float64(r.x), y+float64(r.y), float64(r.w), float64(r.h), r.tint)
+		}
+		return
+	}
+	farmWorldBadgeOnce.Do(func() {
+		atlas := e.NewImageFromImage(bakeFarmWorldBadges())
+		farmWorldRipeSprite = atlas.SubImage(image.Rect(0, 0, 13, 13)).(*e.Image)
+		farmWorldWaterSprite = atlas.SubImage(image.Rect(13, 0, 22, 12)).(*e.Image)
+	})
+	sprite, dx, dy := farmWorldWaterSprite, -4., -18.
+	if ripe {
+		sprite, dx, dy = farmWorldRipeSprite, -6, -17
+	}
+	var op e.DrawImageOptions
+	op.Filter = e.FilterNearest
+	op.GeoM.Translate(x+dx, y+dy)
+	dst.DrawImage(sprite, &op)
 }
 func (g *riverGame) drawFarmFieldHUD(dst *e.Image, ox, oy int, reservedGrid box) {
 	if g.help || g.build || g.inv.open || g.cropPicker || g.farmPanel.open {
