@@ -37,19 +37,63 @@ func farmDirection(d protocol.Direction, allowStop bool) bool {
 	}
 	return false
 }
+func validFarmPose(p FarmPose) bool {
+	return p.Type == "farm_pose" && p.Generation != 0 && p.AckSeq <= math.MaxInt64 && p.Revision >= 0 &&
+		!math.IsNaN(p.X) && !math.IsNaN(p.Y) && !math.IsInf(p.X, 0) && !math.IsInf(p.Y, 0) &&
+		p.X >= 0 && p.X < float64(r.Cols*r.Tile) && p.Y >= 0 && p.Y < float64(r.Rows*r.Tile) && farmDirection(p.Facing, false)
+}
 func decodeFarmPose(raw []byte) (FarmPose, error) {
 	var p FarmPose
-	if protocol.DecodeResponseJSON(bytes.NewReader(raw), 1024, &p) != nil || p.Type != "farm_pose" || p.Generation == 0 || p.AckSeq > math.MaxInt64 || p.Revision < 0 ||
-		math.IsNaN(p.X) || math.IsNaN(p.Y) || math.IsInf(p.X, 0) || math.IsInf(p.Y, 0) ||
-		p.X < 0 || p.X >= float64(r.Cols*r.Tile) || p.Y < 0 || p.Y >= float64(r.Rows*r.Tile) || !farmDirection(p.Facing, false) {
+	if protocol.DecodeResponseJSON(bytes.NewReader(raw), 1024, &p) != nil || !validFarmPose(p) {
 		return FarmPose{}, ErrResponse
 	}
 	return p, nil
 }
 
+type farmPredictionWire struct {
+	Type string                `json:"type" required:"true"`
+	Pose FarmPose              `json:"pose" required:"true"`
+	Self protocol.MovementSelf `json:"self" required:"true"`
+}
+
+func decodeFarmMovementFrame(raw []byte, predict bool) (FarmPose, protocol.MovementSelf, error) {
+	if !predict {
+		p, e := decodeFarmPose(raw)
+		return p, protocol.MovementSelf{}, e
+	}
+	var v farmPredictionWire
+	if protocol.DecodeResponseJSON(bytes.NewReader(raw), 1024, &v) != nil ||
+		v.Type != protocol.FarmPredictionMessageType || !validFarmPose(v.Pose) ||
+		v.Self.Generation != v.Pose.Generation || v.Self.AcceptedSeq != v.Pose.AckSeq || v.Self.ProcessedSeq != v.Pose.AckSeq ||
+		!v.Self.Valid(v.Pose.ServerTick, v.Pose.Moving) ||
+		(v.Self.ActorStep > 0 && v.Self.ProcessedTick != v.Pose.ServerTick) {
+		return FarmPose{}, protocol.MovementSelf{}, ErrResponse
+	}
+	return v.Pose, v.Self, nil
+}
+
+// The observation carries only immutable transport state and a bounded
+// history of confirmed writes; no mutation or command goes through it.
+type FarmPredictionObservation struct {
+	Pose        FarmPose
+	Self        protocol.MovementSelf
+	Lease       CadenceLease
+	Received    time.Time
+	SentThrough uint64 // exact written/reserved ceiling used when this pose was validated
+	Inputs      MovementInputHistory
+}
+
 type FarmMovementAPI interface {
 	OpenFarmSocket(context.Context, Auth) (*FarmSocket, error)
 }
+
+// FarmPredictionAPI is an explicit, optional rollout adapter. The ordinary
+// farm opener deliberately retains the pre-MOVE wire (no subprotocol offer).
+type FarmPredictionAPI interface {
+	OpenFarmPredictionSocket(context.Context, Auth) (*FarmSocket, error)
+}
+
+var _ FarmPredictionAPI = (*HTTP)(nil)
 
 var farmConnectionEpoch atomic.Uint64
 
@@ -73,28 +117,45 @@ func nextFarmConnection() (uint64, bool) {
 // not an unbounded queue. It does not update the durable snapshot or own
 // simulation. The connection is explicitly closed on mode/session change.
 type FarmSocket struct {
-	conn             *websocket.Conn
-	origin           *HTTP
-	accessDigest     [32]byte
-	ctx              context.Context
-	cancel           context.CancelFunc
-	done             chan struct{}
-	workers          sync.WaitGroup
-	closeOnce        sync.Once
-	mu               sync.Mutex
-	pose             FarmPose
-	lastReceived     time.Time // monotonic last accepted authoritative frame
-	desired          protocol.Direction
-	sentDirection    protocol.Direction // last successfully written direction
-	sent             uint64             // last successfully written seq, never a speculative ACK
-	sendingDirection protocol.Direction // exact direction of reserved write
-	stopAckFloor     uint64             // first Stop after a non-Stop write; repeated Stop may be pending
-	sending          uint64             // reserved seq while Write is in flight (0 means idle)
-	lease            CadenceLease
-	err              error
+	conn                                 *websocket.Conn
+	origin                               *HTTP
+	accessDigest                         [32]byte
+	ctx                                  context.Context
+	cancel                               context.CancelFunc
+	done                                 chan struct{}
+	workers                              sync.WaitGroup
+	closeOnce                            sync.Once
+	mu                                   sync.Mutex
+	pose                                 FarmPose
+	prediction                           bool
+	self                                 protocol.MovementSelf
+	inputHistory                         MovementInputRing
+	predictionHistoryFault               bool
+	predictionSentThrough                uint64
+	desiredBindingEpoch, desiredIntentID uint64
+	lastReceived                         time.Time // monotonic last accepted authoritative frame
+	desired                              protocol.Direction
+	sentDirection                        protocol.Direction // last successfully written direction
+	sent                                 uint64             // last successfully written seq, never a speculative ACK
+	sendingDirection                     protocol.Direction // exact direction of reserved write
+	stopAckFloor                         uint64             // first Stop after a non-Stop write; repeated Stop may be pending
+	sending                              uint64             // reserved seq while Write is in flight (0 means idle)
+	lease                                CadenceLease
+	err                                  error
 }
 
 func (h *HTTP) OpenFarmSocket(ctx context.Context, a Auth) (*FarmSocket, error) {
+	return h.openFarmSocket(ctx, a, false)
+}
+
+// OpenFarmPredictionSocket offers V2 on this connection only. An old server
+// may select no subprotocol and send the legacy envelope; a malformed V2
+// stream never causes a retry or downgrade.
+func (h *HTTP) OpenFarmPredictionSocket(ctx context.Context, a Auth) (*FarmSocket, error) {
+	return h.openFarmSocket(ctx, a, true)
+}
+
+func (h *HTTP) openFarmSocket(ctx context.Context, a Auth, offerPrediction bool) (*FarmSocket, error) {
 	if !validAuth(a) {
 		return nil, ErrResponse
 	}
@@ -113,7 +174,11 @@ func (h *HTTP) OpenFarmSocket(ctx context.Context, a Auth) (*FarmSocket, error) 
 	head.Set("Authorization", "Bearer "+a.AccessToken)
 	dial, stop := context.WithTimeout(ctx, requestTimeout)
 	defer stop()
-	conn, res, err := websocket.Dial(dial, u.String(), &websocket.DialOptions{HTTPClient: h.http, HTTPHeader: head, CompressionMode: websocket.CompressionDisabled})
+	opts := &websocket.DialOptions{HTTPClient: h.http, HTTPHeader: head, CompressionMode: websocket.CompressionDisabled}
+	if offerPrediction {
+		opts.Subprotocols = []string{protocol.MovementPredictionSubprotocol}
+	}
+	conn, res, err := websocket.Dial(dial, u.String(), opts)
 	if err != nil {
 		if res != nil && res.Body != nil {
 			res.Body.Close()
@@ -132,8 +197,10 @@ func (h *HTTP) OpenFarmSocket(ctx context.Context, a Auth) (*FarmSocket, error) 
 		conn.CloseNow()
 		return nil, ErrTransport
 	}
-	p, err := decodeFarmPose(raw)
-	if kind != websocket.MessageText || err != nil || p.AckSeq != 0 || p.Moving {
+	sub := conn.Subprotocol()
+	predict := sub == protocol.MovementPredictionSubprotocol
+	p, self, err := decodeFarmMovementFrame(raw, predict)
+	if (sub != "" && (!offerPrediction || !predict)) || kind != websocket.MessageText || err != nil || p.AckSeq != 0 || p.Moving || (predict && self.ActorStep != 0) {
 		conn.CloseNow()
 		return nil, ErrResponse
 	}
@@ -143,7 +210,7 @@ func (h *HTTP) OpenFarmSocket(ctx context.Context, a Auth) (*FarmSocket, error) 
 		return nil, ErrTransport
 	}
 	life, cancel := context.WithCancel(context.Background())
-	s := &FarmSocket{conn: conn, origin: h, accessDigest: digest, ctx: life, cancel: cancel, done: make(chan struct{}), pose: p, lastReceived: received, desired: protocol.DirectionStop, sentDirection: protocol.DirectionStop,
+	s := &FarmSocket{conn: conn, origin: h, accessDigest: digest, ctx: life, cancel: cancel, done: make(chan struct{}), pose: p, prediction: predict, self: self, lastReceived: received, desired: protocol.DirectionStop, sentDirection: protocol.DirectionStop,
 		lease: CadenceLease{AccountID: a.Account.ID, FarmID: a.FarmID, Connection: epoch, Generation: p.Generation}}
 	s.workers.Add(2)
 	go func() { defer s.workers.Done(); s.readLoop() }()
@@ -156,6 +223,7 @@ func (s *FarmSocket) close(err error) {
 		s.mu.Lock()
 		s.err = err
 		s.desired = protocol.DirectionStop
+		s.desiredBindingEpoch, s.desiredIntentID = 0, 0
 		s.cancel()
 		s.mu.Unlock()
 		_ = s.conn.CloseNow()
@@ -178,6 +246,19 @@ func (s *FarmSocket) LatestPose() (FarmPose, bool) {
 		return FarmPose{}, false
 	}
 	return s.pose, true
+}
+
+// LatestFarmPrediction gives an atomic, immutable snapshot of the verified
+// private metadata and local writer history. An old server never enables
+// prediction. The legacy StoppedWitness remains the only action admission.
+func (s *FarmSocket) LatestFarmPrediction() (FarmPredictionObservation, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.prediction || s.predictionHistoryFault || !s.freshLocked(time.Now()) {
+		return FarmPredictionObservation{}, false
+	}
+	out := FarmPredictionObservation{Pose: s.pose, Self: s.self, Lease: s.lease, Received: s.lastReceived, SentThrough: s.predictionSentThrough, Inputs: s.inputHistory.Snapshot()}
+	return out, true
 }
 func (s *FarmSocket) CadenceLease() (CadenceLease, bool) {
 	s.mu.Lock()
@@ -223,6 +304,14 @@ func (s *FarmSocket) IdleReadScheduleWitness() (FarmPose, CadenceLease, bool) {
 }
 
 func (s *FarmSocket) SetDirection(d protocol.Direction) bool {
+	return s.SetDirectionWithIntent(d, 0, 0)
+}
+
+// SetDirectionWithIntent is the existing direction admission plus optional
+// local-only correlation. The caller MUST supply the original gate-approved
+// direction, never a predictor's returned direction. BindingEpoch must change
+// across every predictor scope reset; zero IDs are deliberately unbound.
+func (s *FarmSocket) SetDirectionWithIntent(d protocol.Direction, bindingEpoch, intentID uint64) bool {
 	if !farmDirection(d, true) {
 		return false
 	}
@@ -232,6 +321,10 @@ func (s *FarmSocket) SetDirection(d protocol.Direction) bool {
 		return false
 	}
 	s.desired = d
+	if !s.prediction || bindingEpoch == 0 || intentID == 0 {
+		bindingEpoch, intentID = 0, 0
+	}
+	s.desiredBindingEpoch, s.desiredIntentID = bindingEpoch, intentID
 	return true
 }
 func (s *FarmSocket) readLoop() {
@@ -251,7 +344,7 @@ func (s *FarmSocket) readLoop() {
 			s.close(ErrResponse)
 			return
 		}
-		p, e := decodeFarmPose(raw)
+		p, self, e := decodeFarmMovementFrame(raw, s.prediction)
 		if e != nil {
 			s.close(e)
 			return
@@ -265,8 +358,13 @@ func (s *FarmSocket) readLoop() {
 		limit := max(s.sent, s.sending)
 		valid := fresh && p.Generation == s.lease.Generation && p.AckSeq >= prev.AckSeq && p.AckSeq <= limit &&
 			p.ServerTick > prev.ServerTick && p.Revision >= prev.Revision
+		if valid && s.prediction {
+			valid = self.Follows(s.self) && self.ActorStep > s.self.ActorStep && self.ActorStep-s.self.ActorStep <= p.ServerTick-prev.ServerTick
+		}
 		if valid {
 			s.pose = p
+			s.self = self
+			s.predictionSentThrough = limit
 			s.lastReceived = received
 		}
 		s.mu.Unlock()
@@ -312,6 +410,9 @@ func (s *FarmSocket) writeLoop() {
 			direction := s.desired
 			s.sending = seq
 			s.sendingDirection = direction
+			if s.prediction {
+				s.inputHistory.BeginBound(seq, direction, time.Now(), s.desiredBindingEpoch, s.desiredIntentID)
+			}
 			deadline := s.lastReceived.Add(farmPoseFreshness)
 			s.mu.Unlock()
 			raw, e := json.Marshal(protocol.MoveRequest{Type: protocol.MoveMessageType, Seq: seq, Direction: direction})
@@ -328,6 +429,14 @@ func (s *FarmSocket) writeLoop() {
 			}
 			s.mu.Lock()
 			s.sent = seq
+			if s.prediction {
+				// This cannot fail for a normal serialized successful write.
+				// If it does, do not give the prediction core ambiguous history.
+				if !s.inputHistory.Confirm(seq, time.Now()) {
+					s.inputHistory = MovementInputRing{}
+					s.predictionHistoryFault = true
+				}
+			}
 			if direction == protocol.DirectionStop && s.sentDirection != protocol.DirectionStop {
 				s.stopAckFloor = seq
 			}

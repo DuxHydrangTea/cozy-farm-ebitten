@@ -42,6 +42,14 @@ type IndoorTransport interface {
 
 var _ IndoorTransport = (*HTTP)(nil)
 
+// IndoorFarmPredictionRecoveryAPI keeps the farm wire rollout opt-in across
+// a verified room-to-farm return or recovery, without changing room transport.
+type IndoorFarmPredictionRecoveryAPI interface {
+	RecoverIndoorModeWithFarmPrediction(context.Context, Auth) (IndoorRecovery, error)
+}
+
+var _ IndoorFarmPredictionRecoveryAPI = (*HTTP)(nil)
+
 // ErrIndoorNotReady is a local preflight rejection: this call sent no POST.
 // Wait for a stopped, acknowledged, non-busy pose at the exact revision.
 // ErrResponse/ErrTransport after a POST remains an ambiguous outcome.
@@ -718,6 +726,14 @@ type IndoorRecovery struct {
 // The caller retains/owns old sockets and validates loaded domain projection
 // before presenting it; this transport does not mutate local gameplay/save.
 func (h *HTTP) RecoverIndoorMode(ctx context.Context, a Auth) (IndoorRecovery, error) {
+	return h.recoverIndoorMode(ctx, a, false)
+}
+
+func (h *HTTP) RecoverIndoorModeWithFarmPrediction(ctx context.Context, a Auth) (IndoorRecovery, error) {
+	return h.recoverIndoorMode(ctx, a, true)
+}
+
+func (h *HTTP) recoverIndoorMode(ctx context.Context, a Auth, offerPrediction bool) (IndoorRecovery, error) {
 	me, e := h.verifyIndoorIdentity(ctx, a)
 	if e != nil {
 		return IndoorRecovery{}, e
@@ -735,7 +751,7 @@ func (h *HTTP) RecoverIndoorMode(ctx context.Context, a Auth) (IndoorRecovery, e
 	if !errors.As(e, &he) || he.Status != http.StatusForbidden || he.Code != string(protocol.CodeForbidden) {
 		return IndoorRecovery{}, e
 	}
-	farm, e := h.OpenFarmSocket(ctx, a)
+	farm, e := h.openFarmSocket(ctx, a, offerPrediction)
 	if e != nil {
 		return IndoorRecovery{}, e
 	}

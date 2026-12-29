@@ -59,6 +59,7 @@ type actor struct {
 	direction                                          protocol.Direction
 	generation, lastSeq, lastInput, lastTouch, expires uint64
 	connected                                          bool
+	movementSelf, publishedMovementSelf                protocol.MovementSelf // lease-private, captured with public snapshot
 }
 
 type room struct {
@@ -296,6 +297,7 @@ func (s *Service) Join(id Identity, request string) (protocol.JoinResponse, erro
 	a.connected = false
 	a.generation = 0
 	a.lastSeq = 0
+	a.movementSelf, a.publishedMovementSelf = protocol.MovementSelf{}, protocol.MovementSelf{}
 	a.expires = s.tick + ReservationTicks
 	s.actors[id.AccountID] = a
 	s.sessions[id.SessionID] = id.AccountID
@@ -326,6 +328,8 @@ func (s *Service) Reconnect(id Identity) (Lease, protocol.JoinResponse, error) {
 	a.lastTouch = s.tick
 	a.direction = protocol.DirectionStop
 	a.motion = protocol.MotionIdle
+	a.movementSelf = protocol.MovementSelf{Generation: a.generation, EffectiveDirection: protocol.DirectionStop, Gate: "ready"}
+	a.publishedMovementSelf = protocol.MovementSelf{}
 	s.publish(a.room)
 	return Lease{a.id.AccountID, a.id.SessionID, a.generation}, a.response(), nil
 }
@@ -522,10 +526,12 @@ func (s *Service) Tick() {
 			}
 			if s.tick-a.lastInput >= InputTimeoutTicks {
 				s.stop(a)
+				s.recordMovementTick(a, true, false)
 				continue
 			}
 			if a.direction == protocol.DirectionStop {
 				s.stop(a)
+				s.recordMovementTick(a, false, false)
 				continue
 			}
 			a.facing = a.direction
@@ -535,12 +541,37 @@ func (s *Service) Tick() {
 				a.pos = next
 				a.motion = protocol.MotionWalk
 			}
+			s.recordMovementTick(a, false, a.motion != protocol.MotionWalk)
 		}
 		if s.tick%(TickHz/SnapshotHz) == 0 {
 			s.publish(i)
 		}
 	}
 }
+
+// recordMovementTick is called exactly once for every connected actor that
+// actually reached the authoritative step (including idle, blocked, timeout).
+// Room lock is already held. Accepted input sequence is not a movement count.
+func (s *Service) recordMovementTick(a *actor, timedOut, blocked bool) {
+	m := &a.movementSelf
+	oldGate, oldDirection := m.Gate, m.EffectiveDirection
+	m.EffectiveDirection = a.direction
+	m.Gate = "ready"
+	if timedOut {
+		m.Gate = "timeout"
+	} else if blocked {
+		m.Gate = "blocked"
+	}
+	// Since marks the effective latest processed input/gate boundary, even
+	// for a same-direction keepalive. It is not a count of movement steps.
+	if m.ActorStep == 0 || m.ProcessedSeq != a.lastSeq || oldGate != m.Gate || oldDirection != m.EffectiveDirection {
+		m.EffectiveSinceTick = s.tick
+	}
+	m.ActorStep++
+	m.ProcessedTick = s.tick
+	m.ProcessedSeq = a.lastSeq
+}
+
 func (s *Service) publish(index int) {
 	r := s.rooms[index]
 	seq := r.snapshot.Sequence
@@ -552,6 +583,10 @@ func (s *Service) publish(index int) {
 		if !a.connected {
 			continue
 		}
+		// Publish private metadata at the same room lock/tick as this pose.
+		// A subsequent input or odd tick cannot change the cached pairing.
+		a.publishedMovementSelf = a.movementSelf
+		a.publishedMovementSelf.AcceptedSeq = a.lastSeq
 		next.Peers = append(next.Peers, protocol.TownPeer{PublicActorID: a.publicID, DisplayName: a.id.DisplayName, X: a.pos.X, Y: a.pos.Y, Facing: a.facing, Motion: a.motion, AppearanceKey: protocol.DefaultAppearanceKey})
 	}
 	sort.Slice(next.Peers, func(i, j int) bool { return next.Peers[i].PublicActorID < next.Peers[j].PublicActorID })
@@ -570,4 +605,36 @@ func (s *Service) Snapshot(l Lease) (protocol.TownSnapshot, error) {
 	out := s.rooms[a.room].snapshot
 	out.Peers = append(make([]protocol.TownPeer, 0, len(out.Peers)), out.Peers...)
 	return out, nil
+}
+
+// SnapshotPrediction returns only the requesting lease's private self data,
+// captured with the cached public snapshot. Never expose another actor's
+// input sequences or lease generation in a peer record.
+func (s *Service) SnapshotPrediction(l Lease) (protocol.TownSnapshot, protocol.MovementSelf, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, err := s.leaseActor(l)
+	if err != nil {
+		return protocol.TownSnapshot{}, protocol.MovementSelf{}, err
+	}
+	snap := s.rooms[a.room].snapshot
+	m := a.publishedMovementSelf
+	if m.Generation != l.generation {
+		return protocol.TownSnapshot{}, protocol.MovementSelf{}, protocol.ErrorFor(protocol.CodeUnavailable)
+	}
+	found := false
+	for _, p := range snap.Peers {
+		if p.PublicActorID == a.publicID {
+			found = true
+			if !m.Valid(snap.ServerTick, p.Motion == protocol.MotionWalk) {
+				return protocol.TownSnapshot{}, protocol.MovementSelf{}, protocol.ErrorFor(protocol.CodeUnavailable)
+			}
+			break
+		}
+	}
+	if !found {
+		return protocol.TownSnapshot{}, protocol.MovementSelf{}, protocol.ErrorFor(protocol.CodeUnavailable)
+	}
+	snap.Peers = append(make([]protocol.TownPeer, 0, len(snap.Peers)), snap.Peers...)
+	return snap, m, nil
 }

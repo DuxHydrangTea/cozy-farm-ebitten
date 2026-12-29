@@ -401,7 +401,7 @@ func (h *TownHTTP) serveFarmSocket(w http.ResponseWriter, r *http.Request, p Pri
 		return
 	}
 	w.Header().Del("Content-Type")
-	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled, Subprotocols: []string{protocol.MovementPredictionSubprotocol}})
 	if err != nil {
 		release()
 		return
@@ -504,6 +504,24 @@ func (h *TownHTTP) readFarmInputs(ctx context.Context, conn *websocket.Conn, lea
 		}
 	}
 }
+
+// Only an explicitly negotiated socket receives the private self envelope.
+// FarmPose's V1 JSON remains exactly the original fields for legacy peers.
+func encodeFarmMovementFrame(p farmservice.FarmPose, predict bool) ([]byte, error) {
+	if !predict {
+		return json.Marshal(p)
+	}
+	if p.Prediction.Generation != p.Generation || p.Prediction.AcceptedSeq != p.AckSeq ||
+		p.Prediction.ProcessedSeq != p.AckSeq || !p.Prediction.Valid(p.ServerTick, p.Moving) ||
+		(p.Prediction.ActorStep > 0 && p.Prediction.ProcessedTick != p.ServerTick) {
+		return nil, protocol.ErrorFor(protocol.CodeUnavailable)
+	}
+	return json.Marshal(struct {
+		Type string                `json:"type"`
+		Pose farmservice.FarmPose  `json:"pose"`
+		Self protocol.MovementSelf `json:"self"`
+	}{protocol.FarmPredictionMessageType, p, p.Prediction})
+}
 func (h *TownHTTP) writeFarmFrames(ctx context.Context, conn *websocket.Conn, s *farmSocket, initial farmservice.FarmPose, token string) {
 	fm := h.farmMovement
 	auth := time.NewTicker(townAuthPeriod)
@@ -512,7 +530,7 @@ func (h *TownHTTP) writeFarmFrames(ctx context.Context, conn *websocket.Conn, s 
 	defer heartbeat.Stop()
 	lastTick := initial.ServerTick
 	publish := func(p farmservice.FarmPose) bool {
-		raw, err := json.Marshal(p)
+		raw, err := encodeFarmMovementFrame(p, conn.Subprotocol() == protocol.MovementPredictionSubprotocol)
 		if err != nil {
 			return false
 		}

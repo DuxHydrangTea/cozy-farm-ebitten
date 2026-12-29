@@ -519,9 +519,9 @@ func (h *TownHTTP) serveTownSocket(w http.ResponseWriter, r *http.Request, p Pri
 	}
 	// Only an authenticated, bounded request reaches the maintained upgrader.
 	w.Header().Del("Content-Type")
-	opts := &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled}
+	opts := &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled, Subprotocols: []string{protocol.MovementPredictionSubprotocol}}
 	if h.fishing != nil || h.base.modeCommandsBound {
-		opts.Subprotocols = []string{protocol.FishingTownSubprotocol}
+		opts.Subprotocols = append(opts.Subprotocols, protocol.FishingTownSubprotocol)
 	}
 	conn, err := websocket.Accept(w, r, opts)
 	if err != nil {
@@ -554,7 +554,7 @@ func (h *TownHTTP) serveTownSocket(w http.ResponseWriter, r *http.Request, p Pri
 		return
 	}
 	defer h.releaseSocket(id, next, lease)
-	if conn.Subprotocol() == protocol.FishingTownSubprotocol {
+	if conn.Subprotocol() == protocol.FishingTownSubprotocol || conn.Subprotocol() == protocol.MovementPredictionSubprotocol {
 		raw, _ := json.Marshal(struct {
 			Type       string `json:"type"`
 			Generation uint64 `json:"generation"`
@@ -632,14 +632,31 @@ func (h *TownHTTP) writeTownSnapshots(ctx context.Context, conn *websocket.Conn,
 	defer heartbeat.Stop()
 	var last uint64
 	publish := func() bool {
-		snap, err := h.service.Snapshot(lease)
+		var snap protocol.TownSnapshot
+		var self protocol.MovementSelf
+		var err error
+		predicted := conn.Subprotocol() == protocol.MovementPredictionSubprotocol
+		if predicted {
+			snap, self, err = h.service.SnapshotPrediction(lease)
+		} else {
+			snap, err = h.service.Snapshot(lease)
+		}
 		if err != nil {
 			return false
 		}
 		if snap.Sequence == last {
 			return true
 		}
-		raw, err := json.Marshal(snap)
+		var raw []byte
+		if predicted {
+			raw, err = json.Marshal(struct {
+				Type     string                `json:"type"`
+				Snapshot protocol.TownSnapshot `json:"snapshot"`
+				Self     protocol.MovementSelf `json:"self"`
+			}{protocol.TownPredictionMessageType, snap, self})
+		} else {
+			raw, err = json.Marshal(snap)
+		}
 		if err != nil {
 			return false
 		}

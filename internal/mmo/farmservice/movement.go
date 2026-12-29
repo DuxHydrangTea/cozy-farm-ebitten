@@ -38,15 +38,16 @@ type MovementLease struct {
 	generation           uint64
 }
 type FarmPose struct {
-	Type       string             `json:"type"`
-	Generation uint64             `json:"generation"`
-	AckSeq     uint64             `json:"ack_seq"`
-	Revision   int64              `json:"revision"`
-	ServerTick uint64             `json:"server_tick"`
-	X          float64            `json:"x"`
-	Y          float64            `json:"y"`
-	Facing     protocol.Direction `json:"facing"`
-	Moving     bool               `json:"moving"`
+	Type       string                `json:"type"`
+	Generation uint64                `json:"generation"`
+	AckSeq     uint64                `json:"ack_seq"`
+	Revision   int64                 `json:"revision"`
+	ServerTick uint64                `json:"server_tick"`
+	X          float64               `json:"x"`
+	Y          float64               `json:"y"`
+	Facing     protocol.Direction    `json:"facing"`
+	Moving     bool                  `json:"moving"`
+	Prediction protocol.MovementSelf `json:"-"`
 }
 
 // The farm ID is routing metadata, not serialized into the WS farm_pose.
@@ -65,10 +66,33 @@ type movementActor struct {
 	pending                               *pendingAction
 	retired                               map[string][32]byte
 	recoveryUntil, cadenceLast            time.Time
+	prediction                            protocol.MovementSelf
 }
 
 func (a *movementActor) pose(tick uint64) FarmPose {
-	return FarmPose{"farm_pose", a.lease.generation, a.seq, a.rev, tick, a.pos.X, a.pos.Y, a.facing, a.moving}
+	self := a.prediction
+	self.Generation = a.lease.generation
+	self.AcceptedSeq = a.seq
+	return FarmPose{"farm_pose", a.lease.generation, a.seq, a.rev, tick, a.pos.X, a.pos.Y, a.facing, a.moving, self}
+}
+
+// recordPredictionStep runs only after the actual server-owned step, under
+// the movement entry lock. Never treat accepted input as movement.
+func (a *movementActor) recordPredictionStep(tick uint64, gate protocol.MovementGate) {
+	prev := a.prediction
+	if a.suspended {
+		gate = protocol.MovementSuspended
+	} else if gate == protocol.MovementReady && tick-a.lastInput >= MovementInputTimeout {
+		gate = protocol.MovementTimeout
+	}
+	if gate == protocol.MovementReady && a.direction != protocol.DirectionStop && !a.moving {
+		gate = protocol.MovementBlocked
+	}
+	since := prev.EffectiveSinceTick
+	if prev.ActorStep == 0 || prev.ProcessedSeq != a.seq || prev.EffectiveDirection != a.direction || prev.Gate != gate {
+		since = tick
+	}
+	a.prediction = protocol.MovementSelf{Generation: a.lease.generation, AcceptedSeq: a.seq, ProcessedSeq: a.seq, ProcessedTick: tick, ActorStep: prev.ActorStep + 1, EffectiveDirection: a.direction, EffectiveSinceTick: since, Gate: gate}
 }
 func (a *movementActor) stop() { a.direction = protocol.DirectionStop; a.moving = false }
 
@@ -316,7 +340,12 @@ func (s *Service) OpenMovement(ctx context.Context, owner, farm, session string)
 	}
 	tick := s.movement.tick.Load()
 	l := MovementLease{owner, farm, session, generation}
-	e.actor = &movementActor{lease: l, view: v, pos: v.Player, rev: read.Snapshot.Revision, direction: protocol.DirectionStop, facing: protocol.DirectionDown, lastTouch: tick, lastInput: tick, recoveryUntil: recoveryUntil, cadenceLast: cadenceLast}
+	initialGate := protocol.MovementReady
+	if !recoveryUntil.IsZero() && cadenceLast.Before(recoveryUntil) {
+		initialGate = protocol.MovementBusy
+	}
+	e.actor = &movementActor{lease: l, view: v, pos: v.Player, rev: read.Snapshot.Revision, direction: protocol.DirectionStop, facing: protocol.DirectionDown, lastTouch: tick, lastInput: tick, recoveryUntil: recoveryUntil, cadenceLast: cadenceLast,
+		prediction: protocol.MovementSelf{Generation: generation, EffectiveDirection: protocol.DirectionStop, Gate: initialGate}}
 	return l, e.actor.pose(tick), nil
 }
 
@@ -411,13 +440,18 @@ func (s *Service) TickMovement() []MovementEvent {
 			continue
 		}
 		if a := e.actor; a != nil && !a.expired {
+			gate := protocol.MovementReady
 			if s.CadenceEnabled() {
 				now := s.cadence.now()
 				if a.observeCadence(now) != nil || a.busyAt(now) {
 					a.stop()
+					gate = protocol.MovementBusy
 				}
 			}
 			a.step(tick)
+			if !a.expired {
+				a.recordPredictionStep(tick, gate)
+			}
 			if a.expired {
 				a.retirePending()
 			}

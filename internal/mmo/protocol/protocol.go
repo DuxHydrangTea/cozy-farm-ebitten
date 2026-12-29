@@ -195,9 +195,10 @@ const (
 )
 
 const (
-	MoveMessageType      = "move"
-	SnapshotMessageType  = "snapshot"
-	DefaultAppearanceKey = "default"
+	MoveMessageType           = "move"
+	SnapshotMessageType       = "snapshot"
+	TownPredictionMessageType = "town_prediction"
+	DefaultAppearanceKey      = "default"
 )
 
 // MoveRequest carries input only. The client cannot set coordinates, velocity,

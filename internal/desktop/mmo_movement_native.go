@@ -22,6 +22,8 @@ type mmoMovementUI struct {
 	hasPose                   bool
 	from, to, lastVisual      world.Vec
 	at, nextRead              time.Time
+	prediction                mmoFarmPrediction                // private visual only; never movement/action authority
+	predictionConsumed        client.FarmPredictionObservation // exact accepted pose pair, visual gate only
 	presentation              *mmoFarmPresentation
 }
 
@@ -37,16 +39,26 @@ func (g *mmoShell) closeFarmMovement() {
 	enabled := g.movement.enabled
 	g.movement = mmoMovementUI{enabled: enabled}
 }
+
+// Capability negotiation is a per-connection rollout choice. A failed V2
+// dial is not retried on V1; old adapters without the capability stay legacy.
+func dialMMOFarmMovement(ctx context.Context, api client.FarmMovementAPI, a client.Auth, enabled bool) (*client.FarmSocket, error) {
+	if prediction, ok := api.(client.FarmPredictionAPI); enabled && ok {
+		return prediction.OpenFarmPredictionSocket(ctx, a)
+	}
+	return api.OpenFarmSocket(ctx, a)
+}
+
 func (g *mmoShell) openFarmMovement() {
 	api, ok := g.api.(client.FarmMovementAPI)
 	if g.indoor.mode != "" || g.townBlocksFarm() || !g.movement.enabled || !ok || g.pending != nil || g.auth.AccessToken == "" || g.preview == nil || g.preview.s.InTown() || g.preview.s.InInterior() || g.movement.socket != nil {
 		return
 	}
-	a := g.auth
+	a, enabled := g.auth, g.farmPredictionEnabled
 	g.movement.opening = true
 	g.commands.busy = true
 	g.start(func(ctx context.Context) mmoResult {
-		socket, err := api.OpenFarmSocket(ctx, a)
+		socket, err := dialMMOFarmMovement(ctx, api, a, enabled)
 		if ctx.Err() != nil && socket != nil {
 			socket.Close()
 			socket = nil
@@ -69,14 +81,13 @@ func (g *mmoShell) finishFarmMovement(result mmoResult) {
 		g.notice = "Kết nối farm không khớp."
 		return
 	}
+	g.movement.prediction.retire(time.Now())
 	g.movement.socket = socket
 	if binder, ok := g.api.(client.FarmActionBinder); ok {
 		g.movement.actions, _ = binder.BindFarmActions(socket, g.auth)
 	}
 	g.movement.hasPose = false
-	if pose, ok := socket.LatestPose(); ok {
-		g.acceptFarmPose(pose)
-	}
+	g.pollFarmMovementPose()
 	g.notice = "Di chuyển bằng WASD hoặc phím mũi tên."
 }
 func (g *mmoShell) farmMovementReady() bool {
@@ -94,6 +105,9 @@ func (g *mmoShell) acceptFarmPose(p client.FarmPose) {
 	if m.hasPose && p == m.pose {
 		return
 	}
+	// Other paths that accept a public pose must not retain a private
+	// proof of a different pose. The paired polling path installs it below.
+	m.predictionConsumed = client.FarmPredictionObservation{}
 	now := time.Now()
 	pos := world.Vec{X: p.X, Y: p.Y}
 	if !m.hasPose || p.Generation != m.pose.Generation {
@@ -110,6 +124,29 @@ func (g *mmoShell) acceptFarmPose(p client.FarmPose) {
 	m.pose = p
 	m.hasPose = true
 	m.at = now
+}
+
+// The negotiated accessor returns the same independently accepted public pose
+// and its private envelope atomically. Retain only this exact receipt for the
+// visual race gate; the public pose and old command witnesses stay authoritative.
+// Legacy or faulted prediction keeps the original LatestPose path.
+func (g *mmoShell) pollFarmMovementPose() (client.FarmPose, bool) {
+	m := &g.movement
+	if g.farmPredictionEnabled {
+		if raw, ok := m.socket.LatestFarmPrediction(); ok {
+			g.acceptFarmPose(raw.Pose)
+			// No local writer history is needed for the consumed-pair proof.
+			raw.Inputs = client.MovementInputHistory{}
+			m.predictionConsumed = raw
+			return raw.Pose, true
+		}
+	}
+	m.predictionConsumed = client.FarmPredictionObservation{}
+	pose, ok := m.socket.LatestPose()
+	if ok {
+		g.acceptFarmPose(pose)
+	}
+	return pose, ok
 }
 func (m *mmoMovementUI) visualAt(now time.Time) world.Vec {
 	t := math.Max(0, math.Min(1, float64(now.Sub(m.at))/float64(100*time.Millisecond)))
@@ -130,6 +167,7 @@ func (g *mmoShell) farmModalClosed(wasOpen bool) {
 		return
 	}
 	g.farmNeutral = true
+	g.movement.prediction.interrupt(time.Now())
 	if g.movement.socket != nil {
 		g.movement.socket.SetDirection(protocol.DirectionStop)
 	}
@@ -169,8 +207,9 @@ func (g *mmoShell) advanceFarmMovement() {
 	if !m.enabled || m.socket == nil {
 		return
 	}
-	pose, ok := m.socket.LatestPose()
+	pose, ok := g.pollFarmMovementPose()
 	if !ok {
+		m.prediction.retire(time.Now())
 		g.clearMMOFarmView()
 		m.socket.Close()
 		m.socket = nil
@@ -187,8 +226,14 @@ func (g *mmoShell) advanceFarmMovement() {
 		g.notice = "Mất kết nối di chuyển. Đang tự xác minh lại."
 		return
 	}
-	g.acceptFarmPose(pose)
-	m.socket.SetDirection(g.farmInputDirection())
+	// Capture the visual gate before farmInputDirection can clear its
+	// neutral latch. The original input function is still called exactly
+	// once, and only its direction is sent to the existing writer.
+	focused := e.IsFocused()
+	allowed := g.farmPredictionAllowed(focused)
+	actual := g.farmInputDirection()
+	physicalNeutral := allowed && focused && !mmoMovementInputDown() && actual == protocol.DirectionStop
+	g.writeFarmDirection(actual, allowed, physicalNeutral, time.Now())
 	// Movement checkpoints can advance durable revision independently of
 	// tools. Refresh only when observed revision is ahead, coalesced; no
 	// network or database request on every frame. If a foreground gesture
@@ -248,40 +293,74 @@ func (m *mmoMovementUI) withPresentation(p *riverGame, pose world.Vec, draw func
 	draw()
 }
 
-func (g *mmoShell) withFarmPose(draw func()) {
+func (g *mmoShell) withFarmProjection(position world.Vec, draw func()) {
 	p := g.preview
 	m := &g.movement
 	if p == nil || !m.enabled || !m.hasPose || p.s.InTown() || p.s.InInterior() {
 		draw()
 		return
 	}
-	m.withPresentation(p, m.visualAt(time.Now()), draw)
+	m.withPresentation(p, position, draw)
+}
+
+func (g *mmoShell) withFarmPose(draw func()) {
+	m := &g.movement
+	// The waypoint HUD following a predicted scene must use the exact feet
+	// drawn on this frame, not a second advancing interpolation sample.
+	if m.prediction.rendered && m.prediction.renderedFrame == g.frame {
+		g.withFarmProjection(m.lastVisual, draw)
+		return
+	}
+	visual, _ := g.farmRenderVisual(time.Now())
+	g.withFarmProjection(visual.Position, draw)
 }
 func (g *mmoShell) mmoCamera() riverCamera {
 	p, m := g.preview, &g.movement
 	if !m.enabled || !m.hasPose {
 		return p.cameraPixels()
 	}
-	// Input uses the feet drawn in the last frame, not a different
-	// interpolated camera that the player hasn't seen yet.
+	// Mouse target mapping uses the last actually drawn camera, including
+	// predicted presentation. This is NOT a reach, action, portal or stop
+	// witness; those still use the existing confirmed transport pose.
 	var cam riverCamera
 	m.withPresentation(p, m.lastVisual, func() { cam = p.cameraPixels() })
 	return cam
 }
 func (g *mmoShell) drawMMOFarmScene(screen *e.Image) {
 	p, m := g.preview, &g.movement
-	g.withFarmPose(func() {
+	now := time.Now()
+	visual, predicted := g.farmRenderVisual(now)
+	g.withFarmProjection(visual.Position, func() {
 		if m.enabled && m.hasPose {
-			visual := p.s.Player
-			dist := math.Sqrt(world.Dist2(visual, m.lastVisual))
-			m.lastVisual = visual
-			p.walk = m.pose.Moving || dist > 0.01
-			if p.walk {
-				p.stride = math.Mod(p.stride+dist, 63)
+			dist := math.Sqrt(world.Dist2(visual.Position, m.lastVisual))
+			m.lastVisual = visual.Position
+			previousPredicted := m.prediction.rendered
+			m.prediction.rendered, m.prediction.renderedFrame = predicted, g.frame
+			if predicted {
+				// The private facing/motion/stride are renderer-local. Never
+				// leave a predicted direction on the actual preview object.
+				oldDir, oldWalk, oldStride := p.dir, p.walk, p.stride
+				defer func() { p.dir, p.walk, p.stride = oldDir, oldWalk, oldStride }()
+				if !previousPredicted {
+					m.prediction.stride = oldStride
+				}
+				if visual.Moving {
+					m.prediction.stride = math.Mod(m.prediction.stride+dist, 63)
+				} else {
+					m.prediction.stride = 0
+				}
+				p.walk, p.stride = visual.Moving, m.prediction.stride
 			} else {
-				p.stride = 0
+				// Keep legacy interpolation/presentation. A snap back from
+				// a stopped predicted leg is not an authoritative walk.
+				p.walk = m.pose.Moving || (!previousPredicted && dist > 0.01)
+				if p.walk {
+					p.stride = math.Mod(p.stride+dist, 63)
+				} else {
+					p.stride = 0
+				}
 			}
-			switch m.pose.Facing {
+			switch visual.Facing {
 			case protocol.DirectionUp:
 				p.dir = r.At(-1, 0)
 			case protocol.DirectionDown:
@@ -292,7 +371,7 @@ func (g *mmoShell) drawMMOFarmScene(screen *e.Image) {
 				p.dir = r.At(0, 1)
 			}
 		}
-		if swing, ok := g.cadence.visual.pose(time.Now()); ok {
+		if swing, ok := g.cadence.visual.pose(now); ok {
 			oldSwing, oldOnly, oldDir := p.swing, p.mmoPoseOnly, p.dir
 			p.swing, p.mmoPoseOnly, p.dir = swing, true, g.cadence.visual.dir
 			defer func() { p.swing, p.mmoPoseOnly, p.dir = oldSwing, oldOnly, oldDir }()

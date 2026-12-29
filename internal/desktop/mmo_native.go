@@ -72,6 +72,9 @@ type mmoShell struct {
 	notice            string
 	townHUDNotice     mmoTownHUDNotice
 	frame             int
+
+	townPredictionEnabled bool // explicit, default-off local rollout/QA; never authority
+	farmPredictionEnabled bool // explicit, default-off local rollout/QA; never authority
 }
 type mmoResult struct {
 	auth        client.Auth

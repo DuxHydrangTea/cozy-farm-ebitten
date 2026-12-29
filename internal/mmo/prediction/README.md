@@ -1,0 +1,43 @@
+# MOVE-01 M-B: local visual prediction core
+
+Scope: exact stable MMO V1 `3be38bd8c7d009f36fc9d3a7acfe8bd6fc8cad59` (not PERF-01). This package deliberately does not change any existing server, JSON DTO, WebSocket, input gate, desktop integration or offline file. It is **not** a protocol implementation. The M-A negotiated private self-evidence and M-C audited integration are prerequisites for enabling it. Missing capability/metadata uses the existing legacy movement presentation. Only the self actor visual position/facing/motion/camera may read samples; never use these for commands, reach, aim validation, portal/fishing, authority, collision state, or saves.
+
+## Adapter contract (tentative, not wire names)
+
+* Construct the **expected** `Scope` from the currently authenticated owner/session/local connection epoch plus validated server lease generation, installed collision identity/revision and actual mode/channel. It is independent of the arriving frame; a late frame cannot select its own scope. Any of those identities changing resets this predictor. A fresh matching pose and a genuine physically neutral Update are required after a reset, busy/recovery, focus/modal/cadence lock, or expired prediction horizon. The predictor does not own the transport's neutral latch or stop witness; those existing gates remain.
+* Transport supplies immutable observations with the authoritative native `Position`, `Facing`, `Moving`, strictly increasing `Tick`, and actual local monotonic receipt timestamp (do not stamp the same latest packet anew on every Update). `Boundary.Verified` means **negotiated, validated, private self** metadata. V1 FarmPose `AckSeq` alone and TownSnapshot sequence NEVER qualify. `AcceptedSeq` is latest direction message accepted; `EffectiveSeq`, `EffectiveDirection`, and `EffectiveTick` describe the direction sampled/effectively processed at the observed tick, not displacement. An ordinary moved/blocked/stopped tick has `EffectiveTick == Tick`. Opening idle anchor can use zero seq. The transport proves `SentThrough`: actual serialized successfully written / reserved in-flight ceiling used by its strict accepted-frame check, never a guessed seq. Keepalives may increase this ceiling/accepted sequence without creating steps. `Idle` is an ordinary stopped tick, not a busy denial or timeout. Busy, timeout, suspended, skipped or unknown effective disposition must be reported as such. Do not synthesize a successful effective boundary from the last accepted direction. A negotiated packet without trustworthy effective metadata uses `Verified=false`, legacy fallback. Invalid new same-scope evidence stops old prediction without renewing its freshness; duplicate, reordered and foreign frames are pure no-ops.
+* Each `Advance(expectedScope, now, Control, Sweep)` returns the current local edge `Intent`. **Do not use this return to set network direction or bypass existing input gates.** Existing farm/town transport still sends the actual input only after all its normal gates. `Control.Allowed` must reflect those existing gates, including owner, revision, mode, cadence, focus and modal lock. `PhysicalNeutral` must be actual focused key-neutral, not merely a synthetic Stop. If an actual send corresponds exactly to a returned nonzero local edge ID, its successful-write event may be correlated via `RecordSent(Sent{Scope,IntentID,Sequence,Direction})` on Update. Multiple same-edge keepalives keep that ID; `RecordSent` preserves the first actual bound seq. Never guess next seq, bind a coalesced/unsent old direction, or associate an earlier in-flight write with a later same-direction edge. If mapping unavailable, leave unbound; immediate visual movement can still start at a healthy fresh anchor, but history cannot be assumed pending on a newer observation. Process immutable actual send-correlation events before the matching observation when possible; an ACK may race write completion, in which case prediction falls back until a later unambiguous effective sample. Existing command/stop authority still checks the real transport witness.
+* Optional `Coverage{Known:true,Through:id}` is reserved for an adapter that can genuinely prove an exact contiguous local completed-step coverage boundary at this particular observation (IDs <= id represented; higher known not represented). `LastCompletedStep` is local debug/adapter information only, NEVER transmitted. Do not derive Coverage from accepted seq, tick differences, wall time or approximate RTT. Current design can and should leave Coverage absent until M-A proves this stronger mapping. Without it, only completed intervals of the current local edge bound to an actual first sent seq newer than a verified `AcceptedSeq` can be replayed (known absent from anchor). Replay uses local intervals, not accepted-message count. Superseded directions and incomplete segments are discarded. If this edge is effectively sampled, take authoritative anchor and project future local steps; do **not** replay ambiguously covered old intervals. Accepted-but-not-sampled/unbound waits for newer effective proof or a genuine new local direction. No replay at busy/blocked/unknown authoritative samples; blocked direction can only attempt a *new* edge from that anchor. Collision mismatch during replay fails closed.
+* A `Sweep` must be the same read-only cardinal `FarmSweepClear` of the installed matching farm geometry, or `TownSweepClear` for its exact validated town registry. Do not use a predicted state (no `State.Player` mutation), pass a different geometry or synthesize a sweep if unknown. Farm sweep rejects diagonal; the bounded 100ms correction is deliberately cardinal and parallel to its current motion (same-axis reversal can retain the original correction timer). Its translated swept envelope must be collision clear, and sampling checks current sweep as a defensive check. Large/cross-axis/unsafe corrections snap instead of blending across walls.
+
+## Integration sketch (illustrative, not an actual transport implementation)
+
+```go
+// On game Update thread, with trusted expected scope and unmodified gates:
+for _, written := range immutableProvenSendEvents {
+    predictor.RecordSent(written)
+}
+if newlyAcceptedPose {
+    predictor.Observe(scope, selfObservation, monotonicNow, exactReadOnlySweep)
+}
+// actualDirection/allowed/physicalNeutral use the original gate logic.
+intent := predictor.Advance(scope, monotonicNow,
+    prediction.Control{Allowed: allowed, PhysicalNeutral: physicalNeutral,
+        Direction: actualDirection}, exactReadOnlySweep)
+// Transport remains the sole owner of sending direction/seq. This local
+// intent is only a correlation hint for the actual write, when exact.
+// Never make a wire field containing intent or local step. Existing send path.
+_ = intent
+
+// On draw (same owning thread): use only a detached presentation projection.
+if visual, ok := predictor.Sample(scope, drawNow, exactReadOnlySweep); ok {
+    // visual.Position / visual.Facing / visual.Moving: render/camera only
+    // never replace the persistent/authoritative pose or State.
+} else {
+    // existing authoritative interpolation/freeze, with all existing gates
+}
+```
+
+Bounded model: 50ms full swept leg / 5.25 native pixels for both farm and town V1 (pinned by tests), partial display interpolation within a previously checked leg, no new leg from Draw, at most one new leg per Update, no elapsed-time catch-up burst. At most five pending/full planned intervals and 250ms from last strictly newer received anchor, total ahead ≤26.25 native pixels even under edge spam/replay/correction. Reversal cancels unfinished segment rather than inventing completed motion. A stalled Update or stale anchor interrupts. Old/superseded partials aren't replayed. Memory fixed-size, no background workers/network or file writes. Fall back to existing path immediately for legacy or unavailable proof, never enable authority based on `Status.Active` or a successful `Sample`.
+
+Tests: `go test -race ./internal/mmo/prediction`; pinned server speed; actual `FarmSweepClear`/`TownSweepClear` without save mutation; local/authoritative block, same-axis correction/unsafe snap, reordering, malformed/foreign observations, geometry revision/channel/account/lease change, neutral latch, busy/timeout/legacy, unbound/unsampled/pending/proven-prefix behavior, keepalive and edge spam, continuous 1200 updates with bounded history, 0/50/100/200/400ms **synthetic observation delays**. This is deterministic pure core evidence, not actual loopback RTT, game FPS, native-input/UI proof or an approval to merge independently. M-A wire compatibility and M-C real Windows/loopback integration/QA are required.
