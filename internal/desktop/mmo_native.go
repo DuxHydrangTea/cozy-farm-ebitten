@@ -541,6 +541,13 @@ func (g *mmoShell) installMMOSnapshot(loaded client.Loaded, state *r.State) bool
 	if g.shipping.review != nil && (g.shipping.review.view.state != state || g.shipping.review.view.revision != loaded.Farm.Revision) {
 		g.disarmMMOShipment()
 	}
+	// A hidden preview means initial load or recovery, not a newly
+	// confirmed foreground action. Rebaseline XP without replaying a
+	// toast for progress earned while disconnected or a prior owner.
+	if g.preview == nil {
+		p.xpHUD = riverXPHUD{}
+		p.observeRiverXP()
+	}
 	g.loaded = loaded
 	g.preview = p
 	g.cachedPreview = p
@@ -644,6 +651,11 @@ func (g *mmoShell) mmoFocusInput(focused, mouseDown, movementDown bool) bool {
 	return true
 }
 func (g *mmoShell) Update() error {
+	defer func() {
+		if g.preview != nil {
+			g.preview.observeRiverXP()
+		}
+	}()
 	defer func() { g.townHUDNotice.observe(time.Now(), g.town.mode == "town", g.notice) }()
 	g.frame++
 	focused := e.IsFocused()

@@ -340,6 +340,9 @@ func (s *State) CommitHiveAction(t *HiveTicket) (HiveActionResult, error) {
 			return HiveActionResult{}, err
 		}
 		s.Objects[idx].Hive.Honey = 0
+		// No durable per-cycle count exists for accumulated honey.
+		// One whole-hive drain earns one award, independent of quantity/tier.
+		s.AwardXP(XPFor(XPHive, int64(DefaultRealtimeProductionRules().HiveCycleMinutes)))
 		out.Hive, _ = s.HiveView(req.HiveID)
 	case HiveUpgrade:
 		s.Coins = q.CoinsAfter

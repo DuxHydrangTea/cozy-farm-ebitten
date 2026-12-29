@@ -27,7 +27,7 @@ func mmoFarmHUDLabels(town bool) []mmoFarmHUDLabel {
 	return labels
 }
 
-var mmoFarmHUDTitle = box{30, 12, 730, 36}
+var mmoFarmHUDTitle = box{30, 12, 470, 36}
 var mmoFarmHUDMetadata = box{32, 50, 610, 30}
 
 // Contextual E/F controls are shown only at their original eligible location.
@@ -46,7 +46,10 @@ func mmoFarmContextLabels(indoor bool, fish string) []mmoFarmHUDLabel {
 func (g *mmoShell) drawMMOFarmHeader(dst *e.Image, metadata string, town bool) {
 	fill(dst, 0, 0, 1280, mmoFarmHUDHeight, dark)
 	b := mmoFarmHUDTitle
-	g.ui.fitLabel(dst, float64(b.x), float64(b.y), float64(b.w), "Cozy Farm ONLINE · Nông trại từ server", 30, white)
+	g.ui.fitLabel(dst, float64(b.x), float64(b.y), float64(b.w), "Cozy Farm ONLINE · Nông trại", 28, white)
+	if g.preview != nil {
+		g.preview.drawRiverXP(dst, mmoFarmXPBox)
+	}
 	b = mmoFarmHUDMetadata
 	g.ui.fitLabel(dst, float64(b.x), float64(b.y), float64(b.w), metadata, 21, mint)
 	for _, label := range mmoFarmHUDLabels(town) {
