@@ -256,5 +256,5 @@ func (g *mmoShell) drawMMOSystemMenu(dst *e.Image) {
 	}
 	g.button(dst, mmoSystemStayBox, left, m.focus == mmoSystemStay)
 	g.button(dst, mmoSystemLeaveBox, right, m.focus == mmoSystemLeave)
-	g.ui.center(dst, 640, 460, "Esc: quay lại · Tab / ← →: chọn · Enter: xác nhận", 15, mocLaMuted)
+	g.ui.center(dst, 640, 460, "Esc: quay lại · Tab / Trái / Phải: chọn · Enter: xác nhận", 15, mocLaMuted)
 }
