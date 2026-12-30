@@ -33,7 +33,8 @@ type mmoFarmCameraRuntime struct {
 	have, focused, resetPending bool
 	inputReady                  bool
 	held                        protocol.Direction
-	peak                        int // furthest screen feet along a continuous held axis
+	peak                        int  // furthest screen feet along a continuous held axis
+	recenter                    bool // local release: no hidden catch-up burst while Stop persists
 }
 
 func (g *mmoShell) farmCameraScope() mmoFarmCameraScope {
@@ -81,6 +82,38 @@ func (c *mmoFarmCameraRuntime) present(scope mmoFarmCameraScope, pos world.Vec, 
 	return c.presentMotion(scope, pos, frame, now, focused, hard, protocol.DirectionStop)
 }
 
+// Uncommanded recentering is deliberately slower than locomotion: 100
+// display px/s, at most 4 display px per Update/Draw after a long gap.
+// Work in continuous world coordinates so high-refresh fractional steps
+// accumulate instead of stalling; quantize only at the real Draw.
+const mmoFarmRecenterPixelsPerSecond = 100.0
+const mmoFarmRecenterMaxStepPixels = 4.0
+
+func limitMMOFarmRecenter(from, proposed world.Vec, held protocol.Direction, seconds float64) world.Vec {
+	delta := proposed.Sub(from)
+	var forward world.Vec
+	switch held {
+	case protocol.DirectionRight:
+		forward.X = max(0, delta.X)
+	case protocol.DirectionLeft:
+		forward.X = min(0, delta.X)
+	case protocol.DirectionDown:
+		forward.Y = max(0, delta.Y)
+	case protocol.DirectionUp:
+		forward.Y = min(0, delta.Y)
+	}
+	// Forward tracking keeps the established filter and high-water guard.
+	// The other component is uncommanded, including an old-axis catch-up
+	// after a turn/reverse. Stop passes zero forward motion.
+	recenter := delta.Sub(forward)
+	distance := math.Hypot(recenter.X, recenter.Y)
+	limit := min(mmoFarmRecenterMaxStepPixels, mmoFarmRecenterPixelsPerSecond*max(0, seconds)) / 2
+	if distance > limit && distance > 0 {
+		recenter = recenter.Scale(limit / distance)
+	}
+	return from.Add(forward).Add(recenter)
+}
+
 // Clamp the *rounded, drawn* origin, not the network pose. Guard the
 // maximum screen progress (not just last frame) so repeated small retreats
 // cannot accumulate. Real backwards world corrections and scene resets
@@ -88,11 +121,29 @@ func (c *mmoFarmCameraRuntime) present(scope mmoFarmCameraScope, pos world.Vec, 
 func (c *mmoFarmCameraRuntime) presentMotion(scope mmoFarmCameraScope, pos world.Vec, frame int, now time.Time, focused, hard bool, held protocol.Direction) riverCamera {
 	reset := !c.have || c.scope != scope || c.resetPending || hard ||
 		c.focused != focused || now.Before(c.at) || world.Dist2(c.follow.last, pos) > 32*32
+	// A direction release can be observed on an extra Draw without an
+	// intervening Update. Record the latch even when no filter step runs.
+	if !reset {
+		if softDirection(held) {
+			c.recenter = false
+		} else if softDirection(c.held) {
+			c.recenter = true
+		}
+	}
 	if reset {
 		c.follow.reset(pos)
 		c.at, c.frame = now, frame
+		c.recenter = false
 	} else if frame != c.frame {
-		c.follow.advanceElapsed(pos, now.Sub(c.at).Seconds())
+		// No new held direction releases screen high-water. Retain the
+		// Stop cap until the next genuine direction (even after reaching
+		// center, since a late authoritative settle can move the goal).
+		before := c.follow.center
+		dt := now.Sub(c.at).Seconds()
+		c.follow.advanceElapsed(pos, dt)
+		if c.recenter || softDirection(held) {
+			c.follow.center = limitMMOFarmRecenter(before, c.follow.center, held, dt)
+		}
 		c.at, c.frame = now, frame
 	}
 	next := mmoFarmCameraPixels(pos, c.follow.center)
