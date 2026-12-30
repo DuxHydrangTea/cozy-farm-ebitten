@@ -63,11 +63,9 @@ type mmoFarmPrediction struct {
 	soft               mmoSoftPresentation
 	stop               mmoFarmStopPresentation
 
-	// Only predicted visual stride belongs here. The temporary renderer
-	// facing/walk/stride are restored immediately after the scene draw.
+	// Last actual Draw marker; animation phase is shared by both paths.
 	renderedFrame int
 	rendered      bool
-	stride        float64
 }
 
 func (a *mmoFarmPrediction) retire(now time.Time) {
@@ -395,6 +393,8 @@ func (g *mmoShell) farmPredictionRevisionWaitAllowed(focused bool) bool {
 // local intent IDs are stripped by the transport and are never wire fields.
 func (g *mmoShell) writeFarmDirection(actual protocol.Direction, allowed, physicalNeutral bool, now time.Time, revisionWait bool) {
 	m := &g.movement
+	// Presentation-only copy of the actual writer intent, never read by authority.
+	m.renderInput, m.renderInputFrame = actual, g.frame
 	// The private capability may already be negotiated, but ordinary
 	// clients retain the legacy visual path until explicitly opted in.
 	if !g.farmPredictionEnabled {

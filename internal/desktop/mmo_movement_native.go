@@ -30,6 +30,9 @@ type mmoMovementUI struct {
 	presentation              *mmoFarmPresentation
 	display                   mmoFarmDisplayHandoff // actual scene handoff, survives prediction retirement only until next validated draw
 	camera                    mmoFarmCameraRuntime
+	walkVisual                mmoFarmWalkVisual
+	renderInput               protocol.Direction
+	renderInputFrame          int
 }
 
 func (g *mmoShell) closeFarmMovement() {
@@ -370,50 +373,34 @@ func (g *mmoShell) drawMMOFarmScene(screen *e.Image) {
 	p, m := g.preview, &g.movement
 	now := time.Now()
 	focused := e.IsFocused()
-	previousPrivate, previousCheckpoint := m.prediction.rendered, m.display.checkpointActive()
+	previousCheckpoint := m.display.checkpointActive()
 	visual, predicted := g.farmSceneVisual(now, focused)
 	pos := visual.Position
 	if !m.enabled || !m.hasPose {
 		pos = p.s.Player
 	}
-	status := m.prediction.core.Status()
-	hard := previousPrivate && !predicted && !m.display.checkpointActive() &&
-		(status.NeedsNeutral || status.NeedsFresh || !focused || g.inputFocusBlocked)
-	// A checkpoint's normal bounded settlement must keep the camera
-	// filtering. Only an abrupt exit beyond its permitted step reanchors.
-	hard = hard || (previousCheckpoint && !m.display.checkpointActive() &&
-		world.Dist2(pos, m.lastVisual) > prediction.StepPixels*prediction.StepPixels+1e-6)
-	cam := g.presentMMOFarmCamera(pos, now, focused, hard)
+	// Losing private prediction alone is not a camera discontinuity.
+	// The authoritative visual feet are already selected above. The
+	// camera follows small corrections normally; only a real large
+	// displacement or an interrupted checkpoint settlement reanchors.
+	distance2 := world.Dist2(pos, m.lastVisual)
+	hard := distance2 > 32*32 || m.camera.resetPending ||
+		(previousCheckpoint && !m.display.checkpointActive() && distance2 > prediction.StepPixels*prediction.StepPixels+1e-6)
+	held := m.presentationDirection(g.frame, focused && !g.inputFocusBlocked && !g.farmNeutral)
+	cam := g.presentMMOFarmCameraMotion(pos, now, focused, hard, held)
 	g.withFarmProjection(visual.Position, func() {
 		if m.enabled && m.hasPose {
-			dist := math.Sqrt(world.Dist2(visual.Position, m.lastVisual))
 			m.lastVisual = visual.Position
-			previousPredicted := m.prediction.rendered
 			m.prediction.rendered, m.prediction.renderedFrame = predicted, g.frame
+			// One Draw-owned animation phase survives legal prediction /
+			// legacy path changes. Scope and real stop still retire it.
+			walk, stride := m.walkVisual.present(g.farmCameraScope(), visual, m.pose, held,
+				focused && !g.inputFocusBlocked, hard)
 			if predicted {
-				// The private facing/motion/stride are renderer-local. Never
-				// leave a predicted direction on the actual preview object.
 				oldDir, oldWalk, oldStride := p.dir, p.walk, p.stride
 				defer func() { p.dir, p.walk, p.stride = oldDir, oldWalk, oldStride }()
-				if !previousPredicted {
-					m.prediction.stride = oldStride
-				}
-				if visual.Moving {
-					m.prediction.stride = math.Mod(m.prediction.stride+dist, 63)
-				} else {
-					m.prediction.stride = 0
-				}
-				p.walk, p.stride = visual.Moving, m.prediction.stride
-			} else {
-				// Keep legacy interpolation/presentation. A snap back from
-				// a stopped predicted leg is not an authoritative walk.
-				p.walk = m.pose.Moving || (!previousPredicted && dist > 0.01)
-				if p.walk {
-					p.stride = math.Mod(p.stride+dist, 63)
-				} else {
-					p.stride = 0
-				}
 			}
+			p.walk, p.stride = walk, stride
 			switch visual.Facing {
 			case protocol.DirectionUp:
 				p.dir = r.At(-1, 0)
