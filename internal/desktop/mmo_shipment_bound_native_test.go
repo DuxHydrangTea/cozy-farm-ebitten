@@ -22,9 +22,13 @@ import (
 )
 
 // Test-only real WS transport with a controllable ACK gate. Fresh monotonic
-// server frames continue while a Stop keepalive waits for acknowledgment,
-// which distinguishes a harmless in-flight heartbeat from changed feet.
-func serveShipmentACKWitness(w http.ResponseWriter, req *http.Request, from, to world.Vec, revision int64, hold, changed *atomic.Bool, seen *atomic.Uint64) {
+// server frames continue while a real Stop retry waits for acknowledgment,
+// which distinguishes a harmless in-flight retry from changed feet.
+func serveShipmentACKWitness(w http.ResponseWriter, req *http.Request, from, to world.Vec, revision int64, hold, changed *atomic.Bool, seen *atomic.Uint64, ceilings ...*atomic.Uint64) {
+	var ceiling *atomic.Uint64
+	if len(ceilings) != 0 {
+		ceiling = ceilings[0]
+	}
 	c, err := websocket.Accept(w, req, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
 	if err != nil {
 		return
@@ -62,6 +66,10 @@ func serveShipmentACKWitness(w http.ResponseWriter, req *http.Request, from, to 
 			p.ServerTick++
 			if !hold.Load() {
 				p.AckSeq = seen.Load()
+			} else if ceiling != nil {
+				if cap := ceiling.Load(); cap > p.AckSeq {
+					p.AckSeq = min(cap, seen.Load())
+				}
 			}
 			if changed.Load() {
 				p.X, p.Y = to.X, to.Y
@@ -93,7 +101,7 @@ func TestMMOShipmentBoundActualStoppedQuoteAndTownNeutral(t *testing.T) {
 	farm.Snapshot, _ = json.Marshal(s)
 	profile := client.Profile{Account: m.a.Account, FarmID: m.a.FarmID, AppearanceID: "default"}
 	var hold, changed atomic.Bool
-	var seen atomic.Uint64
+	var ceiling, seen atomic.Uint64
 	var mu sync.Mutex
 	var requests []protocol.CommandRequest
 	fullReads := 0
@@ -105,7 +113,7 @@ func TestMMOShipmentBoundActualStoppedQuoteAndTownNeutral(t *testing.T) {
 		}
 		switch req.URL.Path {
 		case protocol.RouteFarmWS:
-			serveShipmentACKWitness(w, req, from, to, 1, &hold, &changed, &seen)
+			serveShipmentACKWitness(w, req, from, to, 1, &hold, &changed, &seen, &ceiling)
 		case protocol.RouteMe:
 			json.NewEncoder(w).Encode(profile)
 		case protocol.RouteFarm:
@@ -218,11 +226,10 @@ func TestMMOShipmentBoundActualStoppedQuoteAndTownNeutral(t *testing.T) {
 	}
 	g.shipping.count = 40
 	arm()
-	hold.Store(true)
-	base := seen.Load()
-	wait("in-flight Stop heartbeat", func() bool {
+	createStopRetryACKGap(t, socket, &hold, &ceiling, &seen)
+	wait("in-flight Stop retry", func() bool {
 		_, _, stopped := socket.StoppedWitness()
-		return seen.Load() > base && !stopped && g.validMMOShipmentReview()
+		return !stopped && g.validMMOShipmentReview()
 	})
 	g.confirmMMOShipment()
 	if g.pending != nil || !g.shipping.armed || g.shipping.review == nil {
