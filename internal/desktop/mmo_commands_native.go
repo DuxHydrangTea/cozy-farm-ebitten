@@ -95,7 +95,7 @@ func (g *mmoShell) targetMMOCell(x, y int) (r.Cell, bool) {
 		return r.At(-1, -1), false
 	}
 	p := g.mmoCamera().worldAt(x, y)
-	cell := r.At(int(p.Y)/r.Tile, int(p.X)/r.Tile)
+	cell := r.Locate(p)
 	return cell, cell.Valid()
 }
 func (g *mmoShell) newFarmCommand(cell r.Cell) {
@@ -118,6 +118,10 @@ func (g *mmoShell) newFarmCommand(cell r.Cell) {
 			if _, ok := g.preview.s.SurfaceResourceAt(cell); ok {
 				kind = protocol.CommandStrikeSurface
 			}
+		}
+		if notice := g.farmToolPrecheck(kind, cell); notice != "" {
+			g.notice = notice
+			return
 		}
 		q, err = client.NewToolIntent(g.loaded.Farm.Revision, kind, cell.Row, cell.Col, uint8(g.commands.crop))
 	} else {
