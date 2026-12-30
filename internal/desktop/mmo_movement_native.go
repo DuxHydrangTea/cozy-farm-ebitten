@@ -27,6 +27,9 @@ type mmoMovementUI struct {
 	predictionConsumed        client.FarmPredictionObservation // exact accepted pose pair, visual gate only
 	presentation              *mmoFarmPresentation
 	display                   mmoFarmDisplayHandoff // actual scene handoff, survives prediction retirement only until next validated draw
+	walkVisual                mmoWalkPhase
+	renderInput               protocol.Direction
+	renderInputFrame          int
 }
 
 func (g *mmoShell) closeFarmMovement() {
@@ -391,34 +394,17 @@ func (g *mmoShell) drawMMOFarmScene(screen *e.Image) {
 	visual, predicted := g.farmSceneVisual(now, e.IsFocused())
 	g.withFarmProjection(visual.Position, func() {
 		if m.enabled && m.hasPose {
-			dist := math.Sqrt(world.Dist2(visual.Position, m.lastVisual))
 			m.lastVisual = visual.Position
-			previousPredicted := m.prediction.rendered
 			m.prediction.rendered, m.prediction.renderedFrame = predicted, g.frame
-			if predicted {
-				// The private facing/motion/stride are renderer-local. Never
-				// leave a predicted direction on the actual preview object.
-				oldDir, oldWalk, oldStride := p.dir, p.walk, p.stride
-				defer func() { p.dir, p.walk, p.stride = oldDir, oldWalk, oldStride }()
-				if !previousPredicted {
-					m.prediction.stride = oldStride
-				}
-				if visual.Moving {
-					m.prediction.stride = math.Mod(m.prediction.stride+dist, 63)
-				} else {
-					m.prediction.stride = 0
-				}
-				p.walk, p.stride = visual.Moving, m.prediction.stride
-			} else {
-				// Keep legacy interpolation/presentation. A snap back from
-				// a stopped predicted leg is not an authoritative walk.
-				p.walk = m.pose.Moving || (!previousPredicted && dist > 0.01)
-				if p.walk {
-					p.stride = math.Mod(p.stride+dist, 63)
-				} else {
-					p.stride = 0
-				}
+			oldDir, oldWalk, oldStride := p.dir, p.walk, p.stride
+			defer func() { p.dir, p.walk, p.stride = oldDir, oldWalk, oldStride }()
+			held := protocol.DirectionStop
+			if m.socket != nil && m.renderInputFrame == g.frame {
+				held = m.renderInput
 			}
+			walk, stride, facing := m.walkVisual.present(m.pose.Generation, visual.Position, visual.Facing, visual.Moving, m.pose.Moving, held, e.IsFocused() && !g.inputFocusBlocked)
+			p.walk, p.stride = walk, stride
+			visual.Facing = facing
 			switch visual.Facing {
 			case protocol.DirectionUp:
 				p.dir = r.At(-1, 0)

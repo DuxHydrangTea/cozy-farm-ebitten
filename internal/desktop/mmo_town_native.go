@@ -37,6 +37,7 @@ type mmoTownRuntime struct {
 	frame          client.TownFrame
 	hasFrame       bool
 	stride         float64
+	walkVisual     mmoWalkPhase
 	presentation   mmoTownPresentation // render only; no authoritative pose replacement
 	prediction     mmoTownPrediction   // negotiated, detached self-only visual state
 	requireNeutral bool
@@ -141,6 +142,7 @@ func (g *mmoShell) closeTownStream() {
 	t.pump = nil
 	t.hasFrame = false
 	t.stride = 0
+	t.walkVisual = mmoWalkPhase{}
 	t.presentation = mmoTownPresentation{}
 	t.prediction = mmoTownPrediction{}
 	t.frame = client.TownFrame{}
@@ -816,6 +818,12 @@ func (g *mmoShell) drawNativeTown(screen *e.Image) bool {
 				// or debug view closes inside the interpolation window.
 				t.presentation = mmoTownPresentation{}
 			}
+			held := protocol.DirectionStop
+			if t.pump != nil {
+				held, _, _ = t.pump.directionForWrite()
+			}
+			walk, stride, face := t.walkVisual.present(t.frame.Generation, *p.townRenderPosition, facing, p.walk, t.frame.Self.Motion == protocol.MotionWalk, held, e.IsFocused() && !t.focusBlocked)
+			p.walk, p.stride, facing = walk, stride, face
 			p.idle = float64(g.frame%120) / 60
 			p.dir = map[protocol.Direction]r.Cell{protocol.DirectionUp: r.At(-1, 0), protocol.DirectionDown: r.At(1, 0), protocol.DirectionLeft: r.At(0, -1), protocol.DirectionRight: r.At(0, 1)}[facing]
 			p.drawRiverFrame(screen)
