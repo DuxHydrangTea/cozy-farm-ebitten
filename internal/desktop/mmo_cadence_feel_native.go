@@ -17,26 +17,27 @@ import (
 // One bounded, process-local visual witness for the current cadence action.
 // It retains no State pointer, history, payload copy, inventory or reward.
 type mmoFeelWitness struct {
-	id         string
-	payloadSHA [32]byte
-	kind       protocol.CommandType
-	revision   int64
-	owner      mmoCommandOwner
-	epoch      uint64
-	lease      client.CadenceLease
-	target     r.Cell
-	actor      world.Vec
-	dir        r.Cell
-	plot       r.Plot
-	hasPlot    bool
-	seed       r.Crop
-	objectKind r.Kind
-	objectFoot r.Cell
-	objectType string
-	hasObject  bool
-	tree       riverTreeFXSnapshot
-	surface    r.SurfaceResource
-	hasSurface bool
+	id          string
+	requestedAt time.Time
+	payloadSHA  [32]byte
+	kind        protocol.CommandType
+	revision    int64
+	owner       mmoCommandOwner
+	epoch       uint64
+	lease       client.CadenceLease
+	target      r.Cell
+	actor       world.Vec
+	dir         r.Cell
+	plot        r.Plot
+	hasPlot     bool
+	seed        r.Crop
+	objectKind  r.Kind
+	objectFoot  r.Cell
+	objectType  string
+	hasObject   bool
+	tree        riverTreeFXSnapshot
+	surface     r.SurfaceResource
+	hasSurface  bool
 }
 
 type mmoFeelImpact struct {
@@ -51,6 +52,7 @@ type mmoFeelImpact struct {
 
 type mmoCadenceFeel struct {
 	pending mmoFeelWitness
+	water   mmoWaterChargePreview
 	impact  mmoFeelImpact
 	scratch [1]fieldEffect
 }
@@ -74,6 +76,7 @@ func mmoFeelDirection(actor world.Vec, target r.Cell) r.Cell {
 // successful BeginWithSurface. Never use mouse/aim or predict a mutation.
 func (g *mmoShell) captureCadenceFeel(q protocol.CommandRequest, l client.CadenceLease) {
 	g.cadence.feel.pending = mmoFeelWitness{}
+	g.cadence.feel.water = mmoWaterChargePreview{}
 	if g.preview == nil || g.preview.s == nil || !g.movement.hasPose || g.movement.pose.Revision != q.ExpectedRevision || g.movement.pose.Generation != l.Generation || g.movement.pose.Moving ||
 		g.loaded.Farm.Revision != q.ExpectedRevision || g.town.mode != "" || g.indoor.mode != "" || g.preview.s.InTown() || g.preview.s.InInterior() {
 		return
@@ -104,7 +107,7 @@ func (g *mmoShell) captureCadenceFeel(q protocol.CommandRequest, l client.Cadenc
 		return
 	}
 	actor := world.Vec{X: g.movement.pose.X, Y: g.movement.pose.Y}
-	w := mmoFeelWitness{id: q.RequestID, payloadSHA: sha256.Sum256(q.Payload), kind: q.Type, revision: q.ExpectedRevision, owner: g.commandOwner(), epoch: g.sessionEpoch, lease: l, target: cell, actor: actor, dir: mmoFeelDirection(actor, cell), seed: seed}
+	w := mmoFeelWitness{id: q.RequestID, requestedAt: time.Now(), payloadSHA: sha256.Sum256(q.Payload), kind: q.Type, revision: q.ExpectedRevision, owner: g.commandOwner(), epoch: g.sessionEpoch, lease: l, target: cell, actor: actor, dir: mmoFeelDirection(actor, cell), seed: seed}
 	w.plot, w.hasPlot = p.s.Fields[cell.ID()]
 	if q.Type == protocol.CommandClear {
 		if i := p.s.Index(cell); i >= 0 {
@@ -142,6 +145,7 @@ func (g *mmoShell) feelScope(w mmoFeelWitness) bool {
 func (g *mmoShell) commitCadenceFeel(intent protocol.CommandRequest, receipt *protocol.CommandResponse, revision int64, now time.Time) {
 	w := g.cadence.feel.pending
 	g.cadence.feel.pending = mmoFeelWitness{} // single consumption, also on fail
+	g.cadence.feel.water = mmoWaterChargePreview{}
 	if receipt == nil || w.id != intent.RequestID || w.kind != intent.Type || w.revision != intent.ExpectedRevision || w.payloadSHA != sha256.Sum256(intent.Payload) ||
 		receipt.Revision != revision || revision != w.revision+1 || g.loaded.Farm.Revision != revision || !g.feelScope(w) {
 		return

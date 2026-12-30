@@ -1055,9 +1055,7 @@ func (g *mmoShell) updateMMOFishing(inputReady bool, now time.Time) bool {
 	// Focus-loss must still cancel its returned handle even if the receipt
 	// or owned GET is not finished. Only the exact durable UUID remains.
 	if recovering {
-		if inputReady && g.pending == nil && inpututil.IsKeyJustPressed(e.KeyEscape) {
-			g.logout()
-		}
+		// Esc during receipt recovery never retires the authenticated session.
 		return true
 	}
 	if f.handle != nil && !g.fishingLive(f.scope) {
@@ -1233,7 +1231,7 @@ func (g *mmoShell) drawMMOFishing(dst *e.Image) {
 	pendingCatch := false
 	var phase r.FishingPhase
 	if recovery {
-		msg = "Đang tự xác minh lệnh cũ · Esc đăng xuất"
+		msg = "Đang tự xác minh lệnh cũ · Esc: quay lại"
 	} else if f.view != nil {
 		v := f.view
 		phase = r.FishingPhase(v.Phase)

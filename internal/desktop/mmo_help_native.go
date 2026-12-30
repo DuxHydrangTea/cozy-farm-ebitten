@@ -157,7 +157,9 @@ func (h *mmoHelpUI) step(in mmoHelpInput) int {
 	}
 	return 0
 }
-func (g *mmoShell) helpBlocksInput() bool { return g.helpUI.open || g.helpUI.releaseBlocked }
+func (g *mmoShell) helpBlocksInput() bool {
+	return g.helpUI.open || g.helpUI.releaseBlocked || g.systemMenu.blocks()
+}
 func (g *mmoShell) currentHelpScope() (mmoHelpScope, bool) {
 	q := mmoHelpScope{auth: g.auth}
 	if g.preview == nil || g.preview.s == nil || g.auth.AccessToken == "" || g.auth.Account.ID == "" || g.auth.FarmID == "" || g.loaded.Profile.Account != g.auth.Account || g.loaded.Profile.FarmID != g.auth.FarmID || g.loaded.Farm.FarmID != g.auth.FarmID || g.preview.s.InTown() || g.preview.s.InInterior() {
@@ -366,7 +368,7 @@ func mmoHelpContent(mode string) (string, []mmoHelpLine) {
 			{"F3", "Sổ nhật ký: bộ sưu tập, cư dân và nhiệm vụ."},
 			{"F", "Câu cá tại vị trí hợp lệ; theo hướng dẫn trạng thái câu."},
 			{"F6", "Chọn kênh phố khác. E tại cổng: về trang trại."},
-			{"Tự kết nối / Esc", "Mất kết nối sẽ tự xác minh lệnh cũ; Esc đăng xuất."},
+			{"Tự kết nối / Esc", "Mất kết nối sẽ tự xác minh lệnh cũ; Esc mở menu, xác nhận riêng để đăng xuất."},
 		}
 	case "indoor":
 		return "Trong nhà", []mmoHelpLine{
@@ -376,7 +378,7 @@ func mmoHelpContent(mode string) (string, []mmoHelpLine) {
 			{"Z / X", "Đổi mục nội thất; bấm ô hợp lệ để xem trước."},
 			{"Enter / A", "Xác nhận phiếu; chọn Hủy để không đổi dữ liệu."},
 			{"E / X tại cửa", "Trở ra sân nông trại khi đã đứng yên."},
-			{"Tự kết nối / Esc", "Tự xác minh phòng hoặc lệnh cũ; Esc đăng xuất."},
+			{"Tự kết nối / Esc", "Tự xác minh phòng hoặc lệnh cũ; Esc mở menu, xác nhận riêng để đăng xuất."},
 		}
 	default:
 		return "Nông trại riêng", []mmoHelpLine{
@@ -387,7 +389,7 @@ func mmoHelpContent(mode string) (string, []mmoHelpLine) {
 			{"E tại công trình", "Chuồng, tổ ong, kho, silo, trạm, châm bình hoặc vào nhà."},
 			{"F3 / F4", "Sổ nhật ký / bản đồ, điểm ghim và ảnh JPEG toàn nông trại."},
 			{"F / F6 tại cổng", "Câu cá ở vị trí hợp lệ / chọn kênh phố chung."},
-			{"Tự kết nối / Esc", "Tự xác minh tiến trình và lệnh cũ; Esc đăng xuất."},
+			{"Tự kết nối / Esc", "Tự xác minh tiến trình và lệnh cũ; Esc mở menu, xác nhận riêng để đăng xuất."},
 		}
 	}
 }

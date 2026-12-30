@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"cozyfarm.local/golang/internal/mmo/client"
 	"cozyfarm.local/golang/internal/mmo/protocol"
@@ -674,6 +675,9 @@ func (g *mmoShell) drawFarmCommandBar(dst *e.Image) {
 		if t := g.cadenceTracker(); t != nil && t.Phase() == client.CadenceReading {
 			msg = "Đang đồng bộ kết quả server…"
 		}
+	}
+	if level, _, ok := g.mmoWaterPreview(time.Now(), e.IsMouseButtonPressed(e.MouseButtonLeft)); ok {
+		msg = fmt.Sprintf("Tưới · bậc %d (dự kiến) · thả để server xác nhận", level+1)
 	}
 	if msg == "" {
 		msg = "Chọn thao tác, bấm ô đất gần nhân vật. Server kiểm tra."

@@ -283,9 +283,15 @@ func (g *riverGame) cameraPixels() riverCamera {
 	if g.s.InTown() {
 		return g.townCamera()
 	}
-	px, py := int(math.Round(2*g.s.Player.X)), int(math.Round(2*g.s.Player.Y))
-	center := g.s.Player
-	if g.follow.ready && g.follow.last == g.s.Player {
+	return g.cameraPixelsAt(g.s.Player)
+}
+
+// Farm presentation math needs only a pose and the follow/review state. A
+// caller displaying already-rendered feet must not borrow a whole State.
+func (g *riverGame) cameraPixelsAt(pos world.Vec) riverCamera {
+	px, py := int(math.Round(2*pos.X)), int(math.Round(2*pos.Y))
+	center := pos
+	if g.follow.ready && g.follow.last == pos {
 		center = g.follow.center
 	}
 	x := max(0, min(2*r.Cols*r.Tile-1280, int(math.Round(2*center.X))-640))
