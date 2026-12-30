@@ -14,16 +14,19 @@ d=x.XOpenDisplay(None)
 if not d: raise RuntimeError("display unavailable")
 x.XSetInputFocus.argtypes=[C.c_void_p,C.c_ulong,C.c_int,C.c_ulong]
 x.XFlush.argtypes=[C.c_void_p]
+x.XDefaultRootWindow.argtypes=[C.c_void_p];x.XDefaultRootWindow.restype=C.c_ulong
 x.XKeysymToKeycode.argtypes=[C.c_void_p,C.c_ulong];x.XKeysymToKeycode.restype=C.c_ubyte
 xt.XTestFakeKeyEvent.argtypes=[C.c_void_p,C.c_uint,C.c_int,C.c_ulong]
 
-def wait(n):
-    p=out/f"phase-{n}"
+def wait_file(name):
+    p=out/name
     deadline=time.monotonic()+10
     while time.monotonic()<deadline:
         if p.exists() and p.stat().st_size: return p.read_text()
         time.sleep(.02)
-    raise RuntimeError(f"phase {n} not observed")
+    raise RuntimeError(f"{name} not observed")
+
+def wait(n): return wait_file(f"phase-{n}")
 
 def key(c,pressed):
     xt.XTestFakeKeyEvent(d,x.XKeysymToKeycode(d,ord(c)),int(pressed),0);x.XFlush(d)
@@ -42,6 +45,10 @@ key(forward,True)
 try: wait(2)
 finally: key(forward,False)
 wait(3)
+x.XSetInputFocus(d,x.XDefaultRootWindow(d),1,0);x.XFlush(d)
+wait_file("focus-lost")
+x.XSetInputFocus(d,win,1,0);x.XFlush(d)
+wait_file("focus-returned")
 key(back,True)
 try: wait(4)
 finally: key(back,False)

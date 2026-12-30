@@ -136,6 +136,11 @@ func (w *mmoFarmCameraNativeWitness) Draw(dst *e.Image) {
 	g, p := w.g, w.g.preview
 	w.draws++
 	if !w.ready {
+		if w.phase == 5 {
+			// Reduced Motion keeps authored camera geometry while suppressing
+			// nonessential wind/FX according to the actual preference path.
+			p.applyRiverMotion(&riverMotionPreference{reduced: true})
+		}
 		before, _ := json.Marshal(p.s)
 		p.frame = g.frame
 		p.idle = float64(g.frame%120) / 60
@@ -209,6 +214,32 @@ func (w *mmoFarmCameraNativeWitness) Draw(dst *e.Image) {
 		if !mmoFarmViewportContains(w.x, w.y) || r.Locate(cam.worldAt(w.x, w.y)) != q {
 			w.err = fmt.Errorf("edge projected outside visible world: %d,%d %+v", w.x, w.y, cam)
 			return
+		}
+		if w.phase == 4 {
+			// Actual build ghost uses exactly the cached odd-origin camera.
+			// A newly adopted but not yet drawn view must leave no ghost.
+			ghostCell := r.At(4, 13)
+			old := g.building
+			g.building = mmoBuildUI{open: true, review: &mmoBuildReview{ghost: true, object: r.Object{Kind: r.Lamp, Foot: ghostCell}}}
+			g.movement.camera.inputReady = false
+			w.B.Clear()
+			g.drawMMOBuildGhost(w.B)
+			w.B.ReadPixels(b)
+			if !bytes.Equal(b, make([]byte, len(b))) {
+				w.err = fmt.Errorf("ghost drew before view")
+				return
+			}
+			g.presentMMOFarmCamera(p.s.Player, time.Now(), e.IsFocused(), false)
+			g.drawMMOBuildGhost(w.B)
+			w.B.ReadPixels(b)
+			sx, sy := ghostCell.Col*32-cam.x, ghostCell.Row*32-cam.y
+			at := (sy*1280 + sx + 16) * 4
+			want := []byte{maize.R, maize.G, maize.B, maize.A}
+			if !bytes.Equal(b[at:at+4], want) {
+				w.err = fmt.Errorf("ghost outline not at projected cell (%d,%d): %v want %v", sx, sy, b[at:at+4], want)
+				return
+			}
+			g.building = old
 		}
 		// Actual complete shell Draw overlays both HUDs before the cursor
 		// witness. Save local review PNGs only; no export of a real save.

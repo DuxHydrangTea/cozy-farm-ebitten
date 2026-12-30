@@ -30,6 +30,7 @@ type mmoFarmCameraRuntime struct {
 	frame                       int
 	drawn                       riverCamera
 	have, focused, resetPending bool
+	inputReady                  bool
 }
 
 func (g *mmoShell) farmCameraScope() mmoFarmCameraScope {
@@ -52,7 +53,7 @@ func (g *mmoShell) farmCameraInputReady() bool {
 		return true // legacy diagnostic shells
 	}
 	_, ok := g.farmCameraDrawn()
-	return ok
+	return ok && g.movement.camera.inputReady
 }
 
 func mmoFarmViewportContains(x, y int) bool {
@@ -85,6 +86,7 @@ func (c *mmoFarmCameraRuntime) present(scope mmoFarmCameraScope, pos world.Vec, 
 	}
 	c.scope, c.focused, c.have, c.resetPending = scope, focused, true, false
 	c.drawn = mmoFarmCameraPixels(pos, c.follow.center)
+	c.inputReady = true
 	return c.drawn
 }
 

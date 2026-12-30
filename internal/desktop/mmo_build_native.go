@@ -511,7 +511,7 @@ func (g *mmoShell) updateMMOBuild(x, y int, click, esc bool) bool {
 // oversized house art cannot cover Sync/Logout or action controls.
 func (g *mmoShell) drawMMOBuildGhost(dst *e.Image) {
 	b := g.building
-	if !b.open || g.preview == nil || g.townBlocksFarm() {
+	if !b.open || g.preview == nil || g.townBlocksFarm() || !g.farmCameraInputReady() {
 		return
 	}
 	if b.review != nil && b.review.ghost {

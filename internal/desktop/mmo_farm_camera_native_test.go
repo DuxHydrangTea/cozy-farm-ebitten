@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"cozyfarm.local/golang/internal/mmo/client"
 	"cozyfarm.local/golang/internal/world"
 	r "cozyfarm.local/golang/internal/world/river"
 )
@@ -183,5 +184,77 @@ func TestMMOFarmCameraLastDrawSharedAcrossHitAndHover(t *testing.T) {
 	g.hideMMOPreview()
 	if g.movement.camera.have {
 		t.Fatal("hidden preview retained camera")
+	}
+}
+
+func TestMMOFarmCameraSnapshotInstallWaitsForDraw(t *testing.T) {
+	g, m := mmoHoverQA(t)
+	g.farmCameraEnabled = true
+	g.movement.enabled = false
+	g.ui = &Game{}
+	g.preview.ui = g.ui
+	q := r.At(59, 94)
+	start := q.Center()
+	g.preview.s.Player = start
+	g.preview.s.Fields[q.ID()] = r.Plot{Crop: r.CropWheat, Planted: true, Moist: 30, Growth: .1}
+	now := time.Unix(1700000000, 0)
+	g.frame = 10
+	cam := g.presentMMOFarmCamera(start, now, true, false)
+	x, y := q.Col*32+16-cam.x, q.Row*32+16-cam.y
+	if _, f, ok := g.mmoCropHoverPlot(cam, x, y); !ok || f.Growth != .1 {
+		t.Fatal("old drawn crop not available", f, ok)
+	}
+	for _, rev := range []int64{1, 2} {
+		f := m.farm
+		f.Revision = rev
+		s, err := decodeMMOFarm(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Player = start.Add(world.Vec{X: 2 * float64(g.frame-9)})
+		s.Fields[q.ID()] = r.Plot{Crop: r.CropWheat, Planted: true, Moist: 30, Growth: .8}
+		f.Snapshot, err = json.Marshal(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !g.installMMOSnapshot(client.Loaded{Farm: f, Profile: g.loaded.Profile}, s) {
+			t.Fatal(g.notice)
+		}
+		if g.mmoCamera() != cam || g.mmoHoverCamera() != cam {
+			t.Fatal("snapshot changed last actual camera before Draw")
+		}
+		if g.farmCameraInputReady() {
+			t.Fatal("snapshot install accepted undrawn geometry")
+		}
+		if _, ok := g.targetMMOCell(x, y); ok {
+			t.Fatal("hit crossed undrawn snapshot")
+		}
+		if _, _, ok := g.mmoCropHoverPlot(cam, x, y); ok {
+			t.Fatal("hover crossed undrawn snapshot")
+		}
+		// Reduced Motion changes ambient rendering only. It must not
+		// reset the camera/filter or manufacture an input-ready frame.
+		before := g.movement.camera.follow
+		g.preview.applyRiverMotion(&riverMotionPreference{reduced: rev == 1})
+		if g.movement.camera.follow != before || g.farmCameraInputReady() {
+			t.Fatal("motion preference changed input/camera")
+		}
+		g.frame++
+		now = now.Add(time.Second / 60)
+		raw, _ := json.Marshal(s)
+		cam = g.presentMMOFarmCamera(s.Player, now, true, false)
+		x, y = q.Col*32+16-cam.x, q.Row*32+16-cam.y
+		if !g.farmCameraInputReady() || g.movement.camera.follow.center == s.Player {
+			t.Fatal("camera reset instead of retaining filter on snapshot")
+		}
+		if got, ok := g.targetMMOCell(x, y); !ok || got != q {
+			t.Fatal("drawn hit", got, ok)
+		}
+		if got, f, ok := g.mmoCropHoverPlot(cam, x, y); !ok || got != q || f.Growth != .8 {
+			t.Fatal("new drawn crop", got, f, ok)
+		}
+		if after, _ := json.Marshal(s); !bytes.Equal(raw, after) {
+			t.Fatal("render/input mapping mutated snapshot")
+		}
 	}
 }

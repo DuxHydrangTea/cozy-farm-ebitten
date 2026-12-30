@@ -50,7 +50,7 @@ func (g *mmoShell) mmoHoverSnapshotValid() bool {
 func (g *mmoShell) mmoCropHoverPlot(cam riverCamera, x, y int) (r.Cell, r.Plot, bool) {
 	if g.mmoFarmHoverBlocked() || !g.mmoHoverSnapshotValid() || g.cadencePending() ||
 		g.cadenceVisualActive() || g.commands.busy || (g.pending != nil && !g.pending.backgroundView) ||
-		!mmoFarmViewportContains(x, y) {
+		!g.farmCameraInputReady() || !mmoFarmViewportContains(x, y) {
 		return r.At(-1, -1), r.Plot{}, false
 	}
 	if g.preview.mapPin.hasPin && (box{1050, 250, 155, 48}).contains(x, y) {

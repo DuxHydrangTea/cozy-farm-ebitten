@@ -85,7 +85,7 @@ func TestMMOFarmCameraNativeLiveMovement(t *testing.T) {
 	if err = e.RunGame(w); err != nil {
 		t.Fatal(err)
 	}
-	if w.phase != 5 || w.draws < 8 || w.movingDraws == 0 || w.lagDraws == 0 {
+	if w.phase != 5 || w.draws < 8 || w.movingDraws == 0 || w.lagDraws == 0 || !w.focusReturned {
 		t.Fatalf("incomplete phase=%d draws=%d moving=%d lag=%d", w.phase, w.draws, w.movingDraws, w.lagDraws)
 	}
 	if g.farmPredictionEnabled && w.privateDraws == 0 {
@@ -94,20 +94,21 @@ func TestMMOFarmCameraNativeLiveMovement(t *testing.T) {
 	if !g.farmPredictionEnabled && w.privateDraws != 0 {
 		t.Fatal("V1 unexpectedly predicted")
 	}
-	t.Logf("native %dx%d V2=%t: forward %.2fpx reverse %.2fpx, %d Draws, %d moving, %d private prediction, %d filtered lag; camera max step %.1f display px, exact last draw hit/hover/feet and unchanged snapshot per Draw", width, height, g.farmPredictionEnabled, w.forwardDistance, w.reverseDistance, w.draws, w.movingDraws, w.privateDraws, w.lagDraws, w.maxCameraStep)
+	t.Logf("native %dx%d V2=%t focus loss/refocus: forward %.2fpx reverse %.2fpx, %d Draws, %d moving, %d private prediction, %d filtered lag; camera max step %.1f display px, exact last draw hit/hover/feet and unchanged snapshot per Draw", width, height, g.farmPredictionEnabled, w.forwardDistance, w.reverseDistance, w.draws, w.movingDraws, w.privateDraws, w.lagDraws, w.maxCameraStep)
 }
 
 type liveFarmCameraWitness struct {
-	g                                                 *mmoShell
-	out                                               string
-	started                                           time.Time
-	dir, start, turn                                  world.Vec
-	forward, back                                     byte
-	phase, draws, movingDraws, privateDraws, lagDraws int
-	forwardDistance, reverseDistance, maxCameraStep   float64
-	prev                                              riverCamera
-	havePrev                                          bool
-	err                                               error
+	g                                                      *mmoShell
+	out                                                    string
+	started                                                time.Time
+	dir, start, turn                                       world.Vec
+	forward, back                                          byte
+	phase, draws, movingDraws, privateDraws, lagDraws      int
+	forwardDistance, reverseDistance, maxCameraStep        float64
+	prev                                                   riverCamera
+	havePrev                                               bool
+	focusLost, focusReanchored, focusReturned, prevFocused bool
+	err                                                    error
 }
 
 func (w *liveFarmCameraWitness) Layout(x, y int) (int, int) { return w.g.Layout(x, y) }
@@ -208,6 +209,36 @@ func (w *liveFarmCameraWitness) Draw(dst *e.Image) {
 			}
 		}
 	}
+	// Focus notifications can arrive between shell.Draw and this
+	// wrapper's read. Verify the focus *consumed by the camera*, not a
+	// later OS sample; require exact reanchor on the first changed Draw.
+	focused := m.camera.focused
+	if w.phase == 3 && !w.focusLost && !focused && w.havePrev && w.prevFocused {
+		w.focusLost = true
+		if ideal := mmoFarmCameraPixels(v, v); c != ideal {
+			w.err = fmt.Errorf("focus lost camera did not reanchor: got %+v want %+v", c, ideal)
+			return
+		}
+		if err := os.WriteFile(filepath.Join(w.out, "focus-lost"), []byte("ok"), 0600); err != nil {
+			w.err = err
+			return
+		}
+	}
+	if w.phase == 3 && w.focusLost && !w.focusReanchored && focused && !w.prevFocused {
+		if ideal := mmoFarmCameraPixels(v, v); c != ideal {
+			w.err = fmt.Errorf("refocus camera did not reanchor: got %+v want %+v", c, ideal)
+			return
+		}
+		w.focusReanchored = true
+	}
+	if w.phase == 3 && w.focusReanchored && !w.focusReturned && focused && !g.inputFocusBlocked {
+		w.focusReturned = true
+		if err := os.WriteFile(filepath.Join(w.out, "focus-returned"), []byte("ok"), 0600); err != nil {
+			w.err = err
+			return
+		}
+	}
+	w.prevFocused = focused
 	if w.havePrev {
 		w.maxCameraStep = max(w.maxCameraStep, math.Hypot(float64(c.x-w.prev.x), float64(c.y-w.prev.y)))
 	}

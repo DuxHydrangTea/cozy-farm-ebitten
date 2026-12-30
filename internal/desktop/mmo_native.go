@@ -559,6 +559,10 @@ func (g *mmoShell) installMMOSnapshot(loaded client.Loaded, state *r.State) bool
 	g.loaded = loaded
 	g.preview = p
 	g.cachedPreview = p
+	// Preserve the last displayed camera/follow through same-owner refresh,
+	// but do not target objects from the just-installed, not-yet-drawn
+	// snapshot. This also covers a replacement at the same revision.
+	g.movement.camera.inputReady = false
 	g.hasRevision = true
 	g.lastRevision = loaded.Farm.Revision
 	if g.observedFloor == nil {
