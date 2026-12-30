@@ -30,18 +30,11 @@ func PrepareToolIntent(req protocol.ToolActionRequest) (ToolIntent, error) {
 	if err != nil || !r.At(p.Row, p.Col).Valid() || string(req.Type) == "sow" && !r.Crop(p.CropID).Valid() {
 		return ToolIntent{}, ErrInvalidAction
 	}
-	raw, err := json.Marshal(struct {
-		Version  string `json:"version"`
-		ID       string `json:"request_id"`
-		Revision int64  `json:"revision"`
-		Kind     string `json:"kind"`
-		Row, Col int
-		CropID   uint8
-	}{"cadence-v1", req.RequestID, req.ExpectedRevision, string(req.Type), p.Row, p.Col, p.CropID})
+	hash, err := protocol.ToolIntentHash(req)
 	if err != nil {
 		return ToolIntent{}, err
 	}
-	return ToolIntent{req.RequestID, string(req.Type), req.ExpectedRevision, r.At(p.Row, p.Col), r.Crop(p.CropID), sha256.Sum256(raw)}, nil
+	return ToolIntent{req.RequestID, string(req.Type), req.ExpectedRevision, r.At(p.Row, p.Col), r.Crop(p.CropID), hash}, nil
 }
 func (i ToolIntent) ID() string      { return i.id }
 func (i ToolIntent) Revision() int64 { return i.rev }

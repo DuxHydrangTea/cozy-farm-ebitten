@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"os"
 	"sync"
 	"time"
 
@@ -24,6 +25,7 @@ type farmMovementHTTP struct {
 	byFarm          map[string]*farmSocket
 	byAccount       map[string]*farmSocket
 	commands, reads *boundedTownRate
+	cadenceV3       bool
 	checkpoint      chan struct{}
 	finalCheckpoint sync.Once
 }
@@ -37,6 +39,7 @@ type farmSocket struct {
 	generation uint64
 	cancel     context.CancelFunc
 	frames     chan farmservice.FarmPose // single latest snapshot, bounded memory
+	v3         *farmV3Socket
 }
 
 // NewFarmTownHTTP activates the real farm runtime and portal-gated town
@@ -57,7 +60,7 @@ func NewFarmTownHTTP(parent context.Context, base *Handler, rooms *town.Service)
 	h := NewTownHTTP(parent, base, rooms)
 	h.indoor = &indoorHTTP{service: in, sockets: make(map[string]*indoorSocket)}
 	fm := &farmMovementHTTP{service: farm.service, byFarm: make(map[string]*farmSocket), byAccount: make(map[string]*farmSocket),
-		commands: newTownRate(8192, 8, 12), reads: newTownRate(8192, 4, 8), checkpoint: make(chan struct{}, 1)}
+		cadenceV3: os.Getenv("COZY_MMO_FARM_WS_V3_SERVER") == "1" && farm.service.CadenceEnabled(), commands: newTownRate(8192, 8, 12), reads: newTownRate(8192, 4, 8), checkpoint: make(chan struct{}, 1)}
 	h.farmMovement = fm
 	h.base.farmAdmission = h.admitFarmHTTP
 	h.base.farmAuthAdmission = h.admitFarmAuth
@@ -401,7 +404,11 @@ func (h *TownHTTP) serveFarmSocket(w http.ResponseWriter, r *http.Request, p Pri
 		return
 	}
 	w.Header().Del("Content-Type")
-	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled, Subprotocols: []string{protocol.MovementPredictionSubprotocol}})
+	opts := &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled, Subprotocols: []string{protocol.MovementPredictionSubprotocol}}
+	if h.farmMovement.cadenceV3 {
+		opts.Subprotocols = append([]string{protocol.FarmCadenceV3Subprotocol}, opts.Subprotocols...)
+	}
+	conn, err := websocket.Accept(w, r, opts)
 	if err != nil {
 		release()
 		return
@@ -419,6 +426,9 @@ func (h *TownHTTP) serveFarmSocket(w http.ResponseWriter, r *http.Request, p Pri
 		return
 	}
 	next := &farmSocket{p: p, token: token, ctx: ctx, lease: lease, generation: initial.Generation, cancel: cancel, frames: make(chan farmservice.FarmPose, 1)}
+	if conn.Subprotocol() == protocol.FarmCadenceV3Subprotocol {
+		next.v3 = newFarmV3Socket()
+	}
 	fm.mu.Lock()
 	if old := fm.byAccount[p.AccountID]; old != nil {
 		old.cancel()
@@ -433,6 +443,13 @@ func (h *TownHTTP) serveFarmSocket(w http.ResponseWriter, r *http.Request, p Pri
 	release = nil
 	defer h.releaseFarmSocket(next)
 	conn.SetReadLimit(protocol.MaxMoveMessageBytes)
+	var workerDone chan struct{}
+	if next.v3 != nil {
+		conn.SetReadLimit(protocol.MaxFarmV3ActionBytes)
+		workerDone = make(chan struct{})
+		go func() { defer close(workerDone); h.runFarmV3Actions(next) }()
+		defer func() { cancel(); <-workerDone }()
+	}
 	done := make(chan struct{})
 	go func() { defer close(done); defer cancel(); h.readFarmInputs(ctx, conn, lease, next) }()
 	defer func() { cancel(); _ = conn.CloseNow(); <-done }()
@@ -478,6 +495,30 @@ func (h *TownHTTP) readFarmInputs(ctx context.Context, conn *websocket.Conn, lea
 		b, ok = takeTownToken(b, time.Now(), 60, 30)
 		if !ok {
 			return
+		}
+		if sock.v3 != nil && len(raw) <= protocol.MaxFarmV3ActionBytes {
+			var envelope struct {
+				Type string `json:"type"`
+			}
+			if json.Unmarshal(raw, &envelope) != nil {
+				return
+			}
+			if envelope.Type == protocol.FarmV3ActionType {
+				action, actionErr := protocol.DecodeFarmV3Action(raw)
+				if actionErr != nil {
+					return
+				}
+				if action.Generation != sock.generation || action.OpSeq != sock.v3.lastOp+1 {
+					return
+				}
+				sock.v3.lastOp = action.OpSeq
+				select {
+				case sock.v3.actions <- action:
+				default:
+					return
+				}
+				continue
+			}
 		}
 		req, err := protocol.DecodeMove(raw)
 		if err != nil {
@@ -530,13 +571,17 @@ func (h *TownHTTP) writeFarmFrames(ctx context.Context, conn *websocket.Conn, s 
 	defer heartbeat.Stop()
 	lastTick := initial.ServerTick
 	publish := func(p farmservice.FarmPose) bool {
-		raw, err := encodeFarmMovementFrame(p, conn.Subprotocol() == protocol.MovementPredictionSubprotocol)
+		raw, err := encodeFarmMovementFrame(p, conn.Subprotocol() == protocol.MovementPredictionSubprotocol || s.v3 != nil)
 		if err != nil {
 			return false
 		}
 		wctx, stop := context.WithTimeout(ctx, townWriteDeadline)
 		defer stop()
 		return conn.Write(wctx, websocket.MessageText, raw) == nil
+	}
+	var events <-chan []byte
+	if s.v3 != nil {
+		events = s.v3.events
 	}
 	if !publish(initial) {
 		return
@@ -545,6 +590,14 @@ func (h *TownHTTP) writeFarmFrames(ctx context.Context, conn *websocket.Conn, s 
 		select {
 		case <-ctx.Done():
 			return
+		case raw := <-events:
+			wctx, stop := context.WithTimeout(ctx, townWriteDeadline)
+			err := conn.Write(wctx, websocket.MessageText, raw)
+			stop()
+			s.v3.written(len(raw))
+			if err != nil {
+				return
+			}
 		case p := <-s.frames:
 			if p.Generation != s.generation || p.ServerTick <= lastTick {
 				continue

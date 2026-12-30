@@ -26,6 +26,7 @@ import (
 	"cozyfarm.local/golang/internal/mmo/storage"
 	"cozyfarm.local/golang/internal/mmo/town"
 	"cozyfarm.local/golang/internal/realtime"
+	r "cozyfarm.local/golang/internal/world/river"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 )
@@ -43,9 +44,19 @@ func (w cadenceRejectStripWriter) WriteHeader(code int) {
 // TCP/WS + PostgreSQL. Requires an isolated schema on a disposable local DB.
 // Optional authorized seed manifest compares identical large farm snapshots.
 func TestMMOCadenceDefinitiveRejectPostgresTiming(t *testing.T) {
+	testMMOCadencePostgresShell(t, false)
+}
+func TestMMOCadenceV3ShellPushPostgres(t *testing.T) { testMMOCadencePostgresShell(t, true) }
+func testMMOCadencePostgresShell(t *testing.T, v3 bool) {
 	dsn := os.Getenv("COZYFARM_MMO_TEST_DSN")
-	if dsn == "" || os.Getenv("COZY_MMO_REJECT_TIMING") != "1" {
+	if dsn == "" || !v3 && os.Getenv("COZY_MMO_REJECT_TIMING") != "1" {
 		t.Skip("opt-in local PostgreSQL timing")
+	}
+	t.Setenv("COZY_MMO_FARM_WS_V3_CLIENT", "")
+	t.Setenv("COZY_MMO_FARM_WS_V3_SERVER", "")
+	if v3 {
+		t.Setenv("COZY_MMO_FARM_WS_V3_CLIENT", "1")
+		t.Setenv("COZY_MMO_FARM_WS_V3_SERVER", "1")
 	}
 	cfg, err := pgx.ParseConfig(dsn)
 	local := func(s string) bool { ip := net.ParseIP(s); return ip != nil && ip.IsLoopback() }
@@ -109,6 +120,9 @@ func TestMMOCadenceDefinitiveRejectPostgresTiming(t *testing.T) {
 		t.Fatal(err)
 	}
 	manifestPath := os.Getenv("COZY_MMO_REJECT_FIXTURE")
+	if v3 {
+		manifestPath = ""
+	}
 	if manifestPath != "" {
 		m, err := seed.LoadManifest(manifestPath)
 		if err != nil {
@@ -188,6 +202,49 @@ func TestMMOCadenceDefinitiveRejectPostgresTiming(t *testing.T) {
 	before, err := repo.GetFarm(ctx, a.Account.ID, a.FarmID)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if v3 {
+		tile := r.At(59, 94)
+		seedItem := r.SeedItem(r.CropWheat)
+		qty := g.preview.s.BagQty(seedItem)
+		base := g.loaded.Farm.Revision
+		read0 := reads.Load()
+		q, e := client.NewToolIntent(base, protocol.CommandSow, tile.Row, tile.Col, 0)
+		if e != nil || !g.beginCadence(q) {
+			t.Fatal("starter v3 ARM", e, g.notice)
+		}
+		g.advanceCadence(true, false) // release edge before ARM callback
+		feelMovementUntil(t, "scheduled", func() bool {
+			g.poll()
+			g.pollFarmMovementPose()
+			tr := g.cadenceTracker()
+			return g.pending == nil && tr != nil && tr.Phase() == client.CadenceScheduled
+		})
+		if g.preview.s.Fields[tile.ID()].Planted || g.preview.s.BagQty(seedItem) != qty || g.loaded.Farm.Revision != base {
+			t.Fatal("ACK mutated snapshot")
+		}
+		// Make ordinary STATUS polling ineligible. Only the push can cause
+		// Update to issue the tracker status ticket and install a verified GET.
+		g.cadence.nextPoll = time.Now().Add(10 * time.Second)
+		start := time.Now()
+		feelMovementUntil(t, "v3 committed push", func() bool {
+			g.poll()
+			g.pollFarmMovementPose()
+			g.advanceCadence(false, false)
+			return !g.cadencePending() && g.pending == nil
+		})
+		if time.Since(start) > 3*time.Second || g.loaded.Farm.Revision != base+1 || !g.preview.s.Fields[tile.ID()].Planted || g.preview.s.BagQty(seedItem) != qty-1 || arms.Load() != 0 || statuses.Load() != 0 || releases.Load() != 0 || cancels.Load() != 0 || reads.Load()-read0 != 1 {
+			t.Fatal("push did not resolve through exactly one GET and zero HTTP action calls", g.notice, reads.Load()-read0, arms.Load(), statuses.Load())
+		}
+		if g.cadence.feel.impact.witness.id != q.RequestID {
+			t.Fatal("no exact committed FX witness")
+		}
+		var receipts int
+		if e = db.QueryRowContext(ctx, "SELECT count(*) FROM farm_command_receipts WHERE farm_id=$1 AND request_id=$2", a.FarmID, q.RequestID).Scan(&receipts); e != nil || receipts != 1 {
+			t.Fatal("receipt count", receipts, e)
+		}
+		t.Logf("scripted actual desktop shell + real local PG/TCP/WS: push settled %s with timer suppressed, 0 HTTP action calls, 1 GET, exactly one receipt, seed/plant/FX correct", time.Since(start))
+		return
 	}
 	// Invalid but syntactically valid tool target; bypass separate UX
 	// precheck intentionally and measure only the server rejection lane.

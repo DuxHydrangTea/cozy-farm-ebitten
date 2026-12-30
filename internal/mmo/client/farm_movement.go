@@ -142,6 +142,7 @@ type FarmSocket struct {
 	sending                              uint64             // reserved seq while Write is in flight (0 means idle)
 	lease                                CadenceLease
 	err                                  error
+	v3                                   *farmV3Client
 }
 
 func (h *HTTP) OpenFarmSocket(ctx context.Context, a Auth) (*FarmSocket, error) {
@@ -177,6 +178,9 @@ func (h *HTTP) openFarmSocket(ctx context.Context, a Auth, offerPrediction bool)
 	opts := &websocket.DialOptions{HTTPClient: h.http, HTTPHeader: head, CompressionMode: websocket.CompressionDisabled}
 	if offerPrediction {
 		opts.Subprotocols = []string{protocol.MovementPredictionSubprotocol}
+		if h.cadenceV3 {
+			opts.Subprotocols = append([]string{protocol.FarmCadenceV3Subprotocol}, opts.Subprotocols...)
+		}
 	}
 	conn, res, err := websocket.Dial(dial, u.String(), opts)
 	if err != nil {
@@ -188,7 +192,11 @@ func (h *HTTP) openFarmSocket(ctx context.Context, a Auth, offerPrediction bool)
 		}
 		return nil, ErrTransport
 	}
-	conn.SetReadLimit(1024)
+	if conn.Subprotocol() == protocol.FarmCadenceV3Subprotocol {
+		conn.SetReadLimit(protocol.MaxFarmV3EventBytes)
+	} else {
+		conn.SetReadLimit(1024)
+	}
 	first, stopFirst := context.WithTimeout(dial, farmPoseFreshness)
 	kind, raw, err := conn.Read(first)
 	received := time.Now()
@@ -198,9 +206,10 @@ func (h *HTTP) openFarmSocket(ctx context.Context, a Auth, offerPrediction bool)
 		return nil, ErrTransport
 	}
 	sub := conn.Subprotocol()
-	predict := sub == protocol.MovementPredictionSubprotocol
+	v3 := sub == protocol.FarmCadenceV3Subprotocol
+	predict := sub == protocol.MovementPredictionSubprotocol || v3
 	p, self, err := decodeFarmMovementFrame(raw, predict)
-	if (sub != "" && (!offerPrediction || !predict)) || kind != websocket.MessageText || err != nil || p.AckSeq != 0 || p.Moving || (predict && self.ActorStep != 0) {
+	if (sub != "" && (!offerPrediction || !predict || v3 && !h.cadenceV3)) || kind != websocket.MessageText || err != nil || p.AckSeq != 0 || p.Moving || (predict && self.ActorStep != 0) {
 		conn.CloseNow()
 		return nil, ErrResponse
 	}
@@ -212,6 +221,9 @@ func (h *HTTP) openFarmSocket(ctx context.Context, a Auth, offerPrediction bool)
 	life, cancel := context.WithCancel(context.Background())
 	s := &FarmSocket{conn: conn, origin: h, accessDigest: digest, ctx: life, cancel: cancel, done: make(chan struct{}), pose: p, prediction: predict, self: self, lastReceived: received, desired: protocol.DirectionStop, sentDirection: protocol.DirectionStop,
 		lease: CadenceLease{AccountID: a.Account.ID, FarmID: a.FarmID, Connection: epoch, Generation: p.Generation}}
+	if v3 {
+		s.v3 = newFarmV3Client()
+	}
 	s.workers.Add(2)
 	go func() { defer s.workers.Done(); s.readLoop() }()
 	go func() { defer s.workers.Done(); s.writeLoop() }()
@@ -344,6 +356,22 @@ func (s *FarmSocket) readLoop() {
 			s.close(ErrResponse)
 			return
 		}
+		if s.v3 != nil {
+			var typ struct {
+				Type string `json:"type"`
+			}
+			if json.Unmarshal(raw, &typ) != nil {
+				s.close(ErrResponse)
+				return
+			}
+			if typ.Type != protocol.FarmPredictionMessageType {
+				if !s.handleFarmV3Event(raw) {
+					s.close(ErrResponse)
+					return
+				}
+				continue
+			}
+		}
 		p, self, e := decodeFarmMovementFrame(raw, s.prediction)
 		if e != nil {
 			s.close(e)
@@ -386,10 +414,30 @@ func (s *FarmSocket) writeLoop() {
 	tick := time.NewTicker(farmInputInterval)
 	defer tick.Stop()
 	lastAt := time.Now()
+	var actions <-chan []byte
+	if s.v3 != nil {
+		actions = s.v3.out
+	}
 	for {
 		select {
 		case <-s.ctx.Done():
 			return
+		case raw := <-actions:
+			s.mu.Lock()
+			deadline := s.lastReceived.Add(farmPoseFreshness)
+			fresh := s.freshLocked(time.Now())
+			s.mu.Unlock()
+			if !fresh {
+				s.close(ErrTransport)
+				return
+			}
+			write, stop := context.WithDeadline(s.ctx, deadline)
+			e := s.conn.Write(write, websocket.MessageText, raw)
+			stop()
+			if e != nil {
+				s.close(ErrTransport)
+				return
+			}
 		case now := <-tick.C:
 			s.mu.Lock()
 			if !s.freshLocked(time.Now()) {
