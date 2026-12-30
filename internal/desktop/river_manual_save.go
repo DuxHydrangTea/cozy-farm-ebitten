@@ -110,6 +110,10 @@ func (g *riverGame) drawRiverSaveNotice(dst *e.Image) {
 		g.drawRiverSaveExit(dst)
 		return
 	}
+	if g.systemMenu.open {
+		g.drawRiverSystemMenu(dst)
+		return
+	}
 	if !g.riverSaveToastVisible() {
 		return
 	}

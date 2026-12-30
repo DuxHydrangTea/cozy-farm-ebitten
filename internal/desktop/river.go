@@ -89,6 +89,7 @@ type riverGame struct {
 	browserWrite                                func(*r.State) error
 	saveConflict                                bool
 	saveExit                                    riverSaveExit
+	systemMenu                                  riverSystemMenu
 	plantClear                                  riverPlantClear
 	pathReclaim                                 riverPathReclaim
 	buildingReturn                              riverBuildingReturn
@@ -280,9 +281,15 @@ func (g *riverGame) cameraPixels() riverCamera {
 	if g.s.InTown() {
 		return g.townCamera()
 	}
-	px, py := int(math.Round(2*g.s.Player.X)), int(math.Round(2*g.s.Player.Y))
-	center := g.s.Player
-	if g.follow.ready && g.follow.last == g.s.Player {
+	return g.cameraPixelsAt(g.s.Player)
+}
+
+// Farm presentation math needs only a pose and the follow/review state. A
+// caller displaying already-rendered feet must not borrow a whole State.
+func (g *riverGame) cameraPixelsAt(pos world.Vec) riverCamera {
+	px, py := int(math.Round(2*pos.X)), int(math.Round(2*pos.Y))
+	center := pos
+	if g.follow.ready && g.follow.last == pos {
 		center = g.follow.center
 	}
 	x := max(0, min(2*r.Cols*r.Tile-1280, int(math.Round(2*center.X))-640))
@@ -412,6 +419,12 @@ func (g *riverGame) Update() (updateErr error) {
 	}
 	defer g.observeRiverXP()
 	g.pollFarmJPEG()
+	if g.systemMenu.blocks() && e.IsWindowBeingClosed() {
+		// Even during a realtime catch-up, an explicit X inside Pause
+		// opens/revisits the guarded review instead of exiting directly.
+		g.requestRiverSystemExit()
+		return nil
+	}
 	// Realtime reconciliation precedes every gameplay/pause/menu input.
 	// Keep the failed-save overlay operable; the next normal frame reconciles.
 	if g.realtimeSession.runner != nil && !g.saveExit.open {
@@ -441,6 +454,11 @@ func (g *riverGame) Update() (updateErr error) {
 			g.s.PreparePenLayouts()
 			return nil
 		}
+	}
+	// Pause consumes its own frames after the existing real-time
+	// reconciliation. The guarded close confirmation is nested under it.
+	if g.systemMenu.blocks() {
+		return g.updateRiverSystemMenu()
 	}
 	defer func() {
 		if g.s != nil {
@@ -578,6 +596,17 @@ func (g *riverGame) Update() (updateErr error) {
 	}
 	if (forestWasActive || hiveWasActive) && !focused {
 		return nil
+	}
+	if focused && !g.check && !saveFrame.handled && (inpututil.IsKeyJustPressed(e.KeyEscape) || townPadTap(e.StandardGamepadButtonRightRight)) {
+		if !g.riverEscapeExistingModal() {
+			return g.routeRiverSystemEscape()
+		}
+		// Existing modal owns Escape; prevent subsequent held input from
+		// leaking to a newly revealed screen after its cancellation.
+		defer func() {
+			g.systemMenu.neutral = true
+			g.neutralizeRiverSystemInput()
+		}()
 	}
 	if g.warehousePanel.open {
 		g.updateWarehousePanel()
