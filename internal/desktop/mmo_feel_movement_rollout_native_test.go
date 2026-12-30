@@ -184,7 +184,7 @@ func feelMovementFrame(g *mmoShell, d protocol.Direction) (prediction.Visual, bo
 	}
 	g.frame++
 	allowed := g.farmPredictionAllowed(true)
-	g.writeFarmDirection(d, allowed, allowed && d == protocol.DirectionStop, time.Now())
+	g.writeFarmDirection(d, allowed, allowed && d == protocol.DirectionStop, time.Now(), g.farmPredictionRevisionWaitAllowed(true))
 	if allowed && g.farmPredictionEnabled {
 		if c, ok := g.farmPredictionContext(); ok {
 			if v, ok := m.prediction.sample(c, g.frame, time.Now(), true); ok {

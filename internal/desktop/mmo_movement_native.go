@@ -248,7 +248,7 @@ func (g *mmoShell) advanceFarmMovement() {
 	allowed := g.farmPredictionAllowed(focused)
 	actual := g.farmInputDirection()
 	physicalNeutral := allowed && focused && !mmoMovementInputDown() && actual == protocol.DirectionStop
-	g.writeFarmDirection(actual, allowed, physicalNeutral, time.Now())
+	g.writeFarmDirection(actual, allowed, physicalNeutral, time.Now(), g.farmPredictionRevisionWaitAllowed(focused))
 	// Movement checkpoints can advance durable revision independently of
 	// tools. Refresh only when observed revision is ahead, coalesced; no
 	// network or database request on every frame. If a foreground gesture
