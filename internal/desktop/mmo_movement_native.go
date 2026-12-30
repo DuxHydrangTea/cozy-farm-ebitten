@@ -26,6 +26,7 @@ type mmoMovementUI struct {
 	prediction                mmoFarmPrediction                // private visual only; never movement/action authority
 	predictionConsumed        client.FarmPredictionObservation // exact accepted pose pair, visual gate only
 	presentation              *mmoFarmPresentation
+	display                   mmoFarmDisplayHandoff // actual scene handoff, survives prediction retirement only until next validated draw
 }
 
 func (g *mmoShell) closeFarmMovement() {
@@ -291,13 +292,25 @@ func (m *mmoMovementUI) withPresentation(p *riverGame, pose world.Vec, draw func
 	scratch.state = *original
 	scratch.state.Player = pose
 	p.s = &scratch.state
+	// The borrowed view changes only Player; pen geometry is identical.
+	// Lend the cache identity to this scratch only if it belonged to the
+	// exact original (or to its enclosing borrow). penPathPlans still
+	// checks the opaque layout revision before serving any cached plans.
+	if p.penPathCache.owner == original {
+		p.penPathCache.owner = &scratch.state
+	}
 	defer func() {
 		p.s = original
-		// The pen visual cache is keyed by State pointer. A render copy
-		// previously got a distinct pointer on every borrow; retaining
-		// this key would allow stale geometry on a subsequent snapshot.
 		if p.penPathCache.owner == &scratch.state {
-			p.penPathCache = riverPenPathCache{}
+			// Keep the map on the original identity only when its revision
+			// matches. Lazy layout/session changes limited to a scratch must
+			// not be cached on the original. Nested calls restore in reverse
+			// order; an explicitly cleared/replaced cache is never resurrected.
+			if p.penPathCache.revision == original.PenVisualRevision() {
+				p.penPathCache.owner = original
+			} else {
+				p.penPathCache = riverPenPathCache{}
+			}
 		}
 		// Do not retain authoritative snapshot references between borrows
 		// or after the movement session is replaced during a callback.
@@ -321,7 +334,7 @@ func (g *mmoShell) withFarmPose(draw func()) {
 	m := &g.movement
 	// The waypoint HUD following a predicted scene must use the exact feet
 	// drawn on this frame, not a second advancing interpolation sample.
-	if m.prediction.rendered && m.prediction.renderedFrame == g.frame {
+	if (m.prediction.rendered || m.display.checkpointActive()) && m.prediction.renderedFrame == g.frame {
 		g.withFarmProjection(m.lastVisual, draw)
 		return
 	}
@@ -343,7 +356,7 @@ func (g *mmoShell) mmoCamera() riverCamera {
 func (g *mmoShell) drawMMOFarmScene(screen *e.Image) {
 	p, m := g.preview, &g.movement
 	now := time.Now()
-	visual, predicted := g.farmRenderVisual(now)
+	visual, predicted := g.farmSceneVisual(now, e.IsFocused())
 	g.withFarmProjection(visual.Position, func() {
 		if m.enabled && m.hasPose {
 			dist := math.Sqrt(world.Dist2(visual.Position, m.lastVisual))
