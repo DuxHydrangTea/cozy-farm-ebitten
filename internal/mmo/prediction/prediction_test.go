@@ -25,7 +25,7 @@ func idle(scope Scope, tick, ack, limit uint64, pos world.Vec, now time.Time) Ob
 func moved(scope Scope, tick, ack, effective, limit uint64, d protocol.Direction, pos world.Vec, now time.Time) Observation {
 	o := idle(scope, tick, ack, limit, pos, now)
 	o.Moving = true
-	o.Facing = protocol.FacingDirection(d)
+	o.Facing = d
 	o.Boundary.EffectiveSeq = effective
 	o.Boundary.EffectiveDirection = d
 	o.Boundary.Disposition = Moved

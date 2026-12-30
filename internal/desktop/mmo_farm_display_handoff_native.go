@@ -20,7 +20,6 @@ type mmoFarmDisplayHandoff struct {
 	have, private, entering               bool
 	scope                                 prediction.Scope
 	last                                  prediction.Visual
-	dir                                   protocol.Direction // verified motion axis, distinct from cardinal facing
 	pair                                  client.FarmPredictionObservation
 	at                                    time.Time
 	socket                                *client.FarmSocket
@@ -60,24 +59,17 @@ func (h *mmoFarmDisplayHandoff) apply(m *mmoMovementUI, scope prediction.Scope, 
 	}
 	continuity := h.have && h.scope == scope && !now.Before(h.at) && now.Sub(h.at) < prediction.MaxHorizon &&
 		displayPairFollows(h.pair, pair)
-	dir := pair.Self.EffectiveDirection
-	if dir == protocol.DirectionStop {
-		if continuity && softDirection(h.dir) && protocol.FacingDirection(h.dir) == v.Facing {
-			dir = h.dir
-		} else {
-			dir = v.Facing
-		}
-	}
 	entering := false
 	if continuity {
 		oldAuth := world.Vec{X: h.pair.Pose.X, Y: h.pair.Pose.Y}
+		dir := v.Facing
 		// Only preserve an old displayed position across an observed
 		// healthy same-axis movement. A turn/teleport/revision/lease
 		// change or invalid collision is not visually concealed.
-		aligned := softDirection(dir) && dir == h.dir && protocol.FacingDirection(dir) == v.Facing && (pair.Self.EffectiveDirection == dir || pair.Self.EffectiveDirection == protocol.DirectionStop) &&
+		aligned := softDirection(dir) && (pair.Self.EffectiveDirection == dir || pair.Self.EffectiveDirection == protocol.DirectionStop) &&
 			softAuthorityEdge(dir, oldAuth, auth, h.pair.Self.ActorStep, pair.Self.ActorStep, sweep) &&
 			softAligned(dir, auth, h.last.Position) && softBound(auth, h.last.Position, sweep)
-		if !private && h.private && aligned && v.Facing == h.last.Facing &&
+		if !private && h.private && aligned && dir == h.last.Facing &&
 			softAxis(dir, v.Position) < softAxis(dir, h.last.Position) {
 			from := h.last.Position
 			// No private lead is retained on this authoritative-only
@@ -108,7 +100,7 @@ func (h *mmoFarmDisplayHandoff) apply(m *mmoMovementUI, scope prediction.Scope, 
 	// The current pair is exact and healthy. Inputs are irrelevant to
 	// render handoffs and should never be retained as a second ledger.
 	pair.Inputs = client.MovementInputHistory{}
-	*h = mmoFarmDisplayHandoff{have: true, private: private, entering: entering, scope: scope, last: v, dir: dir, pair: pair, at: now}
+	*h = mmoFarmDisplayHandoff{have: true, private: private, entering: entering, scope: scope, last: v, pair: pair, at: now}
 	return v
 }
 
@@ -145,8 +137,8 @@ func (h *mmoFarmDisplayHandoff) checkpoint(m *mmoMovementUI, pair client.FarmPre
 		return prediction.Visual{}, false
 	}
 	auth := world.Vec{X: pair.Pose.X, Y: pair.Pose.Y}
-	dir := h.dir
-	if !softDirection(dir) || protocol.FacingDirection(dir) != h.last.Facing || !softAligned(dir, auth, h.last.Position) || !softWithin(auth, h.last.Position) ||
+	dir := h.last.Facing
+	if !softDirection(dir) || !softAligned(dir, auth, h.last.Position) || !softWithin(auth, h.last.Position) ||
 		(pair.Self.EffectiveDirection != dir && pair.Self.EffectiveDirection != protocol.DirectionStop) {
 		return h.checkpointSnap(m, pair, now)
 	}
@@ -175,7 +167,7 @@ func (h *mmoFarmDisplayHandoff) checkpoint(m *mmoMovementUI, pair client.FarmPre
 			}
 			pair.Inputs = client.MovementInputHistory{}
 			h.pair, h.at = pair, now
-			return prediction.Visual{Position: h.last.Position, Facing: protocol.FacingDirection(dir)}, true
+			return prediction.Visual{Position: h.last.Position, Facing: dir}, true
 		}
 		if view.sweep == nil || view.state == nil || view.state == h.state || !softBound(auth, h.last.Position, view.sweep) {
 			return h.checkpointSnap(m, pair, now)
@@ -203,7 +195,7 @@ func (h *mmoFarmDisplayHandoff) checkpoint(m *mmoMovementUI, pair client.FarmPre
 	}
 	pair.Inputs = client.MovementInputHistory{}
 	h.pair, h.at, h.last.Position = pair, now, pos
-	return prediction.Visual{Position: pos, Facing: protocol.FacingDirection(dir)}, true
+	return prediction.Visual{Position: pos, Facing: dir}, true
 }
 
 // The existing revision read remains authoritative and pending. Require

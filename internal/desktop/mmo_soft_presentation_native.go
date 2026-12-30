@@ -27,28 +27,29 @@ type mmoSoftPresentation struct {
 	received, sampled                      time.Time
 }
 
-func (h *mmoSoftPresentation) reset()         { *h = mmoSoftPresentation{} }
-func softDirection(d protocol.Direction) bool { return protocol.IsMoveDirection(d) }
-
+func (h *mmoSoftPresentation) reset() { *h = mmoSoftPresentation{} }
+func softDirection(d protocol.Direction) bool {
+	return d == protocol.DirectionLeft || d == protocol.DirectionRight || d == protocol.DirectionUp || d == protocol.DirectionDown
+}
 func softAxis(d protocol.Direction, p world.Vec) float64 {
-	dx, dy := protocol.DirectionVector(d)
-	return dx*p.X + dy*p.Y
+	switch d {
+	case protocol.DirectionLeft:
+		return -p.X
+	case protocol.DirectionRight:
+		return p.X
+	case protocol.DirectionUp:
+		return -p.Y
+	case protocol.DirectionDown:
+		return p.Y
+	}
+	return 0
 }
 
-// Cardinal paths retain their exact transverse check; diagonal arithmetic
-// can differ by roundoff only. A real transverse change is not concealed.
+// Our held input is cardinal. A transverse or backward authoritative
+// change must not be hidden by a presentation effect.
 func softAligned(d protocol.Direction, a, b world.Vec) bool {
-	dx, dy := protocol.DirectionVector(d)
-	switch {
-	case dx == 0 && dy != 0:
-		return a.X == b.X
-	case dy == 0 && dx != 0:
-		return a.Y == b.Y
-	case dx != 0 && dy != 0:
-		return math.Abs((b.X-a.X)*dy-(b.Y-a.Y)*dx) <= 1e-6
-	default:
-		return false
-	}
+	return (d == protocol.DirectionLeft || d == protocol.DirectionRight) && a.Y == b.Y ||
+		(d == protocol.DirectionUp || d == protocol.DirectionDown) && a.X == b.X
 }
 
 // Each validated ActorStep allows at most one existing server step. This
@@ -83,12 +84,9 @@ func softBound(a, p world.Vec, sweep prediction.Sweep) bool {
 }
 func (h *mmoSoftPresentation) begin(dir protocol.Direction) {
 	h.ready = false
-	if !softDirection(dir) {
+	if !softDirection(dir) || h.have && h.last.Facing != dir {
 		h.reset()
 		return
-	}
-	if h.have && (h.dir != dir || h.last.Facing != protocol.FacingDirection(dir)) {
-		h.reset()
 	}
 	h.dir = dir
 }
@@ -97,7 +95,7 @@ func (h *mmoSoftPresentation) begin(dir protocol.Direction) {
 // supplies the actually consumed receipt and both actual/newest verified
 // positions. A changed direction, hard lock or unsafe geometry clears hold.
 func (h *mmoSoftPresentation) prove(now time.Time, auth, newest world.Vec, received time.Time, sweep prediction.Sweep, checkSweep bool) bool {
-	if !h.have || !softDirection(h.dir) || h.last.Facing != protocol.FacingDirection(h.dir) || now.Before(received) || received.IsZero() ||
+	if !h.have || !softDirection(h.dir) || h.last.Facing != h.dir || now.Before(received) || received.IsZero() ||
 		now.Sub(received) >= prediction.MaxHorizon || h.sampled.IsZero() || now.Before(h.sampled) || now.Sub(h.sampled) >= prediction.MaxHorizon ||
 		!softAligned(h.dir, auth, h.last.Position) || !softAligned(h.dir, newest, h.last.Position) ||
 		!softWithin(auth, h.last.Position) || !softWithin(newest, h.last.Position) || sweep == nil ||
@@ -137,7 +135,7 @@ func (h *mmoSoftPresentation) permit(now time.Time, sweep prediction.Sweep) bool
 		softBound(h.authoritative, h.last.Position, sweep) && softBound(h.newest, h.last.Position, sweep)
 }
 func (h *mmoSoftPresentation) candidateSafe(v prediction.Visual, sweep prediction.Sweep) bool {
-	return v.Facing == protocol.FacingDirection(h.dir) && softAligned(h.dir, h.last.Position, v.Position) &&
+	return v.Facing == h.dir && softAligned(h.dir, h.last.Position, v.Position) &&
 		softBound(h.authoritative, v.Position, sweep) && softBound(h.newest, v.Position, sweep) &&
 		sweep(h.last.Position, v.Position)
 }
@@ -182,7 +180,7 @@ func (h *mmoSoftPresentation) sample(now time.Time, v prediction.Visual, ok bool
 			}
 		}
 	}
-	shown := prediction.Visual{Position: pos, Facing: protocol.FacingDirection(h.dir), Moving: pos != h.last.Position}
+	shown := prediction.Visual{Position: pos, Facing: h.dir, Moving: pos != h.last.Position}
 	h.last, h.sampled = shown, now
 	return shown, true
 }

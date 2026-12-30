@@ -55,15 +55,15 @@ type mmoFarmPrediction struct {
 	haveWire  bool
 	lastFrame int
 	haveFrame bool
-	lastInput protocol.Direction // previous admitted input, not cardinal sprite facing
 	drawReady bool
 	soft      mmoSoftPresentation
 	stop      mmoFarmStopPresentation
 
-	// Last rendered pose is a presentation witness; the walk phase belongs
-	// to the movement renderer, independently of private prediction.
+	// Only predicted visual stride belongs here. The temporary renderer
+	// facing/walk/stride are restored immediately after the scene draw.
 	renderedFrame int
 	rendered      bool
+	stride        float64
 }
 
 func (a *mmoFarmPrediction) retire(now time.Time) {
@@ -103,7 +103,6 @@ func (a *mmoFarmPrediction) rebind(c mmoFarmPredictionContext, now time.Time) bo
 
 func (a *mmoFarmPrediction) interrupt(now time.Time) {
 	a.drawReady = false
-	a.lastInput = protocol.DirectionStop
 	a.soft.reset()
 	a.stop.reset()
 	a.notBefore = now
@@ -191,8 +190,7 @@ func (a *mmoFarmPrediction) advancePaired(c mmoFarmPredictionContext, actual cli
 	// still discard the handoff rather than preserving an old projection.
 	neutral := ctl.PhysicalNeutral && ctl.Direction == protocol.DirectionStop
 	wasActive, last, sampled, had := a.core.Status().Active, a.soft.last, a.soft.sampled, a.soft.have
-	prevWire, previousDir := a.lastWire, a.lastInput
-	a.lastInput = ctl.Direction
+	prevWire := a.lastWire
 	if !neutral {
 		a.stop.reset()
 	}
@@ -298,7 +296,7 @@ func (a *mmoFarmPrediction) advancePaired(c mmoFarmPredictionContext, actual cli
 	st := a.core.Status()
 	if neutral && !st.NeedsFresh && !st.NeedsNeutral && raw.Self.Gate == protocol.MovementReady {
 		if wasActive && had && prevWire.Self.Gate == protocol.MovementReady {
-			a.stop.begin(last, previousDir, sampled, now, world.Vec{X: prevWire.Pose.X, Y: prevWire.Pose.Y}, prevWire.Self.ActorStep, prevWire.Received, prevWire.Self.EffectiveDirection, c.state.FarmSweepClear)
+			a.stop.begin(last, sampled, now, world.Vec{X: prevWire.Pose.X, Y: prevWire.Pose.Y}, prevWire.Self.ActorStep, prevWire.Received, prevWire.Self.EffectiveDirection, c.state.FarmSweepClear)
 		}
 		a.stop.advance(now, o.Position, raw.Self.ActorStep, raw.Received, raw.Self.EffectiveDirection, c.state.FarmSweepClear)
 	} else {
@@ -372,7 +370,6 @@ func (g *mmoShell) farmPredictionAllowed(focused bool) bool {
 // local intent IDs are stripped by the transport and are never wire fields.
 func (g *mmoShell) writeFarmDirection(actual protocol.Direction, allowed, physicalNeutral bool, now time.Time) {
 	m := &g.movement
-	m.renderInput, m.renderInputFrame = actual, g.frame
 	// The private capability may already be negotiated, but ordinary
 	// clients retain the legacy visual path until explicitly opted in.
 	if !g.farmPredictionEnabled {

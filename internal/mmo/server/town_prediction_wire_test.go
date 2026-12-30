@@ -21,12 +21,6 @@ import (
 // Actual production HTTP+WS on loopback, mixed negotiated/legacy users.
 // The public snapshot is still old shape, and all motion is server-side.
 func TestTownPredictionActualWireMixedLegacyReconnect(t *testing.T) {
-	checkTownPredictionActualWireMixedLegacyReconnect(t, false)
-}
-func TestTownDiagonalActualWireMixedLegacyReconnect(t *testing.T) {
-	checkTownPredictionActualWireMixedLegacyReconnect(t, true)
-}
-func checkTownPredictionActualWireMixedLegacyReconnect(t *testing.T, diagonal bool) {
 	q := farmWireStart(t, true)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -110,11 +104,7 @@ func checkTownPredictionActualWireMixedLegacyReconnect(t *testing.T, diagonal bo
 	start := world.Vec{X: aa.Self.X, Y: aa.Self.Y}
 	dir := protocol.DirectionStop
 	nav := town.RiverNavigator{}
-	directions := []protocol.Direction{protocol.DirectionDown, protocol.DirectionUp, protocol.DirectionLeft, protocol.DirectionRight}
-	if diagonal {
-		directions = []protocol.Direction{protocol.DirectionDownRight, protocol.DirectionDownLeft, protocol.DirectionUpRight, protocol.DirectionUpLeft}
-	}
-	for _, d := range directions {
+	for _, d := range []protocol.Direction{protocol.DirectionDown, protocol.DirectionUp, protocol.DirectionLeft, protocol.DirectionRight} {
 		if nav.Step(start, d) != start {
 			dir = d
 			break
@@ -129,7 +119,7 @@ func checkTownPredictionActualWireMixedLegacyReconnect(t *testing.T, diagonal bo
 	moved := read(a, func(f client.TownFrame) bool {
 		return f.Prediction.ProcessedSeq == 1 && (f.Self.X != start.X || f.Self.Y != start.Y)
 	})
-	if (diagonal && (moved.Self.X == start.X || moved.Self.Y == start.Y || moved.Self.Facing != protocol.FacingDirection(dir))) || moved.Prediction.AcceptedSeq != 1 || moved.Prediction.ActorStep <= aa.Prediction.ActorStep || moved.Prediction.EffectiveDirection != dir || !moved.Prediction.Follows(aa.Prediction) {
+	if moved.Prediction.AcceptedSeq != 1 || moved.Prediction.ActorStep <= aa.Prediction.ActorStep || moved.Prediction.EffectiveDirection != dir || !moved.Prediction.Follows(aa.Prediction) {
 		t.Fatal(moved)
 	}
 	if err = a.SendDirection(ctx, protocol.DirectionStop); err != nil {

@@ -298,41 +298,35 @@ func TestIndoorFurnitureAllFourNativeCommandsGeometryAndHash(t *testing.T) {
 	rejectIndoor(t, f, pose, "furniture_reclaim", protocol.FurnitureReclaimPayload{Target: m, Confirm: true})
 }
 
-// Frozen indoor geometry is private and uses a conservative diagonal sweep; native furniture sweep
+// Frozen indoor geometry is private and cardinal; native furniture sweep
 // prevents long segments through solid feet even if endpoints are clear.
-func TestIndoorNavigatorNativeSweepBoundariesAndDiagonal(t *testing.T) {
+func TestIndoorNavigatorNativeSweepBoundariesAndNoDiagonal(t *testing.T) {
 	_, entry, _ := actualIndoorEntry(t)
 	g := entry.Anchor.Geometry()
 	door := g.Spawn()
-	if !g.Fits(door) || !g.SweepClear(door, door.Add(world.Vec{X: 4, Y: 4})) || g.SweepClear(door, world.Vec{X: door.X, Y: 200}) || g.SweepClear(door, world.Vec{X: math.NaN(), Y: door.Y}) {
+	if !g.Fits(door) || g.SweepClear(door, door.Add(world.Vec{X: 4, Y: 4})) || g.SweepClear(door, world.Vec{X: door.X, Y: 200}) || g.SweepClear(door, world.Vec{X: math.NaN(), Y: door.Y}) {
 		t.Fatal("unsafe indoor sweep")
 	}
 	// Find a real starter furnishing crossing with clear endpoints.
 	s := decoded(t, entry.Farm)
-	found, foundDiagonal := false, false
+	found := false
 	for _, placement := range s.InteriorPlacements() {
 		foot, ok := r.InteriorPlacementFoot(placement)
 		if !ok {
 			t.Fatal("authored starter foot missing")
 		}
-		for yy := foot.Min.Y - 8; yy <= foot.Max.Y+8 && !(found && foundDiagonal); yy++ {
-			for xx := foot.Min.X - 16; xx < foot.Min.X && !(found && foundDiagonal); xx++ {
+		for yy := foot.Min.Y - 8; yy <= foot.Max.Y+8 && !found; yy++ {
+			for xx := foot.Min.X - 16; xx < foot.Min.X && !found; xx++ {
 				a := world.Vec{X: float64(xx), Y: float64(yy)}
 				b := world.Vec{X: float64(foot.Max.X + 16), Y: float64(yy)}
-				for _, dy := range []float64{-4, 4} {
-					diagonal := b.Add(world.Vec{Y: dy})
-					if g.Fits(a) && g.Fits(diagonal) && !g.SweepClear(a, diagonal) {
-						foundDiagonal = true
-					}
-				}
 				if g.Fits(a) && g.Fits(b) && !g.SweepClear(a, b) {
 					found = true
 				}
 			}
 		}
 	}
-	if !found || !foundDiagonal {
-		t.Fatal("no real cardinal/diagonal furniture crossing witness")
+	if !found {
+		t.Fatal("no real furniture crossing witness")
 	}
 }
 
