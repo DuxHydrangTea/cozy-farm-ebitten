@@ -104,6 +104,12 @@ func TestMMOFarmPresentationScratchAndNestedCamera(t *testing.T) {
 	}
 }
 
+// Map identity is the witness for reuse; DeepEqual alone also accepts an
+// equivalent newly allocated map.
+func penPlansIdentity(plans map[int]penPathPlan) uintptr {
+	return uintptr(reflect.ValueOf(plans).UnsafePointer())
+}
+
 func TestMMOFarmPresentationPenCacheIdentity(t *testing.T) {
 	g := presentationFixture()
 	p := g.preview
@@ -113,6 +119,15 @@ func TestMMOFarmPresentationPenCacheIdentity(t *testing.T) {
 		firstPlans = p.penPathPlans(p.customPenRenderStatus())
 		if p.penPathCache.owner != p.s || len(firstPlans) == 0 {
 			t.Fatal("expected real pen cache built on borrowed pointer")
+		}
+	})
+	assertReleasedPresentation(t, g, first)
+	if p.penPathCache.owner != first || penPlansIdentity(p.penPathCache.plans) != penPlansIdentity(firstPlans) {
+		t.Fatal("cache not restored to canonical owner")
+	}
+	g.withFarmPose(func() {
+		if got := p.penPathPlans(p.customPenRenderStatus()); penPlansIdentity(got) != penPlansIdentity(firstPlans) {
+			t.Fatal("unchanged snapshot rebuilt pen plans")
 		}
 	})
 	assertReleasedPresentation(t, g, first)
@@ -136,17 +151,87 @@ func TestMMOFarmPresentationPenCacheIdentity(t *testing.T) {
 	if !changed || second.PenVisualRevision() != first.PenVisualRevision() {
 		t.Fatal("invalid equal-revision cache witness")
 	}
+	// Do not warm the live cache with the new owner before the borrow.
+	// An independent canonical renderer is the geometry oracle.
 	p.s = second
-	expect := p.penPathPlans(p.customPenRenderStatus())
+	oracle := &riverGame{s: second}
+	expect := oracle.penPathPlans(oracle.customPenRenderStatus())
 	if reflect.DeepEqual(expect, firstPlans) {
 		t.Fatal("cache witness did not change pen geometry")
 	}
 	g.withFarmPose(func() {
-		if got := p.penPathPlans(p.customPenRenderStatus()); !reflect.DeepEqual(got, expect) {
+		if got := p.penPathPlans(p.customPenRenderStatus()); !reflect.DeepEqual(got, expect) || penPlansIdentity(got) == penPlansIdentity(firstPlans) {
 			t.Fatal("reused pointer returned previous snapshot's pen geometry")
 		}
 	})
 	assertReleasedPresentation(t, g, second)
+}
+
+func TestMMOFarmPresentationPenCacheLayoutNestedPanic(t *testing.T) {
+	s, _, gap := customRenderPenFixture(t, r.Barn)
+	g := presentationFixture()
+	p := g.preview
+	p.s = s
+	before := presentationWorldBytes(t, s)
+	first := p.penPathPlans(p.customPenRenderStatus())
+	g.withFarmPose(func() {
+		outer := p.s
+		g.withFarmPose(func() {
+			if got := p.penPathPlans(p.customPenRenderStatus()); penPlansIdentity(got) != penPlansIdentity(first) || p.penPathCache.owner != p.s {
+				t.Fatal("nested borrow rebuilt unchanged layout")
+			}
+		})
+		if p.penPathCache.owner != outer || p.s != outer {
+			t.Fatal("nested borrow failed to restore owner")
+		}
+	})
+	assertReleasedPresentation(t, g, s)
+	if p.penPathCache.owner != s || penPlansIdentity(p.penPathCache.plans) != penPlansIdentity(first) {
+		t.Fatal("outer cache not restored")
+	}
+	func() {
+		defer func() {
+			if recover() != "pen panic" {
+				t.Fatal("unexpected panic")
+			}
+		}()
+		g.withFarmPose(func() {
+			g.withFarmPose(func() {
+				_ = p.penPathPlans(p.customPenRenderStatus())
+				panic("pen panic")
+			})
+		})
+	}()
+	assertReleasedPresentation(t, g, s)
+	if p.penPathCache.owner != s || penPlansIdentity(p.penPathCache.plans) != penPlansIdentity(first) || !bytes.Equal(before, presentationWorldBytes(t, s)) {
+		t.Fatal("panic changed durable world or cache owner")
+	}
+	// Real removal opens the custom pen and changes its visual path while
+	// keeping the same State pointer. Compare to a fresh canonical oracle.
+	if !s.Remove(s.Index(gap)) {
+		t.Fatal("fixture fence removal")
+	}
+	s.PreparePenLayouts()
+	oracle := &riverGame{s: s}
+	expect := oracle.penPathPlans(oracle.customPenRenderStatus())
+	if reflect.DeepEqual(expect, first) {
+		t.Fatal("fixture layout did not change")
+	}
+	changedBytes := presentationWorldBytes(t, s)
+	g.withFarmPose(func() {
+		if got := p.penPathPlans(p.customPenRenderStatus()); penPlansIdentity(got) == penPlansIdentity(first) || !reflect.DeepEqual(got, expect) {
+			t.Fatal("layout revision failed to rebuild exact plan")
+		}
+	})
+	assertReleasedPresentation(t, g, s)
+	if p.penPathCache.owner != s || p.penPathCache.revision != s.PenVisualRevision() || !bytes.Equal(changedBytes, presentationWorldBytes(t, s)) {
+		t.Fatal("layout revision or durable bytes not restored")
+	}
+	// Explicit reset during a borrow must not resurrect a stale cache.
+	g.withFarmPose(func() { p.penPathCache = riverPenPathCache{} })
+	if p.penPathCache.owner != nil || p.penPathCache.plans != nil {
+		t.Fatal("reset resurrected cache")
+	}
 }
 
 func TestMMOFarmPresentationPanicAndMovementClose(t *testing.T) {

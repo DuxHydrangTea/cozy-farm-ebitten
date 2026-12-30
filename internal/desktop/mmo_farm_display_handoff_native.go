@@ -1,0 +1,183 @@
+//go:build !js
+
+package desktop
+
+import (
+	"math"
+	"time"
+
+	"cozyfarm.local/golang/internal/mmo/client"
+	"cozyfarm.local/golang/internal/mmo/prediction"
+	"cozyfarm.local/golang/internal/mmo/protocol"
+	"cozyfarm.local/golang/internal/world"
+)
+
+// One actual scene draw's presentation and its exact independently consumed
+// private pair. Used only to avoid discontinuities between two legal render
+// paths, never as authority or to revive a hard-interrupted predictor.
+type mmoFarmDisplayHandoff struct {
+	have, private, entering bool
+	scope                   prediction.Scope
+	last                    prediction.Visual
+	pair                    client.FarmPredictionObservation
+	at                      time.Time
+	socket                  *client.FarmSocket
+	session                 uint64
+}
+
+func (h *mmoFarmDisplayHandoff) reset() { *h = mmoFarmDisplayHandoff{} }
+
+func displayPairFollows(prev, next client.FarmPredictionObservation) bool {
+	if prev.Lease != next.Lease {
+		return false
+	}
+	if next.Pose.ServerTick == prev.Pose.ServerTick {
+		return next.Pose == prev.Pose && next.Self == prev.Self && next.Received.Equal(prev.Received) && next.SentThrough == prev.SentThrough
+	}
+	return next.Pose.ServerTick > prev.Pose.ServerTick && next.Received.After(prev.Received) &&
+		next.Self.Follows(prev.Self) && next.Self.ActorStep > prev.Self.ActorStep &&
+		next.Self.ActorStep-prev.Self.ActorStep <= next.Pose.ServerTick-prev.Pose.ServerTick
+}
+
+// Smooth only a *proven*, same-axis, small discontinuity. When transitioning
+// to authoritative fallback, the previous displayed feet may be retained
+// only if authority has caught them; otherwise snap to current (not the
+// additionally 100ms-delayed legacy sample). The predictor's neutral latch
+// and all gameplay proofs remain exactly as before.
+func (h *mmoFarmDisplayHandoff) apply(m *mmoMovementUI, scope prediction.Scope, pair client.FarmPredictionObservation, v prediction.Visual, private bool, now time.Time, sweep prediction.Sweep) prediction.Visual {
+	auth := world.Vec{X: pair.Pose.X, Y: pair.Pose.Y}
+	authorityOK := pair.Self.Gate == protocol.MovementReady && !pair.Received.IsZero() &&
+		!now.Before(pair.Received) && now.Sub(pair.Received) < prediction.MaxHorizon
+	if !authorityOK {
+		h.reset()
+		return v
+	}
+	continuity := h.have && h.scope == scope && !now.Before(h.at) && now.Sub(h.at) < prediction.MaxHorizon &&
+		displayPairFollows(h.pair, pair)
+	entering := false
+	if continuity {
+		oldAuth := world.Vec{X: h.pair.Pose.X, Y: h.pair.Pose.Y}
+		dir := v.Facing
+		// Only preserve an old displayed position across an observed
+		// healthy same-axis movement. A turn/teleport/revision/lease
+		// change or invalid collision is not visually concealed.
+		aligned := softDirection(dir) && (pair.Self.EffectiveDirection == dir || pair.Self.EffectiveDirection == protocol.DirectionStop) &&
+			softAuthorityEdge(dir, oldAuth, auth, h.pair.Self.ActorStep, pair.Self.ActorStep, sweep) &&
+			softAligned(dir, auth, h.last.Position) && softBound(auth, h.last.Position, sweep)
+		if !private && h.private && aligned && dir == h.last.Facing &&
+			softAxis(dir, v.Position) < softAxis(dir, h.last.Position) {
+			from := h.last.Position
+			// No private lead is retained on this authoritative-only
+			// branch, including on a hard-neutral interruption.
+			if softAxis(dir, from) > softAxis(dir, auth) {
+				from = auth
+			}
+			m.from, m.to, m.at = from, auth, now
+			v.Position = from
+		} else if private && v.Moving && aligned && (!h.private || !h.last.Moving || h.entering) &&
+			softAligned(dir, h.last.Position, v.Position) && softBound(auth, v.Position, sweep) && sweep(h.last.Position, v.Position) {
+			// No extrapolation: move toward the already-approved
+			// private sample, at most two nominal display steps.
+			delta := v.Position.Sub(h.last.Position)
+			distance := math.Sqrt(world.Dist2(h.last.Position, v.Position))
+			maxAdvance := math.Min(prediction.StepPixels, 210*now.Sub(h.at).Seconds())
+			if distance > maxAdvance+1e-6 {
+				p := h.last.Position
+				if maxAdvance > 0 {
+					p = p.Add(delta.Scale(maxAdvance / distance))
+				}
+				if softBound(auth, p, sweep) && sweep(h.last.Position, p) {
+					v.Position, entering = p, true
+				}
+			}
+		}
+	}
+	// The current pair is exact and healthy. Inputs are irrelevant to
+	// render handoffs and should never be retained as a second ledger.
+	pair.Inputs = client.MovementInputHistory{}
+	*h = mmoFarmDisplayHandoff{have: true, private: private, entering: entering, scope: scope, last: v, pair: pair, at: now}
+	return v
+}
+
+// Across a forward revision handoff collision geometry might have changed:
+// NEVER preserve an old predicted position or interpolate through that
+// geometry. Show the exact current server-confirmed feet and seed legacy
+// interpolation there. This is not a fresh prediction scope.
+func (h *mmoFarmDisplayHandoff) checkpoint(m *mmoMovementUI, pair client.FarmPredictionObservation, now time.Time, socket *client.FarmSocket, session uint64) (prediction.Visual, bool) {
+	if !h.have || !h.private || h.socket != socket || h.session != session ||
+		h.scope.Generation != pair.Pose.Generation || h.scope.Revision >= pair.Pose.Revision ||
+		pair.Self.Gate != protocol.MovementReady || pair.Received.IsZero() || now.Before(pair.Received) ||
+		now.Sub(pair.Received) >= prediction.MaxHorizon || now.Before(h.at) || now.Sub(h.at) >= prediction.MaxHorizon ||
+		!displayPairFollows(h.pair, pair) {
+		return prediction.Visual{}, false
+	}
+	auth := world.Vec{X: pair.Pose.X, Y: pair.Pose.Y}
+	m.from, m.to, m.at = auth, auth, now
+	h.reset()
+	return prediction.Visual{Position: auth, Facing: pair.Pose.Facing, Moving: pair.Pose.Moving}, true
+}
+
+// The existing revision read remains authoritative and pending. Require
+// the consumed current transport pair, live same lease/owner/scene, and
+// either the movement refresh in flight or its new loaded revision.
+func (g *mmoShell) farmCheckpointDisplayPair(now time.Time, focused bool, pair client.FarmPredictionObservation) bool {
+	m, h := &g.movement, &g.movement.display
+	owner := g.commandOwner()
+	if !g.farmPredictionEnabled || !focused || g.inputFocusBlocked || g.recovery.active ||
+		!m.enabled || !m.hasPose || m.socket == nil || g.preview == nil || g.preview.s == nil ||
+		g.preview.s.InTown() || g.preview.s.InInterior() || g.townBlocksFarm() || g.indoor.mode != "" ||
+		g.helpBlocksInput() || g.farmMap.phase != "" || g.fishingLocked() || g.journal.ui.open ||
+		g.building.open || g.productive.open || g.shipping.open || g.cadencePending() || g.cadenceVisualActive() ||
+		g.auth.AccessToken == "" || g.loaded.Profile.Account != g.auth.Account || owner.account == "" || owner.farm == "" ||
+		g.loaded.Profile.FarmID != owner.farm || g.loaded.Farm.FarmID != owner.farm ||
+		!h.have || !h.private || h.scope.Revision >= pair.Pose.Revision || pair.Pose != m.pose ||
+		g.loaded.Farm.Revision > pair.Pose.Revision || (!m.reading && g.loaded.Farm.Revision != pair.Pose.Revision) {
+		return false
+	}
+	l, ok := m.socket.CadenceLease()
+	if !ok || l != pair.Lease || l.AccountID != owner.account || l.FarmID != owner.farm || l.Generation != pair.Pose.Generation {
+		return false
+	}
+	// Validate the wire envelope against its confirmed revision, not the
+	// old local collision geometry. This temporary value is only a DTO
+	// validation parameter; it never becomes a predictor scope.
+	wire := h.scope
+	wire.Revision = pair.Pose.Revision
+	_, ok = mmoFarmObservation(wire, pair)
+	return ok && !pair.Received.After(now)
+}
+
+// Call only at the actual scene draw (or a test emulating that draw). HUD
+// queries continue to use the already presented feet, not this state machine.
+func (g *mmoShell) farmSceneVisual(now time.Time, focused bool) (prediction.Visual, bool) {
+	v, private := g.farmRenderVisualFocused(now, focused)
+	m, a := &g.movement, &g.movement.prediction
+	h := &m.display
+	pair := m.predictionConsumed
+	if !private && g.farmCheckpointDisplayPair(now, focused, pair) {
+		if current, ok := h.checkpoint(m, pair, now, m.socket, g.sessionEpoch); ok {
+			return current, false
+		}
+	}
+	if !g.farmPredictionAllowed(focused) {
+		h.reset()
+		return v, private
+	}
+	ctx, live := g.farmPredictionContext()
+	if !live || a.context != ctx || pair.Pose != m.pose || pair.Lease != ctx.lease {
+		h.reset()
+		return v, private
+	}
+	if _, ok := mmoFarmObservation(a.scope, pair); !ok {
+		h.reset()
+		return v, private
+	}
+	v = h.apply(m, a.scope, pair, v, private, now, ctx.state.FarmSweepClear)
+	h.socket, h.session = m.socket, g.sessionEpoch
+	// The soft bridge must remember the feet actually drawn, not an
+	// unclamped private candidate hidden by entry easing.
+	if private && a.soft.have && !a.stop.ready {
+		a.soft.last, a.soft.sampled = v, now
+	}
+	return v, private
+}

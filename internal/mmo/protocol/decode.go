@@ -36,7 +36,7 @@ func DecodeResponseJSON(r io.Reader, maxBytes int, dst any) error {
 // for example a snapshot separated from its small metadata envelope.
 func ValidResponseObject(b []byte, maxBytes int) bool {
 	return maxBytes > 0 && maxBytes <= MaxSnapshotBytes && len(b) <= maxBytes &&
-		utf8.Valid(b) && validEscapedSurrogates(b) && oneObject(b)
+		utf8.Valid(b) && validEscapedSurrogates(b) && snapshotResponseObject(b)
 }
 
 func decodeJSON(r io.Reader, maxBytes int, dst any, response bool) error {
