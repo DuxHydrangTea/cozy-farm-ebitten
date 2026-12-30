@@ -167,7 +167,7 @@ func (f *nativeFishFault) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 		}
 		if stale {
 			rec := httptest.NewRecorder()
-			f.handler.ServeHTTP(rec, q)
+			f.handler.ServeHTTP(rec, nativeFarmFaultIdentity(q))
 			if rec.Code == 200 {
 				var data protocol.FarmResponse
 				if json.Unmarshal(rec.Body.Bytes(), &data) == nil && data.Revision > 0 {

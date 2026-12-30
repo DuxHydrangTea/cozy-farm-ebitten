@@ -12,22 +12,14 @@ import (
 	"unicode/utf8"
 )
 
-const farmColumns = "farm_id::text, owner_id::text, schema_version, revision, last_simulated_at, snapshot"
+const farmMetadataColumns = "farm_id::text, owner_id::text, schema_version, revision, last_simulated_at"
+const farmColumns = farmMetadataColumns + ", snapshot"
 
 type scanner interface{ Scan(...any) error }
 
 func scanSnapshot(row scanner) (Snapshot, error) {
-	return scanSnapshotAndDeadline(row, nil)
-}
-
-func scanSnapshotAndDeadline(row scanner, deadline *sql.NullTime) (Snapshot, error) {
 	var v Snapshot
-	var err error
-	if deadline == nil {
-		err = row.Scan(&v.FarmID, &v.OwnerID, &v.SchemaVersion, &v.Revision, &v.LastSimulatedAt, &v.Data)
-	} else {
-		err = row.Scan(&v.FarmID, &v.OwnerID, &v.SchemaVersion, &v.Revision, &v.LastSimulatedAt, &v.Data, deadline)
-	}
+	err := row.Scan(&v.FarmID, &v.OwnerID, &v.SchemaVersion, &v.Revision, &v.LastSimulatedAt, &v.Data)
 	if err != nil {
 		return Snapshot{}, dbError(err)
 	}
@@ -76,6 +68,129 @@ func validRequest(id string) bool {
 	return len(id) > 0 && len(id) <= RequestIDLimit && utf8.ValidString(id) && strings.TrimSpace(id) == id && !strings.ContainsRune(id, '\x00')
 }
 
+// FarmCommandMetadata is the durable identity, revision and clock observed
+// while holding the owned farm row lock. It is deliberately NOT a Snapshot:
+// there are no bytes to accidentally pass to a domain decoder or mutator.
+type FarmCommandMetadata struct {
+	FarmID, OwnerID string
+	SchemaVersion   int
+	Revision        int64
+	LastSimulatedAt time.Time
+}
+
+func (m FarmCommandMetadata) valid() bool {
+	return validUUID(m.FarmID) && validUUID(m.OwnerID) && m.SchemaVersion > 0 &&
+		int64(m.SchemaVersion) <= math.MaxInt32 && m.Revision >= 0 && !m.LastSimulatedAt.IsZero()
+}
+
+// FarmCommandProber is an optional, read-only extension for trusted callers
+// that already have validated state at the exact revision and only need a
+// durable receipt/CAS/cooldown check. A nil receipt and nil error mean no
+// receipt exists and the supplied check passed under the row lock. A replay
+// bypasses the check and the clock. Nothing is written or reserved in the DB;
+// any later mutation still has to pass Apply/ApplyWithCooldown. The callback
+// must not perform external writes or call back into storage.
+type FarmCommandProber interface {
+	ProbeFarmCommand(ctx context.Context, ownerID, farmID, requestID string, expectedRevision int64, requestHash [32]byte, cooldown *CooldownPolicy, check func(FarmCommandMetadata) error) (*Receipt, error)
+}
+
+var _ FarmCommandProber = (*Postgres)(nil)
+
+func (p *Postgres) validCommand(ctx context.Context, ownerID, farmID, requestID string, expectedRevision int64, cooldown *CooldownPolicy) bool {
+	return p != nil && p.db != nil && ctx != nil && validUUID(ownerID) && validUUID(farmID) &&
+		validRequest(requestID) && expectedRevision >= 0 &&
+		(cooldown == nil || cooldown.Now != nil && cooldown.Recovery > 0 && cooldown.Recovery <= MaxActionRecovery)
+}
+
+// lockFarmCommand is shared by read-only probes and durable mutations. The
+// lock and receipt read are separate statements on purpose: under READ
+// COMMITTED, a retry waiting on the farm lock must observe the first
+// transaction's newly committed receipt, not the lock statement's snapshot.
+// No large farm snapshot is selected before the receipt, CAS and cooldown.
+func lockFarmCommand(ctx context.Context, tx *sql.Tx, ownerID, farmID, requestID string, expectedRevision int64, requestHash [32]byte, cooldown *CooldownPolicy) (FarmCommandMetadata, *Receipt, time.Time, error) {
+	var m FarmCommandMetadata
+	var deadline sql.NullTime
+	var err error
+	if cooldown == nil {
+		err = tx.QueryRowContext(ctx, "SELECT "+farmMetadataColumns+" FROM farms WHERE farm_id=$1 AND owner_id=$2 FOR UPDATE", farmID, ownerID).
+			Scan(&m.FarmID, &m.OwnerID, &m.SchemaVersion, &m.Revision, &m.LastSimulatedAt)
+	} else {
+		err = tx.QueryRowContext(ctx, "SELECT "+farmMetadataColumns+", next_action_not_before FROM farms WHERE farm_id=$1 AND owner_id=$2 FOR UPDATE", farmID, ownerID).
+			Scan(&m.FarmID, &m.OwnerID, &m.SchemaVersion, &m.Revision, &m.LastSimulatedAt, &deadline)
+	}
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return FarmCommandMetadata{}, nil, time.Time{}, ErrForbidden
+	case err != nil:
+		return FarmCommandMetadata{}, nil, time.Time{}, dbError(err)
+	case !m.valid():
+		return FarmCommandMetadata{}, nil, time.Time{}, ErrUnavailable
+	}
+	m.LastSimulatedAt = m.LastSimulatedAt.UTC()
+	var prior Receipt
+	var hash []byte
+	err = tx.QueryRowContext(ctx, "SELECT request_id,request_hash,base_revision,result_revision,response FROM farm_command_receipts WHERE farm_id=$1 AND request_id=$2", farmID, requestID).Scan(&prior.RequestID, &hash, &prior.BaseRevision, &prior.Revision, &prior.Response)
+	if err == nil {
+		if len(hash) != len(requestHash) || subtle.ConstantTimeCompare(hash, requestHash[:]) != 1 || prior.BaseRevision != expectedRevision {
+			return FarmCommandMetadata{}, nil, time.Time{}, ErrRequestConflict
+		}
+		if prior.BaseRevision < 0 || prior.BaseRevision == math.MaxInt64 || prior.Revision != prior.BaseRevision+1 || len(prior.Response) == 0 || len(prior.Response) > ResponseLimit {
+			return FarmCommandMetadata{}, nil, time.Time{}, ErrUnavailable
+		}
+		prior.Response = bytes.Clone(prior.Response)
+		prior.Replayed = true
+		return m, &prior, time.Time{}, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return FarmCommandMetadata{}, nil, time.Time{}, dbError(err)
+	}
+	if m.Revision != expectedRevision {
+		return FarmCommandMetadata{}, nil, time.Time{}, ErrStaleRevision
+	}
+	if m.Revision == math.MaxInt64 {
+		return FarmCommandMetadata{}, nil, time.Time{}, ErrConflict
+	}
+	// A committed retry never consults the clock and cannot extend recovery.
+	var gate time.Time
+	if cooldown != nil {
+		gate = cooldown.Now().UTC()
+		if gate.IsZero() || gate.Before(m.LastSimulatedAt) {
+			return FarmCommandMetadata{}, nil, time.Time{}, ErrClockBackwards
+		}
+		if deadline.Valid && gate.Before(deadline.Time) {
+			return FarmCommandMetadata{}, nil, time.Time{}, &ActionCooldownError{RetryAt: deadline.Time.UTC()}
+		}
+	}
+	return m, nil, gate, nil
+}
+
+func (p *Postgres) ProbeFarmCommand(ctx context.Context, ownerID, farmID, requestID string, expectedRevision int64, requestHash [32]byte, cooldown *CooldownPolicy, check func(FarmCommandMetadata) error) (*Receipt, error) {
+	if !p.validCommand(ctx, ownerID, farmID, requestID, expectedRevision, cooldown) || check == nil {
+		return nil, ErrInvalid
+	}
+	tx, err := p.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return nil, dbError(err)
+	}
+	defer tx.Rollback()
+	m, prior, _, err := lockFarmCommand(ctx, tx, ownerID, farmID, requestID, expectedRevision, requestHash, cooldown)
+	if err != nil {
+		return nil, err
+	}
+	if prior == nil {
+		if err = check(m); err != nil {
+			return nil, err
+		}
+		if err = ctx.Err(); err != nil {
+			return nil, err
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, dbError(err)
+	}
+	return prior, nil
+}
+
 // Apply serializes commands per owned farm. Ownership precedes receipt
 // lookup. A committed receipt is checked before the expected revision: a
 // retry whose first response was lost still succeeds after later commands.
@@ -85,7 +200,7 @@ func (p *Postgres) Apply(ctx context.Context, ownerID, farmID, requestID string,
 }
 
 func (p *Postgres) apply(ctx context.Context, ownerID, farmID, requestID string, expectedRevision int64, requestHash [32]byte, cooldown *CooldownPolicy, mutate Mutator) (Receipt, error) {
-	if p == nil || p.db == nil || ctx == nil || !validUUID(ownerID) || !validUUID(farmID) || !validRequest(requestID) || expectedRevision < 0 || mutate == nil {
+	if !p.validCommand(ctx, ownerID, farmID, requestID, expectedRevision, cooldown) || mutate == nil {
 		return Receipt{}, ErrInvalid
 	}
 	tx, err := p.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
@@ -93,58 +208,30 @@ func (p *Postgres) apply(ctx context.Context, ownerID, farmID, requestID string,
 		return Receipt{}, dbError(err)
 	}
 	defer tx.Rollback()
-	var current Snapshot
-	var deadline sql.NullTime
-	if cooldown == nil {
-		current, err = scanSnapshot(tx.QueryRowContext(ctx, "SELECT "+farmColumns+" FROM farms WHERE farm_id=$1 AND owner_id=$2 FOR UPDATE", farmID, ownerID))
-	} else {
-		current, err = scanSnapshotAndDeadline(tx.QueryRowContext(ctx, "SELECT "+farmColumns+", next_action_not_before FROM farms WHERE farm_id=$1 AND owner_id=$2 FOR UPDATE", farmID, ownerID), &deadline)
-	}
-	if errors.Is(err, ErrNotFound) {
-		return Receipt{}, ErrForbidden
-	}
+	m, prior, gate, err := lockFarmCommand(ctx, tx, ownerID, farmID, requestID, expectedRevision, requestHash, cooldown)
 	if err != nil {
 		return Receipt{}, err
 	}
-	var prior Receipt
-	var hash []byte
-	err = tx.QueryRowContext(ctx, "SELECT request_id,request_hash,base_revision,result_revision,response FROM farm_command_receipts WHERE farm_id=$1 AND request_id=$2", farmID, requestID).Scan(&prior.RequestID, &hash, &prior.BaseRevision, &prior.Revision, &prior.Response)
-	if err == nil {
-		if len(hash) != len(requestHash) || subtle.ConstantTimeCompare(hash, requestHash[:]) != 1 || prior.BaseRevision != expectedRevision {
-			return Receipt{}, ErrRequestConflict
-		}
-		if prior.BaseRevision < 0 || prior.BaseRevision == math.MaxInt64 || prior.Revision != prior.BaseRevision+1 || len(prior.Response) == 0 || len(prior.Response) > ResponseLimit {
-			return Receipt{}, ErrUnavailable
-		}
+	if prior != nil {
 		// No writes needed for a replay; commit closes row lock cleanly.
 		if err = tx.Commit(); err != nil {
 			return Receipt{}, dbError(err)
 		}
-		prior.Response = bytes.Clone(prior.Response)
-		prior.Replayed = true
-		return prior, nil
+		return *prior, nil
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
+	// Only now fetch and validate the large JSON under the SAME row lock.
+	// The explicit owner/revision predicate is defense in depth. A missing
+	// row at this point would violate the locked-read invariant.
+	current := Snapshot{FarmID: m.FarmID, OwnerID: m.OwnerID, SchemaVersion: m.SchemaVersion, Revision: m.Revision, LastSimulatedAt: m.LastSimulatedAt}
+	err = tx.QueryRowContext(ctx, "SELECT snapshot FROM farms WHERE farm_id=$1 AND owner_id=$2 AND revision=$3", farmID, ownerID, m.Revision).Scan(&current.Data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Receipt{}, ErrUnavailable
+	}
+	if err != nil {
 		return Receipt{}, dbError(err)
 	}
-	if current.Revision != expectedRevision {
-		return Receipt{}, ErrStaleRevision
-	}
-	if current.Revision == math.MaxInt64 {
-		return Receipt{}, ErrConflict
-	}
-	// Receipt and CAS have already been checked. Time is observed only for a
-	// new action, while the owned farm row is locked. A replay never consults
-	// the clock and cannot extend a recovery deadline.
-	var gate time.Time
-	if cooldown != nil {
-		gate = cooldown.Now().UTC()
-		if gate.IsZero() || gate.Before(current.LastSimulatedAt) {
-			return Receipt{}, ErrClockBackwards
-		}
-		if deadline.Valid && gate.Before(deadline.Time) {
-			return Receipt{}, &ActionCooldownError{RetryAt: deadline.Time.UTC()}
-		}
+	if err = validateSnapshot(current); err != nil {
+		return Receipt{}, ErrUnavailable
 	}
 	working := current
 	working.Data = bytes.Clone(current.Data)

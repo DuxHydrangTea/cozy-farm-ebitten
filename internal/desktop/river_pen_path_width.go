@@ -1,7 +1,9 @@
 package desktop
 
 import (
+	rivercontent "cozyfarm.local/golang/content/river"
 	r "cozyfarm.local/golang/internal/world/river"
+	"image"
 )
 
 type penPathPlan struct {
@@ -232,12 +234,17 @@ type riverPenPathCache struct {
 	owner    *r.State
 	revision r.PenVisualRevision
 	plans    map[int]penPathPlan
+	registry *rivercontent.Registry
+	// Scene data is detached visual geometry only (no PenRef).
+	statuses   map[int]r.PenRenderStatus
+	joins      map[r.Cell]bool
+	sceneReady bool
 }
 
 func (g *riverGame) penPathPlans(statuses map[int]r.PenRenderStatus) map[int]penPathPlan {
 	cache := &g.penPathCache
 	revision := g.s.PenVisualRevision()
-	if cache.owner == g.s && cache.plans != nil && cache.revision == revision {
+	if cache.owner == g.s && cache.plans != nil && cache.revision == revision && cache.registry == rivercontent.Active() {
 		return cache.plans
 	}
 	out := make(map[int]penPathPlan)
@@ -253,6 +260,77 @@ func (g *riverGame) penPathPlans(statuses map[int]r.PenRenderStatus) map[int]pen
 	}
 	// Custom status projection may already have warmed its existing layout;
 	// sample the read-only revision after planning, not a transactional ref.
-	*cache = riverPenPathCache{owner: g.s, revision: g.s.PenVisualRevision(), plans: out}
+	*cache = riverPenPathCache{owner: g.s, revision: g.s.PenVisualRevision(), plans: out, registry: rivercontent.Active()}
 	return out
+}
+
+// penSceneGeometry avoids clone/scans every Draw. Only the render pass uses
+// these detached read-only maps; never feed them to a transactional pen UI.
+func (g *riverGame) penSceneGeometry() (map[int]r.PenRenderStatus, map[int]penPathPlan, map[r.Cell]bool) {
+	c := &g.penPathCache
+	if c.sceneReady && c.owner == g.s && c.revision == g.s.PenVisualRevision() && c.registry == rivercontent.Active() {
+		return c.statuses, c.plans, c.joins
+	}
+	statuses := g.customPenRenderStatus()
+	plans := g.penPathPlans(statuses)
+	for i, status := range statuses {
+		status.Ref = r.PenRef{} // never retain a ref to borrowed scratch or old DTO
+		statuses[i] = status
+	}
+	c.statuses, c.joins, c.sceneReady = statuses, g.penRoadJoins(statuses, plans), true
+	return c.statuses, c.plans, c.joins
+}
+
+// Compare all inputs to pen path/layout geometry exactly, rather than a
+// lossy fence-only hash. Object order matters (map keys are object indices).
+// Fields are occupancy only, not crop/moisture. Surface ground is physical.
+// Call only at a verified same-owner snapshot replacement, not per frame.
+func samePenSceneGeometry(a, b *r.State) bool {
+	if a == nil || b == nil || a.InTown() || b.InTown() || a.InInterior() || b.InInterior() ||
+		len(a.Objects) != len(b.Objects) || len(a.Fields) != len(b.Fields) {
+		return false
+	}
+	for i, o := range a.Objects {
+		q := b.Objects[i]
+		if o.Kind != q.Kind || o.Foot != q.Foot || o.SubRow != q.SubRow || o.SubCol != q.SubCol || o.TypeID != q.TypeID ||
+			(o.Pen == nil) != (q.Pen == nil) || o.Pen != nil && *o.Pen != *q.Pen {
+			return false
+		}
+	}
+	for id := range a.Fields {
+		if _, ok := b.Fields[id]; !ok {
+			return false
+		}
+	}
+	// Surface catalog order is stable; compare the actual present collision
+	// rectangles, excluding damage while a rock is still present.
+	type surfaceGround struct {
+		id     string
+		ground image.Rectangle
+	}
+	var old []surfaceGround
+	for n := range a.SurfaceResources {
+		old = append(old, surfaceGround{n.ID, n.Ground})
+	}
+	i := 0
+	for n := range b.SurfaceResources {
+		if i >= len(old) || old[i] != (surfaceGround{n.ID, n.Ground}) {
+			return false
+		}
+		i++
+	}
+	return i == len(old)
+}
+
+// Rebind only a current cache to the new validated owner, or drop it. This
+// transfers render plans, not the domain layout session, pen references, or
+// any action proof. Subsequent local geometry revision checks remain intact.
+func (g *riverGame) rebindPenSceneSnapshot(next *r.State, sameOwner bool) {
+	c := &g.penPathCache
+	if !sameOwner || c.plans == nil || c.owner != g.s || c.revision != g.s.PenVisualRevision() ||
+		c.registry != rivercontent.Active() || !samePenSceneGeometry(g.s, next) {
+		*c = riverPenPathCache{}
+		return
+	}
+	c.owner, c.revision = next, next.PenVisualRevision()
 }

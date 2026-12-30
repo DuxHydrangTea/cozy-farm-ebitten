@@ -210,29 +210,44 @@ func (h *HTTP) Farm(ctx context.Context, token string) (Farm, error) {
 type Loaded struct {
 	Profile Profile
 	Farm    Farm
+	// A proof is produced only by a successful full HTTP identity read.
+	// It contains no raw access token, is immutable, and cannot be built
+	// by desktop callers or a mock API. A profile supplied by a caller is
+	// not by itself evidence of an earlier authenticated GET /me.
+	profileProof *verifiedProfile
 }
 
-func Fetch(ctx context.Context, api API, a Auth) (Auth, Loaded, error) {
-	if !validAuth(a) {
-		return Auth{}, Loaded{}, ErrResponse
+type verifiedProfile struct {
+	origin  *HTTP
+	access  [32]byte
+	profile Profile
+}
+
+func fetchOwnedProfile(ctx context.Context, api API, a Auth) (Loaded, error) {
+	p, e := api.Me(ctx, a.AccessToken)
+	if e != nil {
+		return Loaded{}, e
 	}
-	fetch := func(a Auth) (Loaded, error) {
-		p, e := api.Me(ctx, a.AccessToken)
-		if e != nil {
-			return Loaded{}, e
-		}
-		if p.Account.ID != a.Account.ID || p.Account.Username != a.Account.Username || p.FarmID != a.FarmID {
-			return Loaded{}, ErrIdentity
-		}
-		f, e := api.Farm(ctx, a.AccessToken)
-		if e != nil {
-			return Loaded{}, e
-		}
-		if f.FarmID != p.FarmID {
-			return Loaded{}, ErrIdentity
-		}
-		return Loaded{p, f}, nil
+	if p.Account != a.Account || p.FarmID != a.FarmID {
+		return Loaded{}, ErrIdentity
 	}
+	f, e := api.Farm(ctx, a.AccessToken)
+	if e != nil {
+		return Loaded{}, e
+	}
+	if f.FarmID != p.FarmID {
+		return Loaded{}, ErrIdentity
+	}
+	v := Loaded{Profile: p, Farm: f}
+	if h, ok := api.(*HTTP); ok && h != nil && p.AppearanceID == protocol.DefaultAppearanceKey {
+		if access, err := auth.DigestToken(a.AccessToken); err == nil {
+			v.profileProof = &verifiedProfile{origin: h, access: access, profile: p}
+		}
+	}
+	return v, nil
+}
+
+func fetchRefresh(ctx context.Context, api API, a Auth, fetch func(Auth) (Loaded, error)) (Auth, Loaded, error) {
 	v, e := fetch(a)
 	if errors.Is(e, ErrIdentity) {
 		return Auth{}, Loaded{}, e
@@ -247,9 +262,48 @@ func Fetch(ctx context.Context, api API, a Auth) (Auth, Loaded, error) {
 	if !validAuth(b) || b.Account != a.Account || b.FarmID != a.FarmID {
 		return Auth{}, Loaded{}, ErrIdentity
 	}
-	v, e = fetch(b)
+	// Rotation always rechecks the profile; never reuse the old proof
+	// for a different bearer. One refresh maximum even on a second 401.
+	v, e = fetchOwnedProfile(ctx, api, b)
 	if IsUnauthenticated(e) || errors.Is(e, ErrIdentity) {
 		return Auth{}, Loaded{}, e
 	}
 	return b, v, e
+}
+
+func Fetch(ctx context.Context, api API, a Auth) (Auth, Loaded, error) {
+	if !validAuth(a) {
+		return Auth{}, Loaded{}, ErrResponse
+	}
+	return fetchRefresh(ctx, api, a, func(a Auth) (Loaded, error) { return fetchOwnedProfile(ctx, api, a) })
+}
+
+// FetchFarmAfterVerifiedProfile is for a subsequent read within the same
+// active authenticated desktop session, after the caller has installed the
+// previous full result. It still gets a fresh server-owned snapshot. A
+// different API, token, owner, profile, or a result from a mock/conditional
+// read without a proof falls back to the existing full identity path.
+// Callers must apply their usual mode, revision and owner checks at install.
+func FetchFarmAfterVerifiedProfile(ctx context.Context, api API, a Auth, prior Loaded) (Auth, Loaded, error) {
+	if !validAuth(a) {
+		return Auth{}, Loaded{}, ErrResponse
+	}
+	h, ok := api.(*HTTP)
+	proof := prior.profileProof
+	access, err := auth.DigestToken(a.AccessToken)
+	if !ok || h == nil || proof == nil || err != nil || proof.origin != h || proof.access != access ||
+		proof.profile != prior.Profile || proof.profile.Account != a.Account || proof.profile.FarmID != a.FarmID ||
+		prior.Farm.FarmID != a.FarmID || proof.profile.AppearanceID != protocol.DefaultAppearanceKey {
+		return Fetch(ctx, api, a)
+	}
+	return fetchRefresh(ctx, api, a, func(a Auth) (Loaded, error) {
+		f, err := h.Farm(ctx, a.AccessToken)
+		if err != nil {
+			return Loaded{}, err
+		}
+		if f.FarmID != proof.profile.FarmID {
+			return Loaded{}, ErrIdentity
+		}
+		return Loaded{Profile: proof.profile, Farm: f, profileProof: proof}, nil
+	})
 }

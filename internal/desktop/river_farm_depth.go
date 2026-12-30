@@ -1,7 +1,8 @@
 package desktop
 
 import (
-	"sort"
+	"cmp"
+	"slices"
 
 	r "cozyfarm.local/golang/internal/world/river"
 )
@@ -17,9 +18,14 @@ type riverFarmCropLayer struct {
 func (c riverFarmCropLayer) foot() int { return c.cell.Row*16 + 12 }
 
 type riverFarmDepthLayer struct {
-	foot int
-	draw func()
+	foot   int
+	draw   func()
+	object int // index + 1; zero means callback
+	alpha  float32
 }
+
+// Bound retained callback/index storage; full export bypasses it.
+const riverFarmDepthScratchMax = 2048
 
 // Maximum number of examined cells for an ordinary 640x360 draw,
 // including the existing horizontal and lower crop overdraw margins.
@@ -45,14 +51,22 @@ func collectRiverFarmCrops(dst []riverFarmCropLayer, fields map[int]r.Plot, ox, 
 // order at equal feet. Crop rows are merged before equal noncrop depths,
 // exactly as the single original stable sort with all crops enqueued first.
 func drawRiverFarmDepth(crops []riverFarmCropLayer, layers []riverFarmDepthLayer, drawCrop func(riverFarmCropLayer)) {
-	sort.SliceStable(layers, func(i, j int) bool { return layers[i].foot < layers[j].foot })
+	drawRiverFarmDepthObjects(crops, layers, drawCrop, nil)
+}
+
+func drawRiverFarmDepthObjects(crops []riverFarmCropLayer, layers []riverFarmDepthLayer, drawCrop func(riverFarmCropLayer), drawObject func(int, float32)) {
+	slices.SortStableFunc(layers, func(a, b riverFarmDepthLayer) int { return cmp.Compare(a.foot, b.foot) })
 	next := 0
 	for _, z := range layers {
 		for next < len(crops) && crops[next].foot() <= z.foot {
 			drawCrop(crops[next])
 			next++
 		}
-		z.draw()
+		if z.object != 0 {
+			drawObject(z.object-1, z.alpha)
+		} else {
+			z.draw()
+		}
 	}
 	for ; next < len(crops); next++ {
 		drawCrop(crops[next])

@@ -175,7 +175,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeError(w, protocol.CodeInvalidRequest)
 			return
 		}
-		if token != "" && h.serveConditionalFarm(ctx, w, p, token, done) {
+		if token != "" && h.serveConditionalFarm(ctx, w, r, p, token, done) {
 			done = nil
 			return
 		}
@@ -201,7 +201,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			res.NatureReady = h.nature.Ready()
 			res.ModeCommandsBound = h.modeCommandsBound
 		}
-		writeResult(w, http.StatusOK, res, err)
+		if err != nil {
+			writeBackendError(w, err)
+			return
+		}
+		writeFarmSnapshot(w, r, res)
 	case protocol.RouteFarmCommands:
 		p, ok := h.principal(w, r)
 		if !ok {

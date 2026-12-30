@@ -16,12 +16,14 @@ import (
 
 var ErrActionLeaseExhausted = errors.New("MMO action lease exhausted")
 
-// ActionFailure is sanitized protocol metadata. It is not evidence of
-// a terminal mutation outcome; the tracker still resolves exact status.
+// ActionFailure is sanitized protocol metadata. A generic error is not evidence
+// of a terminal outcome. Only the exact original ARM rejection proof, verified
+// by the bound transport and tracker, can bypass status reconciliation.
 type ActionFailure struct {
-	Status  int
-	Code    string
-	RetryAt time.Time
+	Status   int
+	Code     string
+	RetryAt  time.Time
+	armProof string // transport-verified only; never set by generic error decode
 }
 
 func (a *ActionFailure) Error() string { return "MMO action unavailable" }
@@ -40,24 +42,42 @@ func decodeFarmActionError(status int, raw []byte) error {
 		Message string `json:"message" required:"true"`
 		RetryAt string `json:"retry_at,omitempty"`
 	}
-	if protocol.DecodeResponseJSON(bytes.NewReader(raw), 8192, &envelope) == nil && protocol.DecodeResponseJSON(bytes.NewReader(envelope.Error), 8192, &payload) == nil && status == http.StatusConflict {
+	if protocol.DecodeResponseJSON(bytes.NewReader(raw), 8192, &envelope) == nil && protocol.DecodeResponseJSON(bytes.NewReader(envelope.Error), 8192, &payload) == nil {
 		var fields map[string]json.RawMessage
 		if json.Unmarshal(envelope.Error, &fields) != nil {
 			return &Error{Status: status, Code: "HTTP_ERROR"}
 		}
 		_, retryAtPresent := fields["retry_at"]
 		switch payload.Code {
-		case "ACTION_LEASE_EXHAUSTED", "ACTION_BUSY", "CADENCE_REQUIRED":
-			if !retryAtPresent {
+		case "INVALID_ACTION":
+			if status == http.StatusBadRequest && !retryAtPresent {
+				return &ActionFailure{Status: status, Code: payload.Code}
+			}
+		case "ACTION_LEASE_EXHAUSTED", "ACTION_BUSY", "CADENCE_REQUIRED", "BAG_FULL":
+			if status == http.StatusConflict && !retryAtPresent {
 				return &ActionFailure{Status: status, Code: payload.Code}
 			}
 		case "ACTION_COOLDOWN":
-			if v, e := time.Parse(time.RFC3339Nano, payload.RetryAt); e == nil && validUTC(v) {
+			if v, e := time.Parse(time.RFC3339Nano, payload.RetryAt); status == http.StatusConflict && e == nil && validUTC(v) {
 				return &ActionFailure{Status: status, Code: payload.Code, RetryAt: v}
 			}
 		}
 	}
 	return &Error{Status: status, Code: responseErrorCode(raw)}
+}
+
+// A proxy/generic HTTP status, old server, duplicated header, or
+// proof for a different request/lease is deliberately ambiguous.
+func decodeBoundFarmActionError(status int, raw []byte, headers http.Header, t CadenceTicket) error {
+	err := decodeFarmActionError(status, raw)
+	var failure *ActionFailure
+	if t.Operation == CadenceArm && errors.As(err, &failure) {
+		values := headers.Values(protocol.FarmArmRejectedHeader)
+		if proof := protocol.FarmArmRejectionProof(protocol.ToolActionRequest(t.Intent), t.Lease.Generation, protocol.ErrorCode(failure.Code)); proof != "" && len(values) == 1 && values[0] == proof {
+			failure.armProof = proof
+		}
+	}
+	return err
 }
 
 // BoundFarmActions is attached to a particular actual socket and token,
@@ -138,8 +158,11 @@ func (b *BoundFarmActions) SendCadence(ctx context.Context, t CadenceTicket) ([]
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		raw, _ := io.ReadAll(io.LimitReader(res.Body, 8193))
-		return nil, decodeFarmActionError(res.StatusCode, raw)
+		raw, readErr := io.ReadAll(io.LimitReader(res.Body, 8193))
+		if readErr != nil || len(raw) > 8192 {
+			return nil, ErrResponse
+		}
+		return nil, decodeBoundFarmActionError(res.StatusCode, raw, res.Header, t)
 	}
 	raw, e := io.ReadAll(io.LimitReader(res.Body, maxResponseMetadata+1))
 	if e != nil || len(raw) == 0 || len(raw) > maxResponseMetadata {

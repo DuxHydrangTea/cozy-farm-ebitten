@@ -481,7 +481,13 @@ func (s *State) Nearby(target Cell) int {
 
 // CanRefillAt reports whether an explicit water target is within refill reach.
 func (s *State) CanRefillAt(p Cell) bool {
-	return !s.InTown() && !s.InInterior() && p.Valid() && Land(p) == Water && world.Dist2(p.Center(), s.Player) <= 76*76
+	return s.CanRefillFrom(p, s.Player)
+}
+
+// CanRefillFrom observes the same water reach rule at explicit feet without
+// copying an entire State. Callers still establish the pose independently.
+func (s *State) CanRefillFrom(p Cell, feet world.Vec) bool {
+	return !s.InTown() && !s.InInterior() && p.Valid() && Land(p) == Water && world.Dist2(p.Center(), feet) <= 76*76
 }
 
 func (s *State) Interact(p Cell) string {
