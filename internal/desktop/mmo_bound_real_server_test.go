@@ -312,7 +312,7 @@ func (f *nativeBoundFaults) ServeHTTP(w http.ResponseWriter, req *http.Request) 
 		}
 		if omit {
 			rec := httptest.NewRecorder()
-			f.handler.ServeHTTP(rec, req)
+			f.handler.ServeHTTP(rec, nativeFarmFaultIdentity(req))
 			var fields map[string]json.RawMessage
 			if rec.Code == 200 && json.Unmarshal(rec.Body.Bytes(), &fields) == nil {
 				delete(fields, "mode_commands_bound")
@@ -326,6 +326,16 @@ func (f *nativeBoundFaults) ServeHTTP(w http.ResponseWriter, req *http.Request) 
 	}
 	f.handler.ServeHTTP(w, req)
 }
+
+// Fault-injection proxies mutate the original JSON representation before
+// returning it to the client. Negotiate identity only on the intercepted
+// upstream request, leaving normal traffic and gzip TCP tests unchanged.
+func nativeFarmFaultIdentity(req *http.Request) *http.Request {
+	inner := req.Clone(req.Context())
+	inner.Header.Set("Accept-Encoding", "identity")
+	return inner
+}
+
 func copyNativeBoundResponse(w http.ResponseWriter, rec *httptest.ResponseRecorder, body []byte) {
 	for k, values := range rec.Header() {
 		if k == "Content-Length" {

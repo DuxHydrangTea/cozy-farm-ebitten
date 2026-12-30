@@ -318,7 +318,7 @@ func newTownWireFixtureWithNavigator(t *testing.T, factory func(time.Time) town.
 		}
 		if req.Method == http.MethodGet && req.URL.Path == protocol.RouteFarm && fixture.staleGet.Load() && req.Header.Get("Authorization") == "Bearer "+fixture.auth[1].AccessToken && fixture.staleGet.CompareAndSwap(true, false) {
 			rec := httptest.NewRecorder()
-			h.ServeHTTP(rec, req)
+			h.ServeHTTP(rec, nativeFarmFaultIdentity(req))
 			for k, values := range rec.Header() {
 				for _, v := range values {
 					w.Header().Add(k, v)
