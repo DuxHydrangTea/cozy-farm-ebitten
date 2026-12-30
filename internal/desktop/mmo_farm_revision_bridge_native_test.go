@@ -147,8 +147,10 @@ func TestMMOFarmRevisionBridgeAuthoritativeEntry(t *testing.T) {
 // TCP/WS, scripted focused direction only (not a physical keyboard or FPS).
 // UTC catch-up is triggered by a separate synthetic-fixture owner GET.
 func TestMMOFarmRevisionBridgeActualUTCWire(t *testing.T) {
-	if os.Getenv("COZY_MMO_REBIND_TIMING") != "1" {
-		t.Skip("opt-in shell TCP revision timing")
+	// Existing Windows CI runs this short behavioral witness. Local
+	// timing runs remain opt-in; the separate 28s test stays opt-in.
+	if os.Getenv("COZY_MMO_REBIND_TIMING") != "1" && os.Getenv("GITHUB_ACTIONS") != "true" {
+		t.Skip("shell TCP revision timing (also run by Windows CI)")
 	}
 	api, link := feelMovementLoopback(t)
 	g := feelMovementBootstrap(t, api, "qa_rebind_utc", false)
