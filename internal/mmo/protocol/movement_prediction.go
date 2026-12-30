@@ -46,9 +46,10 @@ func (s MovementSelf) Valid(serverTick uint64, moving bool) bool {
 	if s.ProcessedTick == 0 || s.EffectiveSinceTick == 0 {
 		return false
 	}
-	switch s.EffectiveDirection {
-	case DirectionUp, DirectionDown, DirectionLeft, DirectionRight:
+	if IsMoveDirection(s.EffectiveDirection) {
 		return (s.Gate == MovementReady && moving) || (s.Gate == MovementBlocked && !moving)
+	}
+	switch s.EffectiveDirection {
 	case DirectionStop:
 		return !moving && (s.Gate == MovementReady || s.Gate == MovementBusy || s.Gate == MovementTimeout || s.Gate == MovementSuspended)
 	default:

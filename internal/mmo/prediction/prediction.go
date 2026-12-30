@@ -100,7 +100,7 @@ type Observation struct {
 
 // Sweep is the exact read-only server-compatible collision geometry for the
 // current Scope (farm State.FarmSweepClear / town TownSweepClear). It must not
-// mutate anything. This package checks cardinal segments and does not perform
+// mutate anything. This package checks full cardinal/diagonal segments and does not perform
 // pathfinding or guess a partial step through an obstructed destination.
 type Sweep func(from, to world.Vec) bool
 
@@ -214,33 +214,34 @@ func (p *Predictor) clock(now time.Time) bool {
 func finite(p world.Vec) bool {
 	return !math.IsNaN(p.X) && !math.IsNaN(p.Y) && !math.IsInf(p.X, 0) && !math.IsInf(p.Y, 0)
 }
-func cardinal(d protocol.Direction) bool {
-	switch d {
-	case protocol.DirectionUp, protocol.DirectionDown, protocol.DirectionLeft, protocol.DirectionRight:
-		return true
-	}
-	return false
+func cardinal(d protocol.Direction) bool { return protocol.IsFacingDirection(d) }
+func validDir(d protocol.Direction) bool {
+	return protocol.IsMoveDirection(d) || d == protocol.DirectionStop
 }
-func validDir(d protocol.Direction) bool { return cardinal(d) || d == protocol.DirectionStop }
-func axis(a, b world.Vec) bool           { return a.X == b.X || a.Y == b.Y }
+func axis(a, b world.Vec) bool { return a.X == b.X || a.Y == b.Y }
 func clearSweep(s Sweep, a, b world.Vec) bool {
-	return s != nil && finite(a) && finite(b) && axis(a, b) && s(a, b)
+	// The exact installed collision oracle is shared with the server. It
+	// must check the entire diagonal sweep and conservatively reject corners.
+	return s != nil && finite(a) && finite(b) && s(a, b)
 }
 func offset(d protocol.Direction) world.Vec {
-	switch d {
-	case protocol.DirectionUp:
-		return world.Vec{Y: -StepPixels}
-	case protocol.DirectionDown:
-		return world.Vec{Y: StepPixels}
-	case protocol.DirectionLeft:
-		return world.Vec{X: -StepPixels}
-	case protocol.DirectionRight:
-		return world.Vec{X: StepPixels}
-	}
-	return world.Vec{}
+	x, y := protocol.DirectionVector(d)
+	return world.Vec{X: x * StepPixels, Y: y * StepPixels}
 }
 func parallel(v world.Vec, d protocol.Direction) bool {
-	return (v.X == 0 && (d == protocol.DirectionUp || d == protocol.DirectionDown)) || (v.Y == 0 && (d == protocol.DirectionLeft || d == protocol.DirectionRight))
+	if !protocol.IsMoveDirection(d) {
+		return false
+	}
+	x, y := protocol.DirectionVector(d)
+	// Keep cardinal correction checks exact. A diagonal's two components
+	// can differ by FP roundoff after partial interpolation and subtraction.
+	if x == 0 {
+		return v.X == 0
+	}
+	if y == 0 {
+		return v.Y == 0
+	}
+	return math.Abs(v.X*y-v.Y*x) <= 1e-9
 }
 func (p *Predictor) bounded(v world.Vec) bool {
 	return finite(v) && world.Dist2(v, p.anchor.Position) <= MaxAheadPixels*MaxAheadPixels+1e-8
@@ -284,9 +285,9 @@ func (p *Predictor) Sample(s Scope, now time.Time, sweep Sweep) (Visual, bool) {
 		pos = sim
 	} // snap, never blend through a wall
 	moving := !p.leg.start.IsZero() && now.Before(p.leg.end) && p.leg.from != p.leg.to
-	face := p.intent.Direction
-	if !cardinal(face) {
-		face = p.anchor.Facing
+	face := p.anchor.Facing
+	if protocol.IsMoveDirection(p.intent.Direction) {
+		face = protocol.FacingDirection(p.intent.Direction)
 	}
 	return Visual{pos, face, moving}, true
 }
@@ -331,9 +332,9 @@ func (p *Predictor) validBoundary(o Observation) bool {
 	case Idle:
 		return !o.Moving && b.EffectiveDirection == protocol.DirectionStop && b.EffectiveTick == o.Tick
 	case Moved:
-		return o.Moving && cardinal(b.EffectiveDirection) && b.EffectiveSeq != 0 && b.EffectiveDirection == o.Facing && b.EffectiveTick == o.Tick
+		return o.Moving && protocol.IsMoveDirection(b.EffectiveDirection) && b.EffectiveSeq != 0 && protocol.FacingDirection(b.EffectiveDirection) == o.Facing && b.EffectiveTick == o.Tick
 	case Blocked:
-		return !o.Moving && cardinal(b.EffectiveDirection) && b.EffectiveSeq != 0 && b.EffectiveDirection == o.Facing && b.EffectiveTick == o.Tick
+		return !o.Moving && protocol.IsMoveDirection(b.EffectiveDirection) && b.EffectiveSeq != 0 && protocol.FacingDirection(b.EffectiveDirection) == o.Facing && b.EffectiveTick == o.Tick
 	case Busy, TimedOut, Skipped, Suspended, Unknown:
 		return !o.Moving
 	}
@@ -342,8 +343,8 @@ func (p *Predictor) validBoundary(o Observation) bool {
 func (p *Predictor) startCorrection(old world.Vec, now time.Time, sweep Sweep) {
 	p.corr = correction{}
 	e := old.Sub(p.sim)
-	// Only blend small cardinal corrections parallel to the held direction.
-	// Diagonal/large/unsafe changes snap to the new valid projection.
+	// Only blend small collinear corrections parallel to the held direction.
+	// Non-collinear/large/unsafe changes snap to the new valid projection.
 	if e == (world.Vec{}) || world.Dist2(old, p.sim) > MaxCorrectionPixels*MaxCorrectionPixels || !parallel(e, p.intent.Direction) || !p.bounded(old) || !clearSweep(sweep, p.sim, old) {
 		return
 	}
@@ -402,7 +403,7 @@ func (p *Predictor) Observe(expected Scope, o Observation, now time.Time, sweep 
 		p.blocked = true
 		return true
 	}
-	if p.needNeutral || !cardinal(p.intent.Direction) {
+	if p.needNeutral || !protocol.IsMoveDirection(p.intent.Direction) {
 		return true
 	}
 	// Classify without inventing a movement count from seq or clock delta.
@@ -495,9 +496,9 @@ func (p *Predictor) newEdge(d protocol.Direction, now time.Time, sweep Sweep) bo
 	}
 	p.leg = segment{}
 	p.corr = correction{}
-	// Preserve an already checked small correction on same-axis reversal;
-	// do not restart its timer. Cross-axis motion cannot reuse its envelope.
-	if p.active && cardinal(d) && oldOff != (world.Vec{}) && parallel(oldOff, d) && p.bounded(p.sim.Add(oldOff)) && clearSweep(sweep, p.sim, p.sim.Add(oldOff)) {
+	// Preserve an already checked small correction on same-line reversal;
+	// do not restart its timer. Non-collinear motion cannot reuse its envelope.
+	if p.active && protocol.IsMoveDirection(d) && oldOff != (world.Vec{}) && parallel(oldOff, d) && p.bounded(p.sim.Add(oldOff)) && clearSweep(sweep, p.sim, p.sim.Add(oldOff)) {
 		p.corr = oldCorr
 	}
 	clear(p.history[:])
@@ -518,7 +519,7 @@ func (p *Predictor) plan(at time.Time, sweep Sweep) bool {
 		// wait for the next authoritative processed sample. Unbound or
 		// superseded-edge budget exhaustion and overflow stay hard-latched.
 		if p.nextStep != math.MaxUint64 && p.count == MaxSteps &&
-			p.firstSent != 0 && cardinal(p.intent.Direction) &&
+			p.firstSent != 0 && protocol.IsMoveDirection(p.intent.Direction) &&
 			p.anchor.Boundary.Verified && p.fresh(at) {
 			p.clearMotion()
 			p.waitBoundary = true
@@ -535,7 +536,7 @@ func (p *Predictor) plan(at time.Time, sweep Sweep) bool {
 		return false
 	}
 	// A decaying correction offset may otherwise move the visual segment
-	// outside the collision-checked swept interval. Check the whole axis
+	// outside the collision-checked swept interval. Check the whole collinear
 	// envelope, or snap the correction away before starting this leg.
 	off := p.correctionAt(at)
 	if off != (world.Vec{}) {

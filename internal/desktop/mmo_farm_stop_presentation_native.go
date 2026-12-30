@@ -28,14 +28,14 @@ type mmoFarmStopPresentation struct {
 
 func (h *mmoFarmStopPresentation) reset() { *h = mmoFarmStopPresentation{} }
 
-func (h *mmoFarmStopPresentation) begin(last prediction.Visual, sampled, now time.Time, authority world.Vec, actorStep uint64, received time.Time, effective protocol.Direction, sweep prediction.Sweep) {
+func (h *mmoFarmStopPresentation) begin(last prediction.Visual, dir protocol.Direction, sampled, now time.Time, authority world.Vec, actorStep uint64, received time.Time, effective protocol.Direction, sweep prediction.Sweep) {
 	h.reset()
-	if !softDirection(last.Facing) || sampled.IsZero() || now.Before(sampled) || now.Sub(sampled) >= prediction.MaxHorizon ||
-		actorStep == 0 || (effective != last.Facing && effective != protocol.DirectionStop) || !softAligned(last.Facing, authority, last.Position) || !softBound(authority, last.Position, sweep) ||
+	if !softDirection(dir) || protocol.FacingDirection(dir) != last.Facing || sampled.IsZero() || now.Before(sampled) || now.Sub(sampled) >= prediction.MaxHorizon ||
+		actorStep == 0 || (effective != dir && effective != protocol.DirectionStop) || !softAligned(dir, authority, last.Position) || !softBound(authority, last.Position, sweep) ||
 		received.IsZero() || now.Before(received) || now.Sub(received) >= prediction.MaxHorizon {
 		return
 	}
-	*h = mmoFarmStopPresentation{ready: true, last: last, dir: last.Facing, started: now, sampled: sampled, seen: received, authority: authority, actorStep: actorStep, sawMove: effective == last.Facing}
+	*h = mmoFarmStopPresentation{ready: true, last: last, dir: dir, started: now, sampled: sampled, seen: received, authority: authority, actorStep: actorStep, sawMove: effective == dir}
 }
 
 // Exact matched observation only; the start clock is NEVER extended by a
@@ -83,7 +83,7 @@ func (h *mmoFarmStopPresentation) sample(now time.Time, sweep prediction.Sweep) 
 			}
 		}
 	}
-	h.last = prediction.Visual{Position: pos, Facing: h.dir}
+	h.last = prediction.Visual{Position: pos, Facing: protocol.FacingDirection(h.dir)}
 	h.sampled = now
 	return h.last, true
 }

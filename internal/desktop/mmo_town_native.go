@@ -37,6 +37,7 @@ type mmoTownRuntime struct {
 	frame          client.TownFrame
 	hasFrame       bool
 	stride         float64
+	walkVisual     mmoWalkPhase
 	presentation   mmoTownPresentation // render only; no authoritative pose replacement
 	prediction     mmoTownPrediction   // negotiated, detached self-only visual state
 	requireNeutral bool
@@ -141,6 +142,7 @@ func (g *mmoShell) closeTownStream() {
 	t.pump = nil
 	t.hasFrame = false
 	t.stride = 0
+	t.walkVisual = mmoWalkPhase{}
 	t.presentation = mmoTownPresentation{}
 	t.prediction = mmoTownPrediction{}
 	t.frame = client.TownFrame{}
@@ -619,6 +621,9 @@ func (g *mmoShell) recoverFarmMode() {
 		return mmoResult{town: g.loadFarmMode(ctx, api, auth, "recover_farm", enabled)}
 	})
 }
+
+// Cardinal helper for indoor movement and existing non-movement action
+// gates. Outdoor movement reads mmoSampleMovementKeys instead.
 func townDirection() protocol.Direction {
 	switch {
 	case e.IsKeyPressed(e.KeyW) || e.IsKeyPressed(e.KeyArrowUp):
@@ -636,12 +641,16 @@ func townDirection() protocol.Direction {
 // A focus/modal interruption requires a neutral physical state before
 // accepting another held direction.
 func townInputEdge(d protocol.Direction, focused, blocked bool, neutral *bool) protocol.Direction {
+	return townInputEdgePhysical(d, d == protocol.DirectionStop, focused, blocked, neutral)
+}
+
+func townInputEdgePhysical(d protocol.Direction, physicalNeutral, focused, blocked bool, neutral *bool) protocol.Direction {
 	if !focused || blocked {
 		*neutral = true
 		return protocol.DirectionStop
 	}
 	if *neutral {
-		if d == protocol.DirectionStop {
+		if physicalNeutral && d == protocol.DirectionStop {
 			*neutral = false
 		}
 		return protocol.DirectionStop
@@ -676,7 +685,7 @@ func (g *mmoShell) advanceMMOTown(inputReady bool) bool {
 		return true
 	}
 	if t.focusBlocked {
-		held := townDirection() != protocol.DirectionStop || e.IsMouseButtonPressed(e.MouseButtonLeft) || (g.townMarket.open && !marketNeutral())
+		held := mmoMovementInputDown() || e.IsMouseButtonPressed(e.MouseButtonLeft) || (g.townMarket.open && !marketNeutral())
 		for _, key := range []e.Key{e.KeyF6, e.KeyE, e.KeyF, e.KeyT, e.KeyEscape, e.KeyEnter, e.KeyPageUp, e.KeyPageDown, e.KeySpace, e.KeyMinus, e.KeyEqual, e.KeyEnd, e.Key1, e.Key2, e.Key3, e.Key5, e.KeyTab} {
 
 			held = held || e.IsKeyPressed(key)
@@ -751,9 +760,10 @@ func (g *mmoShell) advanceMMOTown(inputReady bool) bool {
 			g.openMMOSystemMenu(false)
 			return true
 		}
-		physical := townDirection()
-		actual := townInputEdge(physical, true, false, &t.requireNeutral)
-		g.advanceTownPrediction(time.Now(), physical, actual)
+		keys := mmoSampleMovementKeys()
+		physical := keys.direction()
+		actual := townInputEdgePhysical(physical, keys.neutral(), true, false, &t.requireNeutral)
+		g.advanceTownPredictionPhysical(time.Now(), physical, actual, keys.neutral())
 	case "recover_join", "recover_leave":
 		// Recovery is owned by the shared Update-thread coordinator.
 		if inpututil.IsKeyJustPressed(e.KeyEscape) {
@@ -808,6 +818,12 @@ func (g *mmoShell) drawNativeTown(screen *e.Image) bool {
 				// or debug view closes inside the interpolation window.
 				t.presentation = mmoTownPresentation{}
 			}
+			held := protocol.DirectionStop
+			if t.pump != nil {
+				held, _, _ = t.pump.directionForWrite()
+			}
+			walk, stride, face := t.walkVisual.present(t.frame.Generation, *p.townRenderPosition, facing, p.walk, t.frame.Self.Motion == protocol.MotionWalk, held, e.IsFocused() && !t.focusBlocked)
+			p.walk, p.stride, facing = walk, stride, face
 			p.idle = float64(g.frame%120) / 60
 			p.dir = map[protocol.Direction]r.Cell{protocol.DirectionUp: r.At(-1, 0), protocol.DirectionDown: r.At(1, 0), protocol.DirectionLeft: r.At(0, -1), protocol.DirectionRight: r.At(0, 1)}[facing]
 			p.drawRiverFrame(screen)

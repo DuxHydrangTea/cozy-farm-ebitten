@@ -123,7 +123,7 @@ func TestCommandTypeAndBounds(t *testing.T) {
 	}
 }
 func TestMoveStrictInputOnly(t *testing.T) {
-	for _, direction := range []Direction{DirectionUp, DirectionDown, DirectionLeft, DirectionRight, DirectionStop} {
+	for _, direction := range []Direction{DirectionUp, DirectionDown, DirectionLeft, DirectionRight, DirectionUpLeft, DirectionUpRight, DirectionDownLeft, DirectionDownRight, DirectionStop} {
 		data := []byte(fmt.Sprintf(`{"type":"move","seq":1,"direction":%q}`, direction))
 		m, err := DecodeMove(data)
 		if err != nil || m.Direction != direction || m.Seq != 1 {

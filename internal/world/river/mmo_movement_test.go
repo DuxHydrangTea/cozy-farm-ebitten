@@ -10,8 +10,8 @@ import (
 
 func TestMMOFarmSweepThinPostWaterAndPlacement(t *testing.T) {
 	s := New()
-	if s.FarmSweepClear(world.Vec{X: math.NaN(), Y: 1}, s.Player) || s.FarmSweepClear(s.Player, s.Player.Add(world.Vec{X: 1, Y: 1})) {
-		t.Fatal("nonfinite or diagonal accepted")
+	if s.FarmSweepClear(world.Vec{X: math.NaN(), Y: 1}, s.Player) || !s.FarmSweepClear(s.Player, s.Player.Add(world.Vec{X: 1, Y: 1})) {
+		t.Fatal("nonfinite accepted or clear diagonal rejected")
 	}
 	// Find a real water boundary with a walkable adjacent tile, not a
 	// synthetic solid rectangle. Sweeping from adjacent grass into the
@@ -65,6 +65,12 @@ func TestMMOFarmSweepThinPostWaterAndPlacement(t *testing.T) {
 					b = world.Vec{X: float64(rect.Max.X + 8), Y: float64(y)}
 					contact = world.Vec{X: float64(rect.Min.X + rect.Dx()/2), Y: float64(y)}
 					if s.FarmSweepClear(a, a) && s.FarmSweepClear(b, b) && !s.FarmSweepClear(a, b) {
+						// Slightly diagonal endpoints on opposite sides of the same
+						// physical rail must also be blocked, not tunnel point-to-point.
+						diagonal := b.Add(world.Vec{Y: 1})
+						if s.FarmSweepClear(diagonal, diagonal) && s.FarmSweepClear(a, diagonal) {
+							t.Fatal("diagonal sweep tunneled through narrow post")
+						}
 						found = true
 						return false
 					}

@@ -135,11 +135,7 @@ func validID(id Identity) bool {
 	return id.AccountID != "" && id.FarmID != "" && id.SessionID != "" && len(id.AccountID) <= 128 && len(id.FarmID) <= 128 && len(id.SessionID) <= 128
 }
 func directionOK(d protocol.Direction) bool {
-	switch d {
-	case protocol.DirectionUp, protocol.DirectionDown, protocol.DirectionLeft, protocol.DirectionRight, protocol.DirectionStop:
-		return true
-	}
-	return false
+	return d == protocol.DirectionStop || protocol.IsMoveDirection(d)
 }
 func (s *Service) exhausted() bool {
 	return s.epoch == (serviceEpoch{}) || s.tick >= math.MaxUint64-ConnectionTimeoutTicks-GraceTicks-BusyTimeoutTicks
@@ -300,7 +296,7 @@ func (s *Service) MoveInput(l Lease, seq uint64, dir protocol.Direction) error {
 	return nil
 }
 
-// Tick has no DB or BFS. The only displacement is one actual cardinal swept
+// Tick has no DB or BFS. The only displacement is one normalized swept
 // sole step; packet floods cannot accelerate it and missed ticks never catch up.
 func (s *Service) Tick() []Event {
 	if !s.tickMu.TryLock() {
@@ -338,20 +334,11 @@ func (s *Service) Tick() []Event {
 		if a.busy != nil || s.tick-a.lastInput >= InputTimeoutTicks {
 			a.stop()
 		}
-		target := a.pos
-		switch a.dir {
-		case protocol.DirectionUp:
-			target.Y -= StepPixels
-		case protocol.DirectionDown:
-			target.Y += StepPixels
-		case protocol.DirectionLeft:
-			target.X -= StepPixels
-		case protocol.DirectionRight:
-			target.X += StepPixels
-		}
+		dx, dy := protocol.DirectionVector(a.dir)
+		target := a.pos.Add(world.Vec{X: dx * StepPixels, Y: dy * StepPixels})
 		a.moving = false
 		if target != a.pos {
-			a.facing = a.dir
+			a.facing = protocol.FacingDirection(a.dir)
 			if a.anchor.Geometry().SweepClear(a.pos, target) {
 				a.pos = target
 				a.moving = true

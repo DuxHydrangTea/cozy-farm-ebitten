@@ -27,6 +27,9 @@ type mmoMovementUI struct {
 	predictionConsumed        client.FarmPredictionObservation // exact accepted pose pair, visual gate only
 	presentation              *mmoFarmPresentation
 	display                   mmoFarmDisplayHandoff // actual scene handoff, survives prediction retirement only until next validated draw
+	walkVisual                mmoWalkPhase
+	renderInput               protocol.Direction
+	renderInputFrame          int
 }
 
 func (g *mmoShell) closeFarmMovement() {
@@ -167,11 +170,53 @@ func (m *mmoMovementUI) visualAt(now time.Time) world.Vec {
 	t := math.Max(0, math.Min(1, float64(now.Sub(m.at))/float64(100*time.Millisecond)))
 	return world.Vec{X: m.from.X + (m.to.X-m.from.X)*t, Y: m.from.Y + (m.to.Y-m.from.Y)*t}
 }
+
+// Outdoor farm and town share one held-input interpretation. Opposite keys
+// cancel only their axis; a net Stop is not proof of physical key release.
+type mmoMovementKeys struct {
+	up, down, left, right bool
+}
+
+func mmoSampleMovementKeys() mmoMovementKeys {
+	return mmoMovementKeys{
+		up:    e.IsKeyPressed(e.KeyW) || e.IsKeyPressed(e.KeyArrowUp),
+		down:  e.IsKeyPressed(e.KeyS) || e.IsKeyPressed(e.KeyArrowDown),
+		left:  e.IsKeyPressed(e.KeyA) || e.IsKeyPressed(e.KeyArrowLeft),
+		right: e.IsKeyPressed(e.KeyD) || e.IsKeyPressed(e.KeyArrowRight),
+	}
+}
+
+func (k mmoMovementKeys) neutral() bool {
+	return !k.up && !k.down && !k.left && !k.right
+}
+
+func (k mmoMovementKeys) direction() protocol.Direction {
+	up, down := k.up && !k.down, k.down && !k.up
+	left, right := k.left && !k.right, k.right && !k.left
+	switch {
+	case up && left:
+		return protocol.DirectionUpLeft
+	case up && right:
+		return protocol.DirectionUpRight
+	case down && left:
+		return protocol.DirectionDownLeft
+	case down && right:
+		return protocol.DirectionDownRight
+	case up:
+		return protocol.DirectionUp
+	case down:
+		return protocol.DirectionDown
+	case left:
+		return protocol.DirectionLeft
+	case right:
+		return protocol.DirectionRight
+	default:
+		return protocol.DirectionStop
+	}
+}
+
 func mmoMovementInputDown() bool {
-	return e.IsKeyPressed(e.KeyW) || e.IsKeyPressed(e.KeyS) ||
-		e.IsKeyPressed(e.KeyA) || e.IsKeyPressed(e.KeyD) ||
-		e.IsKeyPressed(e.KeyArrowUp) || e.IsKeyPressed(e.KeyArrowDown) ||
-		e.IsKeyPressed(e.KeyArrowLeft) || e.IsKeyPressed(e.KeyArrowRight)
+	return !mmoSampleMovementKeys().neutral()
 }
 
 // Modal dismissal is not a movement edge. Only a real physically neutral
@@ -205,17 +250,7 @@ func (g *mmoShell) farmInputDirection() protocol.Direction {
 
 		return protocol.DirectionStop
 	}
-	switch {
-	case e.IsKeyPressed(e.KeyW) || e.IsKeyPressed(e.KeyArrowUp):
-		return protocol.DirectionUp
-	case e.IsKeyPressed(e.KeyS) || e.IsKeyPressed(e.KeyArrowDown):
-		return protocol.DirectionDown
-	case e.IsKeyPressed(e.KeyA) || e.IsKeyPressed(e.KeyArrowLeft):
-		return protocol.DirectionLeft
-	case e.IsKeyPressed(e.KeyD) || e.IsKeyPressed(e.KeyArrowRight):
-		return protocol.DirectionRight
-	}
-	return protocol.DirectionStop
+	return mmoSampleMovementKeys().direction()
 }
 func (g *mmoShell) advanceFarmMovement() {
 	m := &g.movement
@@ -359,34 +394,17 @@ func (g *mmoShell) drawMMOFarmScene(screen *e.Image) {
 	visual, predicted := g.farmSceneVisual(now, e.IsFocused())
 	g.withFarmProjection(visual.Position, func() {
 		if m.enabled && m.hasPose {
-			dist := math.Sqrt(world.Dist2(visual.Position, m.lastVisual))
 			m.lastVisual = visual.Position
-			previousPredicted := m.prediction.rendered
 			m.prediction.rendered, m.prediction.renderedFrame = predicted, g.frame
-			if predicted {
-				// The private facing/motion/stride are renderer-local. Never
-				// leave a predicted direction on the actual preview object.
-				oldDir, oldWalk, oldStride := p.dir, p.walk, p.stride
-				defer func() { p.dir, p.walk, p.stride = oldDir, oldWalk, oldStride }()
-				if !previousPredicted {
-					m.prediction.stride = oldStride
-				}
-				if visual.Moving {
-					m.prediction.stride = math.Mod(m.prediction.stride+dist, 63)
-				} else {
-					m.prediction.stride = 0
-				}
-				p.walk, p.stride = visual.Moving, m.prediction.stride
-			} else {
-				// Keep legacy interpolation/presentation. A snap back from
-				// a stopped predicted leg is not an authoritative walk.
-				p.walk = m.pose.Moving || (!previousPredicted && dist > 0.01)
-				if p.walk {
-					p.stride = math.Mod(p.stride+dist, 63)
-				} else {
-					p.stride = 0
-				}
+			oldDir, oldWalk, oldStride := p.dir, p.walk, p.stride
+			defer func() { p.dir, p.walk, p.stride = oldDir, oldWalk, oldStride }()
+			held := protocol.DirectionStop
+			if m.socket != nil && m.renderInputFrame == g.frame {
+				held = m.renderInput
 			}
+			walk, stride, facing := m.walkVisual.present(m.pose.Generation, visual.Position, visual.Facing, visual.Moving, m.pose.Moving, held, e.IsFocused() && !g.inputFocusBlocked)
+			p.walk, p.stride = walk, stride
+			visual.Facing = facing
 			switch visual.Facing {
 			case protocol.DirectionUp:
 				p.dir = r.At(-1, 0)

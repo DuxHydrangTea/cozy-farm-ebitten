@@ -261,7 +261,7 @@ func (s *IndoorSocket) Lease() (IndoorLease, bool) {
 // Busy discards held input. A synthetic stop from focus loss, modal or
 // transition must never clear the physical-release latch.
 func (s *IndoorSocket) SetDirection(d protocol.Direction) bool {
-	if !farmDirection(d, true) {
+	if d != protocol.DirectionStop && !protocol.IsMoveDirection(d) {
 		return false
 	}
 	s.mu.Lock()

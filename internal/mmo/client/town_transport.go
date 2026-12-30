@@ -397,7 +397,7 @@ func validTownDirection(d protocol.Direction, stop bool) bool {
 	return false
 }
 
-// SendDirection serializes a single per-connection sequence; only cardinal
+// SendDirection serializes a single per-connection sequence; only eight discrete
 // directions and explicit stop cross the wire. Call at direction changes and
 // a bounded heartbeat interval (e.g. 250 ms while held), never per render draw.
 func (c *TownConnection) SendDirection(ctx context.Context, d protocol.Direction) error {
@@ -413,7 +413,7 @@ func (c *TownConnection) SendDirectionWithIntent(ctx context.Context, d protocol
 }
 
 func (c *TownConnection) sendDirection(ctx context.Context, d protocol.Direction, bindingEpoch, intentID uint64) error {
-	if !validTownDirection(d, true) {
+	if d != protocol.DirectionStop && !protocol.IsMoveDirection(d) {
 		return ErrResponse
 	}
 	c.writeMu.Lock()
