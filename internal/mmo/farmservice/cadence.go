@@ -75,11 +75,14 @@ type ActionOutcome struct {
 	ArmRejectedGeneration uint64
 }
 type ActionCompletion struct {
-	FarmID     string
-	Generation uint64
-	RequestID  string
-	Receipt    *storage.Receipt
-	Err        error // ambiguous/unavailable => retain UUID, query authoritative status
+	FarmID             string
+	OwnerID, SessionID string
+	BaseRevision       int64
+	RequestHash        [32]byte
+	Generation         uint64
+	RequestID          string
+	Receipt            *storage.Receipt
+	Err                error // ambiguous/unavailable => retain UUID, query authoritative status
 }
 type pendingAction struct {
 	intent                       domain.ToolIntent
@@ -469,11 +472,28 @@ func (s *Service) CancelAction(ctx context.Context, owner, farm, session string,
 // recheck exact pending UUID, pose, lease and deadline. A canceled or
 // superseded claim cannot execute. No background goroutine is spawned here.
 func (s *Service) RunDueActions(ctx context.Context, limit int) []ActionCompletion {
+	return s.runDueActions(ctx, limit, nil)
+}
+
+// RunDueActionsNotify delivers each outcome after the account/farm gate
+// has released, without waiting for the other actions in a worker's batch.
+// The callback must be bounded/nonblocking and owns no mutation authority.
+func (s *Service) RunDueActionsNotify(ctx context.Context, limit int, notify func(ActionCompletion)) {
+	s.runDueActions(ctx, limit, notify)
+}
+func (s *Service) runDueActions(ctx context.Context, limit int, notify func(ActionCompletion)) []ActionCompletion {
 	if !s.CadenceEnabled() || limit <= 0 {
 		return nil
 	}
 	limit = min(limit, MaxDueToolsPerRun)
 	var out []ActionCompletion
+	emit := func(c ActionCompletion) {
+		if notify != nil {
+			notify(c)
+		} else {
+			out = append(out, c)
+		}
+	}
 	attempts := 0
 	for _, farm := range s.movement.ids() {
 		if attempts >= limit || ctx.Err() != nil {
@@ -513,7 +533,7 @@ func (s *Service) RunDueActions(ctx context.Context, limit int) []ActionCompleti
 			return nil
 		})
 		if completion != nil {
-			out = append(out, *completion)
+			emit(*completion)
 		}
 		if !ran {
 			// Gate could not verify auth (e.g. temporary DB error). Don't
@@ -532,7 +552,7 @@ func (s *Service) RunDueActions(ctx context.Context, limit int) []ActionCompleti
 			if err == nil {
 				err = storage.ErrUnavailable
 			}
-			out = append(out, ActionCompletion{farm, l.generation, i.ID(), nil, err})
+			emit(ActionCompletion{FarmID: farm, OwnerID: l.owner, SessionID: l.session, BaseRevision: i.Revision(), RequestHash: i.Hash(), Generation: l.generation, RequestID: i.ID(), Err: err})
 		}
 	}
 	return out
@@ -561,7 +581,7 @@ func (s *Service) commitDueAction(ctx context.Context, l MovementLease, i domain
 		claimed.claimed = false
 		return nil
 	}
-	done := &ActionCompletion{FarmID: l.farm, Generation: l.generation, RequestID: i.ID()}
+	done := &ActionCompletion{FarmID: l.farm, OwnerID: l.owner, SessionID: l.session, BaseRevision: i.Revision(), RequestHash: i.Hash(), Generation: l.generation, RequestID: i.ID()}
 	if a.rev != i.Revision() || a.pos != claimed.locked.Pose() {
 		a.retirePending()
 		done.Err = storage.ErrStaleRevision

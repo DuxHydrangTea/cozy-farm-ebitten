@@ -130,6 +130,22 @@ func (b *BoundFarmActions) SendCadence(ctx context.Context, t CadenceTicket) ([]
 	if _, e = protocol.DecodeToolAction(bytes.NewReader(data)); e != nil {
 		return nil, ErrResponse
 	}
+	if b.socket.v3 != nil {
+		// Status is always HTTP unless this exact socket already received a
+		// correlated committed receipt. Never replay an uncertain ARM by HTTP.
+		if t.Operation == CadenceStatus {
+			if raw := b.socket.takeFarmV3Receipt(t.Intent); raw != nil {
+				return raw, nil
+			}
+		} else if t.Operation == CadenceArm || b.socket.hasFarmV3Intent(t.Intent) {
+			return b.socket.sendFarmV3(ctx, t)
+		} else if t.Operation != CadenceCancel {
+			return nil, ErrTransport
+		}
+		// An original intent not sent on this socket (e.g. never-sent
+		// ARM tombstone) may still need authoritative cancellation by HTTP.
+
+	}
 	u := *b.http.base
 	switch t.Operation {
 	case CadenceArm:
