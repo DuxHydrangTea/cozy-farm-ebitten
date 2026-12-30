@@ -11,6 +11,7 @@ import (
 	"cozyfarm.local/golang/internal/mmo/prediction"
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	"cozyfarm.local/golang/internal/world"
+	r "cozyfarm.local/golang/internal/world/river"
 )
 
 func displayTestPair(tick uint64, x float64, at time.Time) client.FarmPredictionObservation {
@@ -147,7 +148,7 @@ func TestMMOFarmDisplayHandoffCheckpointAuthorityOnly(t *testing.T) {
 				p.Self.Gate = protocol.MovementBusy
 			}
 			m.pose = p.Pose
-			v, ok := h.checkpoint(&m, p, now, socket, session)
+			v, ok := h.checkpoint(&m, p, now, socket, session, mmoFarmCheckpointView{})
 			if name == "exact" {
 				if !ok || v.Position != (world.Vec{X: p.Pose.X, Y: p.Pose.Y}) || m.from != m.to ||
 					m.pose != p.Pose || h.have {
@@ -155,6 +156,120 @@ func TestMMOFarmDisplayHandoffCheckpointAuthorityOnly(t *testing.T) {
 				}
 			} else if ok || !m.at.IsZero() || m.pose != p.Pose {
 				t.Fatalf("invalid checkpoint accepted %s %+v", name, v)
+			}
+		})
+	}
+}
+
+// Exact 6.86-pixel authority-behind witness. The last rendered feet are
+// ahead of the new accepted server pose. Old geometry may only be drawn
+// at that frozen location; no sweep until matching new geometry arrives.
+func checkpointBehindFixture(t *testing.T) (*mmoFarmDisplayHandoff, *mmoMovementUI, client.FarmPredictionObservation, time.Time, *r.State, *r.State, *client.FarmSocket) {
+	t.Helper()
+	at := time.Now()
+	scope := prediction.Scope{Epoch: 1, Generation: 9, Geometry: 1, Revision: 7, Mode: prediction.Farm}
+	old := displayTestPair(570, 600, at)
+	newer := displayTestPair(574, 589.5, at.Add(200*time.Millisecond))
+	newer.Pose.Revision++
+	last := prediction.Visual{Position: world.Vec{X: 582.64, Y: 100}, Facing: protocol.DirectionLeft, Moving: true}
+	sweep := func(a, b world.Vec) bool { return a.Y == b.Y }
+	h, m := &mmoFarmDisplayHandoff{}, &mmoMovementUI{}
+	socket := &client.FarmSocket{}
+	oldState, newState := &r.State{}, &r.State{}
+	h.apply(m, scope, old, last, true, at.Add(190*time.Millisecond), sweep)
+	h.socket, h.session, h.state = socket, 3, oldState
+	m.pose = newer.Pose
+	return h, m, newer, at.Add(201 * time.Millisecond), oldState, newState, socket
+}
+
+func TestMMOFarmDisplayHandoffCheckpointBehindHoldAndSettle(t *testing.T) {
+	h, m, p, start, old, newState, socket := checkpointBehindFixture(t)
+	frozen := h.last.Position
+	oldFrom, oldTo, oldAt := m.from, m.to, m.at
+	for _, n := range []int{0, 16, 32, 48, 64, 80} {
+		now := start.Add(time.Duration(n) * time.Millisecond)
+		v, ok := h.checkpoint(m, p, now, socket, 3, mmoFarmCheckpointView{pendingOld: true, state: old})
+		if !ok || v.Position != frozen || v.Moving || !h.checkpointActive() || !h.checkpointStarted.Equal(start) || m.pose != p.Pose || m.from != oldFrom || m.to != oldTo || m.at != oldAt {
+			t.Fatalf("hold advanced or altered authority at %d: %+v %t", n, v, ok)
+		}
+	}
+	// On the newly installed revision, all coverage is from its geometry.
+	// Record each requested segment; reject cross-axis movement.
+	var checks int
+	sweep := func(a, b world.Vec) bool { checks++; return a.Y == b.Y }
+	last := frozen
+	var maxStep float64
+	for _, n := range []int{96, 112, 128, 144} {
+		now := start.Add(time.Duration(n) * time.Millisecond)
+		v, ok := h.checkpoint(m, p, now, socket, 3, mmoFarmCheckpointView{state: newState, sweep: sweep})
+		step := math.Abs(v.Position.X - last.X)
+		maxStep = math.Max(maxStep, step)
+		if !ok || step > 3.361 || v.Position.X+1e-6 < last.X || v.Position.X > p.Pose.X+1e-6 || m.pose != p.Pose {
+			t.Fatalf("unsafe settle at %d: %v -> %v, ok=%t", n, last, v, ok)
+		}
+		last = v.Position
+	}
+	if last != (world.Vec{X: p.Pose.X, Y: p.Pose.Y}) || h.checkpointActive() || m.from != m.to || checks == 0 {
+		t.Fatal("did not converge to exact authority", last, checks)
+	}
+	t.Logf("authority-behind 6.86px: hold 96ms, settle max %.3fpx/16ms, final error 0", maxStep)
+}
+func TestMMOFarmDisplayHandoffCheckpointDeadlineAndUnsafeGeometry(t *testing.T) {
+	for _, name := range []string{"fresh-pose-timeout", "superseding-revision", "blocked-new-foot", "changed-old-snapshot", "read-ended", "settle-replaced", "settle-timeout"} {
+		t.Run(name, func(t *testing.T) {
+			h, m, p, start, old, newState, socket := checkpointBehindFixture(t)
+			oldView := mmoFarmCheckpointView{pendingOld: true, state: old}
+			if _, ok := h.checkpoint(m, p, start, socket, 3, oldView); !ok || !h.checkpointActive() {
+				t.Fatal("no hold")
+			}
+			now := start.Add(40 * time.Millisecond)
+			view := oldView
+			switch name {
+			case "fresh-pose-timeout":
+				for _, n := range []int{100, 200} {
+					p.Received = start.Add(time.Duration(n) * time.Millisecond)
+					p.Pose.ServerTick += 2
+					p.Self.ProcessedTick = p.Pose.ServerTick
+					p.Self.ActorStep += 2
+					p.Pose.X -= 5.25
+					v, ok := h.checkpoint(m, p, p.Received, socket, 3, oldView)
+					if !ok || !h.checkpointActive() || !h.checkpointStarted.Equal(start) || v.Position != h.last.Position {
+						t.Fatal("hold renewed or lost", v, ok)
+					}
+				}
+				now = start.Add(prediction.MaxHorizon)
+			case "superseding-revision":
+				p.Pose.Revision++
+				p.Pose.ServerTick += 2
+				p.Self.ProcessedTick = p.Pose.ServerTick
+				p.Self.ActorStep += 2
+				p.Received = now
+			case "blocked-new-foot":
+				view = mmoFarmCheckpointView{state: newState, sweep: func(a, b world.Vec) bool { return a == b }}
+			case "changed-old-snapshot":
+				view = mmoFarmCheckpointView{pendingOld: true, state: newState}
+			case "read-ended":
+				view = mmoFarmCheckpointView{}
+			case "settle-replaced", "settle-timeout":
+				view = mmoFarmCheckpointView{state: newState, sweep: func(a, b world.Vec) bool { return true }}
+				if _, ok := h.checkpoint(m, p, now, socket, 3, view); !ok || h.checkpointSettling.IsZero() {
+					t.Fatal("no settle")
+				}
+				now = now.Add(16 * time.Millisecond)
+				if name == "settle-replaced" {
+					view.state = &r.State{}
+				} else {
+					now = h.checkpointSettling.Add(prediction.MaxHorizon)
+					p.Received = now
+					p.Pose.ServerTick += 6
+					p.Self.ProcessedTick = p.Pose.ServerTick
+					p.Self.ActorStep += 6
+				}
+			}
+			m.pose = p.Pose
+			v, ok := h.checkpoint(m, p, now, socket, 3, view)
+			if !ok || v.Position != (world.Vec{X: p.Pose.X, Y: p.Pose.Y}) || h.checkpointActive() || m.pose != p.Pose || m.from != m.to {
+				t.Fatalf("unsafe hold did not snap: %+v %t", v, ok)
 			}
 		})
 	}

@@ -334,7 +334,7 @@ func (g *mmoShell) withFarmPose(draw func()) {
 	m := &g.movement
 	// The waypoint HUD following a predicted scene must use the exact feet
 	// drawn on this frame, not a second advancing interpolation sample.
-	if m.prediction.rendered && m.prediction.renderedFrame == g.frame {
+	if (m.prediction.rendered || m.display.checkpointActive()) && m.prediction.renderedFrame == g.frame {
 		g.withFarmProjection(m.lastVisual, draw)
 		return
 	}
