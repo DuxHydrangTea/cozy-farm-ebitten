@@ -59,9 +59,10 @@ var ErrResponse = errors.New("MMO invalid server response")
 var ErrIdentity = errors.New("MMO account/farm identity mismatch")
 
 type HTTP struct {
-	base      *url.URL
-	http      *http.Client
-	cadenceV3 bool
+	base       *url.URL
+	http       *http.Client
+	cadenceV3  bool
+	cadenceV31 bool
 }
 
 // New permits unencrypted connections only to literal loopback development addresses.
@@ -83,7 +84,7 @@ func New(raw string) (*HTTP, error) {
 	if ip != nil && ip.IsLoopback() {
 		t.Proxy = nil
 	}
-	return &HTTP{base: u, cadenceV3: os.Getenv("COZY_MMO_FARM_WS_V3_CLIENT") == "1", http: &http.Client{Transport: t, Timeout: requestTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+	return &HTTP{base: u, cadenceV3: os.Getenv("COZY_MMO_FARM_WS_V3_CLIENT") == "1", cadenceV31: os.Getenv("COZY_MMO_FARM_WS_V31_CLIENT") == "1", http: &http.Client{Transport: t, Timeout: requestTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
 
 func (h *HTTP) request(ctx context.Context, method, path, token string, body, out any) error {
@@ -217,6 +218,7 @@ type Loaded struct {
 	// by desktop callers or a mock API. A profile supplied by a caller is
 	// not by itself evidence of an earlier authenticated GET /me.
 	profileProof *verifiedProfile
+	deltaProof   *verifiedDeltaView
 }
 
 type verifiedProfile struct {

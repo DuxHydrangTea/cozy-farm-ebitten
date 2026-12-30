@@ -14,6 +14,7 @@ import (
 	rc "cozyfarm.local/golang/content/river"
 	"cozyfarm.local/golang/internal/mmo/auth"
 	"cozyfarm.local/golang/internal/mmo/domain"
+	"cozyfarm.local/golang/internal/mmo/farmdelta"
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	"cozyfarm.local/golang/internal/mmo/seed"
 	"cozyfarm.local/golang/internal/mmo/storage"
@@ -66,9 +67,13 @@ func denseV3Targets(t *testing.T, s *r.State, pose world.Vec, n int) []r.Cell {
 	}
 	return ready
 }
-func testDenseV3Harvest(t *testing.T, ctx context.Context, fixture, upstream string, handler http.Handler, repo *storage.Postgres, clock *realtime.FakeClock, pw string) {
+func testDenseV3Harvest(t *testing.T, ctx context.Context, fixture, upstream string, handler http.Handler, repo *storage.Postgres, clock *realtime.FakeClock, pw string, delta bool) {
 	t.Helper()
 	const n = 8
+	targetCount := n
+	if delta {
+		targetCount++
+	}
 	old := rc.Active()
 	reg, e := rc.LoadDir("../../../content/river")
 	if e != nil {
@@ -108,8 +113,8 @@ func testDenseV3Harvest(t *testing.T, ctx context.Context, fixture, upstream str
 		}
 		if k == 0 {
 			pose = st.Player
-			targets = denseV3Targets(t, st, pose, n)
-			if len(targets) < n {
+			targets = denseV3Targets(t, st, pose, targetCount)
+			if len(targets) < targetCount {
 				var ids []int
 				for id, p := range st.Fields {
 					if p.Planted && p.Growth >= 1 {
@@ -122,15 +127,15 @@ func testDenseV3Harvest(t *testing.T, ctx context.Context, fixture, upstream str
 					if !st.FarmSweepClear(candidate, candidate) {
 						continue
 					}
-					if q := denseV3Targets(t, st, candidate, n); len(q) == n {
+					if q := denseV3Targets(t, st, candidate, targetCount); len(q) == targetCount {
 						pose = candidate
 						targets = q
 						break
 					}
 				}
 			}
-			if len(targets) != n {
-				t.Fatalf("fixture cannot supply %d reachable harvests", n)
+			if len(targets) != targetCount {
+				t.Fatalf("fixture cannot supply %d reachable harvests", targetCount)
 			}
 			t.Logf("authorized dense fixture fields=%d objects=%d bytes=%d", plan.Stats.Fields, plan.Stats.Objects, len(plan.Snapshot.Data))
 		}
@@ -157,7 +162,8 @@ func testDenseV3Harvest(t *testing.T, ctx context.Context, fixture, upstream str
 		if e != nil {
 			t.Fatal(e)
 		}
-		api.cadenceV3 = k == 1
+		api.cadenceV3 = k == 1 || delta
+		api.cadenceV31 = k == 1 && delta
 		a, e := api.Login(ctx, m.Username, pw)
 		if e != nil {
 			t.Fatal(e)
@@ -171,7 +177,7 @@ func testDenseV3Harvest(t *testing.T, ctx context.Context, fixture, upstream str
 			t.Fatal(e)
 		}
 		t.Cleanup(s.Close)
-		if (s.v3 != nil) != (k == 1) {
+		if (s.v3 != nil) != (k == 1 || delta) || s.CadenceDeltaEnabled() != (k == 1 && delta) {
 			t.Fatal("incorrect version")
 		}
 		b, e := api.BindFarmActions(s, a)
@@ -189,7 +195,9 @@ func testDenseV3Harvest(t *testing.T, ctx context.Context, fixture, upstream str
 		lanes[k] = v3DenseLane{a, l, state, s, b, lease, api, counts}
 	}
 	var measures [2][]v3DenseMeasurement
-	for idx, target := range targets {
+	var patches []int
+	var deltaFallbacks int
+	for idx, target := range targets[:n] {
 		for turn := range 2 {
 			k := (idx + turn) % 2
 			l := &lanes[k]
@@ -209,6 +217,9 @@ func testDenseV3Harvest(t *testing.T, ctx context.Context, fixture, upstream str
 			}
 			counters := l.counts.counts()
 			start := time.Now()
+			if delta && k == 1 {
+				l.sock.PrepareCadenceDelta(*arm, l.loaded)
+			}
 			raw, e := l.bound.SendCadence(ctx, *arm)
 			if e != nil {
 				t.Fatal("ARM", k, idx, e)
@@ -227,7 +238,13 @@ func testDenseV3Harvest(t *testing.T, ctx context.Context, fixture, upstream str
 				t.Fatal("release ACK", k, idx, e)
 			}
 			deadline := time.Now().Add(6 * time.Second)
-			pollAt := time.Now().Add(250 * time.Millisecond)
+			pollWait := 250 * time.Millisecond
+			if l.sock.CadenceDeltaAwaitingForTracker(&tracker) {
+				if ack, ok := tracker.LastAck(); ok && ack.ImpactAt != nil {
+					pollWait = max(pollWait, min(2*time.Second, ack.ImpactAt.Sub(ack.ServerTime)+250*time.Millisecond))
+				}
+			}
+			pollAt := time.Now().Add(pollWait)
 			for tracker.Phase() != CadenceReading && time.Now().Before(deadline) {
 				if !l.sock.CadenceReceiptReady(q) && time.Now().Before(pollAt) {
 					time.Sleep(time.Millisecond)
@@ -254,9 +271,26 @@ func testDenseV3Harvest(t *testing.T, ctx context.Context, fixture, upstream str
 				t.Fatal("no durable receipt", k, idx, tracker.Phase(), l.sock.Err())
 			}
 			receiptAt := time.Since(releaseAt)
-			a, loaded, e := FetchFarmAfterVerifiedProfile(ctx, l.api, l.a, l.loaded)
-			if e != nil {
-				t.Fatal("authoritative read", k, idx, e)
+			a := l.a
+			var loaded Loaded
+			usedDelta := false
+			if delta && k == 1 {
+				if d := l.sock.TakeCadenceDelta(&tracker); d != nil {
+					loaded, e = d.Apply(a, l.loaded)
+					if e == nil {
+						usedDelta = true
+						patches = append(patches, len(d.event.Patch))
+					}
+				}
+				if !usedDelta {
+					deltaFallbacks++
+				}
+			}
+			if !usedDelta {
+				a, loaded, e = FetchFarmAfterVerifiedProfile(ctx, l.api, l.a, l.loaded)
+				if e != nil {
+					t.Fatal("authoritative read", k, idx, e)
+				}
 			}
 			state, e := domain.Decode(domain.Farm{SchemaVersion: loaded.Farm.SchemaVersion, LastSimulatedAt: loaded.Farm.LastSimulatedAt, Data: loaded.Farm.Snapshot})
 			if e != nil {
@@ -267,11 +301,27 @@ func testDenseV3Harvest(t *testing.T, ctx context.Context, fixture, upstream str
 				t.Fatal("wrong harvest outcome", k, idx, e)
 			}
 			total := time.Since(start)
-			delta := v3CountDelta(l.counts.counts(), counters)
-			if delta[1] != 1 || k == 1 && delta[2] != 2 || k == 0 && delta[0] < 3 || k == 0 && delta[2] != 0 {
-				t.Fatal("wrong path", k, delta)
+			counts := v3CountDelta(l.counts.counts(), counters)
+			wantGET := int64(1)
+			if usedDelta {
+				wantGET = 0
 			}
-			measures[k] = append(measures[k], v3DenseMeasurement{armTime, receiptAt, total, delta})
+			if counts[1] != wantGET || (k == 1 || delta) && counts[2] != 2 || k == 0 && !delta && (counts[0] < 3 || counts[2] != 0) {
+				t.Fatal("wrong path", k, counts)
+			}
+			measures[k] = append(measures[k], v3DenseMeasurement{armTime, receiptAt, total, counts})
+			// Reference full GET only for QA, outside measured traffic/time.
+			if usedDelta {
+				_, reference, e := FetchFarmAfterVerifiedProfile(ctx, l.api, a, loaded)
+				if e != nil {
+					t.Fatal("oracle read", e)
+				}
+				got, _, ge := farmdelta.Canonical(loaded.Farm.Snapshot)
+				want, _, we := farmdelta.Canonical(reference.Farm.Snapshot)
+				if ge != nil || we != nil || !bytes.Equal(got, want) || loaded.Farm.Revision != reference.Farm.Revision || !loaded.Farm.LastSimulatedAt.Equal(reference.Farm.LastSimulatedAt) {
+					t.Fatal("dense delta != actual projected GET", ge, we)
+				}
+			}
 			l.a, l.loaded, l.state = a, loaded, state
 			// Allow recovery from actual successful impact. Same trusted clock step
 			// for both lanes, no forced cooldown bypass.
@@ -296,7 +346,21 @@ func testDenseV3Harvest(t *testing.T, ctx context.Context, fixture, upstream str
 		for _, v := range [][]time.Duration{arms, receipts, totals} {
 			sort.Slice(v, func(i, j int) bool { return v[i] < v[j] })
 		}
-		t.Logf("lane v%d n=%d arm p50=%s release->receipt p50=%s max=%s arm->validated GET p50=%s max=%s counts totals [HTTP action,GET,WS action,event,HTTP req B,HTTP resp B,WS req B,WS event B]=%v", k+2, len(m), arms[len(m)/2], receipts[len(m)/2], receipts[len(m)-1], totals[len(m)/2], totals[len(m)-1], sum)
+		label := fmt.Sprintf("v%d", k+2)
+		if delta {
+			label = "v3.0"
+			if k == 1 {
+				label = "v3.1"
+			}
+		}
+		t.Logf("lane %s n=%d arm p50=%s release->receipt p50=%s max=%s arm->validated view p50=%s max=%s counts totals [HTTP action,GET,WS action,event,HTTP req B,HTTP resp B,WS req B,WS event B]=%v", label, len(m), arms[len(m)/2], receipts[len(m)/2], receipts[len(m)-1], totals[len(m)/2], totals[len(m)-1], sum)
+	}
+	if delta {
+		if len(patches) == 0 {
+			t.Fatal("dense delta produced no validated patches")
+		}
+		sort.Ints(patches)
+		t.Logf("dense v3.1 applied %d/%d, fallback %d, patch bytes p50=%d max=%d; reference GETs excluded from measured action traffic", len(patches), n, deltaFallbacks, patches[len(patches)/2], patches[len(patches)-1])
 	}
 	// Both lanes completed the same real successful harvests. Compare all bag
 	// bytes and XP, not a fragile complete snapshot including cursor times.
@@ -305,4 +369,83 @@ func testDenseV3Harvest(t *testing.T, ctx context.Context, fixture, upstream str
 	if !bytes.Equal(a, b) || lanes[0].loaded.Farm.Revision != lanes[1].loaded.Farm.Revision || lanes[0].state.TotalXP != lanes[1].state.TotalXP {
 		t.Fatal("lane economy mismatch")
 	}
+	if delta {
+		l := &lanes[1]
+		target := targets[n]
+		// Exact same loaded projection, then trusted real-time catch-up.
+		// A large simultaneous field change must never become a partial patch.
+		clock.Set(clock.Now().Add(2 * time.Minute))
+		q, e := NewToolIntent(l.loaded.Farm.Revision, protocol.CommandHarvest, target.Row, target.Col, 0)
+		if e != nil {
+			t.Fatal(e)
+		}
+		var tracker CadenceTracker
+		arm, e := tracker.Begin(q, l.lease)
+		if e != nil {
+			t.Fatal(e)
+		}
+		l.sock.PrepareCadenceDelta(*arm, l.loaded)
+		counters := l.counts.counts()
+		raw, e := l.bound.SendCadence(ctx, *arm)
+		if e != nil {
+			t.Fatal("catch-up ARM", e)
+		}
+		if _, _, e = tracker.Accept(*arm, raw); e != nil {
+			t.Fatal(e)
+		}
+		rel := tracker.Release(l.lease)
+		raw, e = l.bound.SendCadence(ctx, *rel)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if _, _, e = tracker.Accept(*rel, raw); e != nil {
+			t.Fatal(e)
+		}
+		wait := time.Now().Add(6 * time.Second)
+		for !l.sock.CadenceReceiptReady(q) && time.Now().Before(wait) {
+			time.Sleep(3 * time.Millisecond)
+		}
+		status := tracker.Status(l.lease)
+		if status == nil {
+			t.Fatal("catch-up status")
+		}
+		raw, e = l.bound.SendCadence(ctx, *status)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if _, read, e := tracker.Accept(*status, raw); e != nil || !read {
+			t.Fatal("catch-up receipt", e)
+		}
+		d := l.sock.TakeCadenceDelta(&tracker)
+		// Even when a delta remains small enough, compare against the exact
+		// authoritative projection. This dense fixture normally exceeds budget.
+		var candidate Loaded
+		if d != nil {
+			candidate, e = d.Apply(l.a, l.loaded)
+			if e != nil {
+				t.Fatal("catch-up delta apply", e)
+			}
+		}
+		a, reference, e := FetchFarmAfterVerifiedProfile(ctx, l.api, l.a, l.loaded)
+		if e != nil {
+			t.Fatal(e)
+		}
+		state, e := domain.Decode(domain.Farm{SchemaVersion: reference.Farm.SchemaVersion, LastSimulatedAt: reference.Farm.LastSimulatedAt, Data: reference.Farm.Snapshot})
+		if e != nil || reference.Farm.Revision != q.ExpectedRevision+1 || !reference.Farm.LastSimulatedAt.After(l.loaded.Farm.LastSimulatedAt) || !tracker.ConfirmRead(l.lease, reference.Farm.Revision) {
+			t.Fatal("catch-up authoritative read", e)
+		}
+		if d != nil {
+			got, _, ge := farmdelta.Canonical(candidate.Farm.Snapshot)
+			want, _, we := farmdelta.Canonical(reference.Farm.Snapshot)
+			if ge != nil || we != nil || !bytes.Equal(got, want) {
+				t.Fatal("catch-up delta not complete")
+			}
+		}
+		if d == nil && l.counts.lastDeltaFallback.Load() != "oversized" {
+			t.Fatal("large catch-up not explicit fallback", l.counts.lastDeltaFallback.Load())
+		}
+		t.Logf("dense 2-minute catch-up: delta=%v reason=%v actual GET verified fields=%d counts=%v", d != nil, l.counts.lastDeltaFallback.Load(), len(state.Fields), v3CountDelta(l.counts.counts(), counters))
+		l.a, l.loaded, l.state = a, reference, state
+	}
+
 }

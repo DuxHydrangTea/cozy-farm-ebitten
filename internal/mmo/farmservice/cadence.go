@@ -1,7 +1,9 @@
 package farmservice
 
 import (
+	"bytes"
 	"context"
+	r "cozyfarm.local/golang/internal/world/river"
 	"encoding/json"
 	"errors"
 	"time"
@@ -83,7 +85,27 @@ type ActionCompletion struct {
 	RequestID          string
 	Receipt            *storage.Receipt
 	Err                error // ambiguous/unavailable => retain UUID, query authoritative status
+	Delta              *ActionDeltaImages
+	DeltaReason        string
 }
+
+// ActionDeltaImages are immutable private transaction images. Only the
+// authenticated transport may project them; never serialize raw snapshots.
+// A capture lease reserves memory/worker capacity until the completion
+// callback returns, including failure and replay.
+type ActionDeltaImages struct {
+	Before, After               storage.Snapshot
+	BaseViewHash, ContentDigest string
+}
+type ActionDeltaCapture struct {
+	BaseViewHash, ContentDigest string
+	Reason                      string
+	Release                     func()
+}
+type ActionDeltaCaptureFunc func(ActionCompletion) ActionDeltaCapture
+
+const maxDeltaCaptureImage = 2 << 20
+
 type pendingAction struct {
 	intent                       domain.ToolIntent
 	locked                       domain.ToolLock
@@ -472,16 +494,19 @@ func (s *Service) CancelAction(ctx context.Context, owner, farm, session string,
 // recheck exact pending UUID, pose, lease and deadline. A canceled or
 // superseded claim cannot execute. No background goroutine is spawned here.
 func (s *Service) RunDueActions(ctx context.Context, limit int) []ActionCompletion {
-	return s.runDueActions(ctx, limit, nil)
+	return s.runDueActions(ctx, limit, nil, nil)
 }
 
 // RunDueActionsNotify delivers each outcome after the account/farm gate
 // has released, without waiting for the other actions in a worker's batch.
 // The callback must be bounded/nonblocking and owns no mutation authority.
 func (s *Service) RunDueActionsNotify(ctx context.Context, limit int, notify func(ActionCompletion)) {
-	s.runDueActions(ctx, limit, notify)
+	s.runDueActions(ctx, limit, nil, notify)
 }
-func (s *Service) runDueActions(ctx context.Context, limit int, notify func(ActionCompletion)) []ActionCompletion {
+func (s *Service) RunDueActionsNotifyDelta(ctx context.Context, limit int, capture ActionDeltaCaptureFunc, notify func(ActionCompletion)) {
+	s.runDueActions(ctx, limit, capture, notify)
+}
+func (s *Service) runDueActions(ctx context.Context, limit int, capture ActionDeltaCaptureFunc, notify func(ActionCompletion)) []ActionCompletion {
 	if !s.CadenceEnabled() || limit <= 0 {
 		return nil
 	}
@@ -520,13 +545,17 @@ func (s *Service) runDueActions(ctx context.Context, limit int, notify func(Acti
 		s.movement.release(farm, e)
 		attempts++
 		var completion *ActionCompletion
+		var cap ActionDeltaCapture
 		ran := false
 		err = s.cadence.gate(ctx, l.owner, l.farm, l.session, func() error {
 			if ran {
 				return storage.ErrInvalid
 			}
 			ran = true
-			completion = s.commitDueAction(ctx, l, i, p)
+			if capture != nil {
+				cap = capture(ActionCompletion{FarmID: l.farm, OwnerID: l.owner, SessionID: l.session, Generation: l.generation, RequestID: i.ID(), BaseRevision: i.Revision(), RequestHash: i.Hash()})
+			}
+			completion = s.commitDueAction(ctx, l, i, p, cap)
 			if completion != nil {
 				return completion.Err
 			}
@@ -534,6 +563,9 @@ func (s *Service) runDueActions(ctx context.Context, limit int, notify func(Acti
 		})
 		if completion != nil {
 			emit(*completion)
+		}
+		if cap.Release != nil {
+			cap.Release()
 		}
 		if !ran {
 			// Gate could not verify auth (e.g. temporary DB error). Don't
@@ -557,7 +589,7 @@ func (s *Service) runDueActions(ctx context.Context, limit int, notify func(Acti
 	}
 	return out
 }
-func (s *Service) commitDueAction(ctx context.Context, l MovementLease, i domain.ToolIntent, claimed *pendingAction) *ActionCompletion {
+func (s *Service) commitDueAction(ctx context.Context, l MovementLease, i domain.ToolIntent, claimed *pendingAction, cap ActionDeltaCapture) *ActionCompletion {
 	e, err := s.movement.acquire(l.farm, false, false)
 	if err != nil {
 		return nil
@@ -588,6 +620,10 @@ func (s *Service) commitDueAction(ctx context.Context, l MovementLease, i domain
 		return done
 	}
 	var candidate storage.Snapshot
+	var beforeImage *storage.Snapshot
+	if cap.Reason != "" {
+		done.DeltaReason = cap.Reason
+	}
 	rec, err := s.cadence.repo.ApplyWithCooldown(ctx, l.owner, l.farm, i.ID(), i.Revision(), i.Hash(),
 		storage.CooldownPolicy{Now: s.clock.Now, Recovery: i.Recovery()}, func(before storage.Snapshot) (storage.Snapshot, []byte, error) {
 			if before.OwnerID != l.owner || before.FarmID != l.farm || a.rev != before.Revision || a.pos != claimed.locked.Pose() {
@@ -597,6 +633,17 @@ func (s *Service) commitDueAction(ctx context.Context, l MovementLease, i domain
 			if impactNow.Before(now) || impactNow.Before(claimed.impactAt) || !impactNow.Before(claimed.expiresAt) ||
 				s.movement.tick.Load()-a.lastTouch >= MovementLeaseTimeout {
 				return storage.Snapshot{}, nil, ErrActionNotPending
+			}
+			if cap.BaseViewHash != "" && cap.Release != nil {
+				if before.SchemaVersion != r.UnitEconomySaveVersion {
+					done.DeltaReason = "unsupported_schema"
+				} else if len(before.Data) > maxDeltaCaptureImage {
+					done.DeltaReason = "oversized"
+				} else {
+					copyBefore := before
+					copyBefore.Data = bytes.Clone(before.Data)
+					beforeImage = &copyBefore
+				}
 			}
 			observed := s.clock.Now().UTC()
 			next, result, err := domain.ExecuteToolImpact(ctx, fromSnapshot(before), observed, claimed.locked, claimed.held)
@@ -635,6 +682,19 @@ func (s *Service) commitDueAction(ctx context.Context, l MovementLease, i domain
 		// restart; this monotonic deadline is at least as conservative.
 		a.recoveryUntil = s.cadence.now().Add(i.Recovery())
 		e.publish(candidate, rec.Revision)
+		if beforeImage != nil && e.actor != nil && e.actor.lease == l && e.actor.rev == rec.Revision && rec.BaseRevision == beforeImage.Revision && rec.Revision == rec.BaseRevision+1 {
+			if candidate.SchemaVersion != beforeImage.SchemaVersion {
+				done.DeltaReason = "unsupported_schema"
+			} else if len(candidate.Data) > maxDeltaCaptureImage {
+				done.DeltaReason = "oversized"
+			} else {
+				candidate.Revision = rec.Revision
+				candidate.Data = bytes.Clone(candidate.Data)
+				done.Delta = &ActionDeltaImages{Before: *beforeImage, After: candidate, BaseViewHash: cap.BaseViewHash, ContentDigest: cap.ContentDigest}
+			}
+		} else if beforeImage != nil {
+			done.DeltaReason = "authority_refresh_required"
+		}
 	} else {
 		s.reconcileReceipt(e, l.owner, &rec)
 	}

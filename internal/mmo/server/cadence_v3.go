@@ -24,6 +24,8 @@ type farmV3Socket struct {
 	eventSeq                  uint64
 	queuedBytes, queuedEvents int
 	lastAsyncUnknown          string
+	delta                     bool // immutable negotiated capability
+	deltaIntent               farmV31Intent
 }
 
 func newFarmV3Socket() *farmV3Socket {
@@ -118,6 +120,11 @@ func (h *TownHTTP) serveFarmV3Action(s *farmSocket, a protocol.FarmV3Action) {
 	if h.fishingActiveHeld(s.p.AccountID, s.p.FarmID) {
 		lease = farmservice.MovementLease{}
 	}
+	if s.v3.delta && !s.v3.bindDelta(a) {
+		release()
+		s.cancel()
+		return
+	}
 	path := map[string]string{"arm": protocol.RouteFarmActionArm, "release": protocol.RouteFarmActionRelease, "status": protocol.RouteFarmActionStatus, "cancel": protocol.RouteFarmActionCancel}[a.Op]
 	out, e := h.dispatchToolAction(ctx, s.p, lease, q, path)
 	release()
@@ -167,19 +174,26 @@ func (h *TownHTTP) serveFarmV3Action(s *farmSocket, a protocol.FarmV3Action) {
 	}
 	unknown(storage.ErrUnavailable)
 }
-func (s *farmSocket) enqueueV3Receipt(op uint64, id string, base int64, hash [32]byte, rec *storage.Receipt) bool {
+func (s *farmSocket) receiptV3Event(op uint64, id string, base int64, hash [32]byte, rec *storage.Receipt) (protocol.FarmV3Event, bool) {
 	if rec == nil || rec.RequestID != id || rec.BaseRevision != base || rec.Revision != base+1 || len(rec.Response) > protocol.MaxFarmV3ReceiptBytes {
-		return false
+		return protocol.FarmV3Event{}, false
 	}
 	var body protocol.CommandResponse
 	if protocol.DecodeResponseJSON(bytes.NewReader(rec.Response), protocol.MaxFarmV3ReceiptBytes, &body) != nil || body.Revision != rec.Revision || body.ServerTime.IsZero() {
-		return false
+		return protocol.FarmV3Event{}, false
 	}
 	why := "no_base"
 	if rec.Replayed {
 		why = "replay"
 	}
-	s.enqueueV3(protocol.FarmV3Event{Type: protocol.FarmV3CommittedType, Generation: s.generation, OpSeq: op, RequestID: id, FarmID: s.p.FarmID, RequestHash: protocol.ToolIntentHashText(hash), BaseRevision: &base, Revision: &rec.Revision, ServerTime: protocol.UTCText(body.ServerTime), ReceiptB64: base64.StdEncoding.EncodeToString(rec.Response), PatchMode: "receipt_only", Reason: why})
+	return protocol.FarmV3Event{Type: protocol.FarmV3CommittedType, Generation: s.generation, OpSeq: op, RequestID: id, FarmID: s.p.FarmID, RequestHash: protocol.ToolIntentHashText(hash), BaseRevision: &base, Revision: &rec.Revision, ServerTime: protocol.UTCText(body.ServerTime), ReceiptB64: base64.StdEncoding.EncodeToString(rec.Response), PatchMode: "receipt_only", Reason: why}, true
+}
+func (s *farmSocket) enqueueV3Receipt(op uint64, id string, base int64, hash [32]byte, rec *storage.Receipt) bool {
+	v, ok := s.receiptV3Event(op, id, base, hash, rec)
+	if !ok {
+		return false
+	}
+	s.enqueueV3(v)
 	return true
 }
 func (h *TownHTTP) publishFarmV3Completion(c farmservice.ActionCompletion) {
@@ -190,8 +204,16 @@ func (h *TownHTTP) publishFarmV3Completion(c farmservice.ActionCompletion) {
 	if s == nil || s.v3 == nil || s.ctx.Err() != nil || s.p.AccountID != c.OwnerID || s.p.SessionID != c.SessionID || s.p.FarmID != c.FarmID || s.generation != c.Generation {
 		return
 	}
-	if c.Err == nil && s.enqueueV3Receipt(0, c.RequestID, c.BaseRevision, c.RequestHash, c.Receipt) {
-		return
+	if c.Err == nil {
+		if v, ok := s.receiptV3Event(0, c.RequestID, c.BaseRevision, c.RequestHash, c.Receipt); ok {
+			if s.v3.delta {
+				h.populateFarmV31(&v, s, c)
+			}
+			if h.farmSocketFor(s.p) == s && s.ctx.Err() == nil {
+				s.enqueueV3(v)
+			}
+			return
+		}
 	}
 	// A due worker can report a retryable failure; no terminal claim.
 	code := protocol.CodeUnavailable

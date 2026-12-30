@@ -30,6 +30,10 @@ type farmV3Client struct {
 	intent          protocol.CommandRequest
 	hash            string
 	receipt         []byte
+	delta           bool // negotiated immutable
+	deltaPrime      farmV31Prime
+	deltaBase       farmV31Prime
+	deltaReceipt    *CadenceDelta
 }
 
 func newFarmV3Client() *farmV3Client { return &farmV3Client{out: make(chan []byte, 1)} }
@@ -92,12 +96,18 @@ func (s *FarmSocket) sendFarmV3(ctx context.Context, t CadenceTicket) ([]byte, e
 		q.intent = cloneIntent(t.Intent)
 		q.hash = protocol.ToolIntentHashText(hash)
 		q.receipt = nil
+		q.deltaReceipt = nil
+		q.deltaBase = farmV31Prime{}
+		if q.delta && sameV3Intent(q.deltaPrime.intent, t.Intent) {
+			q.deltaBase = q.deltaPrime
+		}
+		q.deltaPrime = farmV31Prime{}
 	} else if !sameV3Intent(q.intent, t.Intent) {
 		q.mu.Unlock()
 		return nil, ErrTransport
 	}
 	seq := q.opSeq + 1
-	raw, e := json.Marshal(protocol.FarmV3Action{Type: protocol.FarmV3ActionType, OpSeq: seq, Generation: t.Lease.Generation, Op: string(t.Operation), Request: protocol.ToolActionRequest(t.Intent)})
+	raw, e := json.Marshal(protocol.FarmV3Action{Type: protocol.FarmV3ActionType, OpSeq: seq, Generation: t.Lease.Generation, Op: string(t.Operation), Request: protocol.ToolActionRequest(t.Intent), BaseViewHash: q.deltaBase.hash})
 	if e != nil || len(raw) > protocol.MaxFarmV3ActionBytes {
 		q.mu.Unlock()
 		return nil, ErrResponse
@@ -133,7 +143,11 @@ func (s *FarmSocket) sendFarmV3(ctx context.Context, t CadenceTicket) ([]byte, e
 	}
 }
 func (s *FarmSocket) handleFarmV3Event(raw []byte) bool {
-	v, e := protocol.DecodeFarmV3Event(raw)
+	decode := protocol.DecodeFarmV3Event
+	if s.v3.delta {
+		decode = protocol.DecodeFarmV31Event
+	}
+	v, e := decode(raw)
 	if e != nil {
 		return false
 	}
@@ -174,6 +188,9 @@ func (s *FarmSocket) handleFarmV3Event(raw []byte) bool {
 		var body protocol.CommandResponse
 		if protocol.DecodeResponseJSON(bytes.NewReader(receipt), protocol.MaxFarmV3ReceiptBytes, &body) != nil || v.Revision == nil || body.Revision != *v.Revision || !validUTC(body.ServerTime) || protocol.UTCText(body.ServerTime) != v.ServerTime {
 			return false
+		}
+		if v.PatchMode == "delta_v1" && q.delta && q.deltaBase.hash != "" && v.BaseViewHash == q.deltaBase.hash && v.ContentDigest == q.deltaBase.contentDigest {
+			q.deltaReceipt = &CadenceDelta{socket: s, lease: s.lease, intent: cloneIntent(q.intent), event: v, receipt: body}
 		}
 		// The tracker additionally checks action-specific result and immutable
 		// surface witness before it permits an authoritative GET/FX.

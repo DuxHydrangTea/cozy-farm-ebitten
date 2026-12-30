@@ -20,6 +20,7 @@ import (
 	rc "cozyfarm.local/golang/content/river"
 	"cozyfarm.local/golang/internal/mmo/auth"
 	"cozyfarm.local/golang/internal/mmo/client"
+	"cozyfarm.local/golang/internal/mmo/farmdelta"
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	"cozyfarm.local/golang/internal/mmo/seed"
 	"cozyfarm.local/golang/internal/mmo/server"
@@ -44,16 +45,30 @@ func (w cadenceRejectStripWriter) WriteHeader(code int) {
 // TCP/WS + PostgreSQL. Requires an isolated schema on a disposable local DB.
 // Optional authorized seed manifest compares identical large farm snapshots.
 func TestMMOCadenceDefinitiveRejectPostgresTiming(t *testing.T) {
-	testMMOCadencePostgresShell(t, false)
+	testMMOCadencePostgresShell(t, false, false, false)
 }
-func TestMMOCadenceV3ShellPushPostgres(t *testing.T) { testMMOCadencePostgresShell(t, true) }
-func testMMOCadencePostgresShell(t *testing.T, v3 bool) {
+func TestMMOCadenceV3ShellPushPostgres(t *testing.T) {
+	testMMOCadencePostgresShell(t, true, false, false)
+}
+func TestMMOCadenceV31ShellDeltaPostgres(t *testing.T) {
+	testMMOCadencePostgresShell(t, true, true, false)
+}
+func TestMMOCadenceV31ShellStaleDeltaPostgres(t *testing.T) {
+	testMMOCadencePostgresShell(t, true, true, true)
+}
+func testMMOCadencePostgresShell(t *testing.T, v3, delta, stale bool) {
 	dsn := os.Getenv("COZYFARM_MMO_TEST_DSN")
 	if dsn == "" || !v3 && os.Getenv("COZY_MMO_REJECT_TIMING") != "1" {
 		t.Skip("opt-in local PostgreSQL timing")
 	}
 	t.Setenv("COZY_MMO_FARM_WS_V3_CLIENT", "")
 	t.Setenv("COZY_MMO_FARM_WS_V3_SERVER", "")
+	t.Setenv("COZY_MMO_FARM_WS_V31_CLIENT", "")
+	t.Setenv("COZY_MMO_FARM_WS_V31_SERVER", "")
+	if delta {
+		t.Setenv("COZY_MMO_FARM_WS_V31_CLIENT", "1")
+		t.Setenv("COZY_MMO_FARM_WS_V31_SERVER", "1")
+	}
 	if v3 {
 		t.Setenv("COZY_MMO_FARM_WS_V3_CLIENT", "1")
 		t.Setenv("COZY_MMO_FARM_WS_V3_SERVER", "1")
@@ -227,14 +242,51 @@ func testMMOCadencePostgresShell(t *testing.T, v3 bool) {
 		// Update to issue the tracker status ticket and install a verified GET.
 		g.cadence.nextPoll = time.Now().Add(10 * time.Second)
 		start := time.Now()
+		if stale {
+			// Hold the actual detached validated delta result, then replace
+			// the base view identity before Update polls it. No optimistic
+			// install is allowed; the normal authoritative GET must run.
+			caught := false
+			deadline := time.Now().Add(5 * time.Second)
+			for !caught && time.Now().Before(deadline) {
+				if g.pending != nil {
+					select {
+					case result := <-g.pending.done:
+						g.pending.done <- result
+						if result.cadenceDelta != nil {
+							caught = true
+						}
+					default:
+					}
+				}
+				if !caught {
+					g.poll()
+					g.pollFarmMovementPose()
+					g.advanceCadence(false, false)
+					time.Sleep(time.Millisecond)
+				}
+			}
+			if !caught {
+				t.Fatal("no staged delta candidate")
+			}
+			g.loaded.Farm.Snapshot = bytes.Clone(g.loaded.Farm.Snapshot)
+			g.poll()
+			if g.loaded.Farm.Revision != base || g.preview.s.Fields[tile.ID()].Planted || g.pending == nil {
+				t.Fatal("stale candidate was installed instead of full GET")
+			}
+		}
 		feelMovementUntil(t, "v3 committed push", func() bool {
 			g.poll()
 			g.pollFarmMovementPose()
 			g.advanceCadence(false, false)
 			return !g.cadencePending() && g.pending == nil
 		})
-		if time.Since(start) > 3*time.Second || g.loaded.Farm.Revision != base+1 || !g.preview.s.Fields[tile.ID()].Planted || g.preview.s.BagQty(seedItem) != qty-1 || arms.Load() != 0 || statuses.Load() != 0 || releases.Load() != 0 || cancels.Load() != 0 || reads.Load()-read0 != 1 {
-			t.Fatal("push did not resolve through exactly one GET and zero HTTP action calls", g.notice, reads.Load()-read0, arms.Load(), statuses.Load())
+		wantGET := int32(1)
+		if delta && !stale {
+			wantGET = 0
+		}
+		if time.Since(start) > 3*time.Second || g.loaded.Farm.Revision != base+1 || !g.preview.s.Fields[tile.ID()].Planted || g.preview.s.BagQty(seedItem) != qty-1 || arms.Load() != 0 || statuses.Load() != 0 || releases.Load() != 0 || cancels.Load() != 0 || reads.Load()-read0 != wantGET {
+			t.Fatal("push did not resolve through expected GET count and zero HTTP action calls", g.notice, reads.Load()-read0, arms.Load(), statuses.Load())
 		}
 		if g.cadence.feel.impact.witness.id != q.RequestID {
 			t.Fatal("no exact committed FX witness")
@@ -243,7 +295,18 @@ func testMMOCadencePostgresShell(t *testing.T, v3 bool) {
 		if e = db.QueryRowContext(ctx, "SELECT count(*) FROM farm_command_receipts WHERE farm_id=$1 AND request_id=$2", a.FarmID, q.RequestID).Scan(&receipts); e != nil || receipts != 1 {
 			t.Fatal("receipt count", receipts, e)
 		}
-		t.Logf("scripted actual desktop shell + real local PG/TCP/WS: push settled %s with timer suppressed, 0 HTTP action calls, 1 GET, exactly one receipt, seed/plant/FX correct", time.Since(start))
+		if delta {
+			reference, e := api.Farm(ctx, a.AccessToken)
+			if e != nil {
+				t.Fatal(e)
+			}
+			got, _, ge := farmdelta.Canonical(g.loaded.Farm.Snapshot)
+			want, _, we := farmdelta.Canonical(reference.Snapshot)
+			if ge != nil || we != nil || !bytes.Equal(got, want) {
+				t.Fatal("desktop delta differs from actual projected full GET", ge, we)
+			}
+		}
+		t.Logf("scripted actual desktop shell + real local PG/TCP/WS: push settled %s with timer suppressed, 0 HTTP action calls, %d GET, exactly one receipt, seed/plant/FX correct", time.Since(start), wantGET)
 		return
 	}
 	// Invalid but syntactically valid tool target; bypass separate UX

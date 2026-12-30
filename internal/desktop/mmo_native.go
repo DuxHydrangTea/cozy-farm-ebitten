@@ -95,6 +95,7 @@ type mmoResult struct {
 
 	movementOpen, movementRead bool
 	cadenceRead                bool
+	cadenceDelta               *mmoCadenceDeltaScope
 	refillReconcile            bool
 	request                    *protocol.CommandRequest
 	town                       *mmoTownResult
@@ -384,9 +385,18 @@ func (g *mmoShell) poll() {
 	}
 	select {
 	case result := <-g.pending.done:
-		defer g.recoveryObserve(result)
 		g.pending.cancel()
 		g.pending = nil
+		if result.cadenceDelta != nil && !g.validCadenceDeltaInstall(result) {
+			// A newer pose, owner or base arrived during worker validation.
+			// Never regress a displayed farm or install a previous session.
+			g.commands.busy = false
+			if t := g.cadenceTracker(); t != nil && t.Phase() == client.CadenceReading && g.auth.AccessToken != "" {
+				g.startCadenceRead()
+			}
+			return
+		}
+		defer g.recoveryObserve(result)
 		if result.mapRead != nil {
 			g.finishFarmMapRead(result, time.Now())
 			return

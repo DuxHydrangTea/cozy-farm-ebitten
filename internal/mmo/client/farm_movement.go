@@ -195,6 +195,9 @@ func (h *HTTP) openFarmSocket(ctx context.Context, a Auth, offerPrediction bool)
 		opts.Subprotocols = []string{protocol.MovementPredictionSubprotocol}
 		if h.cadenceV3 {
 			opts.Subprotocols = append([]string{protocol.FarmCadenceV3Subprotocol}, opts.Subprotocols...)
+			if h.cadenceV31 {
+				opts.Subprotocols = append([]string{protocol.FarmCadenceV31Subprotocol}, opts.Subprotocols...)
+			}
 		}
 	}
 	conn, res, err := websocket.Dial(dial, u.String(), opts)
@@ -207,7 +210,7 @@ func (h *HTTP) openFarmSocket(ctx context.Context, a Auth, offerPrediction bool)
 		}
 		return nil, ErrTransport
 	}
-	if conn.Subprotocol() == protocol.FarmCadenceV3Subprotocol {
+	if conn.Subprotocol() == protocol.FarmCadenceV3Subprotocol || conn.Subprotocol() == protocol.FarmCadenceV31Subprotocol {
 		conn.SetReadLimit(protocol.MaxFarmV3EventBytes)
 	} else {
 		conn.SetReadLimit(1024)
@@ -221,10 +224,11 @@ func (h *HTTP) openFarmSocket(ctx context.Context, a Auth, offerPrediction bool)
 		return nil, ErrTransport
 	}
 	sub := conn.Subprotocol()
-	v3 := sub == protocol.FarmCadenceV3Subprotocol
+	v31 := sub == protocol.FarmCadenceV31Subprotocol
+	v3 := sub == protocol.FarmCadenceV3Subprotocol || v31
 	predict := sub == protocol.MovementPredictionSubprotocol || v3
 	p, self, err := decodeFarmMovementFrame(raw, predict)
-	if (sub != "" && (!offerPrediction || !predict || v3 && !h.cadenceV3)) || kind != websocket.MessageText || err != nil || p.AckSeq != 0 || p.Moving || (predict && self.ActorStep != 0) {
+	if (sub != "" && (!offerPrediction || !predict || v3 && !h.cadenceV3 || v31 && !h.cadenceV31)) || kind != websocket.MessageText || err != nil || p.AckSeq != 0 || p.Moving || (predict && self.ActorStep != 0) {
 		conn.CloseNow()
 		return nil, ErrResponse
 	}
@@ -238,6 +242,7 @@ func (h *HTTP) openFarmSocket(ctx context.Context, a Auth, offerPrediction bool)
 		lease: CadenceLease{AccountID: a.Account.ID, FarmID: a.FarmID, Connection: epoch, Generation: p.Generation}}
 	if v3 {
 		s.v3 = newFarmV3Client()
+		s.v3.delta = v31
 	}
 	s.workers.Add(2)
 	go func() { defer s.workers.Done(); s.readLoop() }()
