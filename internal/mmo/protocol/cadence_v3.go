@@ -27,9 +27,16 @@ const (
 // ToolIntentHash preserves the existing durable cadence-v1 fingerprint.
 // The v3 envelope and connection sequence never participate in it.
 func ToolIntentHash(q ToolActionRequest) ([32]byte, error) {
+	_, hash, e := DecodeToolIntentHash(q)
+	return hash, e
+}
+
+// DecodeToolIntentHash returns validated canonical fields and their durable
+// hash together, so the existing domain path need not decode twice.
+func DecodeToolIntentHash(q ToolActionRequest) (ToolIntentFields, [32]byte, error) {
 	p, e := DecodeToolIntent(q)
 	if e != nil {
-		return [32]byte{}, e
+		return ToolIntentFields{}, [32]byte{}, e
 	}
 	raw, e := json.Marshal(struct {
 		Version  string `json:"version"`
@@ -40,9 +47,9 @@ func ToolIntentHash(q ToolActionRequest) ([32]byte, error) {
 		CropID   uint8
 	}{"cadence-v1", q.RequestID, q.ExpectedRevision, string(q.Type), p.Row, p.Col, p.CropID})
 	if e != nil {
-		return [32]byte{}, e
+		return ToolIntentFields{}, [32]byte{}, e
 	}
-	return sha256.Sum256(raw), nil
+	return p, sha256.Sum256(raw), nil
 }
 func ToolIntentHashText(hash [32]byte) string { return "sha256:" + hex.EncodeToString(hash[:]) }
 

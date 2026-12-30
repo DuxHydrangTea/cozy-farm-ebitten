@@ -48,6 +48,15 @@ func (s *FarmSocket) CadenceReceiptReady(intent protocol.CommandRequest) bool {
 	defer q.mu.Unlock()
 	return s.ctx.Err() == nil && len(q.receipt) > 0 && sameV3Intent(q.intent, intent)
 }
+
+// Called only on the Update-owned tracker. Avoid cloning intent payloads
+// every frame, especially for default-off legacy sockets.
+func (s *FarmSocket) CadenceReceiptReadyForTracker(t *CadenceTracker) bool {
+	if s == nil || s.v3 == nil || t == nil || !t.Pending() || t.Phase() == CadenceReading {
+		return false
+	}
+	return s.CadenceReceiptReady(t.intent)
+}
 func (s *FarmSocket) hasFarmV3Intent(intent protocol.CommandRequest) bool {
 	q := s.v3
 	q.mu.Lock()
@@ -93,6 +102,7 @@ func (s *FarmSocket) sendFarmV3(ctx context.Context, t CadenceTicket) ([]byte, e
 		q.mu.Unlock()
 		return nil, ErrResponse
 	}
+	t.Intent = cloneIntent(t.Intent)
 	p := &farmV3Pending{seq: seq, ticket: t, result: make(chan farmV3Result, 1)}
 	q.pending = p
 	q.opSeq = seq
@@ -134,6 +144,9 @@ func (s *FarmSocket) handleFarmV3Event(raw []byte) bool {
 		return false
 	}
 	q.eventSeq = v.EventSeq
+	if v.Type == protocol.FarmV3CommittedType && v.FarmID != s.lease.FarmID {
+		return false
+	}
 	// Async events only describe the original intent bound by this socket.
 	// An unfamiliar UUID cannot mutate state or acknowledge a pending op.
 	if q.intent.RequestID == "" || v.RequestID != q.intent.RequestID {

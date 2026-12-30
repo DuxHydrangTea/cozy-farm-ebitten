@@ -336,12 +336,7 @@ func (g *mmoShell) advanceCadence(release, escape bool) bool {
 	if release {
 		g.sendCadence(t.Release(l))
 	}
-	receiptReady := false
-	if g.movement.socket != nil {
-		if intent, has := t.Intent(); has {
-			receiptReady = g.movement.socket.CadenceReceiptReady(intent)
-		}
-	}
+	receiptReady := g.movement.socket.CadenceReceiptReadyForTracker(t)
 	if g.pending == nil && (receiptReady || !g.cadence.nextPoll.After(time.Now())) {
 		if ticket := t.Status(l); ticket != nil {
 			g.cadence.nextPoll = time.Now().Add(time.Second)

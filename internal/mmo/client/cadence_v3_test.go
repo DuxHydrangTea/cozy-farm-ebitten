@@ -172,3 +172,22 @@ func TestFarmV3NegotiationOldServerAndNoDowngrade(t *testing.T) {
 		})
 	}
 }
+
+func TestFarmV3ReceiptReadyNoLegacyFrameAlloc(t *testing.T) {
+	s, q, _, v := v3ClientFixture(t)
+	var tracker CadenceTracker
+	if _, e := tracker.Begin(q, s.lease); e != nil {
+		t.Fatal(e)
+	}
+	if !s.handleFarmV3Event(v3TestEvent(t, v)) {
+		t.Fatal("receipt")
+	}
+	legacy := &FarmSocket{}
+	if got := testing.AllocsPerRun(1000, func() {
+		if legacy.CadenceReceiptReadyForTracker(&tracker) || !s.CadenceReceiptReadyForTracker(&tracker) {
+			panic("ready mismatch")
+		}
+	}); got != 0 {
+		t.Fatalf("alloc/frame %v", got)
+	}
+}

@@ -105,6 +105,29 @@ func testV3MixedMany(t *testing.T, ctx context.Context, url, pw string, n int, r
 			if !ok {
 				t.Fatal("lease")
 			}
+			// Registration is paced over several real/game minutes. Opening
+			// an actor may legitimately settle catch-up and raise revision;
+			// do not benchmark with a pre-registration snapshot.
+			p.auth, p.loaded, e = FetchFarmAfterVerifiedProfile(ctx, p.api, p.auth, p.loaded)
+			if e != nil {
+				t.Fatalf("post-open full read %d: %v", i, e)
+			}
+			state, e := domain.Decode(domain.Farm{SchemaVersion: p.loaded.Farm.SchemaVersion, LastSimulatedAt: p.loaded.Farm.LastSimulatedAt, Data: p.loaded.Farm.Snapshot})
+			if e != nil {
+				t.Fatal(e)
+			}
+			p.seedQty = state.BagQty(r.SeedItem(r.CropWheat))
+			deadline := time.Now().Add(3 * time.Second)
+			for {
+				po, l, ready := s.StoppedWitness()
+				if ready && l == p.lease && po.Revision == p.loaded.Farm.Revision {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("post-open stopped revision %d not witnessed (loaded=%d, err=%v)", i, p.loaded.Farm.Revision, s.Err())
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
 			time.Sleep(15 * time.Millisecond)
 		}
 		opened = cap

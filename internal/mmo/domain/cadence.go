@@ -26,13 +26,9 @@ type ToolIntent struct {
 }
 
 func PrepareToolIntent(req protocol.ToolActionRequest) (ToolIntent, error) {
-	p, err := protocol.DecodeToolIntent(req)
+	p, hash, err := protocol.DecodeToolIntentHash(req)
 	if err != nil || !r.At(p.Row, p.Col).Valid() || string(req.Type) == "sow" && !r.Crop(p.CropID).Valid() {
 		return ToolIntent{}, ErrInvalidAction
-	}
-	hash, err := protocol.ToolIntentHash(req)
-	if err != nil {
-		return ToolIntent{}, err
 	}
 	return ToolIntent{req.RequestID, string(req.Type), req.ExpectedRevision, r.At(p.Row, p.Col), r.Crop(p.CropID), hash}, nil
 }
