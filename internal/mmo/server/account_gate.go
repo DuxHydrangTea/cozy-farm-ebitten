@@ -4,11 +4,13 @@ import (
 	"context"
 	"strings"
 	"sync"
+	"time"
 )
 
 const (
-	maxAccountGates   = 1024
-	maxCleanupWaiters = 128
+	maxAccountGates          = 1024
+	maxCleanupWaiters        = 128
+	maxHTTPWaitersPerAccount = 2
 )
 
 // The registry contains only exact account IDs with a held gate or registered
@@ -18,6 +20,7 @@ type accountGateEntry struct {
 	held           bool
 	waiters        int
 	cleanupWaiters int
+	httpWaiters    int
 	changed        chan struct{}
 }
 type accountGateRegistry struct {
@@ -222,4 +225,70 @@ func (g *accountGateRegistry) acquireWait(ctx context.Context, account string, c
 		}
 		g.mu.Lock()
 	}
+}
+
+// acquireTimeout queues only an already occupied exact account, with a
+// bounded number of ordinary HTTP waiters and an absolute context deadline.
+// It never competes for capacity with trusted cleanup or grants a new account
+// slot while cleanup waits. Live socket input and cleanup retain priority.
+func (g *accountGateRegistry) acquireTimeout(ctx context.Context, account string, timeout time.Duration) (func(), bool) {
+	if g == nil || ctx == nil || !validGateAccount(account) || timeout <= 0 || ctx.Err() != nil {
+		return nil, false
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	g.mu.Lock()
+	e := g.accounts[account]
+	if e == nil {
+		if ctx.Err() != nil || len(g.accounts) >= g.capacity || g.capacityWaiters > 0 {
+			g.mu.Unlock()
+			return nil, false
+		}
+		e = g.newHeld(account)
+		g.mu.Unlock()
+		return g.releaseFor(account, e), true
+	}
+	// A new HTTP waiter must not pin a saturated entry while trusted
+	// cleanup is waiting for another account slot.
+	if e.httpWaiters >= maxHTTPWaitersPerAccount || g.cleanupCapacityBlocked() {
+		g.mu.Unlock()
+		return nil, false
+	}
+	e.httpWaiters++
+	e.waiters++
+	if e.changed == nil {
+		e.changed = make(chan struct{})
+	}
+	for {
+		// A cleanup may have registered after this HTTP waiter. Drop the
+		// ordinary wait before re-acquiring the held entry; the final
+		// waiter removal frees its slot and wakes the capacity queue.
+		if ctx.Err() != nil || g.cleanupCapacityBlocked() {
+			e.httpWaiters--
+			g.dropEntryWait(account, e, false)
+			g.mu.Unlock()
+			return nil, false
+		}
+		if !e.held && e.waiters == e.httpWaiters {
+			e.httpWaiters--
+			e.waiters--
+			e.held = true
+			g.mu.Unlock()
+			return g.releaseFor(account, e), true
+		}
+		wake := e.changed
+		g.mu.Unlock()
+		select {
+		case <-wake:
+		case <-ctx.Done():
+		}
+		g.mu.Lock()
+	}
+}
+
+// Caller holds g.mu. Priority is needed only at actual saturation: if a
+// free slot already exists, capacity cleanup will be able to reserve it,
+// while tryAcquire still refuses new accounts until capacity waiters resolve.
+func (g *accountGateRegistry) cleanupCapacityBlocked() bool {
+	return len(g.accounts) >= g.capacity && g.capacityCleanupWaiters > 0
 }
