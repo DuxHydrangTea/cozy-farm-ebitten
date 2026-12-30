@@ -535,8 +535,12 @@ func (g *mmoShell) installMMOSnapshot(loaded client.Loaded, state *r.State) bool
 			return false
 		}
 	} else {
+		// Only a currently visible, verified same-owner snapshot may lend
+		// detached render geometry. Hidden recovery takes the cold path.
+		sameOwner := g.preview == p && g.loaded.Profile.Account.ID == owner.account &&
+			g.loaded.Profile.FarmID == owner.farm && g.loaded.Farm.FarmID == owner.farm
+		p.rebindPenSceneSnapshot(state, sameOwner)
 		p.adoptRealtimeCandidate(state)
-		p.penPathCache = riverPenPathCache{}
 		p.aim = r.At(-1, -1)
 	}
 	if g.shipping.review != nil && (g.shipping.review.view.state != state || g.shipping.review.view.revision != loaded.Farm.Revision) {

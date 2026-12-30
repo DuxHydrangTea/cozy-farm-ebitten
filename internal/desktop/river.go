@@ -31,6 +31,7 @@ type toolSwing struct {
 type riverGame struct {
 	xpHUD                                       riverXPHUD
 	farmCropScratch                             []riverFarmCropLayer
+	farmDepthScratch                            []riverFarmDepthLayer
 	soilChunks                                  riverSoilChunks
 	grassBatch                                  riverGrassBatch
 	realtimeSession                             riverRealtimeSession
