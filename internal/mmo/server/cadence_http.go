@@ -85,9 +85,13 @@ func (h *TownHTTP) runToolWorker() {
 			return
 		case <-ticker.C:
 			ctx, stop := context.WithTimeout(h.ctx, 3*time.Second)
-			// Terminal result is recovered by authenticated status using its
-			// own UUID and immutable intent; no extra socket result queue.
-			h.farmMovement.service.RunDueActions(ctx, 2)
+			// Legacy recovery remains HTTP status. Negotiated v3 emits
+			// bounded receipt events only after the exact gate completes.
+			if h.farmMovement.cadenceV3 {
+				h.farmMovement.service.RunDueActionsNotify(ctx, 2, h.publishFarmV3Completion)
+			} else {
+				h.farmMovement.service.RunDueActions(ctx, 2)
+			}
 			stop()
 		}
 	}
@@ -197,20 +201,8 @@ func (h *TownHTTP) serveToolAction(w http.ResponseWriter, r *http.Request, p Pri
 	if h.fishingActiveHeld(p.AccountID, p.FarmID) {
 		lease = farmservice.MovementLease{}
 	}
-	s := h.farmMovement.service
-	var out farmservice.ActionOutcome
-	switch r.URL.Path {
-	case protocol.RouteFarmActionArm:
-		out, err = s.ArmAction(ctx, p.AccountID, p.FarmID, p.SessionID, lease, req)
-	case protocol.RouteFarmActionRelease:
-		out, err = s.ReleaseAction(ctx, p.AccountID, p.FarmID, p.SessionID, lease, req)
-	case protocol.RouteFarmActionStatus:
-		out, err = s.StatusAction(ctx, p.AccountID, p.FarmID, p.SessionID, lease, req)
-	case protocol.RouteFarmActionCancel:
-		out, err = s.CancelAction(ctx, p.AccountID, p.FarmID, p.SessionID, lease, req)
-	default:
-		err = storage.ErrInvalid
-	}
+	out, err := h.dispatchToolAction(ctx, p, lease, req, r.URL.Path)
+
 	release() // never hold the account gate while writing to an HTTP peer
 	if err != nil {
 		if r.URL.Path == protocol.RouteFarmActionArm && out.Ack == nil && out.Receipt == nil && out.ArmRejectedGeneration != 0 {
@@ -239,4 +231,22 @@ func (h *TownHTTP) serveToolAction(w http.ResponseWriter, r *http.Request, p Pri
 		return
 	}
 	writeError(w, protocol.CodeInternal)
+}
+
+// Shared dispatch: HTTP and WS use the exact same canonical service entry.
+// Account gate, auth and lease admission must already be held by caller.
+func (h *TownHTTP) dispatchToolAction(ctx context.Context, p Principal, lease farmservice.MovementLease, req protocol.ToolActionRequest, path string) (farmservice.ActionOutcome, error) {
+	s := h.farmMovement.service
+	switch path {
+	case protocol.RouteFarmActionArm:
+		return s.ArmAction(ctx, p.AccountID, p.FarmID, p.SessionID, lease, req)
+	case protocol.RouteFarmActionRelease:
+		return s.ReleaseAction(ctx, p.AccountID, p.FarmID, p.SessionID, lease, req)
+	case protocol.RouteFarmActionStatus:
+		return s.StatusAction(ctx, p.AccountID, p.FarmID, p.SessionID, lease, req)
+	case protocol.RouteFarmActionCancel:
+		return s.CancelAction(ctx, p.AccountID, p.FarmID, p.SessionID, lease, req)
+	default:
+		return farmservice.ActionOutcome{}, storage.ErrInvalid
+	}
 }

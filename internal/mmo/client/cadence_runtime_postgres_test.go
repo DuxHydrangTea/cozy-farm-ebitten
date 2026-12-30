@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -29,7 +30,16 @@ import (
 
 // Actual client adapter, real authenticated HTTP/WS/cadence service and
 // local disposable PostgreSQL schema. No player save/account is read.
-func TestPostgresClientCadenceRuntime(t *testing.T) {
+func TestPostgresClientCadenceRuntime(t *testing.T)   { testPostgresClientCadenceRuntime(t, false) }
+func TestPostgresClientCadenceV3Runtime(t *testing.T) { testPostgresClientCadenceRuntime(t, true) }
+func testPostgresClientCadenceRuntime(t *testing.T, v3 bool) {
+	t.Setenv("COZY_MMO_FARM_WS_V3_CLIENT", "")
+	t.Setenv("COZY_MMO_FARM_WS_V3_SERVER", "")
+	if v3 {
+		t.Setenv("COZY_MMO_FARM_WS_V3_CLIENT", "1")
+		t.Setenv("COZY_MMO_FARM_WS_V3_SERVER", "1")
+	}
+
 	dsn := os.Getenv("COZYFARM_MMO_TEST_DSN")
 	if dsn == "" {
 		t.Skip("local disposable PG required")
@@ -44,7 +54,11 @@ func TestPostgresClientCadenceRuntime(t *testing.T) {
 			t.Fatal("unsafe fallback")
 		}
 	}
-	ctx, stop := context.WithTimeout(context.Background(), 120*time.Second)
+	timeout := 120 * time.Second
+	if v3 && os.Getenv("COZY_MMO_V3_MIXED_COUNT") != "" {
+		timeout = 12 * time.Minute
+	}
+	ctx, stop := context.WithTimeout(context.Background(), timeout)
 	defer stop()
 	admin := stdlib.OpenDB(*cfg)
 	defer admin.Close()
@@ -115,7 +129,14 @@ func TestPostgresClientCadenceRuntime(t *testing.T) {
 	}
 	open := func(a Auth) (*FarmSocket, CadenceTransport, CadenceLease) {
 		t.Helper()
-		s, e := api.OpenFarmSocket(ctx, a)
+		opener := api.OpenFarmSocket
+		if v3 {
+			opener = api.OpenFarmPredictionSocket
+		}
+		s, e := opener(ctx, a)
+		if e == nil && (s.v3 != nil) != v3 {
+			t.Fatal("wrong negotiated cadence version")
+		}
 		if e != nil {
 			t.Fatal("socket", e)
 		}
@@ -220,6 +241,7 @@ func TestPostgresClientCadenceRuntime(t *testing.T) {
 		if rel == nil {
 			t.Fatal("release ticket")
 		}
+		releaseAt := time.Now()
 		raw, e = transport.SendCadence(ctx, *rel)
 		if e != nil {
 			t.Fatal("actual release", kind, e)
@@ -231,7 +253,17 @@ func TestPostgresClientCadenceRuntime(t *testing.T) {
 		// infer a commit from an elapsed visual swing.
 		deadline := time.Now().Add(8 * time.Second)
 		for time.Now().Before(deadline) {
-			time.Sleep(250 * time.Millisecond)
+			if v3 {
+				bound := transport.(*BoundFarmActions)
+				for !bound.socket.CadenceReceiptReady(q) && time.Now().Before(deadline) {
+					time.Sleep(2 * time.Millisecond)
+				}
+				if !bound.socket.CadenceReceiptReady(q) {
+					t.Fatal("no committed push", kind, bound.socket.Err())
+				}
+			} else {
+				time.Sleep(250 * time.Millisecond)
+			}
 			s := tracker.Status(lease)
 			if s == nil {
 				t.Fatal("status ticket", tracker.Phase())
@@ -249,6 +281,9 @@ func TestPostgresClientCadenceRuntime(t *testing.T) {
 				t.Fatal("unexpected terminal absence/tombstone after actual release", kind)
 			}
 			if read {
+				if kind == protocol.CommandHarvest {
+					t.Logf("v3=%v harvest release->receipt=%s receipt=%dB", v3, time.Since(releaseAt), len(raw))
+				}
 				rec, ok := tracker.Receipt()
 				if !ok {
 					t.Fatal("action canceled unexpectedly", kind)
@@ -481,6 +516,170 @@ func TestPostgresClientCadenceRuntime(t *testing.T) {
 	}
 	if e = api.Logout(ctx, b); e != nil {
 		t.Fatal(e)
+	}
+	if v3 {
+		t.Run("mixed-v2-v3-fault-proxy", func(t *testing.T) {
+			var proxyCounts v3ProxyCounts
+			proxy := proxyCounts.newProxy(t, httpServer.URL, h)
+			defer proxy.Close()
+			v3API, e := New(proxy.URL)
+			if e != nil {
+				t.Fatal(e)
+			}
+			v2API, e := New(proxy.URL)
+			if e != nil {
+				t.Fatal(e)
+			}
+			v2API.cadenceV3 = false
+			c, e := v3API.Register(ctx, "mai_v3_fault", pw)
+			if e != nil {
+				t.Fatal(e)
+			}
+			d, e := v2API.Register(ctx, "mai_v2_peer", pw)
+			if e != nil {
+				t.Fatal(e)
+			}
+			_, cl, cs := fetch(c)
+			_, dl, ds := fetch(d)
+			beforeOther, e := repo.GetFarm(ctx, d.Account.ID, d.FarmID)
+			if e != nil {
+				t.Fatal(e)
+			}
+			// Different accounts share the same server; v2 keeps old wire/HTTP.
+			dsock, e := v2API.OpenFarmPredictionSocket(ctx, d)
+			if e != nil {
+				t.Fatal(e)
+			}
+			defer dsock.Close()
+			if dsock.v3 != nil || !dsock.prediction {
+				t.Fatal("legacy peer negotiated v3")
+			}
+			dbound, e := v2API.BindFarmActions(dsock, d)
+			if e != nil {
+				t.Fatal(e)
+			}
+			dlease, _ := dbound.CadenceLease()
+			reject, _ := NewToolIntent(dl.Farm.Revision, protocol.CommandHarvest, 0, 0, 0)
+			if _, e = dbound.SendCadence(ctx, CadenceTicket{Operation: CadenceArm, Intent: reject, Lease: dlease}); e == nil {
+				t.Fatal("legacy reject")
+			}
+			sock, bound, lease := v3Reopen(t, ctx, v3API, c, CadenceLease{})
+			defer sock.Close()
+			q, _ := NewToolIntent(cl.Farm.Revision, protocol.CommandSow, tile.Row, tile.Col, 0)
+			var tracker CadenceTracker
+			arm, e := tracker.Begin(q, lease)
+			if e != nil {
+				t.Fatal(e)
+			}
+			raw, e := bound.SendCadence(ctx, *arm)
+			if e != nil {
+				t.Fatal(e)
+			}
+			if _, _, e = tracker.Accept(*arm, raw); e != nil || tracker.Phase() != CadenceArmed {
+				t.Fatal("arm", e)
+			}
+			// Drop RELEASE before it reaches server: no commit/receipt or seed loss.
+			proxyCounts.mode.Store(v3DropRelease)
+			rel := tracker.Release(lease)
+			if _, e = bound.SendCadence(ctx, *rel); e == nil {
+				t.Fatal("dropped release succeeded")
+			}
+			tracker.Fail(*rel)
+			v3WaitClosed(t, sock)
+			sock2, bound2, lease2 := v3Reopen(t, ctx, v3API, c, lease)
+			defer sock2.Close()
+			status := tracker.Status(lease2)
+			if status == nil {
+				t.Fatal("recovery status")
+			}
+			raw, e = bound2.SendCadence(ctx, *status)
+			if e != nil {
+				t.Fatal(e)
+			}
+			if _, read, e := tracker.Accept(*status, raw); e != nil || !read {
+				t.Fatal("old generation did not resolve absence", e)
+			}
+			c, cl, newState := fetch(c)
+			if !tracker.ConfirmRead(lease2, cl.Farm.Revision) || cl.Farm.Revision != q.ExpectedRevision || newState.BagQty(seed) != cs.BagQty(seed) || newState.Fields[tile.ID()].Planted {
+				t.Fatal("precommit disconnect mutated farm")
+			}
+			var receipts int
+			if e = db.QueryRowContext(ctx, "SELECT count(*) FROM farm_command_receipts WHERE farm_id=$1 AND request_id=$2", c.FarmID, q.RequestID).Scan(&receipts); e != nil || receipts != 0 {
+				t.Fatal("precommit receipt", receipts, e)
+			}
+			// Commit a new intent but drop its committed event on the wire. No
+			// application gets the receipt via WS; status after reconnect must replay it.
+			q2, _ := NewToolIntent(cl.Farm.Revision, protocol.CommandSow, tile.Row, tile.Col, 0)
+			arm, e = tracker.Begin(q2, lease2)
+			if e != nil {
+				t.Fatal(e)
+			}
+			raw, e = bound2.SendCadence(ctx, *arm)
+			if e != nil {
+				t.Fatal(e)
+			}
+			if _, _, e = tracker.Accept(*arm, raw); e != nil {
+				t.Fatal(e)
+			}
+			proxyCounts.mode.Store(v3DropCommit)
+			rel = tracker.Release(lease2)
+			raw, e = bound2.SendCadence(ctx, *rel)
+			if e == nil {
+				if _, _, e = tracker.Accept(*rel, raw); e != nil {
+					t.Fatal(e)
+				}
+			} else {
+				tracker.Fail(*rel)
+			}
+			v3WaitClosed(t, sock2)
+			if sock2.CadenceReceiptReady(q2) || proxyCounts.dropped.Load() != 2 {
+				t.Fatal("fault proxy didn't drop exact commit")
+			}
+			tracker.Disconnect()
+			sock3, bound3, lease3 := v3Reopen(t, ctx, v3API, c, lease2)
+			defer sock3.Close()
+			status = tracker.Status(lease3)
+			if status == nil {
+				t.Fatal("postcommit status")
+			}
+			raw = v3VerifyHTTPReplay(t, ctx, bound3, lease3, q2, nil)
+			if _, read, e := tracker.Accept(*status, raw); e != nil || !read {
+				t.Fatal("commit replay not accepted", e)
+			}
+			replay := v3VerifyHTTPReplay(t, ctx, bound3, lease3, q2, raw)
+			if !bytes.Equal(raw, replay) {
+				t.Fatal("replay drift")
+			}
+			c, cl, newState = fetch(c)
+			if !tracker.ConfirmRead(lease3, cl.Farm.Revision) || cl.Farm.Revision != q2.ExpectedRevision+1 || !newState.Fields[tile.ID()].Planted || newState.BagQty(seed) != cs.BagQty(seed)-1 {
+				t.Fatal("postcommit replay wrong delta")
+			}
+			if e = db.QueryRowContext(ctx, "SELECT count(*) FROM farm_command_receipts WHERE farm_id=$1 AND request_id=$2", c.FarmID, q2.RequestID).Scan(&receipts); e != nil || receipts != 1 {
+				t.Fatal("postcommit receipt count", receipts, e)
+			}
+			afterOther, e := repo.GetFarm(ctx, d.Account.ID, d.FarmID)
+			if e != nil || afterOther.Revision != beforeOther.Revision || !bytes.Equal(afterOther.Data, beforeOther.Data) || ds.BagQty(seed) != initialSeed {
+				t.Fatal("v2 peer mutated or cross-owner event")
+			}
+			if _, ok := dsock.LatestPose(); !ok {
+				t.Fatal("v2 peer disconnected")
+			}
+			t.Logf("mixed v2/v3 fault proxy: before RELEASE and committed event dropped; HTTP recovery exact one receipt, other farm byte-identical; counts=%v", proxyCounts.counts())
+		})
+	}
+	if v3 {
+		if fixture := os.Getenv("COZY_MMO_V3_QA_FIXTURE"); fixture != "" {
+			t.Run("dense-harvest-ab", func(t *testing.T) { testDenseV3Harvest(t, ctx, fixture, httpServer.URL, h, repo, clock, pw) })
+		}
+	}
+	if v3 {
+		if count := os.Getenv("COZY_MMO_V3_MIXED_COUNT"); count != "" {
+			n, e := strconv.Atoi(count)
+			if e != nil {
+				t.Fatal(e)
+			}
+			t.Run("many-mixed-sockets", func(t *testing.T) { testV3MixedMany(t, ctx, httpServer.URL, pw, n, repo, clock) })
+		}
 	}
 	t.Log("actual PG + TCP/WS client: late ARM tombstone, no direct bypass, sow/water/hoe/harvest, exact replay across generation, ship40, single strikes/depletion exact reward PASS")
 }
