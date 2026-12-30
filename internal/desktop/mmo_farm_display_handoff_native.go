@@ -230,6 +230,20 @@ func (g *mmoShell) farmCheckpointDisplayPair(now time.Time, focused bool, pair c
 	return ok && !pair.Received.After(now)
 }
 
+// A new private geometry enters through one confirmed authoritative draw.
+// Never use a stale old core sample or delayed interpolation as that entry.
+func (h *mmoFarmDisplayHandoff) revisionEntry(m *mmoMovementUI, scope prediction.Scope, pair client.FarmPredictionObservation, now time.Time, sweep prediction.Sweep) (prediction.Visual, bool) {
+	auth := world.Vec{X: pair.Pose.X, Y: pair.Pose.Y}
+	_, exact := mmoFarmObservation(scope, pair)
+	if !exact || pair.Pose != m.pose || pair.Self.Gate != protocol.MovementReady || pair.Received.After(now) ||
+		now.Sub(pair.Received) >= prediction.MaxHorizon || sweep == nil || !sweep(auth, auth) {
+		return prediction.Visual{}, false
+	}
+	m.from, m.to, m.at = auth, auth, now
+	h.reset()
+	return prediction.Visual{Position: auth, Facing: pair.Pose.Facing, Moving: pair.Pose.Moving}, true
+}
+
 // Call only at the actual scene draw (or a test emulating that draw). HUD
 // queries continue to use the already presented feet, not this state machine.
 func (g *mmoShell) farmSceneVisual(now time.Time, focused bool) (prediction.Visual, bool) {
@@ -254,6 +268,7 @@ func (g *mmoShell) farmSceneVisual(now time.Time, focused bool) (prediction.Visu
 	}
 	v, private := g.farmRenderVisualFocused(now, focused)
 	if !g.farmPredictionAllowed(focused) {
+		a.rebindPresentation = false
 		h.reset()
 		return v, private
 	}
@@ -265,6 +280,17 @@ func (g *mmoShell) farmSceneVisual(now time.Time, focused bool) (prediction.Visu
 	if _, ok := mmoFarmObservation(a.scope, pair); !ok {
 		h.reset()
 		return v, private
+	}
+	// The existing checkpoint hold/settle above still owns any actually
+	// displayed old feet. Once that finishes, enter the new private scope
+	// from one exact authoritative draw, not from an old predicted sample
+	// or the delayed legacy interpolator. Subsequent draws use the usual
+	// bounded display-entry easing.
+	if a.rebindPresentation {
+		a.rebindPresentation = false
+		if entry, ok := h.revisionEntry(m, a.scope, pair, now, ctx.state.FarmSweepClear); ok {
+			v, private = entry, false
+		}
 	}
 	v = h.apply(m, a.scope, pair, v, private, now, ctx.state.FarmSweepClear)
 	h.socket, h.session, h.state = m.socket, g.sessionEpoch, ctx.state

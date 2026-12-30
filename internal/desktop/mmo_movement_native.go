@@ -17,6 +17,7 @@ import (
 
 type mmoMovementUI struct {
 	enabled, opening, reading bool
+	revisionRebind            bool // explicit local experimental flag; never authority
 	socket                    *client.FarmSocket
 	actions                   client.CadenceTransport
 	pose                      client.FarmPose
@@ -38,8 +39,8 @@ func (g *mmoShell) closeFarmMovement() {
 	if g.movement.socket != nil {
 		g.movement.socket.Close()
 	}
-	enabled := g.movement.enabled
-	g.movement = mmoMovementUI{enabled: enabled}
+	enabled, rebind := g.movement.enabled, g.movement.revisionRebind
+	g.movement = mmoMovementUI{enabled: enabled, revisionRebind: rebind}
 }
 
 // configureMMOMovementRollout is called once by the desktop entry point,
@@ -52,6 +53,7 @@ func (g *mmoShell) configureMMOMovementRollout() {
 	_, town := g.api.(client.TownPredictionAPI)
 	_, townBase := g.api.(client.TownAPI)
 	g.farmPredictionEnabled = !legacy && g.movement.enabled && farm
+	g.movement.revisionRebind = g.farmPredictionEnabled && os.Getenv("COZY_MMO_REBIND_REVISION") == "1"
 	g.townPredictionEnabled = !legacy && townBase && town
 }
 
@@ -248,14 +250,19 @@ func (g *mmoShell) advanceFarmMovement() {
 	allowed := g.farmPredictionAllowed(focused)
 	actual := g.farmInputDirection()
 	physicalNeutral := allowed && focused && !mmoMovementInputDown() && actual == protocol.DirectionStop
-	g.writeFarmDirection(actual, allowed, physicalNeutral, time.Now())
+	g.writeFarmDirection(actual, allowed, physicalNeutral, time.Now(), g.farmPredictionRevisionWaitAllowed(focused))
+	g.maybeReadFarmMovementRevision(pose, time.Now())
+}
+
+func (g *mmoShell) maybeReadFarmMovementRevision(pose client.FarmPose, now time.Time) {
+	m := &g.movement
 	// Movement checkpoints can advance durable revision independently of
 	// tools. Refresh only when observed revision is ahead, coalesced; no
 	// network or database request on every frame. If a foreground gesture
 	// just canceled an idle read, dispatch it this frame; exact movement
 	// revision gates still deny stale mutations, and refresh next frame.
-	if g.pending == nil && !g.farmViewPreemptedThisFrame() && !g.cadencePending() && g.commands.retry == nil && g.preview != nil && pose.Revision > g.loaded.Farm.Revision && !m.nextRead.After(time.Now()) {
-		m.nextRead = time.Now().Add(time.Second)
+	if g.pending == nil && !g.farmViewPreemptedThisFrame() && !g.cadencePending() && g.commands.retry == nil && g.preview != nil && pose.Revision > g.loaded.Farm.Revision && !m.nextRead.After(now) {
+		m.nextRead = now.Add(time.Second)
 		m.reading = true
 		a, api, prior := g.auth, g.api, g.loaded
 		g.start(func(ctx context.Context) mmoResult {
