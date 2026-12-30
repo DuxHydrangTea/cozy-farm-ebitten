@@ -340,6 +340,11 @@ func (g *riverGame) updateTown(f *riverSaveFrame) error {
 		}
 		return nil
 	case g.townUI.bag:
+		if close {
+			g.townUI.bag = false
+			g.townUI.pressed = 0
+			return nil
+		}
 		click := g.townClick([]box{townBookClose.b, townPagePrev, townPageNext, townBookSave, townBookExit, fishTownBagRod, fishTownBagMode, townCollectionButton, townAffinityButton})
 		if key(e.KeyArrowUp) || townPadTap(e.StandardGamepadButtonLeftTop) {
 			if g.townUI.fishingFocus == 0 {
@@ -483,7 +488,7 @@ func (g *riverGame) drawTownBook(dst *e.Image, help bool) {
 		u.label(dst, 284, 121, "Sổ tay phố chợ", 30, farmCream)
 		g.drawCurrentRiverMotion(dst, riverMotionTownHelp)
 		g.drawRiverMotionStatus(dst, 287, 185, 704, bark)
-		for i, line := range []string{"Đi bằng WASD, phím mũi tên hoặc cần trái. Giữ Shift để chạy.", "E / X khi đứng trước người bán để xem giá. Xem trước rồi xác nhận.", "Tiệm giống chỉ bán hạt và cám. Chợ nông sản chỉ mua đồ từ túi.", "Xu bán ở chợ nhận ngay; giỏ giao tại trại vẫn trả tiền lúc 06:00.", "F2 / LS xem đơn cư dân; F4 / LT sơ đồ; I / Menu túi và nhật ký.", "Ao cạnh chú Đức: F4 tìm ao, đứng ở bờ nam và nhìn bắc, F để nhận cần.", "Muốn về trại, đi đến biển ở lối vào rồi bấm E / X.", "F8 xem va chạm. F5 lưu tiến độ. Esc / B đóng sổ."} {
+		for i, line := range []string{"Đi bằng WASD, phím mũi tên hoặc cần trái. Giữ Shift để chạy.", "E / X khi đứng trước người bán để xem giá. Xem trước rồi xác nhận.", "Tiệm giống chỉ bán hạt và cám. Chợ nông sản chỉ mua đồ từ túi.", "Xu bán ở chợ nhận ngay; giỏ giao tại trại vẫn trả tiền lúc 06:00.", "F2 / LS xem đơn cư dân; F4 / LT sơ đồ; I / Menu túi và nhật ký.", "Ao cạnh chú Đức: F4 tìm ao, đứng ở bờ nam và nhìn bắc, F để nhận cần.", "Muốn về trại, đi đến biển ở lối vào rồi bấm E / X.", "F8 xem va chạm. F5 lưu tiến độ. Esc / B đóng sổ hoặc mở menu."} {
 			u.fitLabel(dst, 287, 209+float64(i)*42, 704, line, 20, bark)
 		}
 		return

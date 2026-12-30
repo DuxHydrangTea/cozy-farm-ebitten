@@ -146,8 +146,12 @@ func (g *riverGame) finishRiverSaveExit(chosen, saveFirst bool, write riverSaveW
 
 func (g *riverGame) drawRiverSaveExit(dst *e.Image) {
 	fill(dst, 0, 0, 1280, 720, rgb{13, 25, 19, 156})
-	fill(dst, 342, 246, 596, 270, farmCream)
-	border(dst, 342, 246, 596, 270, 3, oak)
+	if g.systemMenu.open {
+		mocLaDraw(dst, "panel_paper", box{342, 246, 596, 270})
+	} else {
+		fill(dst, 342, 246, 596, 270, farmCream)
+		border(dst, 342, 246, 596, 270, 3, oak)
+	}
 	title, reason, next := g.saveExit.failure.labels()
 	detail, right := "Thoát sẽ bỏ thay đổi chưa lưu ở cửa sổ này.", "Thoát không lưu"
 	if g.saveExit.saveBeforeExit {
@@ -164,6 +168,11 @@ func (g *riverGame) drawRiverSaveExit(dst *e.Image) {
 	g.ui.center(dst, 640, 374, detail, 18, farmMuted)
 	button := func(b box, chosen bool, title string) {
 		x, y, w, h := float64(b.x), float64(b.y), float64(b.w), float64(b.h)
+		if g.systemMenu.open {
+			fg := mocLaButton(dst, b, b == riverSaveStayBox, true, chosen, false)
+			g.ui.center(dst, x+w/2, y+15, title, 19, fg)
+			return
+		}
 		paper, ink := deep, farmCream
 		if chosen {
 			paper, ink = farmGreen, white
@@ -178,5 +187,5 @@ func (g *riverGame) drawRiverSaveExit(dst *e.Image) {
 	}
 	button(riverSaveStayBox, !g.saveExit.discard, "Ở lại")
 	button(riverSaveDiscardBox, g.saveExit.discard, right)
-	g.ui.center(dst, 640, 484, "← / → hoặc D-pad chọn  ·  Enter/A xác nhận  ·  Esc/B quay lại", 15, farmMuted)
+	g.ui.center(dst, 640, 484, "Trái / Phải hoặc D-pad chọn  ·  Enter/A xác nhận  ·  Esc/B quay lại", 15, farmMuted)
 }

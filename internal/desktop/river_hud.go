@@ -209,7 +209,7 @@ func (g *riverGame) riverHUD(dst *e.Image, ox, oy int, visitor bool, top riverTo
 var riverFarmHelpKeyboard = []string{
 	"WASD / phím mũi tên   Đi     •     Shift   Chạy     •     1–5   Chọn công cụ",
 	"Space hoặc chuột trái để dùng. Giữ để mở rộng vùng tưới, thả để tưới.",
-	"Esc / chuột phải: hủy.   F6: lưới ô.   F8: vùng va chạm.",
+	"Esc / B: hủy, tay không mở menu. Chuột phải: hủy. F6: lưới ô, F8: va chạm.",
 	"Ô ngắm: + dùng được, × không hợp lệ, ! bình thiếu nước, = đất đủ ẩm, khung rỗng: túi đầy.",
 	"Cuốc một lần trên cỏ trống, chọn 2 để gieo. G chọn giống (tay cầm: nhấn cần phải).",
 	"Tưới để cây lớn nhanh. Gặt vào túi, chọn Nông vụ (F2) để giao hoặc chế biến.",
@@ -218,7 +218,7 @@ var riverFarmHelpKeyboard = []string{
 	"M tại vật thể rồi đi đến nơi mới. Đặt bằng Space / chuột trái. R cất trang trí.",
 	"E ở cửa chuồng: nạp máng, thu hàng, mua thêm. Đồng hồ 06:00 chốt chi trả và sản xuất.",
 	"Phố: F4 tìm ao gần chú Đức để nhận cần (F / Túi). Mua giống và bán nông sản tại chợ.",
-	"Tay cầm: cần trái đi, A dùng, B hủy, X tương tác, Y xây, LB/RB chọn, View nâng bình.",
+	"Tay cầm: cần trái đi, A dùng, B hủy/menu, X tương tác, Y xây, LB/RB chọn, View nâng bình.",
 	"D-pad ngoài xây: trái/lên/phải chọn ô 6–8. Khi xây: lên di dời, xuống thu hồi, trái chế, phải mua.",
 }
 
