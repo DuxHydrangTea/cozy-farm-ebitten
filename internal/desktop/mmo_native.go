@@ -201,6 +201,14 @@ func decodeMMOFarm(f client.Farm) (*r.State, error) {
 	if err := s.ValidateLoaded(); err != nil {
 		return nil, client.ErrResponse
 	}
+	// The detached, validated snapshot is still owned by the response
+	// worker. Warm its own transient pen/livestock projections before
+	// publishing it to Update. Otherwise the first Draw computes the full
+	// pasture grid; a borrowed movement State may then discard that work.
+	// No previous snapshot/cache or action reference is reused.
+	if !s.InTown() && !s.InInterior() {
+		s.PreparePenLayouts()
+	}
 	return &s, nil
 }
 func loadMMO(ctx context.Context, api client.API, a client.Auth) mmoResult {
