@@ -101,6 +101,19 @@ const farmPoseFreshness = 1500 * time.Millisecond
 const farmInputInterval = 50 * time.Millisecond
 const farmInputKeepalive = 500 * time.Millisecond
 
+// A single physical tap may wait for the current 20Hz budget, never for a
+// subsequent budget or a new lease/revision. No unbounded input replay.
+const farmTapLifetime = 100 * time.Millisecond
+
+type farmTap struct {
+	direction              protocol.Direction
+	bindingEpoch, intentID uint64
+	scopeEpoch             uint64 // local physical scope, including unbound neutral
+	revision               int64
+	baseSeq                uint64
+	expires                time.Time
+}
+
 func nextFarmConnection() (uint64, bool) {
 	for {
 		old := farmConnectionEpoch.Load()
@@ -123,6 +136,8 @@ type FarmSocket struct {
 	ctx                                  context.Context
 	cancel                               context.CancelFunc
 	done                                 chan struct{}
+	wake                                 chan struct{}
+	tap                                  farmTap
 	workers                              sync.WaitGroup
 	closeOnce                            sync.Once
 	mu                                   sync.Mutex
@@ -210,7 +225,7 @@ func (h *HTTP) openFarmSocket(ctx context.Context, a Auth, offerPrediction bool)
 		return nil, ErrTransport
 	}
 	life, cancel := context.WithCancel(context.Background())
-	s := &FarmSocket{conn: conn, origin: h, accessDigest: digest, ctx: life, cancel: cancel, done: make(chan struct{}), pose: p, prediction: predict, self: self, lastReceived: received, desired: protocol.DirectionStop, sentDirection: protocol.DirectionStop,
+	s := &FarmSocket{conn: conn, origin: h, accessDigest: digest, ctx: life, cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), pose: p, prediction: predict, self: self, lastReceived: received, desired: protocol.DirectionStop, sentDirection: protocol.DirectionStop,
 		lease: CadenceLease{AccountID: a.Account.ID, FarmID: a.FarmID, Connection: epoch, Generation: p.Generation}}
 	s.workers.Add(2)
 	go func() { defer s.workers.Done(); s.readLoop() }()
@@ -223,6 +238,7 @@ func (s *FarmSocket) close(err error) {
 		s.mu.Lock()
 		s.err = err
 		s.desired = protocol.DirectionStop
+		s.tap = farmTap{}
 		s.desiredBindingEpoch, s.desiredIntentID = 0, 0
 		s.cancel()
 		s.mu.Unlock()
@@ -278,7 +294,7 @@ func (s *FarmSocket) CadenceLease() (CadenceLease, bool) {
 func (s *FarmSocket) StoppedWitness() (FarmPose, CadenceLease, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.freshLocked(time.Now()) || s.pose.Moving || s.desired != protocol.DirectionStop ||
+	if !s.freshLocked(time.Now()) || s.pose.Moving || s.desired != protocol.DirectionStop || !s.tap.expires.IsZero() ||
 		s.sentDirection != protocol.DirectionStop || s.sending != 0 || s.pose.AckSeq != s.sent ||
 		s.pose.Generation == 0 || s.pose.Generation != s.lease.Generation || s.lease.Connection == 0 {
 		return FarmPose{}, CadenceLease{}, false
@@ -294,7 +310,7 @@ func (s *FarmSocket) StoppedWitness() (FarmPose, CadenceLease, bool) {
 func (s *FarmSocket) IdleReadScheduleWitness() (FarmPose, CadenceLease, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.freshLocked(time.Now()) || s.pose.Moving || s.desired != protocol.DirectionStop ||
+	if !s.freshLocked(time.Now()) || s.pose.Moving || s.desired != protocol.DirectionStop || !s.tap.expires.IsZero() ||
 		s.sentDirection != protocol.DirectionStop || s.sending != 0 && s.sendingDirection != protocol.DirectionStop ||
 		s.pose.AckSeq < s.stopAckFloor ||
 		s.pose.Generation == 0 || s.pose.Generation != s.lease.Generation || s.lease.Connection == 0 {
@@ -312,21 +328,84 @@ func (s *FarmSocket) SetDirection(d protocol.Direction) bool {
 // direction, never a predictor's returned direction. BindingEpoch must change
 // across every predictor scope reset; zero IDs are deliberately unbound.
 func (s *FarmSocket) SetDirectionWithIntent(d protocol.Direction, bindingEpoch, intentID uint64) bool {
+	return s.setDirection(d, bindingEpoch, intentID, false)
+}
+
+// SetPhysicalDirectionWithIntent is reserved for explicitly gate-approved
+// physical input, including a genuine physical neutral. Pass the current
+// bindingEpoch also on neutral (intentID 0) to retire a tap from an old scope.
+// All synthetic Stop
+// callers retain SetDirection/SetDirectionWithIntent and cancel a pending tap.
+func (s *FarmSocket) SetPhysicalDirectionWithIntent(d protocol.Direction, bindingEpoch, intentID uint64) bool {
+	return s.setDirection(d, bindingEpoch, intentID, true)
+}
+
+func (s *FarmSocket) wakeWriter() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (s *FarmSocket) setDirection(d protocol.Direction, bindingEpoch, intentID uint64, physical bool) bool {
 	if !farmDirection(d, true) {
 		return false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.freshLocked(time.Now()) {
+	now := time.Now()
+	if !s.freshLocked(now) {
 		return false
 	}
-	s.desired = d
+	scopeEpoch := bindingEpoch
+	if !s.prediction {
+		scopeEpoch = 0
+	}
 	if !s.prediction || bindingEpoch == 0 || intentID == 0 {
 		bindingEpoch, intentID = 0, 0
 	}
+	changed := d != s.desired
+	oldTap := s.tap
+	if !physical {
+		// Modal, focus, scope and other synthetic stops win over every
+		// not-yet-written input, even a repeated Stop.
+		s.tap = farmTap{}
+	} else if !s.tap.expires.IsZero() && s.tap.scopeEpoch != scopeEpoch {
+		// The scope may reset without changing a wire revision (e.g. a
+		// local session/geometry barrier). Never replay the old tap.
+		s.tap = farmTap{}
+	}
+	if physical && changed && d != protocol.DirectionStop {
+		s.tap = farmTap{}
+		// Queue only a new press after the writer has sent Stop.
+		// Its ACK can still be pending: ordered WS preserves that Stop.
+		// Once a non-Stop is reserved/written, release sends Stop next.
+		if s.desired == protocol.DirectionStop && s.sentDirection == protocol.DirectionStop &&
+			s.sending == 0 &&
+			(!s.prediction || s.self.Gate == protocol.MovementReady) {
+			s.tap = farmTap{direction: d, bindingEpoch: bindingEpoch, intentID: intentID, scopeEpoch: scopeEpoch,
+				revision: s.pose.Revision, baseSeq: s.sent, expires: now.Add(farmTapLifetime)}
+		}
+	}
+	s.desired = d
 	s.desiredBindingEpoch, s.desiredIntentID = bindingEpoch, intentID
+	if changed || oldTap != s.tap {
+		s.wakeWriter()
+	}
 	return true
 }
+
+// The caller holds mu. A queued tap is never replayed after the authority
+// boundary changes. A held direction continues through the old admission
+// path: the buffer only affects a press already physically released.
+func (s *FarmSocket) pruneTapLocked(now time.Time) {
+	if !s.tap.expires.IsZero() && (!now.Before(s.tap.expires) ||
+		s.tap.revision != s.pose.Revision || s.tap.baseSeq != s.sent ||
+		s.prediction && s.self.Gate != protocol.MovementReady) {
+		s.tap = farmTap{}
+	}
+}
+
 func (s *FarmSocket) readLoop() {
 	for {
 		s.mu.Lock()
@@ -366,6 +445,12 @@ func (s *FarmSocket) readLoop() {
 			s.self = self
 			s.predictionSentThrough = limit
 			s.lastReceived = received
+			s.pruneTapLocked(received)
+			// Older V2 servers label even explicit idle Stop as timeout.
+			// Recover with a real Stop rather than treating that gate as Ready.
+			if s.prediction && self.Gate == protocol.MovementTimeout && s.desired == protocol.DirectionStop {
+				s.wakeWriter()
+			}
 		}
 		s.mu.Unlock()
 		if !valid {
@@ -379,72 +464,96 @@ func (s *FarmSocket) readLoop() {
 	}
 }
 
-// Coalesce physical key changes into one bounded 20Hz writer. Repeat the
-// last direction at 500ms only, while authoritative frames remain fresh.
-// No stale heartbeat, unbounded queue or speculative movement state.
+// Wake immediately on physical edges, rate-limit actual writes independently
+// of the wakeup schedule, and leave idle ACKed Stop silent. Read deadlines
+// still enforce freshness; no outgoing packet renews authority.
 func (s *FarmSocket) writeLoop() {
-	tick := time.NewTicker(farmInputInterval)
-	defer tick.Stop()
-	lastAt := time.Now()
+	timer := time.NewTimer(time.Hour)
+	defer timer.Stop()
+	var lastAt time.Time // previous write completion; never catch up in bursts
 	for {
-		select {
-		case <-s.ctx.Done():
+		s.mu.Lock()
+		now := time.Now()
+		if !s.freshLocked(now) {
+			s.mu.Unlock()
+			s.close(ErrTransport)
 			return
-		case now := <-tick.C:
-			s.mu.Lock()
-			if !s.freshLocked(time.Now()) {
-				s.mu.Unlock()
-				s.close(ErrTransport)
-				return
-			}
-			if s.desired == s.sentDirection && now.Sub(lastAt) < farmInputKeepalive {
-				s.mu.Unlock()
-				continue
-			}
-			if s.sent >= math.MaxInt64 {
-				s.mu.Unlock()
-				s.close(ErrResponse)
-				return
-			}
-			seq := s.sent + 1
-			direction := s.desired
-			s.sending = seq
-			s.sendingDirection = direction
-			if s.prediction {
-				s.inputHistory.BeginBound(seq, direction, time.Now(), s.desiredBindingEpoch, s.desiredIntentID)
-			}
-			deadline := s.lastReceived.Add(farmPoseFreshness)
-			s.mu.Unlock()
-			raw, e := json.Marshal(protocol.MoveRequest{Type: protocol.MoveMessageType, Seq: seq, Direction: direction})
-			if e != nil {
-				s.close(ErrResponse)
-				return
-			}
-			ctx, stop := context.WithDeadline(s.ctx, deadline)
-			e = s.conn.Write(ctx, websocket.MessageText, raw)
-			stop()
-			if e != nil {
-				s.close(ErrTransport)
-				return
-			}
-			s.mu.Lock()
-			s.sent = seq
-			if s.prediction {
-				// This cannot fail for a normal serialized successful write.
-				// If it does, do not give the prediction core ambiguous history.
-				if !s.inputHistory.Confirm(seq, time.Now()) {
-					s.inputHistory = MovementInputRing{}
-					s.predictionHistoryFault = true
-				}
-			}
-			if direction == protocol.DirectionStop && s.sentDirection != protocol.DirectionStop {
-				s.stopAckFloor = seq
-			}
-			s.sentDirection = direction
-			s.sending = 0
-			s.sendingDirection = protocol.DirectionStop
-			s.mu.Unlock()
-			lastAt = now
 		}
+		s.pruneTapLocked(now)
+		direction := s.desired
+		bindingEpoch, intentID := s.desiredBindingEpoch, s.desiredIntentID
+		if direction == protocol.DirectionStop && !s.tap.expires.IsZero() {
+			direction = s.tap.direction
+			bindingEpoch, intentID = s.tap.bindingEpoch, s.tap.intentID
+		}
+		deadline := s.lastReceived.Add(farmPoseFreshness)
+		// A valid ACKed Stop does not need an input heartbeat. Continue
+		// actual moving keepalives and retry only an unconfirmed Stop;
+		// old V2 timeout gates get a real recovery Stop, not a fake ACK.
+		confirmedIdle := direction == protocol.DirectionStop && s.sentDirection == protocol.DirectionStop &&
+			!s.pose.Moving && s.pose.AckSeq == s.sent &&
+			(!s.prediction || s.self.Gate != protocol.MovementTimeout)
+		due := lastAt.Add(farmInputInterval)
+		if direction == s.sentDirection && !confirmedIdle &&
+			!(s.prediction && s.self.Gate == protocol.MovementTimeout && direction == protocol.DirectionStop && s.pose.AckSeq == s.sent) {
+			due = lastAt.Add(farmInputKeepalive)
+		}
+		if confirmedIdle || now.Before(due) {
+			waitUntil := deadline
+			if !confirmedIdle && due.Before(waitUntil) {
+				waitUntil = due
+			}
+			s.mu.Unlock()
+			timer.Reset(time.Until(waitUntil))
+			select {
+			case <-s.ctx.Done():
+				return
+			case <-s.wake:
+			case <-timer.C:
+			}
+			timer.Stop()
+			continue
+		}
+		if s.sent >= math.MaxInt64 {
+			s.mu.Unlock()
+			s.close(ErrResponse)
+			return
+		}
+		seq := s.sent + 1
+		s.sending = seq
+		s.sendingDirection = direction
+		s.tap = farmTap{} // reserved in this one serialized write; never replay
+		if s.prediction {
+			s.inputHistory.BeginBound(seq, direction, now, bindingEpoch, intentID)
+		}
+		s.mu.Unlock()
+		raw, e := json.Marshal(protocol.MoveRequest{Type: protocol.MoveMessageType, Seq: seq, Direction: direction})
+		if e != nil {
+			s.close(ErrResponse)
+			return
+		}
+		ctx, stop := context.WithDeadline(s.ctx, deadline)
+		e = s.conn.Write(ctx, websocket.MessageText, raw)
+		stop()
+		if e != nil {
+			s.close(ErrTransport)
+			return
+		}
+		lastAt = time.Now()
+		s.mu.Lock()
+		s.sent = seq
+		if s.prediction {
+			if !s.inputHistory.Confirm(seq, lastAt) {
+				s.inputHistory = MovementInputRing{}
+				s.predictionHistoryFault = true
+			}
+		}
+		if direction == protocol.DirectionStop && s.sentDirection != protocol.DirectionStop {
+			s.stopAckFloor = seq
+		}
+		s.sentDirection = direction
+		s.sending = 0
+		s.sendingDirection = protocol.DirectionStop
+		s.mu.Unlock()
 	}
 }

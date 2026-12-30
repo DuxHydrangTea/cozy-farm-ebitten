@@ -62,6 +62,7 @@ type movementActor struct {
 	rev                                   int64
 	direction, facing                     protocol.Direction
 	seq, lastInput, lastTouch, dirtySince uint64
+	lastInputWasMove                      bool // explicit Stop stays idle; forced stop does not erase movement timeout
 	moving, expired, suspended            bool
 	pending                               *pendingAction
 	retired                               map[string][32]byte
@@ -82,7 +83,7 @@ func (a *movementActor) recordPredictionStep(tick uint64, gate protocol.Movement
 	prev := a.prediction
 	if a.suspended {
 		gate = protocol.MovementSuspended
-	} else if gate == protocol.MovementReady && tick-a.lastInput >= MovementInputTimeout {
+	} else if gate == protocol.MovementReady && a.lastInputWasMove && tick-a.lastInput >= MovementInputTimeout {
 		gate = protocol.MovementTimeout
 	}
 	if gate == protocol.MovementReady && a.direction != protocol.DirectionStop && !a.moving {
@@ -384,6 +385,7 @@ func (s *Service) MoveInputBeforeMotion(l MovementLease, seq uint64, d protocol.
 	tick := s.movement.tick.Load()
 	a.lastTouch = tick
 	a.lastInput = tick
+	a.lastInputWasMove = d != protocol.DirectionStop
 	if s.CadenceEnabled() {
 		now := s.cadence.now()
 		if err := a.observeCadence(now); err != nil {
