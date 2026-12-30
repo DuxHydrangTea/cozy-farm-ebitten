@@ -219,6 +219,7 @@ type State struct {
 	structureEpoch                               uint64
 	treeZoneEpoch                                uint64 // transient: invalidates forestry reviews across successful zone changes
 	surfaceRouteRetries                          map[string]surfaceRouteAttempt
+	dirty                                        *dirtyTracker
 }
 
 func StarterPosition() Cell { return At(59, 93) }
@@ -693,6 +694,7 @@ func (s *State) place(o Object, moving int, commit, forestry bool) string {
 			}
 		}
 		s.structureEpoch++
+		s.markObjectDirty(i)
 	}
 	return reason
 }
@@ -756,6 +758,7 @@ func (s *State) detachObject(i int) {
 	if i != last {
 		s.Objects[i] = s.Objects[last]
 		s.mark(i)
+		s.markObjectDirty(i)
 	}
 	s.Objects = s.Objects[:last]
 	s.structureEpoch++
@@ -843,6 +846,7 @@ func (s *State) validate(loading bool) error {
 			}
 			if loading && o.TypeID == "" {
 				s.Objects[i].TypeID = def.ID
+				s.markObjectDirty(i)
 			}
 		} else if o.TypeID != "" || o.ChopDamage != 0 {
 			return fmt.Errorf("non-tree object at %v contains typeId %q", o.Foot, o.TypeID)

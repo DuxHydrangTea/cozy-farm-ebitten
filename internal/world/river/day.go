@@ -73,7 +73,7 @@ func (s *State) Advance(minutes int) {
 					}
 				}
 				p.Moist = min(100, max(0, p.Moist+rain*.8-loss))
-				s.Fields[id] = p
+				s.setField(id, p)
 			}
 		}
 		s.Minutes++
@@ -152,7 +152,7 @@ func (s *State) advanceDenseFields(minutes int) {
 		s.advanceTownMarkets()
 	}
 	for _, e := range dense {
-		s.Fields[e.id] = e.p
+		s.setField(e.id, e.p)
 	}
 }
 
@@ -167,6 +167,7 @@ func (s *State) advanceWorkshopHour() {
 			if o.Work == 0 {
 				o.Stored += legacyBatchOutput
 			}
+			s.markObjectDirty(i)
 		}
 	}
 }
@@ -330,7 +331,7 @@ func (s *State) Use(t Tool, p, dir Cell, level int) int {
 				f.Planted, f.Crop, f.Growth = false, CropWheat, 0
 				f.OrchardPicked = false
 				f.FirstRealtimeGrowthMinute = 0
-				s.Fields[id] = f // Preserve moisture and the prepared soil for a new seed.
+				s.setField(id, f) // Preserve moisture and the prepared soil for a new seed.
 				continue
 			}
 			idx := s.Index(q.Cell)
@@ -346,7 +347,7 @@ func (s *State) Use(t Tool, p, dir Cell, level int) int {
 					continue
 				}
 			}
-			delete(s.Fields, id)
+			s.deleteField(id)
 			if hadField {
 				fieldTopologyChanged = true
 			}
@@ -394,12 +395,12 @@ func (s *State) Use(t Tool, p, dir Cell, level int) int {
 			if s.Harvest == 3 {
 				s.Stock[Lamp]++
 			}
-			s.Fields[id] = f
+			s.setField(id, f)
 			s.installCollection(next) // successful actual yield and plot change
 			s.AwardXP(xp)
 			continue
 		}
-		s.Fields[id] = f
+		s.setField(id, f)
 	}
 	return n
 }
@@ -518,10 +519,14 @@ func (s *State) Interact(p Cell) string {
 			if s.Wood > 0 {
 				o.Stored += s.Wood
 				s.Wood = 0
+				s.markObjectDirty(i)
 				return "Đã cất vật liệu"
 			}
-			s.Wood = o.Stored
-			o.Stored = 0
+			if o.Stored > 0 {
+				s.Wood = o.Stored
+				o.Stored = 0
+				s.markObjectDirty(i)
+			}
 			return "Đã lấy vật liệu"
 		case Barn, Coop:
 			return "Mở bảng chuồng để nạp máng, thu sản phẩm hoặc mua con"

@@ -98,6 +98,7 @@ func (s *State) RecordWarehousePlacement(index int, id uint64) bool {
 	next := *s.Warehouse
 	next.NextWarehouseID = id
 	o.WarehouseID, o.WarehouseLevel = id, 1
+	s.markObjectDirty(index)
 	s.Warehouse = &next
 	s.setZoneVersion()
 	return true
@@ -551,6 +552,7 @@ func (s *State) CommitWarehouseAction(t *WarehouseTicket) (WarehouseQuote, error
 		return invalid, err
 	}
 	s.Objects[q.Index] = o
+	s.markObjectDirty(q.Index)
 	s.Warehouse = &next
 	s.setZoneVersion()
 	return q, nil

@@ -298,11 +298,13 @@ func (s *State) applyRealtimePenPlan(entries []realtimePenEntry) {
 	used := 0
 	for _, e := range entries {
 		o := &s.Objects[e.index]
+		changed := false
 		for j := range o.Herd {
 			a := &o.Herd[j]
 			if e.forecast.Status[j] == PenWillRetire {
 				a.LifeStage = AnimalRetired
 				a.NextReadyMinute = 0
+				changed = true
 				continue
 			}
 			if a.NextReadyMinute != e.forecast.Minute {
@@ -313,6 +315,7 @@ func (s *State) applyRealtimePenPlan(entries []realtimePenEntry) {
 				panic("realtime pen clock overflow: clock must bound Advance")
 			}
 			a.NextReadyMinute = next
+			changed = true
 			switch e.forecast.Status[j] {
 			case PenWillProduce:
 				a.Goods += s.PenGoodsYield(o.Kind)
@@ -329,7 +332,14 @@ func (s *State) applyRealtimePenPlan(entries []realtimePenEntry) {
 				a.RetireMinute = expiry
 			}
 		}
-		o.Feed -= e.forecast.Fed - e.delivered
+		feedDelta := e.forecast.Fed - e.delivered
+		if feedDelta != 0 {
+			o.Feed -= feedDelta
+			changed = true
+		}
+		if changed {
+			s.markObjectDirty(e.index)
+		}
 		used += e.delivered
 	}
 	if used > 0 {

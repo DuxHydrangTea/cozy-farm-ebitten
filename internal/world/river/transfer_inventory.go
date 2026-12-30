@@ -143,9 +143,11 @@ func (s *State) CommitInventoryTransfer(q InventoryQuote) error {
 	case InventoryDeposit:
 		s.Wood -= fresh.Amount
 		s.Objects[i].Stored += fresh.Amount
+		s.markObjectDirty(i)
 	case InventoryWithdraw:
 		s.Wood += fresh.Amount
 		s.Objects[i].Stored -= fresh.Amount
+		s.markObjectDirty(i)
 	}
 	return nil
 }

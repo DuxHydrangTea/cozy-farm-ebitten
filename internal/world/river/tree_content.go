@@ -104,6 +104,7 @@ func (s *State) SpawnContent(id string, p Cell) error {
 		return fmt.Errorf("tree %q: %s", id, reason)
 	}
 	s.structureEpoch++
+	s.markObjectDirty(i)
 	return nil
 }
 

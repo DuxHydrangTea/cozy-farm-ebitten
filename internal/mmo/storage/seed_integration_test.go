@@ -66,7 +66,7 @@ CREATE TABLE schema_migrations (
 	var count int
 	var retainedDigest []byte
 	var retainedTime time.Time
-	if err = db.QueryRowContext(ctx, "SELECT count(*) FROM schema_migrations").Scan(&count); err != nil || count != 3 {
+	if err = db.QueryRowContext(ctx, "SELECT count(*) FROM schema_migrations").Scan(&count); err != nil || count != len(schemaMigrations) {
 		t.Fatal("schema version count", count, err)
 	}
 	if err = db.QueryRowContext(ctx, "SELECT checksum,applied_at FROM schema_migrations WHERE version=1").Scan(&retainedDigest, &retainedTime); err != nil ||

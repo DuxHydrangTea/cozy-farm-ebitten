@@ -118,6 +118,7 @@ func (s *State) advanceHives() {
 		room := s.HiveCapacity(h.Level) - h.Honey
 		h.Honey += int(min(int64(max(0, room)), cycles*int64(s.HiveProduction(h.Level))))
 		h.NextReadyMinute = int(min(next, int64(math.MaxInt32)))
+		s.markObjectDirty(i)
 	}
 }
 
@@ -340,6 +341,7 @@ func (s *State) CommitHiveAction(t *HiveTicket) (HiveActionResult, error) {
 			return HiveActionResult{}, err
 		}
 		s.Objects[idx].Hive.Honey = 0
+		s.markObjectDirty(idx)
 		// No durable per-cycle count exists for accumulated honey.
 		// One whole-hive drain earns one award, independent of quantity/tier.
 		s.AwardXP(XPFor(XPHive, int64(DefaultRealtimeProductionRules().HiveCycleMinutes)))
@@ -347,7 +349,9 @@ func (s *State) CommitHiveAction(t *HiveTicket) (HiveActionResult, error) {
 	case HiveUpgrade:
 		s.Coins = q.CoinsAfter
 		s.Economy.TransactionSeq++
-		s.Objects[s.Index(req.FromCell)].Hive.Level = q.LevelAfter
+		idx := s.Index(req.FromCell)
+		s.Objects[idx].Hive.Level = q.LevelAfter
+		s.markObjectDirty(idx)
 		out.Hive, _ = s.HiveView(req.HiveID)
 	}
 	return out, nil

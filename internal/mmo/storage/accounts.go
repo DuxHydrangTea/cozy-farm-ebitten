@@ -56,6 +56,12 @@ VALUES ($1, $2, $3, $4, $5)`,
 		a.ID, a.Username, a.UsernameNorm, a.PasswordHash, a.CreatedAt.UTC()); err != nil {
 		return dbError(err)
 	}
+	if state, ok := tryDecodePlayableV12(snap.Data, snap.SchemaVersion, snap.LastSimulatedAt); ok && p.hasRelationalSchema(ctx, tx) {
+		if err = writeFullRelationalFarmTx(ctx, tx, snap, state, false); err != nil {
+			return err
+		}
+		return dbError(tx.Commit())
+	}
 	if _, err = tx.ExecContext(ctx, `
 INSERT INTO farms (farm_id, owner_id, schema_version, revision, last_simulated_at, snapshot)
 VALUES ($1, $2, $3, $4, $5, $6)`,

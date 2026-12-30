@@ -230,6 +230,7 @@ func (s *State) deliverSiloDawn(day int) {
 	for _, e := range plan {
 		if e.delivery > 0 {
 			s.Objects[e.index].Feed += e.delivery
+			s.markObjectDirty(e.index)
 			used += e.delivery
 		}
 	}

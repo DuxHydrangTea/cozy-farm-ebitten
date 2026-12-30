@@ -110,11 +110,17 @@ INSERT INTO accounts (account_id, username, username_norm, password_hash, create
 VALUES ($1, $2, $3, $4, $5)`, a.ID, a.Username, a.UsernameNorm, a.PasswordHash, a.CreatedAt.UTC()); err != nil {
 		return SeedImportReceipt{}, dbError(err)
 	}
-	if _, err = tx.ExecContext(ctx, `
+	if state, ok := tryDecodePlayableV12(snap.Data, snap.SchemaVersion, snap.LastSimulatedAt); ok && p.hasRelationalSchema(ctx, tx) {
+		if err = writeFullRelationalFarmTx(ctx, tx, snap, state, false); err != nil {
+			return SeedImportReceipt{}, err
+		}
+	} else {
+		if _, err = tx.ExecContext(ctx, `
 INSERT INTO farms (farm_id, owner_id, schema_version, revision, last_simulated_at, snapshot)
 VALUES ($1, $2, $3, $4, $5, $6)`, snap.FarmID, snap.OwnerID, snap.SchemaVersion, snap.Revision,
-		snap.LastSimulatedAt.UTC(), snap.Data); err != nil {
-		return SeedImportReceipt{}, dbError(err)
+			snap.LastSimulatedAt.UTC(), snap.Data); err != nil {
+			return SeedImportReceipt{}, dbError(err)
+		}
 	}
 	receipt, err := scanSeedImportReceipt(tx.QueryRowContext(ctx, `
 INSERT INTO seed_imports (import_id, username_norm, farm_name, account_id, farm_id, source_version, source_sha256, snapshot_sha256)

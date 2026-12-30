@@ -89,6 +89,7 @@ func (s *State) CollectPenYield(i int) PenCollectPlan {
 		s.Economy.Bag[LegacyItem] += p.LegacyToBag
 		o.LegacyGoods -= p.LegacyToBag
 	}
+	s.markObjectDirty(i)
 	s.installCollection(next)
 	s.AwardXP(xp)
 	return p

@@ -121,6 +121,7 @@ func (s *State) CommitStationStart(i int, t *StationStartTicket) (EconomyEvent, 
 		s.NextProcessingStationID++
 		o.Processing = t.queue
 	}
+	s.markObjectDirty(i)
 	return e, nil
 }
 
@@ -175,6 +176,7 @@ func (s *State) CommitStationCollect(i int, t *StationCollectTicket) (EconomyEve
 	if err != nil {
 		return EconomyEvent{}, err
 	}
+	s.markObjectDirty(i)
 	s.installCollection(next)
 	return event, nil
 }

@@ -84,6 +84,7 @@ func (s *State) StartLegacyBatch(i int) bool {
 	if s.RealtimeRules != nil {
 		s.Objects[i].RealtimeWorkDueMinute = s.Minutes + legacyBatchTicks*60 + 1
 	}
+	s.markObjectDirty(i)
 	return true
 }
 
@@ -95,6 +96,7 @@ func (s *State) SellLegacyBatch(i int) int {
 	}
 	s.Coins += p.Value
 	s.Objects[i].Stored = 0
+	s.markObjectDirty(i)
 	return p.Value
 }
 
@@ -106,6 +108,7 @@ func (s *State) settleRealtimeLegacyWork() {
 			o.Work = 0
 			o.RealtimeWorkDueMinute = 0
 			o.Stored += legacyBatchOutput
+			s.markObjectDirty(i)
 		}
 	}
 }

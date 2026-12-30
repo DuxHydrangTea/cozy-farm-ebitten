@@ -92,6 +92,16 @@ func detachedRealtimeState(s *State) (*State, error) {
 	if s == nil {
 		return nil, ErrRealtimeState
 	}
+	if s.Version == UnitEconomySaveVersion && s.Realtime != nil && s.UnitEconomyActive() {
+		t, e := s.CloneForTransaction()
+		if e != nil {
+			return nil, e
+		}
+		if e = t.ValidateLoaded(); e != nil {
+			return nil, e
+		}
+		return t, nil
+	}
 	b, e := json.Marshal(s)
 	if e != nil {
 		return nil, e
@@ -355,6 +365,7 @@ func (s *State) StageRealtimeChunk(chunk realtime.Chunk) (*State, error) {
 	if e != nil {
 		return nil, e
 	}
+	t.inheritDirtyTrackingFrom(s)
 	t.DebugGrowth = 0 // QA acceleration is a separate explicit fixture mode, never persisted catch-up.
 	t.Advance(chunk.Minutes)
 	if t.Minutes != target {

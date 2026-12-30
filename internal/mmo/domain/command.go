@@ -8,6 +8,7 @@ import (
 
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	"cozyfarm.local/golang/internal/world"
+	r "cozyfarm.local/golang/internal/world/river"
 )
 
 // PreparedCommand provides an immutable request fingerprint and gameplay
@@ -16,9 +17,10 @@ import (
 // returning the stored response for the same request and rejecting changed
 // payload or expected revision under a reused request ID.
 type PreparedCommand struct {
-	Hash     [32]byte
-	mutate   func(Farm, *world.Vec, *TownCommandPose, *IndoorCommandPose) (Farm, []byte, error)
-	location CommandLocation
+	Hash        [32]byte
+	mutate      func(Farm, *world.Vec, *TownCommandPose, *IndoorCommandPose) (Farm, []byte, error)
+	mutateState func(*r.State, *world.Vec, *TownCommandPose, *IndoorCommandPose) (StateOutcome, []byte, error)
+	location    CommandLocation
 }
 
 func (p PreparedCommand) Mutate(f Farm) (Farm, []byte, error) {
@@ -98,5 +100,5 @@ func PrepareCommandWithNature(ctx context.Context, observed time.Time, expectedR
 			return Farm{}, nil, err
 		}
 		return next, response, nil
-	}}, nil
+	}, mutateState: bindPreparedStateMutator(ctx, observed, cmd, prepared)}, nil
 }

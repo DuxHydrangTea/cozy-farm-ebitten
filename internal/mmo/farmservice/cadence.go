@@ -10,6 +10,7 @@ import (
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	"cozyfarm.local/golang/internal/mmo/storage"
 	"cozyfarm.local/golang/internal/realtime"
+	r "cozyfarm.local/golang/internal/world/river"
 )
 
 const (
@@ -585,6 +586,68 @@ func (s *Service) commitDueAction(ctx context.Context, l MovementLease, i domain
 	if a.rev != i.Revision() || a.pos != claimed.locked.Pose() {
 		a.retirePending()
 		done.Err = storage.ErrStaleRevision
+		return done
+	}
+	if sr, ok := asStructuredRepo(s.cadence.repo); ok {
+		var committedState *r.State
+		var committedSim time.Time
+		var committedDigest [32]byte
+		policy := storage.CooldownPolicy{Now: s.clock.Now, Recovery: i.Recovery()}
+		rec, err := sr.ApplyFarmState(ctx, l.owner, l.farm, i.ID(), i.Revision(), i.Hash(), &policy, func(in storage.StateMutatorInput) (storage.StateMutationOutput, error) {
+			if in.Meta.OwnerID != l.owner || in.Meta.FarmID != l.farm || a.rev != in.Meta.Revision || a.pos != claimed.locked.Pose() {
+				return storage.StateMutationOutput{}, storage.ErrForbidden
+			}
+			impactNow := s.cadence.now()
+			if impactNow.Before(now) || impactNow.Before(claimed.impactAt) || !impactNow.Before(claimed.expiresAt) ||
+				s.movement.tick.Load()-a.lastTouch >= MovementLeaseTimeout {
+				return storage.StateMutationOutput{}, ErrActionNotPending
+			}
+			base, loadErr := a.baseStateFor(in)
+			if loadErr != nil {
+				return storage.StateMutationOutput{}, loadErr
+			}
+			observed := s.clock.Now().UTC()
+			out, result, execErr := domain.ExecuteToolImpactState(ctx, base, observed, claimed.locked, claimed.held)
+			if execErr != nil {
+				return storage.StateMutationOutput{}, execErr
+			}
+			res, marshalErr := json.Marshal(result)
+			if marshalErr != nil {
+				return storage.StateMutationOutput{}, marshalErr
+			}
+			body, marshalErr := json.Marshal(CommandResponse{Revision: i.Revision() + 1, ServerTime: observed, Result: res})
+			if marshalErr != nil {
+				return storage.StateMutationOutput{}, marshalErr
+			}
+			mutOut, digest, buildErr := buildStateMutationOutput(in, out, body)
+			if buildErr != nil {
+				return storage.StateMutationOutput{}, buildErr
+			}
+			committedState = out.State
+			committedSim = out.LastSimulatedAt
+			committedDigest = digest
+			return mutOut, nil
+		})
+		if err != nil {
+			a.retirePending()
+			if errors.Is(err, storage.ErrStaleRevision) {
+				e.actor = nil
+			} else if !errors.Is(err, storage.ErrActionCooldown) && !errors.Is(err, storage.ErrClockBackwards) && !errors.Is(err, storage.ErrRequestConflict) && !errors.Is(err, ErrActionNotPending) &&
+				!errors.Is(err, domain.ErrInvalidAction) && !errors.Is(err, domain.ErrBagFull) && !errors.Is(err, domain.ErrCatchupRequired) && !errors.Is(err, domain.ErrClockBackwards) {
+				a.suspend()
+			}
+			done.Err = err
+			return done
+		}
+		a.pending = nil
+		a.stop()
+		if !rec.Replayed {
+			a.recoveryUntil = s.cadence.now().Add(i.Recovery())
+			e.publishState(l.owner, l.farm, committedState, rec.Revision, committedSim, committedDigest, true)
+		} else {
+			s.reconcileReceipt(e, l.owner, &rec)
+		}
+		done.Receipt = &rec
 		return done
 	}
 	var candidate storage.Snapshot

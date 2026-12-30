@@ -247,6 +247,7 @@ func (s *State) CommitPenConversion(plan PenConversionPlan, meta PenMeta) bool {
 	// Publish exactly the staged spatial state; no herd, feed, products,
 	// coins, unrelated fields or resource state changed during trial.
 	s.Objects = trial.Objects
+	s.markAllObjectsDirty()
 	s.grid = trial.grid
 	s.Stock = trial.Stock
 	s.NextPenID = trial.NextPenID

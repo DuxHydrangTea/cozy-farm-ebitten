@@ -60,6 +60,9 @@ type movementActor struct {
 	view                                  *r.State // decoded, validated and exclusively owned collision view
 	pos                                   world.Vec
 	rev                                   int64
+	lastSim                               time.Time
+	coreDigest                            [32]byte
+	relational                            bool
 	direction, facing                     protocol.Direction
 	seq, lastInput, lastTouch, dirtySince uint64
 	lastInputWasMove                      bool // explicit Stop stays idle; forced stop does not erase movement timeout
@@ -262,6 +265,9 @@ func (e *movementEntry) publish(snap storage.Snapshot, rev int64) {
 	a.view = v
 	a.pos = v.Player
 	a.rev = rev
+	a.lastSim = snap.LastSimulatedAt.UTC()
+	a.coreDigest = [32]byte{}
+	a.relational = false
 	a.dirtySince = 0
 	a.moving = false
 	a.suspended = false
@@ -281,6 +287,80 @@ func (s *Service) OpenMovement(ctx context.Context, owner, farm, session string)
 		return MovementLease{}, FarmPose{}, err
 	}
 	defer s.movement.release(farm, e)
+	if sr, ok := asStructuredRepo(s.repo); ok {
+		initialRec, readErr := sr.ReadFarmState(ctx, owner, farm)
+		if readErr != nil {
+			return MovementLease{}, FarmPose{}, readErr
+		}
+		if initialRec.OwnerID != owner || initialRec.FarmID != farm {
+			return MovementLease{}, FarmPose{}, storage.ErrForbidden
+		}
+		var recoveryUntil, cadenceLast time.Time
+		if e.actor != nil {
+			if e.actor.lease.owner != owner {
+				return MovementLease{}, FarmPose{}, storage.ErrForbidden
+			}
+			e.actor.retirePending()
+			recoveryUntil, cadenceLast = e.actor.recoveryUntil, e.actor.cadenceLast
+			if e.actor.rev != initialRec.Revision {
+				e.actor = nil
+			} else if e.actor.dirty() {
+				if err = s.checkpointLocked(ctx, e); err != nil {
+					return MovementLease{}, FarmPose{}, err
+				}
+			}
+		}
+		read, rec, syncErr := s.readStateLockedAt(ctx, sr, owner, farm, e, s.clock.Now().UTC(), false, 0, nil)
+		if syncErr != nil {
+			return MovementLease{}, FarmPose{}, syncErr
+		}
+		v := rec.State
+		if v == nil {
+			var decErr error
+			v, decErr = domain.Decode(fromSnapshot(read.Snapshot))
+			if decErr != nil {
+				return MovementLease{}, FarmPose{}, decErr
+			}
+		}
+		if v.InTown() || v.InInterior() || !v.FarmSweepClear(v.Player, v.Player) {
+			return MovementLease{}, FarmPose{}, domain.ErrInvalidAction
+		}
+		generation, okGen := nextCounter(&s.movement.generation)
+		if !okGen {
+			return MovementLease{}, FarmPose{}, storage.ErrUnavailable
+		}
+		if s.CadenceEnabled() {
+			due, dueErr := s.cadence.repo.NextActionNotBefore(ctx, owner, farm)
+			if dueErr != nil {
+				return MovementLease{}, FarmPose{}, dueErr
+			}
+			now := s.cadence.now()
+			if now.IsZero() || !cadenceLast.IsZero() && now.Before(cadenceLast) {
+				return MovementLease{}, FarmPose{}, storage.ErrClockBackwards
+			}
+			cadenceLast = now
+			if remaining := due.Sub(s.clock.Now().UTC()); remaining > 0 {
+				candidate := now.Add(remaining)
+				if candidate.After(recoveryUntil) {
+					recoveryUntil = candidate
+				}
+			}
+		}
+		tick := s.movement.tick.Load()
+		l := MovementLease{owner, farm, session, generation}
+		initialGate := protocol.MovementReady
+		if !recoveryUntil.IsZero() && cadenceLast.Before(recoveryUntil) {
+			initialGate = protocol.MovementBusy
+		}
+		e.actor = &movementActor{
+			lease: l, view: v, pos: v.Player, rev: read.Snapshot.Revision,
+			lastSim: read.Snapshot.LastSimulatedAt.UTC(), coreDigest: rec.CoreDigest, relational: rec.Relational,
+			direction: protocol.DirectionStop, facing: protocol.DirectionDown,
+			lastTouch: tick, lastInput: tick, recoveryUntil: recoveryUntil, cadenceLast: cadenceLast,
+			prediction: protocol.MovementSelf{Generation: generation, EffectiveDirection: protocol.DirectionStop, Gate: initialGate},
+		}
+		return l, e.actor.pose(tick), nil
+	}
 	// Check ownership before a previous actor can be touched.
 	snap, err := s.repo.GetFarm(ctx, owner, farm)
 	if err != nil {
@@ -482,6 +562,46 @@ func (s *Service) checkpointLocked(ctx context.Context, e *movementEntry) error 
 	tick := s.movement.tick.Load()
 	id := fmt.Sprintf("%s%d:%d:%d", internalPosePrefix, a.rev, a.lease.generation, tick)
 	hash := sha256.Sum256([]byte(fmt.Sprintf("%s:%x:%x", id, math.Float64bits(a.pos.X), math.Float64bits(a.pos.Y))))
+	if sr, ok := asStructuredRepo(s.repo); ok {
+		var committedState *r.State
+		var committedSim time.Time
+		var committedDigest [32]byte
+		rec, err := sr.ApplyFarmState(ctx, a.lease.owner, a.lease.farm, id, a.rev, hash, nil, func(in storage.StateMutatorInput) (storage.StateMutationOutput, error) {
+			if in.Meta.OwnerID != a.lease.owner || in.Meta.FarmID != a.lease.farm {
+				return storage.StateMutationOutput{}, storage.ErrForbidden
+			}
+			base, loadErr := a.baseStateFor(in)
+			if loadErr != nil {
+				return storage.StateMutationOutput{}, loadErr
+			}
+			out, poseErr := domain.CheckpointPoseState(ctx, base, a.pos)
+			if poseErr != nil {
+				return storage.StateMutationOutput{}, poseErr
+			}
+			mutOut, digest, buildErr := buildStateMutationOutput(in, out, []byte(`{"checkpointed":true}`))
+			if buildErr != nil {
+				return storage.StateMutationOutput{}, buildErr
+			}
+			committedState = out.State
+			committedSim = out.LastSimulatedAt
+			committedDigest = digest
+			return mutOut, nil
+		})
+		if err != nil {
+			if errors.Is(err, storage.ErrStaleRevision) || errors.Is(err, storage.ErrRequestConflict) {
+				e.actor = nil
+			} else {
+				a.suspend()
+			}
+			return err
+		}
+		if rec.Replayed {
+			e.actor = nil
+			return storage.ErrStaleRevision
+		}
+		e.publishState(a.lease.owner, a.lease.farm, committedState, rec.Revision, committedSim, committedDigest, true)
+		return nil
+	}
 	var candidate storage.Snapshot
 	rec, err := s.repo.Apply(ctx, a.lease.owner, a.lease.farm, id, a.rev, hash, func(before storage.Snapshot) (storage.Snapshot, []byte, error) {
 		if before.OwnerID != a.lease.owner || before.FarmID != a.lease.farm {

@@ -476,6 +476,7 @@ func (s *State) feedPen(i, n int) int {
 		return 0
 	}
 	o.Feed += n
+	s.markObjectDirty(i)
 	return n
 }
 func (s *State) BuyAnimal(i int) bool {
@@ -524,6 +525,7 @@ func (s *State) settleFarm() {
 		for i := range s.Objects {
 			if o := &s.Objects[i]; o.Kind.Pen() {
 				o.settlePenDawn(day)
+				s.markObjectDirty(i)
 			}
 		}
 	}

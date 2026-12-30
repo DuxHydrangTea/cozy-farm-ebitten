@@ -21,6 +21,7 @@ import (
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	"cozyfarm.local/golang/internal/mmo/storage"
 	"cozyfarm.local/golang/internal/realtime"
+	r "cozyfarm.local/golang/internal/world/river"
 )
 
 const (
@@ -117,6 +118,14 @@ func (s *Service) readLocked(ctx context.Context, ownerID, farmID string, e *mov
 }
 
 func (s *Service) readLockedAt(ctx context.Context, ownerID, farmID string, e *movementEntry, observed time.Time, projection uint32, known *viewKey, beforeSync ...func()) (ReadResult, error) {
+	if sr, ok := asStructuredRepo(s.repo); ok {
+		res, _, err := s.readStateLockedAt(ctx, sr, ownerID, farmID, e, observed, true, projection, known, beforeSync...)
+		return res, err
+	}
+	return s.readLockedAtLegacy(ctx, ownerID, farmID, e, observed, projection, known, beforeSync...)
+}
+
+func (s *Service) readLockedAtLegacy(ctx context.Context, ownerID, farmID string, e *movementEntry, observed time.Time, projection uint32, known *viewKey, beforeSync ...func()) (ReadResult, error) {
 	result := ReadResult{ServerTime: observed}
 	for i := 0; i <= maxReadSyncSteps; i++ {
 		snap, err := s.repo.GetFarm(ctx, ownerID, farmID)
@@ -301,6 +310,141 @@ func (s *Service) commandForSession(ctx context.Context, ownerID, farmID, sessio
 	prepared, err := domain.PrepareCommandWithNature(ctx, observed, expectedRevision, cmd, readiness)
 	if err != nil {
 		return storage.Receipt{}, err
+	}
+	if sr, ok := asStructuredRepo(s.repo); ok {
+		var committedState *r.State
+		var committedSim time.Time
+		var committedDigest [32]byte
+		receipt, err := sr.ApplyFarmState(ctx, ownerID, farmID, requestID, expectedRevision, prepared.Hash, nil, func(in storage.StateMutatorInput) (storage.StateMutationOutput, error) {
+			if in.Meta.OwnerID != ownerID || in.Meta.FarmID != farmID {
+				return storage.StateMutationOutput{}, storage.ErrForbidden
+			}
+			if s.CadenceEnabled() {
+				if protocol.IsTimedTool(cmd.Type) {
+					return storage.StateMutationOutput{}, ErrCadenceRequired
+				}
+				if e.actor != nil && e.actor.pending != nil {
+					if err := e.actor.observeCadence(s.cadence.now()); err != nil {
+						return storage.StateMutationOutput{}, err
+					}
+					if e.actor.pending != nil {
+						return storage.StateMutationOutput{}, ErrActionBusy
+					}
+				}
+			}
+			var indoorPrepared func()
+			var out domain.StateOutcome
+			var response []byte
+			var err error
+			if admit != nil {
+				loc := prepared.Location()
+				if loc == domain.LocationUnsupported {
+					return storage.StateMutationOutput{}, domain.ErrInvalidAction
+				}
+				mode, admitErr := admit(loc)
+				if admitErr != nil {
+					return storage.StateMutationOutput{}, admitErr
+				}
+				switch {
+				case mode.Farm != nil && mode.Town == nil && mode.Indoor == nil && (loc == domain.LocationFarm || loc == domain.LocationJournal):
+					if !e.matches(*mode.Farm, s.movement.tick.Load()) || e.actor.lease.owner != ownerID || e.actor.lease.session != sessionID || e.actor.lease.farm != farmID {
+						return storage.StateMutationOutput{}, storage.ErrForbidden
+					}
+					if e.actor.suspended {
+						return storage.StateMutationOutput{}, storage.ErrUnavailable
+					}
+					if e.actor.rev != in.Meta.Revision {
+						return storage.StateMutationOutput{}, storage.ErrStaleRevision
+					}
+					base, loadErr := e.actor.baseStateFor(in)
+					if loadErr != nil {
+						return storage.StateMutationOutput{}, loadErr
+					}
+					out, response, err = prepared.MutateStateAt(base, e.actor.pos)
+				case mode.Town != nil && mode.Farm == nil && mode.Indoor == nil && (loc == domain.LocationTown || loc == domain.LocationJournal):
+					if e.actor != nil {
+						return storage.StateMutationOutput{}, storage.ErrForbidden
+					}
+					base, loadErr := in.LoadState()
+					if loadErr != nil {
+						return storage.StateMutationOutput{}, loadErr
+					}
+					out, response, err = prepared.MutateTownStateAt(base, *mode.Town)
+				case mode.Indoor != nil && mode.Farm == nil && mode.Town == nil && loc == domain.LocationInterior && mode.IndoorPrepared != nil:
+					if e.actor != nil {
+						return storage.StateMutationOutput{}, storage.ErrForbidden
+					}
+					base, loadErr := in.LoadState()
+					if loadErr != nil {
+						return storage.StateMutationOutput{}, loadErr
+					}
+					out, response, err = prepared.MutateInteriorStateAt(base, *mode.Indoor)
+					indoorPrepared = mode.IndoorPrepared
+				default:
+					return storage.StateMutationOutput{}, storage.ErrForbidden
+				}
+			} else if e.actor != nil {
+				if e.actor.lease.owner != ownerID || e.actor.lease.session != sessionID {
+					return storage.StateMutationOutput{}, storage.ErrForbidden
+				}
+				if e.actor.rev != in.Meta.Revision {
+					return storage.StateMutationOutput{}, storage.ErrStaleRevision
+				}
+				base, loadErr := e.actor.baseStateFor(in)
+				if loadErr != nil {
+					return storage.StateMutationOutput{}, loadErr
+				}
+				out, response, err = prepared.MutateStateAt(base, e.actor.pos)
+			} else {
+				base, loadErr := in.LoadState()
+				if loadErr != nil {
+					return storage.StateMutationOutput{}, loadErr
+				}
+				out, response, err = prepared.MutateState(base)
+			}
+			if err != nil {
+				return storage.StateMutationOutput{}, err
+			}
+			envelope, err := json.Marshal(CommandResponse{Revision: expectedRevision + 1, ServerTime: observed, Result: response})
+			if err != nil {
+				return storage.StateMutationOutput{}, err
+			}
+			mutOut, digest, buildErr := buildStateMutationOutput(in, out, envelope)
+			if buildErr != nil {
+				return storage.StateMutationOutput{}, buildErr
+			}
+			committedState = out.State
+			committedSim = out.LastSimulatedAt
+			committedDigest = digest
+			if indoorPrepared != nil {
+				indoorPrepared()
+			}
+			return mutOut, nil
+		})
+		if err != nil {
+			if errors.Is(err, storage.ErrStaleRevision) && e.actor != nil && e.actor.lease.owner == ownerID && e.actor.lease.session == sessionID {
+				if rec, readErr := sr.ReadFarmState(ctx, ownerID, farmID); readErr != nil {
+					e.actor.suspend()
+				} else if rec.Revision != e.actor.rev {
+					e.actor = nil
+				}
+			}
+			if e.actor != nil && e.actor.lease.owner == ownerID && e.actor.lease.session == sessionID &&
+				!errors.Is(err, storage.ErrStaleRevision) &&
+				!errors.Is(err, storage.ErrRequestConflict) && !errors.Is(err, storage.ErrForbidden) &&
+				!errors.Is(err, storage.ErrInvalid) && !errors.Is(err, ErrCadenceRequired) && !errors.Is(err, ErrActionBusy) && !errors.Is(err, storage.ErrClockBackwards) && !errors.Is(err, domain.ErrInvalidAction) &&
+				!errors.Is(err, domain.ErrBagFull) && !errors.Is(err, domain.ErrCatchupRequired) &&
+				!errors.Is(err, domain.ErrClockBackwards) {
+				e.actor.suspend()
+			}
+			return storage.Receipt{}, err
+		}
+		if !receipt.Replayed {
+			e.publishState(ownerID, farmID, committedState, receipt.Revision, committedSim, committedDigest, true)
+		} else if e.actor != nil && receipt.Revision > e.actor.rev {
+			e.actor = nil
+		}
+		return receipt, nil
 	}
 	var candidate storage.Snapshot
 	receipt, err := s.repo.Apply(ctx, ownerID, farmID, requestID, expectedRevision, prepared.Hash, func(before storage.Snapshot) (storage.Snapshot, []byte, error) {

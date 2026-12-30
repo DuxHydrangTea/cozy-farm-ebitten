@@ -71,6 +71,10 @@ func run() error {
 		stop()
 		return errors.New("development database migration failed")
 	}
+	if _, err := repo.MigrateLegacyFarms(setup); err != nil {
+		stop()
+		return errors.New("legacy farm relational upgrade failed")
+	}
 	rooms, err := town.NewServiceChecked(town.RiverNavigator{})
 	if err != nil {
 		stop()

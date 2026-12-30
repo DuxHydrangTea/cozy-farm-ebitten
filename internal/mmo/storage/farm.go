@@ -3,6 +3,7 @@ package storage
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"crypto/subtle"
 	"database/sql"
 	"errors"
@@ -31,20 +32,16 @@ func scanSnapshot(row scanner) (Snapshot, error) {
 	return v, nil
 }
 func (p *Postgres) GetFarm(ctx context.Context, ownerID, farmID string) (Snapshot, error) {
-	if p == nil || p.db == nil || !validUUID(ownerID) || !validUUID(farmID) {
+	if p == nil || p.db == nil || ctx == nil || !validUUID(ownerID) || !validUUID(farmID) {
 		return Snapshot{}, ErrInvalid
 	}
-	v, err := scanSnapshot(p.db.QueryRowContext(ctx, "SELECT "+farmColumns+" FROM farms WHERE farm_id=$1 AND owner_id=$2", farmID, ownerID))
-	if errors.Is(err, ErrNotFound) {
-		return Snapshot{}, ErrForbidden
-	}
-	return v, err
+	return p.getFarmRelationalAware(ctx, false, ownerID, farmID)
 }
 func (p *Postgres) FarmByOwner(ctx context.Context, ownerID string) (Snapshot, error) {
-	if p == nil || p.db == nil || !validUUID(ownerID) {
+	if p == nil || p.db == nil || ctx == nil || !validUUID(ownerID) {
 		return Snapshot{}, ErrInvalid
 	}
-	return scanSnapshot(p.db.QueryRowContext(ctx, "SELECT "+farmColumns+" FROM farms WHERE owner_id=$1", ownerID))
+	return p.getFarmRelationalAware(ctx, true, ownerID, "")
 }
 
 // FarmIDByOwner is the metadata-only ownership lookup for authentication.
@@ -219,19 +216,47 @@ func (p *Postgres) apply(ctx context.Context, ownerID, farmID, requestID string,
 		}
 		return *prior, nil
 	}
-	// Only now fetch and validate the large JSON under the SAME row lock.
+	// Only now fetch and validate the persisted state under the SAME row lock.
 	// The explicit owner/revision predicate is defense in depth. A missing
 	// row at this point would violate the locked-read invariant.
 	current := Snapshot{FarmID: m.FarmID, OwnerID: m.OwnerID, SchemaVersion: m.SchemaVersion, Revision: m.Revision, LastSimulatedAt: m.LastSimulatedAt}
-	err = tx.QueryRowContext(ctx, "SELECT snapshot FROM farms WHERE farm_id=$1 AND owner_id=$2 AND revision=$3", farmID, ownerID, m.Revision).Scan(&current.Data)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Receipt{}, ErrUnavailable
-	}
-	if err != nil {
-		return Receipt{}, dbError(err)
-	}
-	if err = validateSnapshot(current); err != nil {
-		return Receipt{}, ErrUnavailable
+	hasRel := p.hasRelationalSchema(ctx, tx)
+	if !hasRel {
+		err = tx.QueryRowContext(ctx, "SELECT snapshot FROM farms WHERE farm_id=$1 AND owner_id=$2 AND revision=$3", farmID, ownerID, m.Revision).Scan(&current.Data)
+		if errors.Is(err, sql.ErrNoRows) {
+			return Receipt{}, ErrUnavailable
+		}
+		if err != nil {
+			return Receipt{}, dbError(err)
+		}
+		if err = validateSnapshot(current); err != nil {
+			return Receipt{}, ErrUnavailable
+		}
+	} else {
+		h, loadErr := scanRelationalHeader(tx.QueryRowContext(ctx, "SELECT "+relationalHeaderColumns+" FROM farms WHERE farm_id=$1 AND owner_id=$2 AND revision=$3", farmID, ownerID, m.Revision))
+		if loadErr != nil {
+			return Receipt{}, ErrUnavailable
+		}
+		if h.format == farmFormatLegacySnapshot {
+			current.Data = bytes.Clone(h.snapshot)
+			if err = validateSnapshot(current); err != nil {
+				return Receipt{}, ErrUnavailable
+			}
+		} else {
+			tiles, objects, childErr := loadRelationalChildrenTx(ctx, tx, farmID)
+			if childErr != nil {
+				return Receipt{}, childErr
+			}
+			state, asmErr := assembleValidatedRelationalState(h, tiles, objects)
+			if asmErr != nil {
+				return Receipt{}, asmErr
+			}
+			raw, marshalErr := json.Marshal(state)
+			if marshalErr != nil || len(raw) == 0 || len(raw) > SnapshotLimit {
+				return Receipt{}, ErrUnavailable
+			}
+			current.Data = raw
+		}
 	}
 	working := current
 	working.Data = bytes.Clone(current.Data)
@@ -251,16 +276,40 @@ func (p *Postgres) apply(ctx context.Context, ownerID, farmID, requestID string,
 		return Receipt{}, err
 	}
 	data, reply := bytes.Clone(next.Data), bytes.Clone(response)
+	var nextAt time.Time
+	if cooldown != nil {
+		after := cooldown.Now().UTC()
+		if after.IsZero() || after.Before(gate) || after.Before(next.LastSimulatedAt) {
+			return Receipt{}, ErrClockBackwards
+		}
+		nextAt = ceilPostgresMicros(after.Add(cooldown.Recovery))
+	}
+	if hasRel {
+		if nextState, ok := tryDecodePlayableV12(data, next.SchemaVersion, next.LastSimulatedAt); ok {
+			next.Data = data
+			if err = writeFullRelationalFarmTx(ctx, tx, next, nextState, true); err != nil {
+				return Receipt{}, err
+			}
+			if cooldown != nil {
+				if _, err = tx.ExecContext(ctx, "UPDATE farms SET next_action_not_before=$1 WHERE farm_id=$2 AND owner_id=$3 AND revision=$4", nextAt, farmID, ownerID, next.Revision); err != nil {
+					return Receipt{}, dbError(err)
+				}
+			}
+			_, err = tx.ExecContext(ctx, "INSERT INTO farm_command_receipts(farm_id,request_id,request_hash,base_revision,result_revision,response) VALUES($1,$2,$3,$4,$5,$6)", farmID, requestID, requestHash[:], current.Revision, next.Revision, reply)
+			if err != nil {
+				return Receipt{}, dbError(err)
+			}
+			if err = tx.Commit(); err != nil {
+				return Receipt{}, dbError(err)
+			}
+			return Receipt{RequestID: requestID, BaseRevision: current.Revision, Revision: next.Revision, Response: bytes.Clone(reply)}, nil
+		}
+	}
 	var result sql.Result
 	if cooldown == nil {
 		// Synchronization and non-tool commands do not consume or clear recovery.
 		result, err = tx.ExecContext(ctx, "UPDATE farms SET schema_version=$1,revision=$2,last_simulated_at=$3,snapshot=$4 WHERE farm_id=$5 AND owner_id=$6 AND revision=$7", next.SchemaVersion, next.Revision, next.LastSimulatedAt, data, farmID, ownerID, current.Revision)
 	} else {
-		after := cooldown.Now().UTC()
-		if after.IsZero() || after.Before(gate) || after.Before(next.LastSimulatedAt) {
-			return Receipt{}, ErrClockBackwards
-		}
-		nextAt := ceilPostgresMicros(after.Add(cooldown.Recovery))
 		// Same row update and transaction as snapshot, revision and receipt.
 		result, err = tx.ExecContext(ctx, "UPDATE farms SET schema_version=$1,revision=$2,last_simulated_at=$3,snapshot=$4,next_action_not_before=$8 WHERE farm_id=$5 AND owner_id=$6 AND revision=$7", next.SchemaVersion, next.Revision, next.LastSimulatedAt, data, farmID, ownerID, current.Revision, nextAt)
 	}

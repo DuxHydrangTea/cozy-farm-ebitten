@@ -88,6 +88,7 @@ func (s *State) strikeTree(i int) bool {
 	}
 	if s.ToolUpgrades.AxeStrikesRemaining(p.Hits, o.ChopDamage) > 1 {
 		s.Objects[i].ChopDamage++
+		s.markObjectDirty(i)
 		return true
 	}
 	s.detachObject(i)

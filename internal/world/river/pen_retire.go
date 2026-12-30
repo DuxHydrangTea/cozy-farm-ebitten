@@ -104,6 +104,7 @@ func (s *State) CommitPenRetire(t *PenRetireTicket) (PenRetireQuote, error) {
 		copy(o.Herd[j:], o.Herd[j+1:])
 		o.Herd[len(o.Herd)-1] = Animal{}
 		o.Herd = o.Herd[:len(o.Herd)-1]
+		s.markObjectDirty(i)
 		s.Economy.TransactionSeq++
 		s.InvalidatePenLayout()
 		s.setZoneVersion()

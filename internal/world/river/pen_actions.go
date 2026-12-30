@@ -281,6 +281,7 @@ func (s *State) CommitPenAction(t *PenActionTicket) (PenActionQuote, error) {
 		}
 		o.Herd = append(o.Herd, a)
 	}
+	s.markObjectDirty(i)
 	s.InvalidatePenLayout()
 	s.setZoneVersion()
 	return q, nil
