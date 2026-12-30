@@ -504,9 +504,16 @@ func (g *riverGame) drawFarmSceneCropQueue(screen *e.Image, cam riverCamera, wid
 	// no cached previous aim, and no tracing work on unselected terrain.
 	var tileTrace riverTileSourceTrace
 	inspectTile := !export && g.riverTileGridVisible() && g.aim.Valid()
-	customPenStatus := g.customPenRenderStatus()
-	penPathPlans := g.penPathPlans(customPenStatus)
-	penRoadJoins := g.penRoadJoins(customPenStatus, penPathPlans)
+	var customPenStatus map[int]r.PenRenderStatus
+	var penPathPlans map[int]penPathPlan
+	var penRoadJoins map[r.Cell]bool
+	if forceLegacyCrops || export {
+		customPenStatus = g.customPenRenderStatus()
+		penPathPlans = g.penPathPlans(customPenStatus)
+		penRoadJoins = g.penRoadJoins(customPenStatus, penPathPlans)
+	} else {
+		customPenStatus, penPathPlans, penRoadJoins = g.penSceneGeometry()
+	}
 	g.drawRiverGroundPass(ox, oy, width, height, inspectTile, &tileTrace, penRoadJoins)
 	// The lower wood overhang crosses into water cells. All animated water and
 	// shoreline detail must already have been drawn before laying down the pilings.
@@ -527,13 +534,27 @@ func (g *riverGame) drawFarmSceneCropQueue(screen *e.Image, cam riverCamera, wid
 	}
 	// All freestanding sprites share one stable depth queue. Low vegetation
 	// and pathways have already been painted below the feet.
-	layers := make([]riverFarmDepthLayer, 0, 128)
-	add := func(y int, draw func()) { layers = append(layers, riverFarmDepthLayer{y, draw}) }
+	legacyDepth := export || forceLegacyCrops || ox < 0 || oy < 0 || width < 0 || height < 0 || width > 640 || height > 360
+	var layers []riverFarmDepthLayer
+	if legacyDepth {
+		layers = make([]riverFarmDepthLayer, 0, 128)
+	} else {
+		layers = g.farmDepthScratch[:0]
+		// Detach during use and clear every captured reference, including panic.
+		g.farmDepthScratch = nil
+		defer func() {
+			clear(layers)
+			if cap(layers) <= riverFarmDepthScratchMax {
+				g.farmDepthScratch = layers[:0]
+			}
+		}()
+	}
+	add := func(y int, draw func()) { layers = append(layers, riverFarmDepthLayer{foot: y, draw: draw}) }
 	// Crop feet still use the exact same world depth as player and props.
 	// Normal viewport rows are already sorted, so collect value snapshots
 	// once and merge them with the stable noncrop queue during drawing.
 	var crops []riverFarmCropLayer
-	if export || forceLegacyCrops || ox < 0 || oy < 0 || width < 0 || height < 0 || width > 640 || height > 360 {
+	if legacyDepth {
 		// Preserve the old enqueue/sort path for full JPEG and odd viewports.
 		for row := oy / 16; row <= min(r.Rows-1, (oy+height+64)/16); row++ {
 			for col := max(0, (ox-32)/16); col <= min(r.Cols-1, (ox+width+32)/16); col++ {
@@ -602,15 +623,20 @@ func (g *riverGame) drawFarmSceneCropQueue(screen *e.Image, cam riverCamera, wid
 		}
 		// Capture the value only after visibility culling. Capturing the range
 		// variable itself makes every Object escape, even when it is culled.
-		drawObject := o
 		if inspectTile && o.Kind == r.Rock && o.Foot == g.aim && r.Land(o.Foot) < r.Water {
 			// Only the aimed world object, not the generic ghost/FX draw,
 			// can produce this part. Don't close over the stack terrain trace.
 			part := new(riverTilePart)
 			aimedRock = part
+			drawObject := o
 			add(foot, func() { g.riverObjectWithLamp(drawObject, ox, oy, alpha, lampKey, part) })
-		} else {
+		} else if legacyDepth {
+			drawObject := o
 			add(foot, func() { g.drawLitFarmObject(drawObject, ox, oy, alpha, lampKey, lampLighting) })
+		} else {
+			// The state/objects cannot change during this synchronous Draw;
+			// keep index + alpha, not an escaping Object copy and callback.
+			layers = append(layers, riverFarmDepthLayer{foot: foot, object: i + 1, alpha: alpha})
 		}
 		if !o.Kind.Pen() {
 			continue
@@ -707,7 +733,8 @@ func (g *riverGame) drawFarmSceneCropQueue(screen *e.Image, cam riverCamera, wid
 			add((fx.cell.Row+1)*16, func() { g.drawEffect(fx, ox, oy) })
 		}
 	}
-	drawRiverFarmDepth(crops, layers, func(c riverFarmCropLayer) { g.drawFarmCropLayer(c, ox, oy, export) })
+	drawRiverFarmDepthObjects(crops, layers, func(c riverFarmCropLayer) { g.drawFarmCropLayer(c, ox, oy, export) },
+		func(i int, alpha float32) { g.drawLitFarmObject(g.s.Objects[i], ox, oy, alpha, lampKey, lampLighting) })
 	if export {
 		// Same existing cloud sprite/tint, one world-sized deterministic plane.
 		// Camera-local transient leaves are omitted rather than tiled.
