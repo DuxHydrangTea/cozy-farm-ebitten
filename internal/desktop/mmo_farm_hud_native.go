@@ -44,6 +44,7 @@ func mmoFarmContextLabels(indoor bool, fish string) []mmoFarmHUDLabel {
 }
 
 func (g *mmoShell) drawMMOFarmHeader(dst *e.Image, metadata string, town bool) {
+	g.drawMMOFarmHoverAndWater(dst)
 	fill(dst, 0, 0, 1280, mmoFarmHUDHeight, dark)
 	b := mmoFarmHUDTitle
 	g.ui.fitLabel(dst, float64(b.x), float64(b.y), float64(b.w), "Cozy Farm ONLINE · Nông trại", 28, white)
