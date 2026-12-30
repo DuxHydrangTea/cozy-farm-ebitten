@@ -338,7 +338,8 @@ func (g *mmoShell) advanceCadence(release, escape bool) bool {
 		g.cadence.feel.water = mmoWaterChargePreview{}
 		g.sendCadence(t.Release(l))
 	}
-	if g.pending == nil && !g.cadence.nextPoll.After(time.Now()) {
+	receiptReady := g.movement.socket.CadenceReceiptReadyForTracker(t)
+	if g.pending == nil && (receiptReady || !g.cadence.nextPoll.After(time.Now())) {
 		if ticket := t.Status(l); ticket != nil {
 			g.cadence.nextPoll = time.Now().Add(time.Second)
 			g.sendCadence(ticket)
