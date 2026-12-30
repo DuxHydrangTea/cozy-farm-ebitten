@@ -701,6 +701,7 @@ func (g *mmoShell) Update() error {
 	quiet := g.farmViewIdle(focused && !g.inputFocusBlocked) && !mmoHelpOpenEdge() && !g.systemMenu.blocks()
 	g.prePollMMOFarmView(now, quiet)
 	inputReady := g.mmoFocusInput(focused, e.IsMouseButtonPressed(e.MouseButtonLeft), mmoMovementInputDown())
+	recoveryBefore := g.recovery
 	g.poll()
 	if e.IsWindowBeingClosed() {
 		g.cancel()
@@ -714,11 +715,11 @@ func (g *mmoShell) Update() error {
 	tab := inpututil.IsKeyJustPressed(e.KeyTab)
 	recovering := g.tickMMORecovery(now)
 	if g.systemMenu.blocks() {
-		g.updateMMOSystemMenu(inputReady)
+		g.updateMMOSystemMenu(inputReady, recoveryBefore)
 		return nil
 	}
 	if recovering {
-		if inputReady && g.auth.AccessToken != "" {
+		if inputReady && !g.inputFocusBlocked && g.auth.AccessToken != "" {
 			if click && mmoLogoutErrorBox.contains(x, y) {
 				g.openMMOSystemMenu(true)
 			} else if esc {

@@ -82,24 +82,25 @@ func TestMMOSystemMenuNativeInput(t *testing.T) {
 	if err = e.RunGame(w); err != nil {
 		t.Fatal(err)
 	}
-	if w.phase != 9 || api.logouts.Load() != 1 || count.arms.Load() != 0 {
+	if w.phase != 9 || !w.focusReturned || api.logouts.Load() != 1 || count.arms.Load() != 0 {
 		t.Fatalf("phase=%d logout=%d arm=%d", w.phase, api.logouts.Load(), count.arms.Load())
 	}
 	if _, err := api.Me(ctx, auth.AccessToken); err == nil {
 		t.Fatal("auth still valid after explicit logout")
 	}
-	t.Logf("native %dx%d actual Esc/tool/menu/held key/confirm: 0 ARM, 0 logout before deliberate confirm, 1 logout after, snapshot unchanged, no movement", sizeW, sizeH)
+	t.Logf("native %dx%d actual Esc/tool/menu/held key/focus loss/refocus/confirm: 0 ARM, 0 logout before deliberate confirm, 1 logout after, snapshot unchanged, no movement", sizeW, sizeH)
 }
 
 type menuNativeInput struct {
-	g            *mmoShell
-	api          *menuCountedAPI
-	count        *precheckCountedCadence
-	out          string
-	started      time.Time
-	original     []byte
-	phase, draws int
-	x, y         float64
+	g                                       *mmoShell
+	api                                     *menuCountedAPI
+	count                                   *precheckCountedCadence
+	out                                     string
+	started                                 time.Time
+	original                                []byte
+	phase, draws                            int
+	focusSelected, focusLost, focusReturned bool
+	x, y                                    float64
 }
 
 func (w *menuNativeInput) Layout(x, y int) (int, int) { return w.g.Layout(x, y) }
@@ -166,8 +167,35 @@ func (w *menuNativeInput) Update() error {
 		if !m.open && !m.blocks() {
 			return fmt.Errorf("confirmation closed without explicit logout")
 		}
-		// Driver activates safe default first (returns to menu); then
-		// opens confirmation again, waits for neutral and signals readiness.
+		// Select the destructive option, genuinely lose OS focus, then
+		// return to neutral. Enter must activate Stay, not the stale focus.
+		if !w.focusSelected && m.open && m.confirm && !m.neutral && m.focus == mmoSystemLeave {
+			w.focusSelected = true
+			if err := os.WriteFile(filepath.Join(w.out, "focus-selected"), []byte("ok"), 0600); err != nil {
+				return err
+			}
+		}
+		if w.focusSelected && !w.focusLost && !e.IsFocused() && m.neutral && m.focus == mmoSystemStay {
+			w.focusLost = true
+			if err := os.WriteFile(filepath.Join(w.out, "focus-lost"), []byte("ok"), 0600); err != nil {
+				return err
+			}
+		}
+		if w.focusLost && !w.focusReturned && e.IsFocused() && !m.neutral && !g.inputFocusBlocked {
+			w.focusReturned = true
+			if m.focus != mmoSystemStay {
+				return fmt.Errorf("destructive selection after refocus")
+			}
+			if err := os.WriteFile(filepath.Join(w.out, "focus-returned"), []byte("ok"), 0600); err != nil {
+				return err
+			}
+		}
+		if w.focusReturned && m.open && !m.confirm && !m.neutral {
+			if err := os.WriteFile(filepath.Join(w.out, "safe-back"), []byte("ok"), 0600); err != nil {
+				return err
+			}
+		}
+		// Open confirmation again and signal readiness.
 		if _, err := os.Stat(filepath.Join(w.out, "confirm-ready")); err == nil && m.open && m.confirm && !m.neutral {
 			return w.mark(8)
 		}

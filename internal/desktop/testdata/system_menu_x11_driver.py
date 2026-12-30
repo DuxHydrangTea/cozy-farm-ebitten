@@ -14,17 +14,21 @@ d=x.XOpenDisplay(None)
 if not d: raise RuntimeError("display unavailable")
 x.XSetInputFocus.argtypes=[C.c_void_p,C.c_ulong,C.c_int,C.c_ulong]
 x.XFlush.argtypes=[C.c_void_p]
+x.XDefaultRootWindow.argtypes=[C.c_void_p]; x.XDefaultRootWindow.restype=C.c_ulong
 x.XKeysymToKeycode.argtypes=[C.c_void_p,C.c_ulong]; x.XKeysymToKeycode.restype=C.c_ubyte
 xt.XTestFakeMotionEvent.argtypes=[C.c_void_p,C.c_int,C.c_int,C.c_int,C.c_ulong]
 xt.XTestFakeButtonEvent.argtypes=[C.c_void_p,C.c_uint,C.c_int,C.c_ulong]
 xt.XTestFakeKeyEvent.argtypes=[C.c_void_p,C.c_uint,C.c_int,C.c_ulong]
 
-def wait(n):
+def wait_file(name):
     deadline=time.monotonic()+8
     while time.monotonic()<deadline:
-        if (out/f"phase-{n}").exists(): return
+        if (out/name).exists(): return
         time.sleep(.03)
-    raise RuntimeError(f"phase {n} not observed")
+    raise RuntimeError(f"{name} not observed")
+
+def wait(n):
+    wait_file(f"phase-{n}")
 
 deadline=time.monotonic()+12
 while time.monotonic()<deadline:
@@ -66,10 +70,16 @@ finally:
 wait(5)
 tap(escape);wait(6)
 click(780,415);wait(7)
-tap(0xff0d) # safe default Back
-time.sleep(.2)
+tap(0xff09) # Tab selects Logout
+wait_file("focus-selected")
+x.XSetInputFocus(d,x.XDefaultRootWindow(d),1,0); x.XFlush(d)
+wait_file("focus-lost")
+x.XSetInputFocus(d,win,1,0); x.XFlush(d)
+wait_file("focus-returned")
+tap(0xff0d) # After focus interruption, default must be Back
+wait_file("safe-back")
 click(780,415)
 (out/"confirm-ready").write_text("ready")
 wait(8)
 click(780,415)
-print("Actual Esc/modal/held input/explicit confirm delivered")
+print("Actual Esc/modal/held input/focus-loss/refocus/explicit confirm delivered")

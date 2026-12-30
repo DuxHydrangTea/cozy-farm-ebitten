@@ -43,6 +43,10 @@ func (m *mmoSystemMenu) close() {
 }
 func (m *mmoSystemMenu) step(in mmoSystemInput, canLogout bool) mmoSystemAction {
 	if !in.ready {
+		// A focus or recovery interruption retires the destructive selection.
+		if m.open {
+			m.focus = mmoSystemStay
+		}
 		m.pressed = 0
 		m.neutral = true
 		return mmoSystemNone
@@ -126,7 +130,19 @@ func (g *mmoShell) openMMOSystemMenu(confirm bool) {
 	g.systemMenu.begin(confirm)
 	g.stopForMMOSystemMenu()
 }
-func (g *mmoShell) updateMMOSystemMenu(ready bool) {
+
+// Called after poll/recovery; those paths may quarantine the frame after
+// mmoFocusInput has already sampled readiness. An active recovery can still
+// be explicitly left, but never via a gesture begun in a different phase.
+func (g *mmoShell) stepMMOSystemMenu(in mmoSystemInput, before mmoAutoRecovery) mmoSystemAction {
+	if g.inputFocusBlocked || before.active != g.recovery.active ||
+		(before.active && (before.kind != g.recovery.kind || before.owner != g.recovery.owner || before.epoch != g.recovery.epoch)) {
+		in.ready = false
+	}
+	return g.systemMenu.step(in, g.pending == nil || g.recovery.active)
+}
+
+func (g *mmoShell) updateMMOSystemMenu(ready bool, before mmoAutoRecovery) {
 	q := mmoHelpRuntimeInput(ready)
 	x, y := e.CursorPosition()
 	hit := 0
@@ -141,7 +157,7 @@ func (g *mmoShell) updateMMOSystemMenu(ready bool) {
 	g.stopForMMOSystemMenu()
 	// Recovery is always ticked before the overlay. If an ordinary command
 	// is in flight, wait for it to settle instead of cancelling it blindly.
-	if g.systemMenu.step(in, g.pending == nil || g.recovery.active) == mmoSystemLogout {
+	if g.stepMMOSystemMenu(in, before) == mmoSystemLogout {
 		if g.recovery.active {
 			g.logoutMMORecovery()
 		} else {
