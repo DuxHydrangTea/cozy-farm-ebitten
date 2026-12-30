@@ -842,6 +842,9 @@ func testPostgresClientCadenceRuntime(t *testing.T, v3, delta bool) {
 	if v3 {
 		if fixture := os.Getenv("COZY_MMO_V3_QA_FIXTURE"); fixture != "" {
 			t.Run("dense-harvest-ab", func(t *testing.T) { testDenseV3Harvest(t, ctx, fixture, httpServer.URL, h, repo, clock, pw, delta) })
+			if delta && os.Getenv("COZY_MMO_V31_SLOT_LOAD") == "1" {
+				t.Run("dense-slot-contention", func(t *testing.T) { testDenseV31Contention(t, ctx, fixture, httpServer.URL, h, repo, clock, pw, delta) })
+			}
 		}
 	}
 	if v3 {

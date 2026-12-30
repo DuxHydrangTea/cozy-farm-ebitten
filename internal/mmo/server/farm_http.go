@@ -184,8 +184,15 @@ func (h *TownHTTP) admitFarmHTTP(ctx context.Context, p Principal, token string,
 	if !rate.allow(p.AccountID, time.Now()) {
 		return nil, protocol.ErrorFor(protocol.CodeRateLimited)
 	}
-	release, acquired := h.accountGates.tryAcquire(p.AccountID)
-	// Do not queue HTTP requests behind any ongoing farm DB/mode transaction.
+	var release func()
+	var acquired bool
+	if command {
+		// A brief wait absorbs a short background read/pose transaction.
+		// Never queue speculative polls, which can commit catch-up.
+		release, acquired = h.accountGates.acquireTimeout(ctx, p.AccountID, 120*time.Millisecond)
+	} else {
+		release, acquired = h.accountGates.tryAcquire(p.AccountID)
+	}
 	if !acquired {
 		return nil, protocol.ErrorFor(protocol.CodeUnavailable)
 	}

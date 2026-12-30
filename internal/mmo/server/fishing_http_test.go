@@ -356,10 +356,13 @@ func TestFishingActualTCPCancelAndNoIdleRepositoryIO(t *testing.T) {
 		t.Fatal("idle tick/input/status repository I/O", reads, afterReads, commits, afterCommits)
 	}
 	// Ordinary within-minute GET leaves cast live. Catch-up writes cancel it.
-	q.call(t, http.MethodGet, protocol.RouteFarm, q.token, "", 200)
+	// The 60 Hz fishing worker may transiently hold the same account gate.
+	// Use the existing bounded identical-GET retry driver; still require a
+	// successful full response at the exact durable revisions (no write retry).
+	conditionalModeGET(t, q, q.token, "", 200).full(t, q, 1, false)
 	callFishing(t, q, protocol.RouteFishingStatus, q.token, protocol.FarmGenerationHeader, g, fishHandleBody(ack.Handle), 200)
 	clock.Advance(time.Minute)
-	q.call(t, http.MethodGet, protocol.RouteFarm, q.token, "", 200)
+	conditionalModeGET(t, q, q.token, "", 200).full(t, q, 2, false)
 	callFishing(t, q, protocol.RouteFishingStatus, q.token, protocol.FarmGenerationHeader, g, fishHandleBody(ack.Handle), 403)
 	s, rev := committedFishState(t, q)
 	if rev != 2 || s.Fishing.Progress.Pending != nil || s.Fishing.Progress.CastSerial != 1 {

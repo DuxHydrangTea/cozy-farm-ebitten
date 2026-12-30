@@ -242,6 +242,7 @@ func testMMOCadencePostgresShell(t *testing.T, v3, delta, stale bool) {
 		// Update to issue the tracker status ticket and install a verified GET.
 		g.cadence.nextPoll = time.Now().Add(10 * time.Second)
 		start := time.Now()
+		var staged mmoResult
 		if stale {
 			// Hold the actual detached validated delta result, then replace
 			// the base view identity before Update polls it. No optimistic
@@ -254,6 +255,7 @@ func testMMOCadencePostgresShell(t *testing.T, v3, delta, stale bool) {
 					case result := <-g.pending.done:
 						g.pending.done <- result
 						if result.cadenceDelta != nil {
+							staged = result
 							caught = true
 						}
 					default:
@@ -269,6 +271,71 @@ func testMMOCadencePostgresShell(t *testing.T, v3, delta, stale bool) {
 			if !caught {
 				t.Fatal("no staged delta candidate")
 			}
+			if !g.validCadenceDeltaInstall(staged) {
+				t.Fatal("unaltered staged result did not pass scope guard")
+			}
+			// A detached result cannot cross the Update-owned authority seam.
+			// Each negative case mutates only the corresponding witness, then
+			// restores the exact live state before the actual fallback below.
+			for name, mutate := range map[string]func(*mmoCadenceDeltaScope){
+				"content digest":   func(s *mmoCadenceDeltaScope) { s.contentDigest += "other" },
+				"owner account":    func(s *mmoCadenceDeltaScope) { s.owner.account += "other" },
+				"owner farm":       func(s *mmoCadenceDeltaScope) { s.owner.farm += "other" },
+				"session epoch":    func(s *mmoCadenceDeltaScope) { s.epoch++ },
+				"access":           func(s *mmoCadenceDeltaScope) { s.access += "other" },
+				"socket":           func(s *mmoCadenceDeltaScope) { s.socket = nil },
+				"lease generation": func(s *mmoCadenceDeltaScope) { s.lease.Generation++ },
+				"intent":           func(s *mmoCadenceDeltaScope) { s.requestID += "other" },
+				"result revision":  func(s *mmoCadenceDeltaScope) { s.revision++ },
+				"base revision":    func(s *mmoCadenceDeltaScope) { s.baseRevision++ },
+				"base state":       func(s *mmoCadenceDeltaScope) { s.baseState = nil },
+				"base raw":         func(s *mmoCadenceDeltaScope) { s.baseRaw = bytes.Clone(s.baseRaw) },
+			} {
+				clone := staged
+				scope := *staged.cadenceDelta
+				clone.cadenceDelta = &scope
+				mutate(&scope)
+				if g.validCadenceDeltaInstall(clone) {
+					t.Fatalf("staged delta crossed changed %s", name)
+				}
+			}
+			owner := g.commandOwner()
+			oldAck, ackOK := g.acknowledgedFloor[owner]
+			if g.acknowledgedFloor == nil {
+				g.acknowledgedFloor = make(map[mmoCommandOwner]int64)
+			}
+			g.acknowledgedFloor[owner] = staged.cadenceDelta.revision + 1
+			if g.validCadenceDeltaInstall(staged) {
+				t.Fatal("stale acknowledged floor")
+			}
+			if ackOK {
+				g.acknowledgedFloor[owner] = oldAck
+			} else {
+				delete(g.acknowledgedFloor, owner)
+			}
+			oldSeen, seenOK := g.observedFloor[owner]
+			g.observedFloor[owner] = staged.cadenceDelta.revision + 1
+			if g.validCadenceDeltaInstall(staged) {
+				t.Fatal("stale observed floor")
+			}
+			if seenOK {
+				g.observedFloor[owner] = oldSeen
+			} else {
+				delete(g.observedFloor, owner)
+			}
+			oldPose := g.movement.pose
+			oldHas := g.movement.hasPose
+			g.movement.pose.Revision = staged.cadenceDelta.revision + 1
+			g.movement.hasPose = true
+			if g.validCadenceDeltaInstall(staged) {
+				t.Fatal("stale pose floor")
+			}
+			g.movement.pose = oldPose
+			g.movement.hasPose = oldHas
+			if !g.validCadenceDeltaInstall(staged) {
+				t.Fatal("scope did not restore")
+			}
+			t.Log("real staged delta: 12 changed scope fields, acknowledged/observed/pose floor all reject")
 			g.loaded.Farm.Snapshot = bytes.Clone(g.loaded.Farm.Snapshot)
 			g.poll()
 			if g.loaded.Farm.Revision != base || g.preview.s.Fields[tile.ID()].Planted || g.pending == nil {
@@ -287,6 +354,9 @@ func testMMOCadencePostgresShell(t *testing.T, v3, delta, stale bool) {
 		}
 		if time.Since(start) > 3*time.Second || g.loaded.Farm.Revision != base+1 || !g.preview.s.Fields[tile.ID()].Planted || g.preview.s.BagQty(seedItem) != qty-1 || arms.Load() != 0 || statuses.Load() != 0 || releases.Load() != 0 || cancels.Load() != 0 || reads.Load()-read0 != wantGET {
 			t.Fatal("push did not resolve through expected GET count and zero HTTP action calls", g.notice, reads.Load()-read0, arms.Load(), statuses.Load())
+		}
+		if stale && g.validCadenceDeltaInstall(staged) {
+			t.Fatal("late/duplicate staged delta accepted after authoritative GET")
 		}
 		if g.cadence.feel.impact.witness.id != q.RequestID {
 			t.Fatal("no exact committed FX witness")

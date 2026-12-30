@@ -132,3 +132,35 @@ server authority separate from presentation, protected private views,
 bounded queues, actual reconnect/two-peer transport and verified baseline
 resync. Save-systems principles: only exact committed material, validate
 detached candidates, no optimistic durable mutation.
+
+### Additional QA (2026-12-30)
+
+- Mixed PG real TCP/WS: first 50-peer pass, first 100-peer run failed
+  on an idle peer's lease validation (not a delta-operation failure).
+  A diagnostic rerun only wrapped read errors with metadata: 50+100 PASS,
+  20/20 actions at 100, 10/10 v3.1 deltas, exact owner isolation.
+  Exact v3.0 base 47d5e6e also passed 50+100. The unchanged movement
+  code has a deterministic initial-anchor race witness (global tick
+  increments before processing a just-opened actor; anchor tick 1/step 0,
+  later tick 2/step 2). The MOVE lane owns its fix; do not relax the
+  client validator. Neither a single successful run nor this witness
+  erases the previous 100-peer failure.
+- Actual desktop PG staged candidate test now verifies 12 changed scope
+  fields (owner/farm, epoch, bearer, socket, generation, intent, base
+  revision/state/raw, result revision, content digest), three advanced
+  floors (acknowledged/observed/pose), and duplicate after full GET.
+  3/3 delta OK (0 GET); 3/3 stale candidate rejected (1 GET), exactly one
+  receipt, exact seed/plant/FX. All under race.
+- Optional slot contention test, six distinct disposable accounts all
+  seeded from the same 631 KB QA fixture; eight alternating rounds, three
+  concurrent actual harvests (three v3.0 vs two v3.1 and one v3.0).
+  48/48 harvests valid, 16/16 delta writers zero GET. In a local diagnostic
+  run logging only capture occupancy and actual bytes.Clone durations,
+  both slots were observed occupied in all eight v3.1 rounds. 32 dense
+  clones p50 0.057 ms, p95 1.291 ms, max 2.770 ms; observer v3.0 p95
+  release→receipt 294→286 ms and ARM→validated view 343→367 ms.
+  Small sample (8 per lane, p95 = max); no general latency improvement,
+  max-size 2 MiB result, or native FPS claim. Instrumentation not shipped.
+  Reproduce the actual action/observer comparison with
+  `COZY_MMO_V31_SLOT_LOAD=1 COZY_MMO_V3_QA_FIXTURE=/path/to/authorized/manifest.json`
+  and `go test ./internal/mmo/client -run '^TestPostgresClientCadenceV31Runtime$/^dense-slot-contention$' -count=1 -v`.

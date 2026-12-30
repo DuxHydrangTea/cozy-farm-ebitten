@@ -57,6 +57,7 @@ type AuthResult struct {
 
 type accessGrant struct {
 	identity      Identity
+	profile       Profile
 	refreshDigest [sha256.Size]byte
 	expiresAt     time.Time
 }
@@ -75,10 +76,14 @@ type Service struct {
 	kdfSlots  chan struct{}
 	rateMu    sync.Mutex
 	rates     map[string]rateCounter
-	// One lock linearizes local refresh/auth/logout changes and guarantees
-	// a failed database operation can't accidentally publish a grant.
-	sessionMu sync.Mutex
-	grants    map[[sha256.Size]byte]accessGrant
+	// Only RAM bookkeeping is protected by grantMu. Exact session turns
+	// serialize persisted authentication/rotation/revocation for that session,
+	// never SQL for unrelated sessions.
+	grantMu  sync.RWMutex
+	grants   map[[sha256.Size]byte]accessGrant
+	reserved map[[sha256.Size]byte]struct{}
+	turnMu   sync.Mutex
+	turns    map[string]*sessionTurn
 }
 
 func NewService(repo Repository, newFarm NewFarmFunc, opts ServiceOptions) (*Service, error) {
@@ -123,7 +128,7 @@ func NewService(repo Repository, newFarm NewFarmFunc, opts ServiceOptions) (*Ser
 	if err != nil {
 		return nil, ErrUnavailable
 	}
-	return &Service{repo: repo, newFarm: newFarm, opts: opts, dummyHash: dummyHash, kdfSlots: make(chan struct{}, opts.KDFConcurrency), rates: make(map[string]rateCounter), grants: make(map[[sha256.Size]byte]accessGrant)}, nil
+	return &Service{repo: repo, newFarm: newFarm, opts: opts, dummyHash: dummyHash, kdfSlots: make(chan struct{}, opts.KDFConcurrency), rates: make(map[string]rateCounter), grants: make(map[[sha256.Size]byte]accessGrant), reserved: make(map[[sha256.Size]byte]struct{}), turns: make(map[string]*sessionTurn)}, nil
 }
 
 func (s *Service) now() time.Time { return s.opts.Now().UTC() }
@@ -351,23 +356,24 @@ func (s *Service) issue(ctx context.Context, profile Profile) (AuthResult, error
 	if err != nil {
 		return AuthResult{}, ErrUnavailable
 	}
-	s.sessionMu.Lock()
-	defer s.sessionMu.Unlock()
-	now := s.now()
-	v := storage.Session{ID: id, AccountID: profile.AccountID, RefreshDigest: rd, CreatedAt: now, ExpiresAt: now.Add(s.opts.RefreshTTL)}
-	if _, exists := s.grants[ad]; exists {
+	if !s.reserveGrant(ad) {
 		return AuthResult{}, ErrUnavailable
 	}
+	defer s.unreserveGrant(ad)
+	now := s.now()
+	v := storage.Session{ID: id, AccountID: profile.AccountID, RefreshDigest: rd, CreatedAt: now, ExpiresAt: now.Add(s.opts.RefreshTTL)}
 	if err = s.repo.CreateSession(ctx, v); err != nil {
 		return AuthResult{}, ErrUnavailable
 	}
 	return s.installGrant(now, profile, v, access, refresh, ad), nil
 }
 
-// installGrant is called only with sessionMu held, after durable session
+// installGrant holds grantMu only for RAM changes, after durable session
 // commit. If bounded capacity fills, evict the earliest-expiring access
 // grant; its refresh token is still valid and can obtain a new one.
 func (s *Service) installGrant(now time.Time, profile Profile, v storage.Session, access, refresh string, ad [sha256.Size]byte) AuthResult {
+	s.grantMu.Lock()
+	defer s.grantMu.Unlock()
 	s.removeSessionGrants(v.ID)
 	for key, g := range s.grants {
 		if !now.Before(g.expiresAt) {
@@ -388,7 +394,7 @@ func (s *Service) installGrant(now time.Time, profile Profile, v storage.Session
 	if v.ExpiresAt.Before(expires) {
 		expires = v.ExpiresAt
 	}
-	s.grants[ad] = accessGrant{identity: Identity{AccountID: v.AccountID, SessionID: v.ID}, refreshDigest: v.RefreshDigest, expiresAt: expires}
+	s.grants[ad] = accessGrant{identity: Identity{AccountID: v.AccountID, SessionID: v.ID}, profile: profile, refreshDigest: v.RefreshDigest, expiresAt: expires}
 	return AuthResult{AccountID: profile.AccountID, Username: profile.Username, FarmID: profile.FarmID, SessionID: v.ID, AccessToken: access, RefreshToken: refresh, AccessExpiresAt: expires, RefreshExpiresAt: v.ExpiresAt}
 }
 func (s *Service) removeSessionGrants(id string) {
@@ -411,11 +417,10 @@ func (s *Service) Refresh(ctx context.Context, peer, token string) (AuthResult, 
 	if err != nil || rd == old {
 		return AuthResult{}, ErrUnavailable
 	}
-	s.sessionMu.Lock()
-	defer s.sessionMu.Unlock()
-	if _, exists := s.grants[ad]; exists {
+	if !s.reserveGrant(ad) {
 		return AuthResult{}, ErrUnavailable
 	}
+	defer s.unreserveGrant(ad)
 	before, err := s.repo.SessionByRefreshDigest(ctx, old)
 	if err != nil {
 		if errors.Is(err, storage.ErrNotFound) || errors.Is(err, storage.ErrUnauthenticated) {
@@ -426,6 +431,14 @@ func (s *Service) Refresh(ctx context.Context, peer, token string) (AuthResult, 
 	if !sessionActive(before, s.now()) || !digestEqual(before.RefreshDigest, old) {
 		return AuthResult{}, ErrUnauthenticated
 	}
+	// The lookup identifies the exact session only. RotateRefresh below
+	// atomically validates the old digest against persisted state, even if
+	// another process rotated or revoked it while we were waiting.
+	release, ok := s.acquireSession(ctx, before.ID)
+	if !ok {
+		return AuthResult{}, ErrUnavailable
+	}
+	defer release()
 	profile, err := s.Profile(ctx, before.AccountID)
 	if err != nil {
 		return AuthResult{}, err
@@ -447,43 +460,70 @@ func (s *Service) Refresh(ctx context.Context, peer, token string) (AuthResult, 
 	return s.installGrant(now, profile, v, access, refresh, ad), nil
 }
 
-// authenticateLocked validates the current persisted session on every
-// bearer request. A refresh/revoke in another process invalidates stale
-// grants because the stored refresh digest is compared as well.
-func (s *Service) authenticateLocked(ctx context.Context, digest [sha256.Size]byte) (Identity, error) {
+// authenticateSession holds the exact session turn, never grantMu across SQL.
+func (s *Service) authenticateSession(ctx context.Context, digest [sha256.Size]byte, sessionID string) (accessGrant, error) {
+	s.grantMu.RLock()
 	g, ok := s.grants[digest]
-	if !ok {
-		return Identity{}, ErrUnauthenticated
+	s.grantMu.RUnlock()
+	if !ok || g.identity.SessionID != sessionID {
+		return accessGrant{}, ErrUnauthenticated
 	}
 	now := s.now()
 	if !now.Before(g.expiresAt) {
-		delete(s.grants, digest)
-		return Identity{}, ErrUnauthenticated
+		s.invalidateGrant(digest, g)
+		return accessGrant{}, ErrUnauthenticated
 	}
 	v, err := s.repo.SessionByID(ctx, g.identity.SessionID)
 	if err != nil {
 		if errors.Is(err, storage.ErrNotFound) || errors.Is(err, storage.ErrUnauthenticated) {
-			s.removeSessionGrants(g.identity.SessionID)
-			return Identity{}, ErrUnauthenticated
+			s.invalidateGrant(digest, g)
+			return accessGrant{}, ErrUnauthenticated
 		}
-		return Identity{}, ErrUnavailable
+		return accessGrant{}, ErrUnavailable
+	}
+	if ctx.Err() != nil {
+		return accessGrant{}, ErrUnavailable
 	}
 	now = s.now()
 	if !sessionActive(v, now) || !now.Before(g.expiresAt) || v.ID != g.identity.SessionID || v.AccountID != g.identity.AccountID || !digestEqual(v.RefreshDigest, g.refreshDigest) {
-		s.removeSessionGrants(g.identity.SessionID)
-		return Identity{}, ErrUnauthenticated
+		s.invalidateGrant(digest, g)
+		return accessGrant{}, ErrUnauthenticated
 	}
-	return g.identity, nil
+	// A grant can have been evicted by unrelated session issuance while
+	// SQL was in flight. Never resurrect an evicted or changed grant.
+	s.grantMu.RLock()
+	current, exists := s.grants[digest]
+	s.grantMu.RUnlock()
+	if !exists || current != g {
+		return accessGrant{}, ErrUnauthenticated
+	}
+	return g, nil
 }
 
 func (s *Service) Authenticate(ctx context.Context, token string) (Identity, error) {
+	id, _, err := s.AuthenticateProfile(ctx, token)
+	return id, err
+}
+
+// AuthenticateProfile returns the immutable account/farm metadata captured
+// at issue/refresh, only after checking the current persisted session.
+// No TTL cache bypasses SessionByID, including post-gate revalidation.
+func (s *Service) AuthenticateProfile(ctx context.Context, token string) (Identity, Profile, error) {
 	digest, err := DigestToken(token)
 	if err != nil {
-		return Identity{}, ErrUnauthenticated
+		return Identity{}, Profile{}, ErrUnauthenticated
 	}
-	s.sessionMu.Lock()
-	defer s.sessionMu.Unlock()
-	return s.authenticateLocked(ctx, digest)
+	sessionID, ok := s.grantSession(digest)
+	if !ok {
+		return Identity{}, Profile{}, ErrUnauthenticated
+	}
+	release, ok := s.acquireSession(ctx, sessionID)
+	if !ok {
+		return Identity{}, Profile{}, ErrUnavailable
+	}
+	defer release()
+	g, err := s.authenticateSession(ctx, digest, sessionID)
+	return g.identity, g.profile, err
 }
 
 func (s *Service) Logout(ctx context.Context, token string) error {
@@ -492,25 +532,35 @@ func (s *Service) Logout(ctx context.Context, token string) error {
 }
 
 // LogoutIdentity returns only the identity whose session was successfully revoked.
-// Authentication and revocation use the same session lock.
+// Same-session authentication and refresh/rotation are serialized through revoke.
 func (s *Service) LogoutIdentity(ctx context.Context, token string) (Identity, error) {
 	digest, err := DigestToken(token)
 	if err != nil {
 		return Identity{}, ErrUnauthenticated
 	}
-	s.sessionMu.Lock()
-	defer s.sessionMu.Unlock()
-	id, err := s.authenticateLocked(ctx, digest)
+	sessionID, ok := s.grantSession(digest)
+	if !ok {
+		return Identity{}, ErrUnauthenticated
+	}
+	release, ok := s.acquireSession(ctx, sessionID)
+	if !ok {
+		return Identity{}, ErrUnavailable
+	}
+	defer release()
+	g, err := s.authenticateSession(ctx, digest, sessionID)
 	if err != nil {
 		return Identity{}, err
 	}
+	id := g.identity
 	if err = s.repo.RevokeSession(ctx, id.AccountID, id.SessionID, s.now()); err != nil {
 		if errors.Is(err, storage.ErrNotFound) || errors.Is(err, storage.ErrUnauthenticated) || errors.Is(err, storage.ErrForbidden) {
-			s.removeSessionGrants(id.SessionID)
+			s.invalidateGrant(digest, g)
 			return Identity{}, ErrUnauthenticated
 		}
 		return Identity{}, ErrUnavailable
 	}
+	s.grantMu.Lock()
 	s.removeSessionGrants(id.SessionID)
+	s.grantMu.Unlock()
 	return id, nil
 }
