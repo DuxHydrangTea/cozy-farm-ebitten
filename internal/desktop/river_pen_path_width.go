@@ -239,6 +239,7 @@ type riverPenPathCache struct {
 	statuses   map[int]r.PenRenderStatus
 	joins      map[r.Cell]bool
 	sceneReady bool
+	livestock  *r.LivestockVisualLayout // MMO render-only detached slot territories
 }
 
 func (g *riverGame) penPathPlans(statuses map[int]r.PenRenderStatus) map[int]penPathPlan {
@@ -333,4 +334,31 @@ func (g *riverGame) rebindPenSceneSnapshot(next *r.State, sameOwner bool) {
 		return
 	}
 	c.owner, c.revision = next, next.PenVisualRevision()
+}
+
+// prepareMMOPenVisualLayout runs only after installing a verified farm state.
+// Same-geometry rebind keeps the detached visual layout; a genuinely changed
+// topology is built once on its new owner. No extra worker decode/GC load.
+// The cold topology-changing install still has a one-time cost.
+func (g *riverGame) prepareMMOPenVisualLayout() {
+	if g.s == nil || g.s.InTown() || g.s.InInterior() {
+		return
+	}
+	c := &g.penPathCache
+	if c.livestock != nil && c.owner == g.s && c.revision == g.s.PenVisualRevision() && c.registry == rivercontent.Active() {
+		return
+	}
+	// Warm the new original only on the cold path. This is not a transfer of
+	// a domain cache and the existing revision/session rules remain intact.
+	g.s.PreparePenLayouts()
+	g.penSceneGeometry()
+	c.livestock = g.s.CaptureLivestockVisualLayout()
+}
+
+func (g *riverGame) mmoLivestockVisualLayout() *r.LivestockVisualLayout {
+	c := &g.penPathCache
+	if g.treeRenderExport || c.owner != g.s || c.revision != g.s.PenVisualRevision() || c.registry != rivercontent.Active() {
+		return nil
+	}
+	return c.livestock
 }

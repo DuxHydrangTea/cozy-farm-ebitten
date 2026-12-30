@@ -545,6 +545,7 @@ func (g *mmoShell) installMMOSnapshot(loaded client.Loaded, state *r.State) bool
 		p.adoptRealtimeCandidate(state)
 		p.aim = r.At(-1, -1)
 	}
+	p.prepareMMOPenVisualLayout()
 	if g.shipping.review != nil && (g.shipping.review.view.state != state || g.shipping.review.view.revision != loaded.Farm.Revision) {
 		g.disarmMMOShipment()
 	}
