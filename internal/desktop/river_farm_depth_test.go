@@ -20,7 +20,7 @@ func legacyFarmCropDepth(fields map[int]r.Plot, ox, oy, width, height int, draw 
 			if f.Bare || !f.Planted {
 				continue
 			}
-			layers = append(layers, riverFarmDepthLayer{row*16 + 12, func() { draw(riverFarmCropLayer{p, f}) }})
+			layers = append(layers, riverFarmDepthLayer{foot: row*16 + 12, draw: func() { draw(riverFarmCropLayer{p, f}) }})
 		}
 	}
 	return layers
@@ -67,8 +67,8 @@ func TestRiverFarmDepthStableCropMerge(t *testing.T) {
 			if j == 1 {
 				foot = 10_000
 			}
-			legacy = append(legacy, riverFarmDepthLayer{foot, func() { want = append(want, mark{object: j}) }})
-			other = append(other, riverFarmDepthLayer{foot, func() { got = append(got, mark{object: j}) }})
+			legacy = append(legacy, riverFarmDepthLayer{foot: foot, draw: func() { want = append(want, mark{object: j}) }})
+			other = append(other, riverFarmDepthLayer{foot: foot, draw: func() { got = append(got, mark{object: j}) }})
 		}
 		sort.SliceStable(legacy, func(i, j int) bool { return legacy[i].foot < legacy[j].foot })
 		for _, z := range legacy {
