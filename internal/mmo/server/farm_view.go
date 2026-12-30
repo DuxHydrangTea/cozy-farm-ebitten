@@ -65,7 +65,7 @@ func farmViewRequest(r *http.Request) (string, bool) {
 
 // The caller already bound the authenticated principal and admission gate.
 // Return handled=false only for a legacy backend (full response fallback).
-func (h *Handler) serveConditionalFarm(ctx context.Context, w http.ResponseWriter, p Principal, token string, done func()) bool {
+func (h *Handler) serveConditionalFarm(ctx context.Context, w http.ResponseWriter, request *http.Request, p Principal, token string, done func()) bool {
 	var res conditionalFarmResult
 	var err error
 	if h.farmReadConditionalMode != nil {
@@ -118,6 +118,6 @@ func (h *Handler) serveConditionalFarm(ctx context.Context, w http.ResponseWrite
 			w.Header().Set(protocol.FarmViewHeader, token)
 		}
 	}
-	writeResult(w, http.StatusOK, full, nil)
+	writeFarmSnapshot(w, request, full)
 	return true
 }

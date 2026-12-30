@@ -552,9 +552,9 @@ func TestMMOFarmViewCapabilityDowngradeClearsProof(t *testing.T) {
 	}
 }
 
-// Keep sending fresh authoritative poses while a Stop heartbeat ACK is held.
-// A released latch ACKs the exact received seq, never a speculative command.
-func serveIdleViewACKLatch(hold *atomic.Bool) func(http.ResponseWriter, *http.Request, *r.State, int64, <-chan struct{}) {
+// Keep sending fresh poses while an actual Stop retry ACK is held.
+// The ceiling may ACK only a real received earlier sequence.
+func serveIdleViewACKLatch(hold *atomic.Bool, ceiling, seen *atomic.Uint64) func(http.ResponseWriter, *http.Request, *r.State, int64, <-chan struct{}) {
 	return func(w http.ResponseWriter, req *http.Request, st *r.State, rev int64, disconnect <-chan struct{}) {
 		conn, err := websocket.Accept(w, req, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
 		if err != nil {
@@ -600,11 +600,14 @@ func serveIdleViewACKLatch(hold *atomic.Bool) func(http.ResponseWriter, *http.Re
 			case q := <-input:
 				if q.Seq > last {
 					last = q.Seq
+					seen.Store(last)
 				}
 			case <-tick.C:
 				p.ServerTick++
 				if !hold.Load() {
 					p.AckSeq = last
+				} else if cap := ceiling.Load(); cap > p.AckSeq {
+					p.AckSeq = min(last, cap)
 				}
 				if !write() {
 					return
@@ -613,6 +616,53 @@ func serveIdleViewACKLatch(hold *atomic.Bool) func(http.ResponseWriter, *http.Re
 		}
 	}
 }
+
+// An ACKed idle Stop is now silent. Exercise the remaining real retry
+// window instead: the test server keeps the actor stationary, receives a
+// movement attempt and Stop, withholds the Stop ACK until one retry has
+// arrived, then ACKs only the first Stop. No fabricated seq or pose.
+func createStopRetryACKGap(t *testing.T, socket *client.FarmSocket, hold *atomic.Bool, ceiling, seen *atomic.Uint64) {
+	t.Helper()
+	p, _, ok := socket.StoppedWitness()
+	if !ok {
+		t.Fatal("test must begin from strict Stop")
+	}
+	ceiling.Store(0)
+	hold.Store(true)
+	waitSeq := func(after uint64) uint64 {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			if seq := seen.Load(); seq > after {
+				return seq
+			}
+			time.Sleep(time.Millisecond)
+		}
+		t.Fatal("expected actual input packet after", after)
+		return 0
+	}
+	if !socket.SetDirection(protocol.DirectionDown) {
+		t.Fatal("test movement attempt")
+	}
+	move := waitSeq(p.AckSeq)
+	if !socket.SetDirection(protocol.DirectionStop) {
+		t.Fatal("test Stop")
+	}
+	firstStop := waitSeq(move)
+	_ = waitSeq(firstStop)
+	ceiling.Store(firstStop)
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		_, _, strict := socket.StoppedWitness()
+		advisory, _, safe := socket.IdleReadScheduleWitness()
+		if !strict && safe && advisory.AckSeq == firstStop {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("expected real first Stop ACK with later retry outstanding")
+}
+
 func awaitIdleACK(t *testing.T, g *mmoShell, wantStrict bool) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
@@ -628,7 +678,8 @@ func awaitIdleACK(t *testing.T, g *mmoShell, wantStrict bool) {
 }
 func TestMMOFarmViewRepeatedStopKeepsDeadlineAndDefersInstall(t *testing.T) {
 	var hold atomic.Bool
-	g, w, now := nativeViewFixtureWithMovement(t, serveIdleViewACKLatch(&hold))
+	var ceiling, seen atomic.Uint64
+	g, w, now := nativeViewFixtureWithMovement(t, serveIdleViewACKLatch(&hold, &ceiling, &seen))
 	tick := func() { g.movement.at = time.Now(); g.tickMMOFarmView(g.movement.at, true) }
 	poll := func() { g.movement.at = time.Now(); g.prePollMMOFarmView(g.movement.at, true); g.poll() }
 	awaitIdleACK(t, g, true)
@@ -637,7 +688,7 @@ func TestMMOFarmViewRepeatedStopKeepsDeadlineAndDefersInstall(t *testing.T) {
 	if originalDeadline.IsZero() || originalDeadline.Before(now.Add(19*time.Second)) {
 		t.Fatal("no 20s timer")
 	}
-	hold.Store(true)
+	createStopRetryACKGap(t, g.movement.socket, &hold, &ceiling, &seen)
 	awaitIdleACK(t, g, false)
 	tick()
 	if g.farmView.next != originalDeadline || g.pending != nil {
@@ -665,7 +716,7 @@ func TestMMOFarmViewRepeatedStopKeepsDeadlineAndDefersInstall(t *testing.T) {
 	}
 	original := g.preview.s
 	oldClock := g.loaded.Farm.ServerTime
-	hold.Store(true)
+	createStopRetryACKGap(t, g.movement.socket, &hold, &ceiling, &seen)
 	awaitIdleACK(t, g, false)
 	pending := g.pending
 	poll()
@@ -692,11 +743,12 @@ func TestMMOFarmViewRepeatedStopKeepsDeadlineAndDefersInstall(t *testing.T) {
 }
 func TestMMOFarmViewStaleStopAndMotionInvalidateTimer(t *testing.T) {
 	var hold atomic.Bool
-	g, w, _ := nativeViewFixtureWithMovement(t, serveIdleViewACKLatch(&hold))
+	var ceiling, seen atomic.Uint64
+	g, w, _ := nativeViewFixtureWithMovement(t, serveIdleViewACKLatch(&hold, &ceiling, &seen))
 	tick := func() { g.movement.at = time.Now(); g.tickMMOFarmView(g.movement.at, true) }
 	awaitIdleACK(t, g, true)
 	tick()
-	hold.Store(true)
+	createStopRetryACKGap(t, g.movement.socket, &hold, &ceiling, &seen)
 	awaitIdleACK(t, g, false)
 	tick()
 	g.farmView.ackWaitSince = time.Now().Add(-2 * mmoFarmViewPoseFreshness)
@@ -725,7 +777,8 @@ func TestMMOFarmViewStaleACKOrDisconnectRetiresBufferedResult(t *testing.T) {
 	for _, closeSocket := range []bool{false, true} {
 		t.Run(fmt.Sprint("disconnect=", closeSocket), func(t *testing.T) {
 			var hold atomic.Bool
-			g, w, _ := nativeViewFixtureWithMovement(t, serveIdleViewACKLatch(&hold))
+			var ceiling, seen atomic.Uint64
+			g, w, _ := nativeViewFixtureWithMovement(t, serveIdleViewACKLatch(&hold, &ceiling, &seen))
 			tick := func() { g.movement.at = time.Now(); g.tickMMOFarmView(g.movement.at, true) }
 			awaitIdleACK(t, g, true)
 			tick()
@@ -742,7 +795,7 @@ func TestMMOFarmViewStaleACKOrDisconnectRetiresBufferedResult(t *testing.T) {
 				t.Fatal("response not buffered")
 			}
 			owner, clock, pending := g.preview.s, g.loaded.Farm.ServerTime, g.pending
-			hold.Store(true)
+			createStopRetryACKGap(t, g.movement.socket, &hold, &ceiling, &seen)
 			awaitIdleACK(t, g, false)
 			g.movement.at = time.Now()
 			g.prePollMMOFarmView(g.movement.at, true)

@@ -104,6 +104,7 @@ func TestCadenceActualTCPToolRoutesAndLease(t *testing.T) {
 	c := q.dial(t, protocol.RouteFarmWS, token, "", 101)
 	initial := farmReadPose(t, c, func(farmservice.FarmPose) bool { return true })
 	gen := strconv.FormatUint(initial.Generation, 10)
+	var proof string
 	callAny := func(path, tok, generation, body string) (int, []byte) {
 		t.Helper()
 		ctx, stop := context.WithTimeout(context.Background(), 4*time.Second)
@@ -122,6 +123,7 @@ func TestCadenceActualTCPToolRoutesAndLease(t *testing.T) {
 			t.Fatal(e)
 		}
 		defer resp.Body.Close()
+		proof = resp.Header.Get(protocol.FarmArmRejectedHeader)
 		b, e := io.ReadAll(io.LimitReader(resp.Body, protocol.MaxSnapshotBytes))
 		if e != nil {
 			t.Fatal(e)
@@ -143,14 +145,37 @@ func TestCadenceActualTCPToolRoutesAndLease(t *testing.T) {
 		t.Fatal("direct tool not cadence-gated")
 	}
 	call(protocol.RouteFarmActionArm, token, "", body, 403)
+	if proof != "" {
+		t.Fatal("missing lease emitted proof")
+	}
 	call(protocol.RouteFarmActionArm, token, "01", body, 400)
+	if proof != "" {
+		t.Fatal("malformed lease emitted proof")
+	}
 	call(protocol.RouteFarmActionArm, otherToken, gen, body, 403)
+	if proof != "" {
+		t.Fatal("foreign lease emitted proof")
+	}
 	var armed, again, scheduled protocol.FarmActionAck
 	if err = json.Unmarshal(call(protocol.RouteFarmActionArm, token, gen, body, 200), &armed); err != nil || armed.Type != protocol.FarmActionAckType || armed.Phase != protocol.ActionArmed || armed.Generation != initial.Generation || armed.Revision != 0 || armed.ExpiresAt == nil {
 		t.Fatal("invalid arm ack", err, armed)
 	}
 	if err = json.Unmarshal(call(protocol.RouteFarmActionArm, token, gen, body, 200), &again); err != nil || again.ExpiresAt == nil || again.ExpiresAt.After(*armed.ExpiresAt) || again.Phase != protocol.ActionArmed || again.RequestID != armed.RequestID {
 		t.Fatal("duplicate arm extended deadline (UTC fixture is frozen while monotonic advances)", err, armed, again)
+	}
+	if proof != "" {
+		t.Fatal("valid ARM emitted rejection proof")
+	}
+	busy := `{"request_id":"00000000-0000-4000-8000-000000000021","expected_revision":0,"type":"sow","payload":{"row":59,"col":94,"crop_id":0}}`
+	call(protocol.RouteFarmActionArm, token, gen, busy, 409)
+	busyReq, e := protocol.DecodeToolAction(strings.NewReader(busy))
+	if e != nil || proof == "" || proof != protocol.FarmArmRejectionProof(busyReq, initial.Generation, protocol.CodeActionBusy) {
+		t.Fatal("missing distinct UUID busy proof")
+	}
+	changed := strings.Replace(body, `"col":94`, `"col":95`, 1)
+	call(protocol.RouteFarmActionArm, token, gen, changed, 409)
+	if proof != "" {
+		t.Fatal("same UUID conflict emitted proof")
 	}
 	snap, e := repo.GetFarm(context.Background(), p.AccountID, p.FarmID)
 	if e != nil || snap.Revision != 0 {
@@ -204,6 +229,10 @@ func TestCadenceActualTCPToolRoutesAndLease(t *testing.T) {
 	var cooldown protocol.ToolCooldownResponse
 	if e = json.Unmarshal(call(protocol.RouteFarmActionArm, token, gen, next, 409), &cooldown); e != nil || cooldown.Error.Code != protocol.CodeActionCooldown || cooldown.Error.RetryAt.IsZero() {
 		t.Fatal("missing cooldown metadata", e)
+	}
+	cooldownReq, e := protocol.DecodeToolAction(strings.NewReader(next))
+	if e != nil || proof == "" || proof != protocol.FarmArmRejectionProof(cooldownReq, initial.Generation, protocol.CodeActionCooldown) {
+		t.Fatal("missing persisted cooldown proof")
 	}
 	clock.Advance(time.Second)
 	time.Sleep(300 * time.Millisecond)

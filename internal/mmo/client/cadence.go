@@ -396,6 +396,26 @@ func (c *CadenceTracker) matches(t CadenceTicket) bool {
 		t.Intent.RequestID == c.intent.RequestID && t.Intent.Type == c.intent.Type && t.Intent.ExpectedRevision == c.intent.ExpectedRevision && bytes.Equal(t.Intent.Payload, c.intent.Payload)
 }
 
+// RejectArm settles only the original in-flight ARM whose bound transport
+// delivered the matching server proof. An absent status, generic error,
+// stale callback, or different lease never proves the original ARM ended.
+func (c *CadenceTracker) RejectArm(t CadenceTicket, err error) bool {
+	if !c.matches(t) || c.Phase() != CadenceArming || t.Operation != CadenceArm || c.disconnected || t.Lease != c.ownerLease {
+		return false
+	}
+	var failure *ActionFailure
+	if !errors.As(err, &failure) || failure == nil || failure.armProof == "" {
+		return false
+	}
+	proof := protocol.FarmArmRejectionProof(protocol.ToolActionRequest(c.intent), t.Lease.Generation, protocol.ErrorCode(failure.Code))
+	if proof == "" || failure.armProof != proof {
+		return false
+	}
+	serial := c.serial
+	*c = CadenceTracker{serial: serial}
+	return true
+}
+
 // Fail means unknown result, not terminal rejection. Do not retry ARM,
 // release or cancel blindly after transport error/expiry; only status.
 func (c *CadenceTracker) Fail(t CadenceTicket) bool {

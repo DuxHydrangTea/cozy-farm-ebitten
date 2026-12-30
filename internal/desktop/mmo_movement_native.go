@@ -257,9 +257,9 @@ func (g *mmoShell) advanceFarmMovement() {
 	if g.pending == nil && !g.farmViewPreemptedThisFrame() && !g.cadencePending() && g.commands.retry == nil && g.preview != nil && pose.Revision > g.loaded.Farm.Revision && !m.nextRead.After(time.Now()) {
 		m.nextRead = time.Now().Add(time.Second)
 		m.reading = true
-		a, api := g.auth, g.api
+		a, api, prior := g.auth, g.api, g.loaded
 		g.start(func(ctx context.Context) mmoResult {
-			result := loadMMO(ctx, api, a)
+			result := loadMMOAfterVerifiedProfile(ctx, api, a, prior)
 			result.movementRead = true
 			return result
 		})
