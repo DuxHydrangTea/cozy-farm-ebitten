@@ -119,12 +119,18 @@ func (s *State) livestockPoseClock(index, slot int, frac, secondsPerMinute float
 	// PreparePenLayouts warms these projections in Update. A cold public query
 	// may warm the transient cache, never mutate serialized gameplay data.
 	s.ensurePenLayouts()
-	var ter livestockTerritory
+	return s.livestockPoseWithTerritory(o, slot, frac, secondsPerMinute, cosmetic, s.livestockTerritoryAt(index, slot))
+}
+
+// livestockTerritoryAt reads a prepared layout without regard to current herd
+// count: buying/selling an animal is not a geometry change.
+func (s *State) livestockTerritoryAt(index, slot int) (ter livestockTerritory) {
+	o := s.Objects[index]
 	if o.IsCustomPen() {
 		v := s.penLayout.statuses[index]
 		paths := s.penLayout.livestock[index]
 		if v.Reason != PenReady || slot >= v.AnchorCapacity || slot >= v.Capacity || slot >= len(paths) {
-			return LivestockPose{}, false
+			return ter
 		}
 		p := paths[slot]
 		ter.home, ter.count, ter.valid = From(p.Home).Center(), p.Count, true
@@ -133,10 +139,64 @@ func (s *State) livestockPoseClock(index, slot int, frac, secondsPerMinute float
 		}
 	} else {
 		if slot >= 4 {
-			return LivestockPose{}, false
+			return ter
 		}
 		ter = s.penLayout.standardLivestock[index][slot]
 	}
+	return ter
+}
+
+// LivestockVisualLayout is a detached immutable value projection exclusively
+// for rendering. It contains no State pointer, pen session, Ref, Herd or
+// account identity. A presentation caller must prove exact geometry and
+// owner continuity before retaining it across accepted snapshots.
+type LivestockVisualLayout struct {
+	territories map[int][]livestockTerritory
+}
+
+func (s *State) CaptureLivestockVisualLayout() *LivestockVisualLayout {
+	if s == nil {
+		return nil
+	}
+	s.ensurePenLayouts()
+	v := &LivestockVisualLayout{territories: make(map[int][]livestockTerritory)}
+	for i, o := range s.Objects {
+		if !o.Kind.Pen() {
+			continue
+		}
+		n := 4
+		if o.IsCustomPen() {
+			p := s.penLayout.statuses[i]
+			if p.Reason != PenReady {
+				continue
+			}
+			n = min(p.Capacity, p.AnchorCapacity, len(s.penLayout.livestock[i]))
+		}
+		territories := make([]livestockTerritory, n)
+		for j := range territories {
+			territories[j] = s.livestockTerritoryAt(i, j)
+		}
+		v.territories[i] = territories
+	}
+	return v
+}
+
+// Pose evaluates only presentation with the CURRENT snapshot's herd identity,
+// weather and clock. Never use this geometry to admit an action or resolve a
+// PenRef. Legacy fractional minutes/realtime seconds use the same clock rule.
+func (v *LivestockVisualLayout) Pose(s *State, index, slot int, frac, secondsPerMinute float64, cosmetic bool) (LivestockPose, bool) {
+	if v == nil || s == nil || index < 0 || index >= len(s.Objects) || slot < 0 || (secondsPerMinute != 2 && secondsPerMinute != 60) || math.IsNaN(frac) || math.IsInf(frac, 0) {
+		return LivestockPose{}, false
+	}
+	o := s.Objects[index]
+	t := v.territories[index]
+	if !o.Kind.Pen() || slot >= len(o.Herd) || slot >= len(t) {
+		return LivestockPose{}, false
+	}
+	return s.livestockPoseWithTerritory(o, slot, frac, secondsPerMinute, cosmetic, t[slot])
+}
+
+func (s *State) livestockPoseWithTerritory(o Object, slot int, frac, secondsPerMinute float64, cosmetic bool, ter livestockTerritory) (LivestockPose, bool) {
 	if !ter.valid {
 		return LivestockPose{}, false
 	}

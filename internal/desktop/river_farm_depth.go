@@ -34,7 +34,7 @@ const riverFarmCropScratchMax = ((640+64)/16 + 2) * ((360+64)/16 + 2)
 // Crop entry contains values only; there is no retained world/map reference.
 // Export and any unusual viewport dimensions bypass this reusable scratch.
 func collectRiverFarmCrops(dst []riverFarmCropLayer, fields map[int]r.Plot, ox, oy, width, height int) []riverFarmCropLayer {
-	for row := oy / 16; row <= min(r.Rows-1, (oy+height+64)/16); row++ {
+	for row := max(0, oy/16); row <= min(r.Rows-1, (oy+height+64)/16); row++ {
 		for col := max(0, (ox-32)/16); col <= min(r.Cols-1, (ox+width+32)/16); col++ {
 			p := r.At(row, col)
 			f := fields[p.ID()]

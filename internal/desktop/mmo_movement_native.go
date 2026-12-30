@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"cozyfarm.local/golang/internal/mmo/client"
+	"cozyfarm.local/golang/internal/mmo/prediction"
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	"cozyfarm.local/golang/internal/world"
 	r "cozyfarm.local/golang/internal/world/river"
@@ -17,6 +18,7 @@ import (
 
 type mmoMovementUI struct {
 	enabled, opening, reading bool
+	revisionRebind            bool // explicit local experimental flag; never authority
 	socket                    *client.FarmSocket
 	actions                   client.CadenceTransport
 	pose                      client.FarmPose
@@ -27,6 +29,7 @@ type mmoMovementUI struct {
 	predictionConsumed        client.FarmPredictionObservation // exact accepted pose pair, visual gate only
 	presentation              *mmoFarmPresentation
 	display                   mmoFarmDisplayHandoff // actual scene handoff, survives prediction retirement only until next validated draw
+	camera                    mmoFarmCameraRuntime
 }
 
 func (g *mmoShell) closeFarmMovement() {
@@ -38,8 +41,8 @@ func (g *mmoShell) closeFarmMovement() {
 	if g.movement.socket != nil {
 		g.movement.socket.Close()
 	}
-	enabled := g.movement.enabled
-	g.movement = mmoMovementUI{enabled: enabled}
+	enabled, rebind := g.movement.enabled, g.movement.revisionRebind
+	g.movement = mmoMovementUI{enabled: enabled, revisionRebind: rebind}
 }
 
 // configureMMOMovementRollout is called once by the desktop entry point,
@@ -52,6 +55,7 @@ func (g *mmoShell) configureMMOMovementRollout() {
 	_, town := g.api.(client.TownPredictionAPI)
 	_, townBase := g.api.(client.TownAPI)
 	g.farmPredictionEnabled = !legacy && g.movement.enabled && farm
+	g.movement.revisionRebind = g.farmPredictionEnabled && os.Getenv("COZY_MMO_REBIND_REVISION") == "1"
 	g.townPredictionEnabled = !legacy && townBase && town
 }
 
@@ -134,6 +138,7 @@ func (g *mmoShell) acceptFarmPose(p client.FarmPose) {
 		// teleport or predict beyond the latest server-confirmed feet.
 		if world.Dist2(m.from, pos) > 32*32 {
 			m.from = pos
+			m.camera.resetPending = true
 		}
 	}
 	m.pose = p
@@ -248,14 +253,19 @@ func (g *mmoShell) advanceFarmMovement() {
 	allowed := g.farmPredictionAllowed(focused)
 	actual := g.farmInputDirection()
 	physicalNeutral := allowed && focused && !mmoMovementInputDown() && actual == protocol.DirectionStop
-	g.writeFarmDirection(actual, allowed, physicalNeutral, time.Now())
+	g.writeFarmDirection(actual, allowed, physicalNeutral, time.Now(), g.farmPredictionRevisionWaitAllowed(focused))
+	g.maybeReadFarmMovementRevision(pose, time.Now())
+}
+
+func (g *mmoShell) maybeReadFarmMovementRevision(pose client.FarmPose, now time.Time) {
+	m := &g.movement
 	// Movement checkpoints can advance durable revision independently of
 	// tools. Refresh only when observed revision is ahead, coalesced; no
 	// network or database request on every frame. If a foreground gesture
 	// just canceled an idle read, dispatch it this frame; exact movement
 	// revision gates still deny stale mutations, and refresh next frame.
-	if g.pending == nil && !g.farmViewPreemptedThisFrame() && !g.cadencePending() && g.commands.retry == nil && g.preview != nil && pose.Revision > g.loaded.Farm.Revision && !m.nextRead.After(time.Now()) {
-		m.nextRead = time.Now().Add(time.Second)
+	if g.pending == nil && !g.farmViewPreemptedThisFrame() && !g.cadencePending() && g.commands.retry == nil && g.preview != nil && pose.Revision > g.loaded.Farm.Revision && !m.nextRead.After(now) {
+		m.nextRead = now.Add(time.Second)
 		m.reading = true
 		a, api, prior := g.auth, g.api, g.loaded
 		g.start(func(ctx context.Context) mmoResult {
@@ -342,6 +352,9 @@ func (g *mmoShell) withFarmPose(draw func()) {
 	g.withFarmProjection(visual.Position, draw)
 }
 func (g *mmoShell) mmoCamera() riverCamera {
+	if cam, ok := g.farmCameraDrawn(); ok {
+		return cam
+	}
 	p, m := g.preview, &g.movement
 	if !m.enabled || !m.hasPose {
 		return p.cameraPixels()
@@ -356,7 +369,21 @@ func (g *mmoShell) mmoCamera() riverCamera {
 func (g *mmoShell) drawMMOFarmScene(screen *e.Image) {
 	p, m := g.preview, &g.movement
 	now := time.Now()
-	visual, predicted := g.farmSceneVisual(now, e.IsFocused())
+	focused := e.IsFocused()
+	previousPrivate, previousCheckpoint := m.prediction.rendered, m.display.checkpointActive()
+	visual, predicted := g.farmSceneVisual(now, focused)
+	pos := visual.Position
+	if !m.enabled || !m.hasPose {
+		pos = p.s.Player
+	}
+	status := m.prediction.core.Status()
+	hard := previousPrivate && !predicted && !m.display.checkpointActive() &&
+		(status.NeedsNeutral || status.NeedsFresh || !focused || g.inputFocusBlocked)
+	// A checkpoint's normal bounded settlement must keep the camera
+	// filtering. Only an abrupt exit beyond its permitted step reanchors.
+	hard = hard || (previousCheckpoint && !m.display.checkpointActive() &&
+		world.Dist2(pos, m.lastVisual) > prediction.StepPixels*prediction.StepPixels+1e-6)
+	cam := g.presentMMOFarmCamera(pos, now, focused, hard)
 	g.withFarmProjection(visual.Position, func() {
 		if m.enabled && m.hasPose {
 			dist := math.Sqrt(world.Dist2(visual.Position, m.lastVisual))
@@ -403,6 +430,6 @@ func (g *mmoShell) drawMMOFarmScene(screen *e.Image) {
 			p.swing, p.mmoPoseOnly, p.dir = swing, true, g.cadence.visual.dir
 			defer func() { p.swing, p.mmoPoseOnly, p.dir = oldSwing, oldOnly, oldDir }()
 		}
-		g.withCadenceFeel(now, func() { p.drawFarmScene(screen, p.cameraPixels(), 640, 360, 2, false) })
+		g.withCadenceFeel(now, func() { p.drawFarmScene(screen, cam, 640, 360, 2, false) })
 	})
 }

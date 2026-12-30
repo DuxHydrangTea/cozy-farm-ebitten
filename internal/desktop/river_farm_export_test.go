@@ -4,6 +4,7 @@ package desktop
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -515,6 +516,9 @@ func TestFarmJPEGNativeRenderer(t *testing.T) {
 		if err != nil || cfg.Width != 3200 || cfg.Height != 2048 {
 			return fmt.Errorf("bad JPEG %v %v", cfg, err)
 		}
+		// Source-only baseline/candidate parity witness for the synthetic
+		// fixture: no save or rendered assets are attached to the report.
+		t.Logf("export SHA256 day RGBA=%x JPEG=%x rain RGBA=%x JPEG=%x", sha256.Sum256(full.Pix), sha256.Sum256(data), sha256.Sum256(rainy.Pix), sha256.Sum256(wetJPEG))
 		return nil
 	}
 	e.SetWindowSize(1280, 720)

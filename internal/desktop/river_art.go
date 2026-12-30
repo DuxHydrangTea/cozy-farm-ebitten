@@ -489,6 +489,12 @@ func (g *riverGame) drawFarmSceneCropQueue(screen *e.Image, cam riverCamera, wid
 	defer func() { g.treeRenderExport = previousTreeExport }()
 	ox, oy := cam.x/2, cam.y/2
 	base := g.view
+	// The inset camera exposes only in-map cells in the playable region.
+	// Clear the backing when a HUD-covered strip lies outside the map,
+	// so reused textures cannot leave a previous world's pixels there.
+	if !export && (ox < 0 || oy < 0 || ox+width > r.Cols*r.Tile || oy+height > r.Rows*r.Tile) {
+		base.Fill(mocLaBack)
+	}
 	clouds := g.s.Clouds()
 	var op e.DrawImageOptions
 	op.Filter = e.FilterNearest
@@ -534,7 +540,7 @@ func (g *riverGame) drawFarmSceneCropQueue(screen *e.Image, cam riverCamera, wid
 	}
 	// All freestanding sprites share one stable depth queue. Low vegetation
 	// and pathways have already been painted below the feet.
-	legacyDepth := export || forceLegacyCrops || ox < 0 || oy < 0 || width < 0 || height < 0 || width > 640 || height > 360
+	legacyDepth := export || forceLegacyCrops || ox < 0 || oy < -riverFarmTopOverscan || width < 0 || height < 0 || width > 640 || height > 360
 	var layers []riverFarmDepthLayer
 	if legacyDepth {
 		layers = make([]riverFarmDepthLayer, 0, 128)
@@ -556,7 +562,7 @@ func (g *riverGame) drawFarmSceneCropQueue(screen *e.Image, cam riverCamera, wid
 	var crops []riverFarmCropLayer
 	if legacyDepth {
 		// Preserve the old enqueue/sort path for full JPEG and odd viewports.
-		for row := oy / 16; row <= min(r.Rows-1, (oy+height+64)/16); row++ {
+		for row := max(0, oy/16); row <= min(r.Rows-1, (oy+height+64)/16); row++ {
 			for col := max(0, (ox-32)/16); col <= min(r.Cols-1, (ox+width+32)/16); col++ {
 				p := r.At(row, col)
 				f := g.s.Fields[p.ID()]

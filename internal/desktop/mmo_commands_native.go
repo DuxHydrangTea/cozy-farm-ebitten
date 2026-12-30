@@ -92,7 +92,7 @@ func (g *mmoShell) initCommandSelection() {
 	}
 }
 func (g *mmoShell) targetMMOCell(x, y int) (r.Cell, bool) {
-	if g.inputFocusBlocked || !g.commandAvailable() || !g.farmMovementReady() || x < 0 || x >= 1280 || y < 86 || y >= 626 {
+	if g.inputFocusBlocked || !g.commandAvailable() || !g.farmMovementReady() || !mmoFarmViewportContains(x, y) || !g.farmCameraInputReady() {
 		return r.At(-1, -1), false
 	}
 	p := g.mmoCamera().worldAt(x, y)
@@ -323,6 +323,7 @@ func (g *mmoShell) recoverTownCommandView() {
 	t.uncertain = true
 }
 func (g *mmoShell) hideMMOPreview() {
+	g.movement.camera = mmoFarmCameraRuntime{}
 	g.clearCadenceFeel()
 	if g.preview != nil {
 		g.cachedPreview = g.preview
@@ -693,7 +694,7 @@ func (g *mmoShell) drawFarmCommandBar(dst *e.Image) {
 	}
 	cam := g.mmoCamera()
 	sx, sy := float64(cell.Col*r.Tile*2-cam.x), float64(cell.Row*r.Tile*2-cam.y)
-	if sy >= 86 && sy+32 <= 626 && sx >= 0 && sx+32 <= 1280 {
+	if sy >= mmoFarmHUDHeight && sy+32 <= mmoFarmWorldBottom && sx >= 0 && sx+32 <= 1280 {
 		border(dst, sx, sy, 32, 32, 2, maize)
 	}
 }

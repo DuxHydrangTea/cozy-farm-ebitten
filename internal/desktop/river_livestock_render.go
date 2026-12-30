@@ -44,6 +44,9 @@ func (g *riverGame) riverLivestockPose(index, slot int) (r.LivestockPose, bool) 
 		if g.treeRenderExport {
 			return g.s.LivestockPoseAtRealtime(index, slot, float64(g.s.Realtime.AppliedUnix%60))
 		}
+		if layout := g.mmoLivestockVisualLayout(); layout != nil {
+			return layout.Pose(g.s, index, slot, second/60, 60, true)
+		}
 		return g.s.LivestockPoseAtCosmeticRealtime(index, slot, second)
 	}
 	active, second := g.realtimeVisualSecond()
@@ -55,6 +58,12 @@ func (g *riverGame) riverLivestockPose(index, slot int) (r.LivestockPose, bool) 
 func (g *riverGame) riverLivestockPoseWithClock(index, slot int, realtime bool, second float64) (r.LivestockPose, bool) {
 	if g.s == nil {
 		return r.LivestockPose{}, false
+	}
+	if layout := g.mmoLivestockVisualLayout(); layout != nil {
+		if realtime {
+			return layout.Pose(g.s, index, slot, second/60, 60, false)
+		}
+		return layout.Pose(g.s, index, slot, float64(g.frame%120)/120, 2, false)
 	}
 	if realtime {
 		return g.s.LivestockPoseAtRealtime(index, slot, second)
