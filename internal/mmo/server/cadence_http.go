@@ -213,6 +213,11 @@ func (h *TownHTTP) serveToolAction(w http.ResponseWriter, r *http.Request, p Pri
 	}
 	release() // never hold the account gate while writing to an HTTP peer
 	if err != nil {
+		if r.URL.Path == protocol.RouteFarmActionArm && out.Ack == nil && out.Receipt == nil && out.ArmRejectedGeneration != 0 {
+			if proof := protocol.FarmArmRejectionProof(req, out.ArmRejectedGeneration, protocol.ErrorCodeOf(mapFarmError(err))); proof != "" {
+				w.Header().Set(protocol.FarmArmRejectedHeader, proof)
+			}
+		}
 		var cooldown *storage.ActionCooldownError
 		if errors.As(err, &cooldown) && cooldown != nil && !cooldown.RetryAt.IsZero() {
 			generic := protocol.ErrorFor(protocol.CodeActionCooldown)

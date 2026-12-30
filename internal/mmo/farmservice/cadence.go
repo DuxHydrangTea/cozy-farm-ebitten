@@ -70,6 +70,9 @@ func (s *Service) CadenceEnabled() bool { return s != nil && s.cadence != nil }
 type ActionOutcome struct {
 	Ack     *protocol.FarmActionAck
 	Receipt *storage.Receipt
+	// ArmRejectedGeneration is nonzero only on a definitively rejected
+	// original ARM (with an error). Never use it for status/cancel.
+	ArmRejectedGeneration uint64
 }
 type ActionCompletion struct {
 	FarmID     string
@@ -212,6 +215,7 @@ func (s *Service) ArmAction(ctx context.Context, owner, farm, session string, le
 	var locked domain.ToolLock
 	now := s.cadence.now()
 	var existing bool
+	var definitive error
 	rec, err := s.cadence.repo.ApplyWithCooldown(ctx, owner, farm, i.ID(), i.Revision(), i.Hash(),
 		storage.CooldownPolicy{Now: s.clock.Now, Recovery: i.Recovery()}, func(before storage.Snapshot) (storage.Snapshot, []byte, error) {
 			reject := func(err error) (storage.Snapshot, []byte, error) { return storage.Snapshot{}, nil, err }
@@ -240,7 +244,8 @@ func (s *Service) ArmAction(ctx context.Context, owner, farm, session string, le
 					return reject(storage.ErrRequestConflict)
 				}
 				if !sameIntent(a.pending.intent, i) {
-					return reject(ErrActionBusy)
+					definitive = ErrActionBusy
+					return reject(definitive)
 				}
 				existing = true
 				return reject(errProbeOnly)
@@ -249,11 +254,15 @@ func (s *Service) ArmAction(ctx context.Context, owner, farm, session string, le
 				return reject(ErrActionLeaseExhausted)
 			}
 			if now.Before(a.recoveryUntil) {
-				return reject(&storage.ActionCooldownError{RetryAt: s.clock.Now().UTC().Add(a.recoveryUntil.Sub(now))})
+				definitive = &storage.ActionCooldownError{RetryAt: s.clock.Now().UTC().Add(a.recoveryUntil.Sub(now))}
+				return reject(definitive)
 			}
 			var err error
 			locked, err = domain.LockTool(a.view, a.pos, i)
 			if err != nil {
+				if errors.Is(err, domain.ErrInvalidAction) || errors.Is(err, domain.ErrBagFull) {
+					definitive = err
+				}
 				return reject(err)
 			}
 			return reject(errProbeOnly)
@@ -273,6 +282,22 @@ func (s *Service) ArmAction(ctx context.Context, owner, farm, session string, le
 		return s.ack(i, pendingPhase(a.pending), a.lease.generation, a.pending, now), nil
 	}
 	if err != nil {
+		// The storage contract checks owner/receipt/hash/CAS before either
+		// its persisted cooldown or the read-only callback. Prove absence
+		// only for these explicit rejections, not generic storage errors.
+		// An existing same-ID worker (even a different hash) is ambiguous.
+		// No tombstone is consumed: this is the completed original ARM call,
+		// not the absence of a potentially still-in-flight ARM.
+		var cooldown *storage.ActionCooldownError
+		known := definitive != nil && errors.Is(err, definitive)
+		if errors.As(err, &cooldown) && cooldown != nil && !cooldown.RetryAt.IsZero() {
+			known = true
+		}
+		if a := e.actor; known && ctx.Err() == nil && a != nil &&
+			samePrincipal(lease, owner, farm, session) && e.matches(lease, s.movement.tick.Load()) &&
+			!a.suspended && a.rev == i.Revision() && (a.pending == nil || a.pending.intent.ID() != i.ID()) {
+			return ActionOutcome{ArmRejectedGeneration: lease.generation}, err
+		}
 		if errors.Is(err, storage.ErrStaleRevision) && e.actor != nil && e.actor.lease == lease && samePrincipal(lease, owner, farm, session) {
 			if snap, readErr := s.repo.GetFarm(ctx, owner, farm); readErr != nil {
 				e.actor.suspend()

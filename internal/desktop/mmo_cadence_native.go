@@ -17,12 +17,14 @@ import (
 )
 
 type mmoCadenceUI struct {
-	owners   map[mmoCommandOwner]*client.CadenceTracker
-	live     client.CadenceLease
-	nextPoll time.Time
-	busy     bool
-	visual   mmoCadenceVisual
-	feel     mmoCadenceFeel
+	owners        map[mmoCommandOwner]*client.CadenceTracker
+	live          client.CadenceLease
+	nextPoll      time.Time
+	cooldownOwner mmoCommandOwner
+	cooldownUntil time.Time
+	busy          bool
+	visual        mmoCadenceVisual
+	feel          mmoCadenceFeel
 }
 
 // Only an accepted scheduled ACK starts a cosmetic swing. No crop
@@ -140,6 +142,10 @@ func (g *mmoShell) beginCadence(q protocol.CommandRequest) bool {
 		g.cadence.owners = make(map[mmoCommandOwner]*client.CadenceTracker)
 	}
 	owner := g.commandOwner()
+	if g.cadence.cooldownOwner == owner && time.Now().Before(g.cadence.cooldownUntil) {
+		g.notice = "Công cụ đang hồi."
+		return true
+	}
 	t := g.cadence.owners[owner]
 	if t == nil {
 		t = &client.CadenceTracker{}
@@ -210,9 +216,30 @@ func (g *mmoShell) finishCadence(r *mmoCadenceResult) {
 		return
 	}
 	if r.err != nil {
-		t.Fail(r.ticket)
 		g.cadence.visual = mmoCadenceVisual{}
 		g.clearCadenceFeel()
+		if t.RejectArm(r.ticket, r.err) {
+			g.cadence.nextPoll = time.Time{}
+			g.notice = "Không thể sử dụng công cụ tại đây."
+			var failure *client.ActionFailure
+			if errors.As(r.err, &failure) {
+				switch failure.Code {
+				case "ACTION_COOLDOWN":
+					// Advisory only; a skewed wall clock cannot freeze the
+					// player or deny tools for longer than one swing.
+					now := time.Now()
+					g.cadence.cooldownOwner = g.commandOwner()
+					g.cadence.cooldownUntil = now.Add(max(0, min(400*time.Millisecond, failure.RetryAt.Sub(now))))
+					g.notice = "Công cụ đang hồi."
+				case "ACTION_BUSY":
+					g.notice = "Server đang xử lý thao tác khác."
+				case "BAG_FULL":
+					g.notice = "Túi đồ đã đầy."
+				}
+			}
+			return
+		}
+		t.Fail(r.ticket)
 		if errors.Is(r.err, client.ErrActionLeaseExhausted) {
 			// Invalidate the actual old socket before reauth/read/new
 			// lease. The tracker remains unresolved and only statuses
