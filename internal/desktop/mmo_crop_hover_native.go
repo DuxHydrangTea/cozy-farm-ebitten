@@ -50,7 +50,7 @@ func (g *mmoShell) mmoHoverSnapshotValid() bool {
 func (g *mmoShell) mmoCropHoverPlot(cam riverCamera, x, y int) (r.Cell, r.Plot, bool) {
 	if g.mmoFarmHoverBlocked() || !g.mmoHoverSnapshotValid() || g.cadencePending() ||
 		g.cadenceVisualActive() || g.commands.busy || (g.pending != nil && !g.pending.backgroundView) ||
-		x < 0 || x >= 1280 || y < mmoFarmHUDHeight || y >= 626 {
+		!g.farmCameraInputReady() || !mmoFarmViewportContains(x, y) {
 		return r.At(-1, -1), r.Plot{}, false
 	}
 	if g.preview.mapPin.hasPin && (box{1050, 250, 155, 48}).contains(x, y) {
@@ -90,7 +90,7 @@ func (g *mmoShell) mmoCropHoverBounds(q r.Cell, f r.Plot, width int, cam riverCa
 		blocks[2] = box{1050, 250, 155, 48}
 	}
 	actor := box{cam.px - cam.x - 18, cam.py - cam.y - 45, 36, 48}
-	return g.preview.placeCropHoverBounds(q, f, width, mmoCropHoverH, cam.x, cam.y, mmoFarmHUDHeight, 626, actor, true, blocks[:])
+	return g.preview.placeCropHoverBounds(q, f, width, mmoCropHoverH, cam.x, cam.y, mmoFarmHUDHeight, mmoFarmWorldBottom, actor, true, blocks[:])
 }
 
 func (g *mmoShell) drawMMOCropHover(dst *e.Image, cam riverCamera, q r.Cell, f r.Plot) {
@@ -201,7 +201,7 @@ func (g *mmoShell) drawMMOWaterPreview(dst *e.Image, cam riverCamera, targets []
 			continue
 		}
 		x, y := t.Col*32-cam.x, t.Row*32-cam.y
-		if x < 0 || x+32 > 1280 || y < mmoFarmHUDHeight || y+32 > 626 {
+		if x < 0 || x+32 > 1280 || y < mmoFarmHUDHeight || y+32 > mmoFarmWorldBottom {
 			continue
 		}
 		cue := riverCueFor(t.Status)
@@ -213,6 +213,9 @@ func (g *mmoShell) drawMMOWaterPreview(dst *e.Image, cam riverCamera, targets []
 // Farm-only, same last actual Draw pose used by mmoCamera, without copying
 // the renderer's large snapshot to substitute a single Player coordinate.
 func (g *mmoShell) mmoHoverCamera() riverCamera {
+	if cam, ok := g.farmCameraDrawn(); ok {
+		return cam
+	}
 	p, m := g.preview, &g.movement
 	pos := p.s.Player
 	if m.enabled && m.hasPose {
@@ -222,7 +225,7 @@ func (g *mmoShell) mmoHoverCamera() riverCamera {
 }
 
 func (g *mmoShell) drawMMOFarmHoverAndWater(dst *e.Image) {
-	if g.mmoFarmHoverBlocked() || !g.mmoHoverSnapshotValid() || g.ui == nil || !e.IsFocused() {
+	if g.mmoFarmHoverBlocked() || !g.mmoHoverSnapshotValid() || !g.farmCameraInputReady() || g.ui == nil || !e.IsFocused() {
 		return
 	}
 	cam := g.mmoHoverCamera() // last actual Draw, not reach or server authority

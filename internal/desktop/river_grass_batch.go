@@ -44,7 +44,7 @@ func (b *riverGrassBatch) ready(g *riverGame, ox, oy, width, height int, inspect
 		return false
 	}
 	bounds := g.view.Bounds()
-	return ox >= 0 && oy >= 0 && width > 0 && height > 0 && width <= 640 && height <= 360 &&
+	return ox >= 0 && oy >= -riverFarmTopOverscan && width > 0 && height > 0 && width <= 640 && height <= 360 &&
 		bounds.Min == (image.Point{}) && !bounds.Empty() && bounds.Dx() <= width+1 && bounds.Dy() <= height+1
 }
 
@@ -112,8 +112,8 @@ func (g *riverGame) drawRiverGroundPass(ox, oy, width, height int, inspect bool,
 		b.vertices = make([]e.Vertex, 0, 4*riverGrassBatchLimit)
 		b.indices = make([]uint16, 0, 6*riverGrassBatchLimit)
 	}
-	for row := oy / 16; row <= min(r.Rows-1, (oy+height)/16); row++ {
-		for col := ox / 16; col <= min(r.Cols-1, (ox+width)/16); col++ {
+	for row := max(0, oy/16); row <= min(r.Rows-1, (oy+height)/16); row++ {
+		for col := max(0, ox/16); col <= min(r.Cols-1, (ox+width)/16); col++ {
 			p := r.At(row, col)
 			x, y := col*16-ox, row*16-oy
 			if useBatch && g.grassBatchCell(p) {

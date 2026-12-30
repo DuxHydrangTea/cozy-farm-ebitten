@@ -87,7 +87,9 @@ func (h *TownHTTP) runToolWorker() {
 			ctx, stop := context.WithTimeout(h.ctx, 3*time.Second)
 			// Legacy recovery remains HTTP status. Negotiated v3 emits
 			// bounded receipt events only after the exact gate completes.
-			if h.farmMovement.cadenceV3 {
+			if h.farmMovement.cadenceV31 {
+				h.farmMovement.service.RunDueActionsNotifyDelta(ctx, 2, h.captureFarmV31, h.publishFarmV3Completion)
+			} else if h.farmMovement.cadenceV3 {
 				h.farmMovement.service.RunDueActionsNotify(ctx, 2, h.publishFarmV3Completion)
 			} else {
 				h.farmMovement.service.RunDueActions(ctx, 2)

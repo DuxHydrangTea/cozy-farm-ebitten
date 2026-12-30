@@ -18,6 +18,7 @@ import (
 
 	"cozyfarm.local/golang/internal/mmo/auth"
 	"cozyfarm.local/golang/internal/mmo/domain"
+	"cozyfarm.local/golang/internal/mmo/farmdelta"
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	"cozyfarm.local/golang/internal/mmo/server"
 	"cozyfarm.local/golang/internal/mmo/storage"
@@ -30,11 +31,24 @@ import (
 
 // Actual client adapter, real authenticated HTTP/WS/cadence service and
 // local disposable PostgreSQL schema. No player save/account is read.
-func TestPostgresClientCadenceRuntime(t *testing.T)   { testPostgresClientCadenceRuntime(t, false) }
-func TestPostgresClientCadenceV3Runtime(t *testing.T) { testPostgresClientCadenceRuntime(t, true) }
-func testPostgresClientCadenceRuntime(t *testing.T, v3 bool) {
+func TestPostgresClientCadenceRuntime(t *testing.T) {
+	testPostgresClientCadenceRuntime(t, false, false)
+}
+func TestPostgresClientCadenceV3Runtime(t *testing.T) {
+	testPostgresClientCadenceRuntime(t, true, false)
+}
+func TestPostgresClientCadenceV31Runtime(t *testing.T) {
+	testPostgresClientCadenceRuntime(t, true, true)
+}
+func testPostgresClientCadenceRuntime(t *testing.T, v3, delta bool) {
 	t.Setenv("COZY_MMO_FARM_WS_V3_CLIENT", "")
 	t.Setenv("COZY_MMO_FARM_WS_V3_SERVER", "")
+	t.Setenv("COZY_MMO_FARM_WS_V31_CLIENT", "")
+	t.Setenv("COZY_MMO_FARM_WS_V31_SERVER", "")
+	if delta {
+		t.Setenv("COZY_MMO_FARM_WS_V31_CLIENT", "1")
+		t.Setenv("COZY_MMO_FARM_WS_V31_SERVER", "1")
+	}
 	if v3 {
 		t.Setenv("COZY_MMO_FARM_WS_V3_CLIENT", "1")
 		t.Setenv("COZY_MMO_FARM_WS_V3_SERVER", "1")
@@ -134,7 +148,7 @@ func testPostgresClientCadenceRuntime(t *testing.T, v3 bool) {
 			opener = api.OpenFarmPredictionSocket
 		}
 		s, e := opener(ctx, a)
-		if e == nil && (s.v3 != nil) != v3 {
+		if e == nil && ((s.v3 != nil) != v3 || s.CadenceDeltaEnabled() != delta) {
 			t.Fatal("wrong negotiated cadence version")
 		}
 		if e != nil {
@@ -223,6 +237,9 @@ func testPostgresClientCadenceRuntime(t *testing.T, v3 bool) {
 		if e != nil {
 			t.Fatal("tracker begin", e)
 		}
+		if delta {
+			transport.(*BoundFarmActions).socket.PrepareCadenceDelta(*arm, loaded)
+		}
 		raw, e := transport.SendCadence(ctx, *arm)
 		if e != nil {
 			var coded *ActionFailure
@@ -288,12 +305,32 @@ func testPostgresClientCadenceRuntime(t *testing.T, v3 bool) {
 				if !ok {
 					t.Fatal("action canceled unexpectedly", kind)
 				}
+				var reconstructed Loaded
+				if delta {
+					bound := transport.(*BoundFarmActions)
+					d := bound.socket.TakeCadenceDelta(&tracker)
+					if d == nil {
+						t.Fatal("no delta for valid starter action", kind)
+					}
+					reconstructed, e = d.Apply(a, loaded)
+					if e != nil {
+						t.Fatal("delta apply", kind, e)
+					}
+					t.Logf("v3.1 %s patch=%dB receipt=%dB", kind, len(d.event.Patch), len(raw))
+				}
 				// Lose the response locally, query the exact old intent.
 				again, e := transport.SendCadence(ctx, CadenceTicket{Operation: CadenceStatus, Intent: q, Lease: lease})
 				if e != nil || !bytes.Equal(again, raw) {
 					t.Fatal("receipt replay changed", kind, e)
 				}
 				nextA, newLoaded, state := fetch(a)
+				if delta {
+					got, _, de := farmdelta.Canonical(reconstructed.Farm.Snapshot)
+					want, _, we := farmdelta.Canonical(newLoaded.Farm.Snapshot)
+					if de != nil || we != nil || !bytes.Equal(got, want) || reconstructed.Farm.Revision != newLoaded.Farm.Revision || !reconstructed.Farm.LastSimulatedAt.Equal(newLoaded.Farm.LastSimulatedAt) {
+						t.Fatal("delta/full projection mismatch", kind, de, we)
+					}
+				}
 				if newLoaded.Farm.Revision < rec.Revision || !tracker.ConfirmRead(lease, newLoaded.Farm.Revision) {
 					t.Fatal("read floor", kind)
 				}
@@ -614,6 +651,9 @@ func testPostgresClientCadenceRuntime(t *testing.T, v3 bool) {
 			if e != nil {
 				t.Fatal(e)
 			}
+			if delta {
+				sock2.PrepareCadenceDelta(*arm, cl)
+			}
 			raw, e = bound2.SendCadence(ctx, *arm)
 			if e != nil {
 				t.Fatal(e)
@@ -632,7 +672,7 @@ func testPostgresClientCadenceRuntime(t *testing.T, v3 bool) {
 				tracker.Fail(*rel)
 			}
 			v3WaitClosed(t, sock2)
-			if sock2.CadenceReceiptReady(q2) || proxyCounts.dropped.Load() != 2 {
+			if sock2.CadenceReceiptReady(q2) || proxyCounts.dropped.Load() != 2 || delta && proxyCounts.deltaEvents.Load() != 1 {
 				t.Fatal("fault proxy didn't drop exact commit")
 			}
 			tracker.Disconnect()
@@ -657,6 +697,138 @@ func testPostgresClientCadenceRuntime(t *testing.T, v3 bool) {
 			if e = db.QueryRowContext(ctx, "SELECT count(*) FROM farm_command_receipts WHERE farm_id=$1 AND request_id=$2", c.FarmID, q2.RequestID).Scan(&receipts); e != nil || receipts != 1 {
 				t.Fatal("postcommit receipt count", receipts, e)
 			}
+			if delta {
+				// Wrong base hash cannot invalidate a legitimate action;
+				// exact receipt remains with a receipt-only reason.
+				time.Sleep(450 * time.Millisecond)
+				clock.Set(clock.Now().Add(time.Second))
+				badBase, _ := NewToolIntent(cl.Farm.Revision, protocol.CommandWater, tile.Row, tile.Col, 0)
+				arm, e = tracker.Begin(badBase, lease3)
+				if e != nil {
+					t.Fatal(e)
+				}
+				sock3.PrepareCadenceDelta(*arm, cl)
+				sock3.v3.mu.Lock()
+				sock3.v3.deltaPrime.hash = "sha256:" + strings.Repeat("0", 64)
+				sock3.v3.mu.Unlock()
+				raw, e = bound3.SendCadence(ctx, *arm)
+				if e != nil {
+					t.Fatal(e)
+				}
+				if _, _, e = tracker.Accept(*arm, raw); e != nil {
+					t.Fatal(e)
+				}
+				rel = tracker.Release(lease3)
+				raw, e = bound3.SendCadence(ctx, *rel)
+				if e != nil {
+					t.Fatal(e)
+				}
+				if _, _, e = tracker.Accept(*rel, raw); e != nil {
+					t.Fatal(e)
+				}
+				wait := time.Now().Add(5 * time.Second)
+				for !sock3.CadenceReceiptReady(badBase) && time.Now().Before(wait) {
+					time.Sleep(3 * time.Millisecond)
+				}
+				status = tracker.Status(lease3)
+				if status == nil {
+					t.Fatal("missing fallback status")
+				}
+				raw, e = bound3.SendCadence(ctx, *status)
+				if e != nil {
+					t.Fatal(e)
+				}
+				if _, read, e := tracker.Accept(*status, raw); e != nil || !read {
+					t.Fatal("base mismatch receipt", e)
+				}
+				if sock3.TakeCadenceDelta(&tracker) != nil || proxyCounts.lastDeltaFallback.Load() != "base_mismatch" {
+					t.Fatal("wrong base not fallback", proxyCounts.lastDeltaFallback.Load())
+				}
+				c, cl, newState = fetch(c)
+				if !tracker.ConfirmRead(lease3, cl.Farm.Revision) || newState.Fields[tile.ID()].Moist != 100 || cl.Farm.Revision != badBase.ExpectedRevision+1 {
+					t.Fatal("valid water lost after base mismatch")
+				}
+				// Correct delta with a corrupted result hash: retain receipt,
+				// discard detached candidate, full GET recovers exact commit.
+				time.Sleep(450 * time.Millisecond)
+				clock.Set(clock.Now().Add(time.Second))
+				var target r.Cell
+				found := false
+				for row := tile.Row - 3; row <= tile.Row+3 && !found; row++ {
+					for col := tile.Col - 3; col <= tile.Col+3; col++ {
+						at := r.At(row, col)
+						if !at.Valid() || newState.Fields[at.ID()].Planted {
+							continue
+						}
+						test, _ := NewToolIntent(cl.Farm.Revision, protocol.CommandHoe, row, col, 0)
+						intent, e := domain.PrepareToolIntent(protocol.ToolActionRequest(test))
+						if e == nil {
+							if _, e = domain.LockTool(newState, newState.Player, intent); e == nil {
+								target = at
+								found = true
+								break
+							}
+						}
+					}
+				}
+				if !found {
+					t.Fatal("no valid hoe")
+				}
+				badResult, _ := NewToolIntent(cl.Farm.Revision, protocol.CommandHoe, target.Row, target.Col, 0)
+				arm, e = tracker.Begin(badResult, lease3)
+				if e != nil {
+					t.Fatal(e)
+				}
+				sock3.PrepareCadenceDelta(*arm, cl)
+				raw, e = bound3.SendCadence(ctx, *arm)
+				if e != nil {
+					t.Fatal(e)
+				}
+				if _, _, e = tracker.Accept(*arm, raw); e != nil {
+					t.Fatal(e)
+				}
+				proxyCounts.mode.Store(v31CorruptDelta)
+				rel = tracker.Release(lease3)
+				raw, e = bound3.SendCadence(ctx, *rel)
+				if e != nil {
+					t.Fatal(e)
+				}
+				if _, _, e = tracker.Accept(*rel, raw); e != nil {
+					t.Fatal(e)
+				}
+				wait = time.Now().Add(5 * time.Second)
+				for !sock3.CadenceReceiptReady(badResult) && time.Now().Before(wait) {
+					time.Sleep(3 * time.Millisecond)
+				}
+				status = tracker.Status(lease3)
+				if status == nil {
+					t.Fatal("missing corrupted status")
+				}
+				raw, e = bound3.SendCadence(ctx, *status)
+				if e != nil {
+					t.Fatal(e)
+				}
+				if _, read, e := tracker.Accept(*status, raw); e != nil || !read {
+					t.Fatal("corrupt delta receipt invalid", e)
+				}
+				corrupted := sock3.TakeCadenceDelta(&tracker)
+				if corrupted == nil || proxyCounts.corrupted.Load() != 1 {
+					t.Fatal("proxy did not exercise corrupt delta")
+				}
+				if _, e = corrupted.Apply(c, cl); e == nil {
+					t.Fatal("corrupt result hash installed")
+				}
+				c, cl, newState = fetch(c)
+				if !tracker.ConfirmRead(lease3, cl.Farm.Revision) || cl.Farm.Revision != badResult.ExpectedRevision+1 {
+					t.Fatal("corrupt delta failed recovery")
+				}
+				for _, intent := range []protocol.CommandRequest{badBase, badResult} {
+					if e = db.QueryRowContext(ctx, "SELECT count(*) FROM farm_command_receipts WHERE farm_id=$1 AND request_id=$2", c.FarmID, intent.RequestID).Scan(&receipts); e != nil || receipts != 1 {
+						t.Fatal("corrupt fallback receipt count", receipts, e)
+					}
+				}
+				t.Log("delta actual PG fault proxy: committed delta dropped, mismatched base receipt-only, forged result hash rejected then exactly-once full GET")
+			}
 			afterOther, e := repo.GetFarm(ctx, d.Account.ID, d.FarmID)
 			if e != nil || afterOther.Revision != beforeOther.Revision || !bytes.Equal(afterOther.Data, beforeOther.Data) || ds.BagQty(seed) != initialSeed {
 				t.Fatal("v2 peer mutated or cross-owner event")
@@ -669,7 +841,10 @@ func testPostgresClientCadenceRuntime(t *testing.T, v3 bool) {
 	}
 	if v3 {
 		if fixture := os.Getenv("COZY_MMO_V3_QA_FIXTURE"); fixture != "" {
-			t.Run("dense-harvest-ab", func(t *testing.T) { testDenseV3Harvest(t, ctx, fixture, httpServer.URL, h, repo, clock, pw) })
+			t.Run("dense-harvest-ab", func(t *testing.T) { testDenseV3Harvest(t, ctx, fixture, httpServer.URL, h, repo, clock, pw, delta) })
+			if delta && os.Getenv("COZY_MMO_V31_SLOT_LOAD") == "1" {
+				t.Run("dense-slot-contention", func(t *testing.T) { testDenseV31Contention(t, ctx, fixture, httpServer.URL, h, repo, clock, pw, delta) })
+			}
 		}
 	}
 	if v3 {
@@ -678,7 +853,7 @@ func testPostgresClientCadenceRuntime(t *testing.T, v3 bool) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			t.Run("many-mixed-sockets", func(t *testing.T) { testV3MixedMany(t, ctx, httpServer.URL, pw, n, repo, clock) })
+			t.Run("many-mixed-sockets", func(t *testing.T) { testV3MixedMany(t, ctx, httpServer.URL, pw, n, repo, clock, delta) })
 		}
 	}
 	t.Log("actual PG + TCP/WS client: late ARM tombstone, no direct bypass, sow/water/hoe/harvest, exact replay across generation, ship40, single strikes/depletion exact reward PASS")

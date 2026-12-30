@@ -77,6 +77,7 @@ type mmoShell struct {
 
 	townPredictionEnabled bool // negotiated local presentation rollout; never authority
 	farmPredictionEnabled bool // negotiated local presentation rollout; never authority
+	farmCameraEnabled     bool // native farm presentation, independent of negotiated movement
 }
 type mmoResult struct {
 	auth        client.Auth
@@ -95,6 +96,7 @@ type mmoResult struct {
 
 	movementOpen, movementRead bool
 	cadenceRead                bool
+	cadenceDelta               *mmoCadenceDeltaScope
 	refillReconcile            bool
 	request                    *protocol.CommandRequest
 	town                       *mmoTownResult
@@ -116,7 +118,7 @@ func RunMMO(root string, api client.API) error {
 	}
 	sprites, _ := actors.Load(root)
 	motion := nativeMMOMotionPreference()
-	g := &mmoShell{root: root, api: api, ui: &Game{font: face, riverMetrics: &riverTextMetrics{}, reduced: motion.reduced}, sprites: sprites, helpMotion: motion}
+	g := &mmoShell{root: root, api: api, ui: &Game{font: face, riverMetrics: &riverTextMetrics{}, reduced: motion.reduced}, sprites: sprites, helpMotion: motion, farmCameraEnabled: true}
 	_, g.movement.enabled = api.(client.FarmMovementAPI)
 	g.configureMMOMovementRollout()
 	e.SetWindowTitle("Cozy Farm • Online")
@@ -384,9 +386,18 @@ func (g *mmoShell) poll() {
 	}
 	select {
 	case result := <-g.pending.done:
-		defer g.recoveryObserve(result)
 		g.pending.cancel()
 		g.pending = nil
+		if result.cadenceDelta != nil && !g.validCadenceDeltaInstall(result) {
+			// A newer pose, owner or base arrived during worker validation.
+			// Never regress a displayed farm or install a previous session.
+			g.commands.busy = false
+			if t := g.cadenceTracker(); t != nil && t.Phase() == client.CadenceReading && g.auth.AccessToken != "" {
+				g.startCadenceRead()
+			}
+			return
+		}
+		defer g.recoveryObserve(result)
 		if result.mapRead != nil {
 			g.finishFarmMapRead(result, time.Now())
 			return
@@ -545,6 +556,7 @@ func (g *mmoShell) installMMOSnapshot(loaded client.Loaded, state *r.State) bool
 		p.adoptRealtimeCandidate(state)
 		p.aim = r.At(-1, -1)
 	}
+	p.prepareMMOPenVisualLayout()
 	if g.shipping.review != nil && (g.shipping.review.view.state != state || g.shipping.review.view.revision != loaded.Farm.Revision) {
 		g.disarmMMOShipment()
 	}
@@ -558,6 +570,10 @@ func (g *mmoShell) installMMOSnapshot(loaded client.Loaded, state *r.State) bool
 	g.loaded = loaded
 	g.preview = p
 	g.cachedPreview = p
+	// Preserve the last displayed camera/follow through same-owner refresh,
+	// but do not target objects from the just-installed, not-yet-drawn
+	// snapshot. This also covers a replacement at the same revision.
+	g.movement.camera.inputReady = false
 	g.hasRevision = true
 	g.lastRevision = loaded.Farm.Revision
 	if g.observedFloor == nil {
@@ -695,6 +711,9 @@ func (g *mmoShell) Update() error {
 	defer func() { g.townHUDNotice.observe(time.Now(), g.town.mode == "town", g.notice) }()
 	g.frame++
 	focused := e.IsFocused()
+	if !focused {
+		g.movement.camera.resetPending = true
+	}
 	// Fresh foreground gestures preempt an idle GET BEFORE any completion is
 	// applied, and are dispatched in this very frame after cancellation.
 	now := time.Now()
@@ -714,6 +733,9 @@ func (g *mmoShell) Update() error {
 	esc := inpututil.IsKeyJustPressed(e.KeyEscape)
 	tab := inpututil.IsKeyJustPressed(e.KeyTab)
 	recovering := g.tickMMORecovery(now)
+	if recovering {
+		g.movement.camera = mmoFarmCameraRuntime{}
+	}
 	if g.systemMenu.blocks() {
 		g.updateMMOSystemMenu(inputReady, recoveryBefore)
 		return nil
@@ -951,7 +973,7 @@ func (g *mmoShell) Draw(screen *e.Image) {
 		_, town := g.townAPI()
 		metadata := fmt.Sprintf("%s · %d xu · V%d · rev %d", g.loaded.Profile.Account.Username, p.s.Coins, g.loaded.Farm.SchemaVersion, g.loaded.Farm.Revision)
 		g.drawMMOFarmHeader(screen, metadata, town)
-		fill(screen, 0, 626, 1280, 94, dark)
+		fill(screen, 0, mmoFarmWorldBottom, 1280, mmoFarmBottomHUDHeight, dark)
 		g.drawFarmCommandBar(screen)
 		g.drawMMORefillHint(screen)
 		g.drawMMOFarmContextHints(screen, g.canEnterMMOIndoor(), g.mmoFishingHint())

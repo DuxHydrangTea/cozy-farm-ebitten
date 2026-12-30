@@ -4,7 +4,11 @@ package desktop
 
 import e "github.com/hajimehoshi/ebiten/v2"
 
-const mmoFarmHUDHeight = 86
+const (
+	mmoFarmHUDHeight       = riverFarmTopOverscan * 2
+	mmoFarmBottomHUDHeight = 94
+	mmoFarmWorldBottom     = 720 - mmoFarmBottomHUDHeight
+)
 
 type mmoFarmHUDLabel struct {
 	area box
@@ -13,7 +17,7 @@ type mmoFarmHUDLabel struct {
 }
 
 // Farm-only presentation. The entire permanent shortcut row is inside the
-// existing opaque header; neither the world viewport nor any input box moves.
+// existing opaque header; its hit boxes remain at the same logical coordinates.
 func mmoFarmHUDLabels(town bool) []mmoFarmHUDLabel {
 	labels := []mmoFarmHUDLabel{
 		{box{770, 19, 246, 25}, "F1 / R3 · Trợ giúp", 18},

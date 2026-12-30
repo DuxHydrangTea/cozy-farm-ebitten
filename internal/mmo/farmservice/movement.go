@@ -62,7 +62,8 @@ type movementActor struct {
 	rev                                   int64
 	direction, facing                     protocol.Direction
 	seq, lastInput, lastTouch, dirtySince uint64
-	lastInputWasMove                      bool // explicit Stop stays idle; forced stop does not erase movement timeout
+	openedTick                            uint64 // the generation's immutable zero-step anchor
+	lastInputWasMove                      bool   // explicit Stop stays idle; forced stop does not erase movement timeout
 	moving, expired, suspended            bool
 	pending                               *pendingAction
 	retired                               map[string][32]byte
@@ -243,6 +244,9 @@ func (e *movementEntry) matches(l MovementLease, tick uint64) bool {
 // publish the candidate after an error or replay. Decode failure revokes
 // movement rather than continuing with stale geometry.
 func (e *movementEntry) publish(snap storage.Snapshot, rev int64) {
+	e.publishWithRouteWitness(snap, rev, nil)
+}
+func (e *movementEntry) publishWithRouteWitness(snap storage.Snapshot, rev int64, w *r.RouteValidationWitness) {
 	if e.actor == nil {
 		return
 	}
@@ -251,7 +255,13 @@ func (e *movementEntry) publish(snap storage.Snapshot, rev int64) {
 		e.actor = nil
 		return
 	}
-	v, err := domain.Decode(fromSnapshot(snap))
+	var v *r.State
+	var err error
+	if w != nil {
+		v, err = domain.DecodeWithRouteWitness(fromSnapshot(snap), w)
+	} else {
+		v, err = domain.Decode(fromSnapshot(snap))
+	}
 	if err != nil || v.InTown() || v.InInterior() || !v.FarmSweepClear(v.Player, v.Player) {
 		e.actor = nil
 		return
@@ -345,7 +355,7 @@ func (s *Service) OpenMovement(ctx context.Context, owner, farm, session string)
 	if !recoveryUntil.IsZero() && cadenceLast.Before(recoveryUntil) {
 		initialGate = protocol.MovementBusy
 	}
-	e.actor = &movementActor{lease: l, view: v, pos: v.Player, rev: read.Snapshot.Revision, direction: protocol.DirectionStop, facing: protocol.DirectionDown, lastTouch: tick, lastInput: tick, recoveryUntil: recoveryUntil, cadenceLast: cadenceLast,
+	e.actor = &movementActor{lease: l, view: v, pos: v.Player, rev: read.Snapshot.Revision, direction: protocol.DirectionStop, facing: protocol.DirectionDown, lastTouch: tick, lastInput: tick, openedTick: tick, recoveryUntil: recoveryUntil, cadenceLast: cadenceLast,
 		prediction: protocol.MovementSelf{Generation: generation, EffectiveDirection: protocol.DirectionStop, Gate: initialGate}}
 	return l, e.actor.pose(tick), nil
 }
@@ -435,13 +445,23 @@ func (s *Service) TickMovement() []MovementEvent {
 	if !ok {
 		return nil
 	}
+	return s.tickMovementActors(tick)
+}
+
+// tickMovementActors scans the farm registry for one published scheduler
+// tick. Caller holds tickMu for the whole scan.
+func (s *Service) tickMovementActors(tick uint64) []MovementEvent {
 	var events []MovementEvent
 	for _, farm := range s.movement.ids() {
 		e, err := s.movement.acquire(farm, false, true)
 		if err != nil {
 			continue
 		}
-		if a := e.actor; a != nil && !a.expired {
+		// An open can publish its zero-step anchor after the global counter
+		// advanced but before this scan acquires the farm. Never simulate
+		// a tick at or before that new generation's anchor. Existing farms
+		// still step; the next real tick starts this actor normally.
+		if a := e.actor; a != nil && !a.expired && tick > a.openedTick {
 			gate := protocol.MovementReady
 			if s.CadenceEnabled() {
 				now := s.cadence.now()

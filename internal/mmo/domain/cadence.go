@@ -200,45 +200,53 @@ func LockTool(view *r.State, pose world.Vec, i ToolIntent) (ToolLock, error) {
 // after the service verifies session, scheduled monotonic deadline and CAS.
 // It revalidates River world/target/owned tool and writes exactly one swing.
 func ExecuteToolImpact(ctx context.Context, f Farm, observed time.Time, l ToolLock, held time.Duration) (Farm, Result, error) {
+	f, result, _, err := ExecuteToolImpactWithRouteWitness(ctx, f, observed, l, held, nil)
+	return f, result, err
+}
+
+// ExecuteToolImpactWithRouteWitness returns a route-only hint after the exact
+// candidate has passed validation and serialization. The caller may use it only
+// for a fresh decode of a known committed snapshot; no mutable State is shared.
+func ExecuteToolImpactWithRouteWitness(ctx context.Context, f Farm, observed time.Time, l ToolLock, held time.Duration, w *r.RouteValidationWitness) (Farm, Result, *r.RouteValidationWitness, error) {
 	if err := ctx.Err(); err != nil {
-		return Farm{}, Result{}, err
+		return Farm{}, Result{}, nil, err
 	}
-	s, err := Decode(f)
+	s, err := DecodeWithRouteWitness(f, w)
 	if err != nil {
-		return Farm{}, Result{}, err
+		return Farm{}, Result{}, nil, err
 	}
 	if !toolReach(s, l.pose, l.intent) || !s.CommitFarmPose(l.pose) {
-		return Farm{}, Result{}, ErrInvalidAction
+		return Farm{}, Result{}, nil, ErrInvalidAction
 	}
 	plan, err := s.Realtime.Plan(observed.UTC(), MaxSyncMinutes)
 	if err != nil {
-		return Farm{}, Result{}, err
+		return Farm{}, Result{}, nil, err
 	}
 	if plan.ClockBackwards {
-		return Farm{}, Result{}, ErrClockBackwards
+		return Farm{}, Result{}, nil, ErrClockBackwards
 	}
 	if plan.RemainingMinutes != 0 {
-		return Farm{}, Result{}, ErrCatchupRequired
+		return Farm{}, Result{}, nil, ErrCatchupRequired
 	}
 	if plan.After != plan.Before {
 		s, err = s.StageRealtimeChunk(plan)
 		if err != nil {
-			return Farm{}, Result{}, err
+			return Farm{}, Result{}, nil, err
 		}
 	}
 	if s.Player != l.pose || !toolReach(s, l.pose, l.intent) || s.Level != l.waterLevel || s.ToolUpgrades != l.upgrades {
-		return Farm{}, Result{}, ErrInvalidAction
+		return Farm{}, Result{}, nil, ErrInvalidAction
 	}
 	s.ObserveRealtimeUnix(s.Realtime.AppliedUnix)
 	result, err := applyToolImpact(s, l, l.Charge(held))
 	if err != nil {
-		return Farm{}, Result{}, err
+		return Farm{}, Result{}, nil, err
 	}
 	next, err := encode(ctx, s)
 	if err != nil {
-		return Farm{}, Result{}, err
+		return Farm{}, Result{}, nil, err
 	}
-	return next, result, nil
+	return next, result, s.RouteWitness(), nil
 }
 func applyToolImpact(s *r.State, l ToolLock, charge int) (Result, error) {
 	q, dir := l.intent.target, l.dir

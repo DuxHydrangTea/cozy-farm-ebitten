@@ -50,14 +50,18 @@ type mmoFarmPrediction struct {
 	lastSocket   *client.FarmSocket // retains receipt barrier through temporary loss of negotiated evidence
 	// A fresh validated frame after a modal/focus/snapshot barrier is
 	// required, not just a re-read of the same packet.
-	notBefore time.Time
-	lastWire  client.FarmPredictionObservation
-	haveWire  bool
-	lastFrame int
-	haveFrame bool
-	drawReady bool
-	soft      mmoSoftPresentation
-	stop      mmoFarmStopPresentation
+	notBefore          time.Time
+	lastWire           client.FarmPredictionObservation
+	haveWire           bool
+	lastFrame          int
+	lastUpdate         time.Time
+	revisionWait       mmoFarmRevisionWait
+	revisionReject     string // local test/QA diagnostic; never a gate
+	rebindPresentation bool   // new scope enters only via an actual authoritative draw
+	haveFrame          bool
+	drawReady          bool
+	soft               mmoSoftPresentation
+	stop               mmoFarmStopPresentation
 
 	// Only predicted visual stride belongs here. The temporary renderer
 	// facing/walk/stride are restored immediately after the scene draw.
@@ -68,11 +72,11 @@ type mmoFarmPrediction struct {
 
 func (a *mmoFarmPrediction) retire(now time.Time) {
 	epoch := a.bindingEpoch // retain across reuse of the same live socket
-	rendered, renderedFrame, lastSocket := a.rendered, a.renderedFrame, a.lastSocket
+	rendered, renderedFrame, lastSocket, revisionReject := a.rendered, a.renderedFrame, a.lastSocket, a.revisionReject
 	if a.context.socket != nil {
 		lastSocket = a.context.socket
 	}
-	*a = mmoFarmPrediction{bindingEpoch: epoch, notBefore: now, rendered: rendered, renderedFrame: renderedFrame, lastSocket: lastSocket}
+	*a = mmoFarmPrediction{bindingEpoch: epoch, notBefore: now, rendered: rendered, renderedFrame: renderedFrame, lastSocket: lastSocket, revisionReject: revisionReject}
 	a.core.Reset()
 }
 
@@ -102,6 +106,8 @@ func (a *mmoFarmPrediction) rebind(c mmoFarmPredictionContext, now time.Time) bo
 }
 
 func (a *mmoFarmPrediction) interrupt(now time.Time) {
+	a.revisionWait = mmoFarmRevisionWait{}
+	a.rebindPresentation = false
 	a.drawReady = false
 	a.soft.reset()
 	a.stop.reset()
@@ -197,6 +203,7 @@ func (a *mmoFarmPrediction) advancePaired(c mmoFarmPredictionContext, actual cli
 	a.soft.begin(ctl.Direction)
 	gap := a.haveFrame && frame != a.lastFrame+1
 	a.lastFrame, a.haveFrame = frame, true
+	a.lastUpdate = now
 	if gap || !ctl.Allowed || raw.Lease != c.lease || raw.Received.After(now) {
 		a.interrupt(now)
 		return mmoFarmBinding{}
@@ -336,7 +343,7 @@ func (a *mmoFarmPrediction) sample(c mmoFarmPredictionContext, frame int, now ti
 	return a.soft.sample(now, v, ok, c.state.FarmSweepClear)
 }
 
-func (g *mmoShell) farmPredictionContext() (mmoFarmPredictionContext, bool) {
+func (g *mmoShell) farmPredictionInstalledContext() (mmoFarmPredictionContext, bool) {
 	m := &g.movement
 	owner := g.commandOwner()
 	if !m.enabled || m.socket == nil || !m.hasPose || g.auth.AccessToken == "" || g.preview == nil || g.preview.s == nil ||
@@ -347,28 +354,46 @@ func (g *mmoShell) farmPredictionContext() (mmoFarmPredictionContext, bool) {
 	}
 	l, ok := m.socket.CadenceLease()
 	c := mmoFarmPredictionContext{owner: owner, session: g.sessionEpoch, socket: m.socket, lease: l, state: g.preview.s, registry: rc.Active(), revision: g.loaded.Farm.Revision}
-	return c, ok && c.valid() && m.pose.Generation == l.Generation && m.pose.Revision == c.revision
+	return c, ok && c.valid() && m.pose.Generation == l.Generation
+}
+
+func (g *mmoShell) farmPredictionContext() (mmoFarmPredictionContext, bool) {
+	c, ok := g.farmPredictionInstalledContext()
+	return c, ok && g.movement.pose.Revision == c.revision
 }
 
 // Additional conservative *visual-only* gate. It must never replace
 // farmInputDirection, alter its direction or lift one of its own blockers.
 // Includes same-frame modal/cadence changes which happen AFTER movement
 // Update, and modal paths which skip movement Update entirely.
-func (g *mmoShell) farmPredictionAllowed(focused bool) bool {
+func (g *mmoShell) farmPredictionBaseAllowed(focused bool) bool {
 	_, unresolved := g.unresolved[g.commandOwner()]
 	_, indoorUnresolved := g.indoorUnresolved()
 	return g.farmPredictionEnabled && focused && !g.inputFocusBlocked && !g.farmNeutral && !g.helpBlocksInput() && !g.recovery.active &&
 		g.farmMap.phase == "" && g.indoor.mode == "" && !g.townBlocksFarm() && !g.fishingLocked() &&
 		!g.journal.ui.open && g.journal.read == nil && !g.building.open && g.building.review == nil && g.building.source == nil && g.building.specialSource == nil &&
 		!g.productive.open && !g.shipping.open && !g.shipping.armed && !g.commands.busy && g.commands.retry == nil &&
-		g.pending == nil && !g.movement.opening && !g.movement.reading &&
+		!g.movement.opening &&
 		!g.cadencePending() && !g.cadenceVisualActive() && !g.refillAnomalyLocked() && !unresolved && !indoorUnresolved &&
 		g.preview != nil && g.preview.s != nil && !g.preview.s.InTown() && !g.preview.s.InInterior()
 }
 
+func (g *mmoShell) farmPredictionAllowed(focused bool) bool {
+	return g.farmPredictionBaseAllowed(focused) && g.pending == nil && !g.movement.reading
+}
+
+// Only the owned movement revision GET may suspend (not draw or advance)
+// the old predictor. Every focus/modal/action gate remains identical.
+func (g *mmoShell) farmPredictionRevisionWaitAllowed(focused bool) bool {
+	m := &g.movement
+	return m.revisionRebind && m.prediction.context.socket != nil && (m.pose.Revision > m.prediction.context.revision || !m.prediction.revisionWait.started.IsZero()) &&
+		g.farmPredictionBaseAllowed(focused) && ((g.pending == nil && !g.movement.reading) ||
+		(g.pending != nil && g.movement.reading && !g.pending.backgroundView))
+}
+
 // Pre-existing actual direction remains the sole writer input. Optional
 // local intent IDs are stripped by the transport and are never wire fields.
-func (g *mmoShell) writeFarmDirection(actual protocol.Direction, allowed, physicalNeutral bool, now time.Time) {
+func (g *mmoShell) writeFarmDirection(actual protocol.Direction, allowed, physicalNeutral bool, now time.Time, revisionWait bool) {
 	m := &g.movement
 	// The private capability may already be negotiated, but ordinary
 	// clients retain the legacy visual path until explicitly opted in.
@@ -390,7 +415,32 @@ func (g *mmoShell) writeFarmDirection(actual protocol.Direction, allowed, physic
 	var live bool
 	if negotiated {
 		// Derive the expected identity independently of the observation.
-		c, live = g.farmPredictionContext()
+		c, live = g.farmPredictionInstalledContext()
+		full := live && m.pose.Revision == c.revision
+		// A fresh actual physical direction still goes through the existing
+		// transport; the suspended old projection is never sent/drawn.
+		if live && m.revisionRebind && revisionWait {
+			waiting, rebound := m.prediction.bridgeRevision(c, m.pose, raw, m.predictionConsumed, g.frame, now,
+				actual, allowed && full)
+			if waiting {
+				if !m.socket.SetDirection(actual) {
+					m.prediction.interrupt(now)
+				}
+				return
+			}
+			if rebound {
+				full = true
+			}
+		}
+		live = full
+	}
+	if !m.prediction.revisionWait.started.IsZero() {
+		// Any exit from the waiting branch is either a proven rebind
+		// (which consumed it) or an explicit hard interruption.
+		if m.prediction.revisionReject == "" {
+			m.prediction.revisionReject = "input-or-identity-gate"
+		}
+		m.prediction.interrupt(now)
 	}
 	if !live {
 		c = mmoFarmPredictionContext{}

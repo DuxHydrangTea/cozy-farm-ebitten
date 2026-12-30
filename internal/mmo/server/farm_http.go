@@ -26,6 +26,8 @@ type farmMovementHTTP struct {
 	byAccount       map[string]*farmSocket
 	commands, reads *boundedTownRate
 	cadenceV3       bool
+	cadenceV31      bool
+	deltaSlots      chan struct{}
 	checkpoint      chan struct{}
 	finalCheckpoint sync.Once
 }
@@ -61,6 +63,10 @@ func NewFarmTownHTTP(parent context.Context, base *Handler, rooms *town.Service)
 	h.indoor = &indoorHTTP{service: in, sockets: make(map[string]*indoorSocket)}
 	fm := &farmMovementHTTP{service: farm.service, byFarm: make(map[string]*farmSocket), byAccount: make(map[string]*farmSocket),
 		cadenceV3: os.Getenv("COZY_MMO_FARM_WS_V3_SERVER") == "1" && farm.service.CadenceEnabled(), commands: newTownRate(8192, 8, 12), reads: newTownRate(8192, 4, 8), checkpoint: make(chan struct{}, 1)}
+	fm.cadenceV31 = fm.cadenceV3 && os.Getenv("COZY_MMO_FARM_WS_V31_SERVER") == "1"
+	if fm.cadenceV31 {
+		fm.deltaSlots = make(chan struct{}, 2)
+	}
 	h.farmMovement = fm
 	h.base.farmAdmission = h.admitFarmHTTP
 	h.base.farmAuthAdmission = h.admitFarmAuth
@@ -414,6 +420,9 @@ func (h *TownHTTP) serveFarmSocket(w http.ResponseWriter, r *http.Request, p Pri
 	opts := &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled, Subprotocols: []string{protocol.MovementPredictionSubprotocol}}
 	if h.farmMovement.cadenceV3 {
 		opts.Subprotocols = append([]string{protocol.FarmCadenceV3Subprotocol}, opts.Subprotocols...)
+		if h.farmMovement.cadenceV31 {
+			opts.Subprotocols = append([]string{protocol.FarmCadenceV31Subprotocol}, opts.Subprotocols...)
+		}
 	}
 	conn, err := websocket.Accept(w, r, opts)
 	if err != nil {
@@ -433,8 +442,9 @@ func (h *TownHTTP) serveFarmSocket(w http.ResponseWriter, r *http.Request, p Pri
 		return
 	}
 	next := &farmSocket{p: p, token: token, ctx: ctx, lease: lease, generation: initial.Generation, cancel: cancel, frames: make(chan farmservice.FarmPose, 1)}
-	if conn.Subprotocol() == protocol.FarmCadenceV3Subprotocol {
+	if conn.Subprotocol() == protocol.FarmCadenceV3Subprotocol || conn.Subprotocol() == protocol.FarmCadenceV31Subprotocol {
 		next.v3 = newFarmV3Socket()
+		next.v3.delta = conn.Subprotocol() == protocol.FarmCadenceV31Subprotocol
 	}
 	fm.mu.Lock()
 	if old := fm.byAccount[p.AccountID]; old != nil {
@@ -511,7 +521,11 @@ func (h *TownHTTP) readFarmInputs(ctx context.Context, conn *websocket.Conn, lea
 				return
 			}
 			if envelope.Type == protocol.FarmV3ActionType {
-				action, actionErr := protocol.DecodeFarmV3Action(raw)
+				decode := protocol.DecodeFarmV3Action
+				if sock.v3.delta {
+					decode = protocol.DecodeFarmV31Action
+				}
+				action, actionErr := decode(raw)
 				if actionErr != nil {
 					return
 				}

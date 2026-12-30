@@ -66,6 +66,7 @@ func TestFEEL01MovementRolloutConfiguration(t *testing.T) {
 type feelMovementDelayListener struct {
 	net.Listener
 	delay atomic.Bool
+	clock *realtime.FakeClock
 }
 type feelMovementDelayConn struct {
 	net.Conn
@@ -126,7 +127,7 @@ func feelMovementLoopback(t *testing.T) (*client.HTTP, *feelMovementDelayListene
 		h.Close()
 		t.Skip("loopback unavailable")
 	}
-	d := &feelMovementDelayListener{Listener: ln}
+	d := &feelMovementDelayListener{Listener: ln, clock: clock}
 	srv := server.HTTPServer(ln.Addr().String(), h)
 	done := make(chan struct{})
 	go func() { defer close(done); _ = srv.Serve(d) }()
@@ -184,7 +185,7 @@ func feelMovementFrame(g *mmoShell, d protocol.Direction) (prediction.Visual, bo
 	}
 	g.frame++
 	allowed := g.farmPredictionAllowed(true)
-	g.writeFarmDirection(d, allowed, allowed && d == protocol.DirectionStop, time.Now())
+	g.writeFarmDirection(d, allowed, allowed && d == protocol.DirectionStop, time.Now(), g.farmPredictionRevisionWaitAllowed(true))
 	if allowed && g.farmPredictionEnabled {
 		if c, ok := g.farmPredictionContext(); ok {
 			if v, ok := m.prediction.sample(c, g.frame, time.Now(), true); ok {

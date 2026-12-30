@@ -107,7 +107,12 @@ func detachedRealtimeState(s *State) (*State, error) {
 	t.MigrateFarm()
 	// This is a detached staging object. Binding a fishing session must occur
 	// only on the staged owner, not on a copy of a live owner's binding.
-	if e = t.ValidateLoaded(); e != nil {
+	if s.routeMemoEnabled {
+		e = t.ValidateLoadedWithRouteWitness(s.routeValidation)
+	} else {
+		e = t.ValidateLoaded()
+	}
+	if e != nil {
 		return nil, e
 	}
 	return &t, nil

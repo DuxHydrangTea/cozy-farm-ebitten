@@ -1,6 +1,7 @@
 package client
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"sort"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"cozyfarm.local/golang/internal/mmo/domain"
+	"cozyfarm.local/golang/internal/mmo/farmdelta"
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	"cozyfarm.local/golang/internal/mmo/storage"
 	"cozyfarm.local/golang/internal/realtime"
@@ -27,10 +29,11 @@ type v3MixedPeer struct {
 type v3MixedSample struct {
 	duration time.Duration
 	push     bool
+	delta    bool
 	err      error
 }
 
-func testV3MixedMany(t *testing.T, ctx context.Context, url, pw string, n int, repo *storage.Postgres, clock *realtime.FakeClock) {
+func testV3MixedMany(t *testing.T, ctx context.Context, url, pw string, n int, repo *storage.Postgres, clock *realtime.FakeClock, delta bool) {
 	t.Helper()
 	if n != 50 && n != 100 {
 		t.Fatal("only 50/100 negotiated mixed clients")
@@ -45,6 +48,7 @@ func testV3MixedMany(t *testing.T, ctx context.Context, url, pw string, n int, r
 		t.Fatal(e)
 	}
 	v3.cadenceV3 = true
+	v3.cadenceV31 = delta
 	peers := make([]v3MixedPeer, n)
 	defer func() {
 		for i := range peers {
@@ -93,7 +97,7 @@ func testV3MixedMany(t *testing.T, ctx context.Context, url, pw string, n int, r
 				t.Fatalf("open %d: %v", i, e)
 			}
 			p.socket = s
-			if (s.v3 != nil) != (i%2 == 1) || !s.prediction {
+			if (s.v3 != nil) != (i%2 == 1) || !s.prediction || s.CadenceDeltaEnabled() != (delta && i%2 == 1) {
 				t.Fatal("mixed negotiated wrong wire")
 			}
 			p.bound, e = p.api.BindFarmActions(s, p.auth)
@@ -160,6 +164,9 @@ func testV3MixedMany(t *testing.T, ctx context.Context, url, pw string, n int, r
 						return
 					}
 					start := time.Now()
+					if p.socket.CadenceDeltaEnabled() {
+						p.socket.PrepareCadenceDelta(*arm, p.loaded)
+					}
 					raw, e := p.bound.SendCadence(ctx, *arm)
 					if e != nil {
 						result.err = fmt.Errorf("ARM: %w", e)
@@ -215,10 +222,32 @@ func testV3MixedMany(t *testing.T, ctx context.Context, url, pw string, n int, r
 						return
 					}
 					result.duration = time.Since(start)
-					a, l, e := FetchFarmAfterVerifiedProfile(ctx, p.api, p.auth, p.loaded)
-					if e != nil {
-						result.err = e
-						return
+					a := p.auth
+					var l Loaded
+					if d := p.socket.TakeCadenceDelta(&tracker); d != nil {
+						l, e = d.Apply(a, p.loaded)
+						if e == nil {
+							result.delta = true
+						}
+					}
+					if !result.delta {
+						a, l, e = FetchFarmAfterVerifiedProfile(ctx, p.api, p.auth, p.loaded)
+						if e != nil {
+							result.err = e
+							return
+						}
+					} else {
+						_, oracle, e := FetchFarmAfterVerifiedProfile(ctx, p.api, a, l)
+						if e != nil {
+							result.err = e
+							return
+						}
+						got, _, ge := farmdelta.Canonical(l.Farm.Snapshot)
+						want, _, we := farmdelta.Canonical(oracle.Farm.Snapshot)
+						if ge != nil || we != nil || !bytes.Equal(got, want) || l.Farm.Revision != oracle.Farm.Revision {
+							result.err = fmt.Errorf("delta oracle mismatch: %v %v", ge, we)
+							return
+						}
 					}
 					state, e := domain.Decode(domain.Farm{SchemaVersion: l.Farm.SchemaVersion, LastSimulatedAt: l.Farm.LastSimulatedAt, Data: l.Farm.Snapshot})
 					if e != nil || state.BagQty(r.SeedItem(r.CropWheat)) != p.seedQty-1 || !state.Fields[r.At(59, 94).ID()].Planted || l.Farm.Revision != rec.Revision || !tracker.ConfirmRead(p.lease, l.Farm.Revision) {
@@ -261,20 +290,23 @@ func testV3MixedMany(t *testing.T, ctx context.Context, url, pw string, n int, r
 			}
 		}
 		var durations [2][]time.Duration
-		pushes := 0
+		pushes, deltas := 0, 0
 		for j, x := range results {
 			k := (startIndex + j) % 2
 			durations[k] = append(durations[k], x.duration)
 			if x.push {
 				pushes++
 			}
+			if x.delta {
+				deltas++
+			}
 		}
 		for k := range durations {
 			sort.Slice(durations[k], func(i, j int) bool { return durations[k][i] < durations[k][j] })
 		}
-		if pushes == 0 {
+		if pushes == 0 || delta && deltas == 0 {
 			t.Fatal("did not exercise committed event")
 		}
-		t.Logf("%d real mixed farm sockets (v2/v3=%d/%d), %d/%d actual sow transactions, zero foreign/idle mutations, v3 push=%d/%d; ARM->receipt v2 p50=%s max=%s, v3 p50=%s max=%s", cap, cap/2, cap/2, nActions, nActions, pushes, nActions/2, durations[0][len(durations[0])/2], durations[0][len(durations[0])-1], durations[1][len(durations[1])/2], durations[1][len(durations[1])-1])
+		t.Logf("%d real mixed farm sockets (v2/v3=%d/%d), %d/%d actual sow transactions, zero foreign/idle mutations, v3 push=%d/%d, delta=%d; ARM->receipt v2 p50=%s max=%s, v3 p50=%s max=%s", cap, cap/2, cap/2, nActions, nActions, pushes, nActions/2, deltas, durations[0][len(durations[0])/2], durations[0][len(durations[0])-1], durations[1][len(durations[1])/2], durations[1][len(durations[1])-1])
 	}
 }
