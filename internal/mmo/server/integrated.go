@@ -62,11 +62,7 @@ func (a authAdapter) Refresh(ctx context.Context, peer string, req protocol.Refr
 	return authResponse(v), mapAuthError(err)
 }
 func (a authAdapter) Authenticate(ctx context.Context, token string) (Principal, error) {
-	id, err := a.service.Authenticate(ctx, token)
-	if err != nil {
-		return Principal{}, mapAuthError(err)
-	}
-	info, err := a.service.Profile(ctx, id.AccountID)
+	id, info, err := a.service.AuthenticateProfile(ctx, token)
 	if err != nil {
 		return Principal{}, mapAuthError(err)
 	}
