@@ -302,6 +302,7 @@ func indoorDirection() protocol.Direction {
 		return d
 	}
 	in := riverControls()
+
 	if math.Abs(in.dx) >= math.Abs(in.dy) && math.Abs(in.dx) > .2 {
 		if in.dx < 0 {
 			return protocol.DirectionLeft
@@ -315,6 +316,17 @@ func indoorDirection() protocol.Direction {
 		return protocol.DirectionDown
 	}
 	return protocol.DirectionStop
+}
+
+// Use vector input only for actual room movement. Keep the existing physical
+// release/interaction helpers cardinal so opposing held keys cannot open gates.
+func indoorMoveDirection() protocol.Direction {
+	k := mmoSampleMovementKeys()
+	if !k.neutral() {
+		return k.direction()
+	}
+	in := riverControls()
+	return (mmoMovementKeys{up: in.dy < -.2, down: in.dy > .2, left: in.dx < -.2, right: in.dx > .2}).direction()
 }
 
 // Physical neutral is only observed while focused, outside a modal/pending
@@ -332,7 +344,7 @@ func (g *mmoShell) stepMMOIndoorMovement(d protocol.Direction, ready bool) {
 	}
 	if !ready || p.Busy || d == protocol.DirectionStop && i.neutral {
 		i.socket.SetDirection(protocol.DirectionStop)
-		if ready && !p.Busy && d == protocol.DirectionStop && i.socket.ConfirmPhysicalNeutral() {
+		if ready && !p.Busy && d == protocol.DirectionStop && indoorDirection() == protocol.DirectionStop && i.socket.ConfirmPhysicalNeutral() {
 			i.neutral = false
 		} else if !ready || p.Busy {
 			i.neutral = true
@@ -345,7 +357,9 @@ func (g *mmoShell) stepMMOIndoorMovement(d protocol.Direction, ready bool) {
 	}
 	if d == protocol.DirectionStop {
 		i.socket.SetDirection(d)
-		i.socket.ConfirmPhysicalNeutral()
+		if indoorDirection() == protocol.DirectionStop {
+			i.socket.ConfirmPhysicalNeutral()
+		}
 		return
 	}
 	i.socket.SetDirection(d)
@@ -403,7 +417,7 @@ func (g *mmoShell) advanceMMOIndoor(ready bool) bool {
 			i.build.review = nil
 			i.build.accept = false
 		}
-		g.stepMMOIndoorMovement(indoorDirection(), ready && g.pending == nil && valid)
+		g.stepMMOIndoorMovement(indoorMoveDirection(), ready && g.pending == nil && valid)
 		if ready && g.pending == nil && valid && indoorDirection() == protocol.DirectionStop && (inpututil.IsKeyJustPressed(e.KeyE) || farmPadTap(e.StandardGamepadButtonRightLeft)) {
 			g.beginMMOIndoorLeave()
 		}

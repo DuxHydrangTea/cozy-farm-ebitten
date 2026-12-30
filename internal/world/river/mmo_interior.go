@@ -57,10 +57,10 @@ func (g *IndoorGeometry) Spawn() world.Vec {
 }
 func (g *IndoorGeometry) Fits(p world.Vec) bool { return g.SweepClear(p, p) }
 
-// SweepClear uses the exact native MoveInterior cardinal swept sole.
-// Diagonal, nonfinite, out-of-room and furniture-crossing inputs fail closed.
+// SweepClear uses a conservative swept sole bounding box for cardinal and
+// diagonal movement. Nonfinite, out-of-room and furniture crossings fail closed.
 func (g *IndoorGeometry) SweepClear(a, b world.Vec) bool {
-	return g.Ready() && finiteFarmPose(a) && finiteFarmPose(b) && (a.X == b.X || a.Y == b.Y) && interiorSweep(g.room, g.placements, a, b)
+	return g.Ready() && finiteFarmPose(a) && finiteFarmPose(b) && interiorSweep(g.room, g.placements, a, b)
 }
 func (g *IndoorGeometry) NearExit(p world.Vec) bool {
 	if !g.Fits(p) {
