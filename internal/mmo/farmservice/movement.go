@@ -243,6 +243,9 @@ func (e *movementEntry) matches(l MovementLease, tick uint64) bool {
 // publish the candidate after an error or replay. Decode failure revokes
 // movement rather than continuing with stale geometry.
 func (e *movementEntry) publish(snap storage.Snapshot, rev int64) {
+	e.publishWithRouteWitness(snap, rev, nil)
+}
+func (e *movementEntry) publishWithRouteWitness(snap storage.Snapshot, rev int64, w *r.RouteValidationWitness) {
 	if e.actor == nil {
 		return
 	}
@@ -251,7 +254,13 @@ func (e *movementEntry) publish(snap storage.Snapshot, rev int64) {
 		e.actor = nil
 		return
 	}
-	v, err := domain.Decode(fromSnapshot(snap))
+	var v *r.State
+	var err error
+	if w != nil {
+		v, err = domain.DecodeWithRouteWitness(fromSnapshot(snap), w)
+	} else {
+		v, err = domain.Decode(fromSnapshot(snap))
+	}
 	if err != nil || v.InTown() || v.InInterior() || !v.FarmSweepClear(v.Player, v.Player) {
 		e.actor = nil
 		return
