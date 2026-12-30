@@ -170,12 +170,41 @@ func (s *Service) toolRequest(owner, farm, session string, req protocol.ToolActi
 	return domain.PrepareToolIntent(req)
 }
 
+// probeToolStorage performs the same durable owner/receipt/CAS/cooldown
+// transaction as the former no-op Apply, without fetching snapshot bytes
+// when the repository exposes a metadata-only probe. The callback is run
+// under the exact row lock and the caller's farm lock; errProbeOnly remains
+// the explicit successful-no-mutation sentinel. Adapters without the
+// optional interface keep the original full-read/rollback path.
+func (s *Service) probeToolStorage(ctx context.Context, owner, farm string, i domain.ToolIntent, policy *storage.CooldownPolicy, check func(storage.FarmCommandMetadata) error) (storage.Receipt, error) {
+	if prober, ok := s.repo.(storage.FarmCommandProber); ok {
+		prior, err := prober.ProbeFarmCommand(ctx, owner, farm, i.ID(), i.Revision(), i.Hash(), policy, check)
+		if err != nil {
+			return storage.Receipt{}, err
+		}
+		// Every success without a receipt must have returned errProbeOnly.
+		// Do not treat a missing/invalid adapter result as a proved absence.
+		if prior == nil || !prior.Replayed {
+			return storage.Receipt{}, storage.ErrUnavailable
+		}
+		return *prior, nil
+	}
+	legacy := func(before storage.Snapshot) (storage.Snapshot, []byte, error) {
+		m := storage.FarmCommandMetadata{OwnerID: before.OwnerID, FarmID: before.FarmID, SchemaVersion: before.SchemaVersion, Revision: before.Revision, LastSimulatedAt: before.LastSimulatedAt}
+		return storage.Snapshot{}, nil, check(m)
+	}
+	if policy == nil {
+		return s.repo.Apply(ctx, owner, farm, i.ID(), i.Revision(), i.Hash(), legacy)
+	}
+	return s.cadence.repo.ApplyWithCooldown(ctx, owner, farm, i.ID(), i.Revision(), i.Hash(), *policy, legacy)
+}
+
 // lookupToolReceipt goes through the durable owner/receipt/CAS transaction
 // without any mutation. Stale revision can only occur AFTER receipt lookup,
 // hence it proves no matching receipt; other storage errors remain unresolved.
 func (s *Service) lookupToolReceipt(ctx context.Context, owner, farm string, i domain.ToolIntent) (*storage.Receipt, bool, error) {
-	rec, err := s.repo.Apply(ctx, owner, farm, i.ID(), i.Revision(), i.Hash(), func(storage.Snapshot) (storage.Snapshot, []byte, error) {
-		return storage.Snapshot{}, nil, errProbeOnly
+	rec, err := s.probeToolStorage(ctx, owner, farm, i, nil, func(storage.FarmCommandMetadata) error {
+		return errProbeOnly
 	})
 	if errors.Is(err, errProbeOnly) {
 		return nil, false, nil
@@ -198,10 +227,10 @@ func (s *Service) reconcileReceipt(e *movementEntry, owner string, rec *storage.
 	}
 }
 
-// ArmAction is an ephemeral reservation. The no-op ApplyWithCooldown checks
+// ArmAction is an ephemeral reservation. The metadata-only probe checks
 // receipt/replay/CAS and persisted cooldown before creating a new pending
-// action, but deliberately returns a sentinel so no resource/revision writes
-// or durable cooldown can occur until impact.
+// action. Its sentinel (also used by the legacy no-op Apply adapter) ensures
+// no resource/revision writes or durable cooldown can occur until impact.
 func (s *Service) ArmAction(ctx context.Context, owner, farm, session string, lease MovementLease, req protocol.ToolActionRequest) (ActionOutcome, error) {
 	i, err := s.toolRequest(owner, farm, session, req)
 	if err != nil {
@@ -216,46 +245,53 @@ func (s *Service) ArmAction(ctx context.Context, owner, farm, session string, le
 	now := s.cadence.now()
 	var existing bool
 	var definitive error
-	rec, err := s.cadence.repo.ApplyWithCooldown(ctx, owner, farm, i.ID(), i.Revision(), i.Hash(),
-		storage.CooldownPolicy{Now: s.clock.Now, Recovery: i.Recovery()}, func(before storage.Snapshot) (storage.Snapshot, []byte, error) {
-			reject := func(err error) (storage.Snapshot, []byte, error) { return storage.Snapshot{}, nil, err }
+	rec, err := s.probeToolStorage(ctx, owner, farm, i,
+		&storage.CooldownPolicy{Now: s.clock.Now, Recovery: i.Recovery()}, func(before storage.FarmCommandMetadata) error {
 			if before.OwnerID != owner || before.FarmID != farm {
-				return reject(storage.ErrForbidden)
+				return storage.ErrForbidden
 			}
 			if !samePrincipal(lease, owner, farm, session) || !e.matches(lease, s.movement.tick.Load()) {
-				return reject(storage.ErrForbidden)
+				return storage.ErrForbidden
 			}
 			a := e.actor
 			if a.suspended || a.rev != before.Revision {
-				return reject(storage.ErrStaleRevision)
+				return storage.ErrStaleRevision
+			}
+			// The actor is a previously decoded/validated snapshot at this
+			// exact revision. A metadata inconsistency is not a definitive
+			// ARM rejection: suspend the unsafe cached projection.
+			if a.view == nil || a.view.Realtime == nil || before.SchemaVersion != a.view.Version ||
+				!before.LastSimulatedAt.Equal(time.Unix(a.view.Realtime.AppliedUnix, 0).UTC()) {
+				a.suspend()
+				return storage.ErrUnavailable
 			}
 			// Capture monotonic time after the durable owner/revision gate.
 			now = s.cadence.now()
 			if err := a.observeCadence(now); err != nil {
-				return reject(err)
+				return err
 			}
 			if retired, err := a.retiredStatus(i); err != nil {
-				return reject(err)
+				return err
 			} else if retired {
-				return reject(ErrActionNotPending)
+				return ErrActionNotPending
 			}
 			if a.pending != nil {
 				if a.pending.intent.ID() == i.ID() && !sameIntent(a.pending.intent, i) {
-					return reject(storage.ErrRequestConflict)
+					return storage.ErrRequestConflict
 				}
 				if !sameIntent(a.pending.intent, i) {
 					definitive = ErrActionBusy
-					return reject(definitive)
+					return definitive
 				}
 				existing = true
-				return reject(errProbeOnly)
+				return errProbeOnly
 			}
 			if !a.hasTombstoneRoom() {
-				return reject(ErrActionLeaseExhausted)
+				return ErrActionLeaseExhausted
 			}
 			if now.Before(a.recoveryUntil) {
 				definitive = &storage.ActionCooldownError{RetryAt: s.clock.Now().UTC().Add(a.recoveryUntil.Sub(now))}
-				return reject(definitive)
+				return definitive
 			}
 			var err error
 			locked, err = domain.LockTool(a.view, a.pos, i)
@@ -263,9 +299,9 @@ func (s *Service) ArmAction(ctx context.Context, owner, farm, session string, le
 				if errors.Is(err, domain.ErrInvalidAction) || errors.Is(err, domain.ErrBagFull) {
 					definitive = err
 				}
-				return reject(err)
+				return err
 			}
-			return reject(errProbeOnly)
+			return errProbeOnly
 		})
 	if errors.Is(err, ErrActionNotPending) && e.actor != nil && samePrincipal(lease, owner, farm, session) {
 		return s.ack(i, protocol.ActionCancelled, e.actor.lease.generation, nil, s.cadence.now()), nil
