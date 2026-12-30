@@ -56,7 +56,8 @@ type mmoFarmPrediction struct {
 	lastFrame          int
 	lastUpdate         time.Time
 	revisionWait       mmoFarmRevisionWait
-	rebindPresentation bool // new scope enters only via an actual authoritative draw
+	revisionReject     string // local test/QA diagnostic; never a gate
+	rebindPresentation bool   // new scope enters only via an actual authoritative draw
 	haveFrame          bool
 	drawReady          bool
 	soft               mmoSoftPresentation
@@ -71,11 +72,11 @@ type mmoFarmPrediction struct {
 
 func (a *mmoFarmPrediction) retire(now time.Time) {
 	epoch := a.bindingEpoch // retain across reuse of the same live socket
-	rendered, renderedFrame, lastSocket := a.rendered, a.renderedFrame, a.lastSocket
+	rendered, renderedFrame, lastSocket, revisionReject := a.rendered, a.renderedFrame, a.lastSocket, a.revisionReject
 	if a.context.socket != nil {
 		lastSocket = a.context.socket
 	}
-	*a = mmoFarmPrediction{bindingEpoch: epoch, notBefore: now, rendered: rendered, renderedFrame: renderedFrame, lastSocket: lastSocket}
+	*a = mmoFarmPrediction{bindingEpoch: epoch, notBefore: now, rendered: rendered, renderedFrame: renderedFrame, lastSocket: lastSocket, revisionReject: revisionReject}
 	a.core.Reset()
 }
 
@@ -385,7 +386,7 @@ func (g *mmoShell) farmPredictionAllowed(focused bool) bool {
 // the old predictor. Every focus/modal/action gate remains identical.
 func (g *mmoShell) farmPredictionRevisionWaitAllowed(focused bool) bool {
 	m := &g.movement
-	return m.prediction.context.socket != nil && (m.pose.Revision > m.prediction.context.revision || !m.prediction.revisionWait.started.IsZero()) &&
+	return m.revisionRebind && m.prediction.context.socket != nil && (m.pose.Revision > m.prediction.context.revision || !m.prediction.revisionWait.started.IsZero()) &&
 		g.farmPredictionBaseAllowed(focused) && ((g.pending == nil && !g.movement.reading) ||
 		(g.pending != nil && g.movement.reading && !g.pending.backgroundView))
 }
@@ -418,7 +419,7 @@ func (g *mmoShell) writeFarmDirection(actual protocol.Direction, allowed, physic
 		full := live && m.pose.Revision == c.revision
 		// A fresh actual physical direction still goes through the existing
 		// transport; the suspended old projection is never sent/drawn.
-		if live && revisionWait {
+		if live && m.revisionRebind && revisionWait {
 			waiting, rebound := m.prediction.bridgeRevision(c, m.pose, raw, m.predictionConsumed, g.frame, now,
 				actual, allowed && full)
 			if waiting {
@@ -436,6 +437,9 @@ func (g *mmoShell) writeFarmDirection(actual protocol.Direction, allowed, physic
 	if !m.prediction.revisionWait.started.IsZero() {
 		// Any exit from the waiting branch is either a proven rebind
 		// (which consumed it) or an explicit hard interruption.
+		if m.prediction.revisionReject == "" {
+			m.prediction.revisionReject = "input-or-identity-gate"
+		}
 		m.prediction.interrupt(now)
 	}
 	if !live {

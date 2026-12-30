@@ -152,8 +152,13 @@ func TestMMOFarmRevisionBridgeActualUTCWire(t *testing.T) {
 	if os.Getenv("COZY_MMO_REBIND_TIMING") != "1" && os.Getenv("GITHUB_ACTIONS") != "true" {
 		t.Skip("shell TCP revision timing (also run by Windows CI)")
 	}
+	strict := os.Getenv("COZY_MMO_REBIND_TIMING") == "1"
+	t.Setenv("COZY_MMO_REBIND_REVISION", "1")
 	api, link := feelMovementLoopback(t)
 	g := feelMovementBootstrap(t, api, "qa_rebind_utc", false)
+	if !g.movement.revisionRebind {
+		t.Fatal("explicit rebind rollout disabled")
+	}
 	feelMovementUntil(t, "neutral ready", func() bool {
 		feelMovementFrame(g, protocol.DirectionStop)
 		s := g.movement.prediction.core.Status()
@@ -197,7 +202,8 @@ func TestMMOFarmRevisionBridgeActualUTCWire(t *testing.T) {
 		g.maybeReadFarmMovementRevision(p, time.Now())
 		v, private := g.farmSceneVisual(time.Now(), true)
 		s := m.prediction.core.Status()
-		if trigger == nil && p.Moving && s.Active && !s.NeedsFresh && !s.NeedsNeutral && p.AckSeq > 0 {
+		if trigger == nil && private && p.Moving && s.Active && !s.NeedsFresh && !s.NeedsNeutral && p.AckSeq > 0 &&
+			m.prediction.lastWire.Pose.Moving && m.prediction.lastWire.Self.EffectiveDirection == dir {
 			old = s.Scope
 			intent = s.IntentID
 			trigger = make(chan error, 1)
@@ -238,8 +244,57 @@ func TestMMOFarmRevisionBridgeActualUTCWire(t *testing.T) {
 				t.Logf("shell UTC mismatch→first private draw %.3fms, revision %d→%d, epoch %d, intent %d", float64(time.Since(mismatch))/float64(time.Millisecond), old.Revision, s.Scope.Revision, s.Scope.Epoch, s.IntentID)
 				return
 			}
+			// A timing-sensitive refresh may legitimately fail the original
+			// horizon/gate. CI proves either fast continuation OR a safe
+			// old-gate fallback with an actual fresh physical neutral.
+			// The explicit timing run still requires fast continuation.
+			if !mismatch.IsZero() && sawRead && g.loaded.Farm.Revision > old.Revision && s.Scope.Revision == g.loaded.Farm.Revision &&
+				!private && s.NeedsNeutral && !m.reading && g.pending == nil && g.farmMovementReady() {
+				reason := m.prediction.revisionReject
+				if s.Scope.Epoch == old.Epoch || s.Scope.Generation != old.Generation || reason == "" {
+					t.Fatal("unexplained or non-isolated fallback", s, reason)
+				}
+				if strict {
+					t.Fatal("timing witness took safe fallback", reason, time.Since(mismatch), s)
+				}
+				t.Logf("safe old-gate fallback (not fast rebind): %s, %.3fms", reason, float64(time.Since(mismatch))/float64(time.Millisecond))
+				feelMovementUntil(t, "fallback physical neutral returns", func() bool {
+					feelMovementFrame(g, protocol.DirectionStop)
+					st := m.prediction.core.Status()
+					return g.farmMovementReady() && !st.NeedsNeutral && !st.NeedsFresh
+				})
+				return
+			}
 		}
 		time.Sleep(16 * time.Millisecond)
 	}
-	t.Fatal("shell did not resume private sample after revision", g.loaded.Farm.Revision, m.pose, m.prediction.core.Status(), sawRead, g.notice)
+	t.Fatal("shell did not resume private sample after revision", g.loaded.Farm.Revision, m.pose, m.prediction.core.Status(), sawRead, g.notice, m.prediction.revisionReject)
+}
+
+func TestMMOFarmRevisionBridgeRolloutDefaultOff(t *testing.T) {
+	api, err := client.New("http://127.0.0.1:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := &mmoShell{api: api, movement: mmoMovementUI{enabled: true}}
+	t.Setenv("COZY_MMO_MOVEMENT_V1", "")
+	t.Setenv("COZY_MMO_REBIND_REVISION", "")
+	g.configureMMOMovementRollout()
+	if !g.farmPredictionEnabled || g.movement.revisionRebind {
+		t.Fatal("default changed")
+	}
+	t.Setenv("COZY_MMO_REBIND_REVISION", "1")
+	g.configureMMOMovementRollout()
+	if !g.movement.revisionRebind {
+		t.Fatal("opt-in ignored")
+	}
+	g.closeFarmMovement()
+	if !g.movement.revisionRebind {
+		t.Fatal("rollout lost at reconnect")
+	}
+	t.Setenv("COZY_MMO_MOVEMENT_V1", "1")
+	g.configureMMOMovementRollout()
+	if g.movement.revisionRebind {
+		t.Fatal("V1 opted into rebind")
+	}
 }

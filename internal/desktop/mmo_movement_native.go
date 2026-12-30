@@ -17,6 +17,7 @@ import (
 
 type mmoMovementUI struct {
 	enabled, opening, reading bool
+	revisionRebind            bool // explicit local experimental flag; never authority
 	socket                    *client.FarmSocket
 	actions                   client.CadenceTransport
 	pose                      client.FarmPose
@@ -38,8 +39,8 @@ func (g *mmoShell) closeFarmMovement() {
 	if g.movement.socket != nil {
 		g.movement.socket.Close()
 	}
-	enabled := g.movement.enabled
-	g.movement = mmoMovementUI{enabled: enabled}
+	enabled, rebind := g.movement.enabled, g.movement.revisionRebind
+	g.movement = mmoMovementUI{enabled: enabled, revisionRebind: rebind}
 }
 
 // configureMMOMovementRollout is called once by the desktop entry point,
@@ -52,6 +53,7 @@ func (g *mmoShell) configureMMOMovementRollout() {
 	_, town := g.api.(client.TownPredictionAPI)
 	_, townBase := g.api.(client.TownAPI)
 	g.farmPredictionEnabled = !legacy && g.movement.enabled && farm
+	g.movement.revisionRebind = g.farmPredictionEnabled && os.Getenv("COZY_MMO_REBIND_REVISION") == "1"
 	g.townPredictionEnabled = !legacy && townBase && town
 }
 
