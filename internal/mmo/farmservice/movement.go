@@ -189,12 +189,7 @@ func nextCounter(c *atomic.Uint64) (uint64, bool) {
 	}
 }
 func validDirection(d protocol.Direction) bool {
-	switch d {
-	case protocol.DirectionStop, protocol.DirectionUp, protocol.DirectionDown, protocol.DirectionLeft, protocol.DirectionRight:
-		return true
-	default:
-		return false
-	}
+	return d == protocol.DirectionStop || protocol.IsMoveDirection(d)
 }
 func (a *movementActor) step(tick uint64) {
 	if tick-a.lastTouch >= MovementLeaseTimeout {
@@ -205,20 +200,11 @@ func (a *movementActor) step(tick uint64) {
 	if a.suspended || tick-a.lastInput >= MovementInputTimeout {
 		a.stop()
 	}
-	q := a.pos
-	switch a.direction {
-	case protocol.DirectionUp:
-		q.Y -= MovementStepPixels
-	case protocol.DirectionDown:
-		q.Y += MovementStepPixels
-	case protocol.DirectionLeft:
-		q.X -= MovementStepPixels
-	case protocol.DirectionRight:
-		q.X += MovementStepPixels
-	}
+	dx, dy := protocol.DirectionVector(a.direction)
+	q := a.pos.Add(world.Vec{X: dx * MovementStepPixels, Y: dy * MovementStepPixels})
 	a.moving = false
 	if q != a.pos {
-		a.facing = a.direction
+		a.facing = protocol.FacingDirection(a.direction)
 		if a.view.FarmSweepClear(a.pos, q) {
 			a.pos = q
 			a.moving = true

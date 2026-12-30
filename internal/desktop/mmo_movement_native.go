@@ -167,11 +167,53 @@ func (m *mmoMovementUI) visualAt(now time.Time) world.Vec {
 	t := math.Max(0, math.Min(1, float64(now.Sub(m.at))/float64(100*time.Millisecond)))
 	return world.Vec{X: m.from.X + (m.to.X-m.from.X)*t, Y: m.from.Y + (m.to.Y-m.from.Y)*t}
 }
+
+// Outdoor farm and town share one held-input interpretation. Opposite keys
+// cancel only their axis; a net Stop is not proof of physical key release.
+type mmoMovementKeys struct {
+	up, down, left, right bool
+}
+
+func mmoSampleMovementKeys() mmoMovementKeys {
+	return mmoMovementKeys{
+		up:    e.IsKeyPressed(e.KeyW) || e.IsKeyPressed(e.KeyArrowUp),
+		down:  e.IsKeyPressed(e.KeyS) || e.IsKeyPressed(e.KeyArrowDown),
+		left:  e.IsKeyPressed(e.KeyA) || e.IsKeyPressed(e.KeyArrowLeft),
+		right: e.IsKeyPressed(e.KeyD) || e.IsKeyPressed(e.KeyArrowRight),
+	}
+}
+
+func (k mmoMovementKeys) neutral() bool {
+	return !k.up && !k.down && !k.left && !k.right
+}
+
+func (k mmoMovementKeys) direction() protocol.Direction {
+	up, down := k.up && !k.down, k.down && !k.up
+	left, right := k.left && !k.right, k.right && !k.left
+	switch {
+	case up && left:
+		return protocol.DirectionUpLeft
+	case up && right:
+		return protocol.DirectionUpRight
+	case down && left:
+		return protocol.DirectionDownLeft
+	case down && right:
+		return protocol.DirectionDownRight
+	case up:
+		return protocol.DirectionUp
+	case down:
+		return protocol.DirectionDown
+	case left:
+		return protocol.DirectionLeft
+	case right:
+		return protocol.DirectionRight
+	default:
+		return protocol.DirectionStop
+	}
+}
+
 func mmoMovementInputDown() bool {
-	return e.IsKeyPressed(e.KeyW) || e.IsKeyPressed(e.KeyS) ||
-		e.IsKeyPressed(e.KeyA) || e.IsKeyPressed(e.KeyD) ||
-		e.IsKeyPressed(e.KeyArrowUp) || e.IsKeyPressed(e.KeyArrowDown) ||
-		e.IsKeyPressed(e.KeyArrowLeft) || e.IsKeyPressed(e.KeyArrowRight)
+	return !mmoSampleMovementKeys().neutral()
 }
 
 // Modal dismissal is not a movement edge. Only a real physically neutral
@@ -205,17 +247,7 @@ func (g *mmoShell) farmInputDirection() protocol.Direction {
 
 		return protocol.DirectionStop
 	}
-	switch {
-	case e.IsKeyPressed(e.KeyW) || e.IsKeyPressed(e.KeyArrowUp):
-		return protocol.DirectionUp
-	case e.IsKeyPressed(e.KeyS) || e.IsKeyPressed(e.KeyArrowDown):
-		return protocol.DirectionDown
-	case e.IsKeyPressed(e.KeyA) || e.IsKeyPressed(e.KeyArrowLeft):
-		return protocol.DirectionLeft
-	case e.IsKeyPressed(e.KeyD) || e.IsKeyPressed(e.KeyArrowRight):
-		return protocol.DirectionRight
-	}
-	return protocol.DirectionStop
+	return mmoSampleMovementKeys().direction()
 }
 func (g *mmoShell) advanceFarmMovement() {
 	m := &g.movement

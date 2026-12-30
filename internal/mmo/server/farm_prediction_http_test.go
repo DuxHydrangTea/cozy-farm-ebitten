@@ -15,6 +15,12 @@ import (
 // Real loopback transport with two synthetic accounts: a legacy socket
 // retains V1 while the new socket gets only its own private observations.
 func TestFarmPredictionActualWireAndLegacyIsolation(t *testing.T) {
+	checkFarmPredictionActualWireAndLegacyIsolation(t, protocol.DirectionRight)
+}
+func TestFarmDiagonalActualWireAndLegacyIsolation(t *testing.T) {
+	checkFarmPredictionActualWireAndLegacyIsolation(t, protocol.DirectionDownRight)
+}
+func checkFarmPredictionActualWireAndLegacyIsolation(t *testing.T, direction protocol.Direction) {
 	q := farmWireStart(t, false)
 	legacy := q.dial(t, protocol.RouteFarmWS, q.token, "", 101)
 	defer legacy.CloseNow()
@@ -58,13 +64,13 @@ func TestFarmPredictionActualWireAndLegacyIsolation(t *testing.T) {
 			}
 		}
 	}
-	if !s.SetDirectionWithIntent(protocol.DirectionRight, 11, 1) {
+	if !s.SetDirectionWithIntent(direction, 11, 1) {
 		t.Fatal("intent")
 	}
 	moved := wait(func(p client.FarmPredictionObservation) bool {
 		return p.Pose.Moving && p.Self.AcceptedSeq >= 1 && p.Inputs.Count >= 1
 	})
-	if moved.Pose.X <= initial.Pose.X || moved.Self.ProcessedSeq != moved.Pose.AckSeq || moved.Self.ProcessedTick != moved.Pose.ServerTick || moved.Self.EffectiveDirection != protocol.DirectionRight || moved.SentThrough < moved.Pose.AckSeq || moved.Inputs.Samples[0].BindingEpoch != 11 || moved.Inputs.Samples[0].IntentID != 1 || moved.Inputs.Samples[0].Seq != 1 || moved.Inputs.Samples[0].CompletedAt.Before(moved.Inputs.Samples[0].SentAt) {
+	if moved.Pose.X <= initial.Pose.X || (direction == protocol.DirectionDownRight && (moved.Pose.Y <= initial.Pose.Y || moved.Pose.Facing != protocol.DirectionDown)) || moved.Self.ProcessedSeq != moved.Pose.AckSeq || moved.Self.ProcessedTick != moved.Pose.ServerTick || moved.Self.EffectiveDirection != direction || moved.SentThrough < moved.Pose.AckSeq || moved.Inputs.Samples[0].BindingEpoch != 11 || moved.Inputs.Samples[0].IntentID != 1 || moved.Inputs.Samples[0].Seq != 1 || moved.Inputs.Samples[0].CompletedAt.Before(moved.Inputs.Samples[0].SentAt) {
 		t.Fatal("wrong applied boundary", moved)
 	}
 	if !s.SetDirectionWithIntent(protocol.DirectionStop, 12, 1) {

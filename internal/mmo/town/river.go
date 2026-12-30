@@ -26,20 +26,8 @@ func (RiverNavigator) Step(p world.Vec, d protocol.Direction) world.Vec {
 	if !finite(p) {
 		return p
 	}
-	var dx, dy float64
-	switch d {
-	case protocol.DirectionUp:
-		dy = -StepPixels
-	case protocol.DirectionDown:
-		dy = StepPixels
-	case protocol.DirectionLeft:
-		dx = -StepPixels
-	case protocol.DirectionRight:
-		dx = StepPixels
-	default:
-		return p
-	}
-	q := world.Vec{X: p.X + dx, Y: p.Y + dy}
+	dx, dy := protocol.DirectionVector(d)
+	q := p.Add(world.Vec{X: dx * StepPixels, Y: dy * StepPixels})
 	if r.TownSweepClear(p, q) {
 		return q
 	}

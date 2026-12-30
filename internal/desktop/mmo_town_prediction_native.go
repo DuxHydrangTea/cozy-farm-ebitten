@@ -173,6 +173,11 @@ func (p *mmoTownPrediction) interrupt(now time.Time) {
 // Its return is a local binding only, not the source of actual wire input.
 func (p *mmoTownPrediction) advance(frame int, now time.Time, f client.TownFrame, o client.TownPredictionObservation,
 	allowed bool, physical, actual protocol.Direction) prediction.Intent {
+	return p.advancePhysical(frame, now, f, o, allowed, physical, actual, physical == protocol.DirectionStop)
+}
+
+func (p *mmoTownPrediction) advancePhysical(frame int, now time.Time, f client.TownFrame, o client.TownPredictionObservation,
+	allowed bool, physical, actual protocol.Direction, physicalNeutral bool) prediction.Intent {
 	p.visualFrame = 0
 	p.soft.begin(actual)
 	if physical != actual {
@@ -209,7 +214,7 @@ func (p *mmoTownPrediction) advance(frame int, now time.Time, f client.TownFrame
 			o.Self.ProcessedTick == o.ServerTick &&
 			o.Self.Valid(o.ServerTick, o.Pose.Motion == protocol.MotionWalk) &&
 			o.Self.Follows(f.Prediction) {
-			if physical == protocol.DirectionStop && actual == protocol.DirectionStop {
+			if physicalNeutral && physical == protocol.DirectionStop && actual == protocol.DirectionStop {
 				p.core.Advance(p.scope, now, prediction.Control{Allowed: true, PhysicalNeutral: true, Direction: actual}, r.TownSweepClear)
 			} else if st := p.core.Status(); !st.NeedsNeutral && !st.NeedsFresh && physical == actual &&
 				(f.Prediction.EffectiveDirection == actual || f.Prediction.EffectiveDirection == protocol.DirectionStop) &&
@@ -228,7 +233,7 @@ func (p *mmoTownPrediction) advance(frame int, now time.Time, f client.TownFrame
 	p.record(o, now)
 	p.core.Observe(p.scope, obs, now, r.TownSweepClear)
 	intent := p.core.Advance(p.scope, now, prediction.Control{
-		Allowed: true, PhysicalNeutral: physical == protocol.DirectionStop, Direction: actual,
+		Allowed: true, PhysicalNeutral: physicalNeutral && physical == protocol.DirectionStop, Direction: actual,
 	}, r.TownSweepClear)
 	st := p.core.Status()
 	if st.NeedsNeutral || st.NeedsFresh || !obs.Boundary.Verified || o.Self.Gate != protocol.MovementReady || physical != actual || o.Self.EffectiveDirection != actual && o.Self.EffectiveDirection != protocol.DirectionStop {
@@ -248,13 +253,17 @@ func (p *mmoTownPrediction) advance(frame int, now time.Time, f client.TownFrame
 }
 
 func (g *mmoShell) advanceTownPrediction(now time.Time, physical, actual protocol.Direction) {
+	g.advanceTownPredictionPhysical(now, physical, actual, physical == protocol.DirectionStop)
+}
+
+func (g *mmoShell) advanceTownPredictionPhysical(now time.Time, physical, actual protocol.Direction, physicalNeutral bool) {
 	t, p := &g.town, &g.town.prediction
 	if g.townPredictionAllowed() {
 		if o, ok := t.conn.LatestTownPrediction(); ok {
 			if sampled := time.Now(); sampled.After(now) {
 				now = sampled
 			}
-			intent := p.advance(g.frame, now, t.frame, o, true, physical, actual)
+			intent := p.advancePhysical(g.frame, now, t.frame, o, true, physical, actual, physicalNeutral)
 			if intent.ID != 0 {
 				t.pump.setBound(actual, p.scope.Epoch, intent.ID)
 				return

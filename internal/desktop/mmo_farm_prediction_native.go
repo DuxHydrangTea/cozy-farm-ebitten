@@ -55,6 +55,7 @@ type mmoFarmPrediction struct {
 	haveWire  bool
 	lastFrame int
 	haveFrame bool
+	lastInput protocol.Direction // previous admitted input, not cardinal sprite facing
 	drawReady bool
 	soft      mmoSoftPresentation
 	stop      mmoFarmStopPresentation
@@ -103,6 +104,7 @@ func (a *mmoFarmPrediction) rebind(c mmoFarmPredictionContext, now time.Time) bo
 
 func (a *mmoFarmPrediction) interrupt(now time.Time) {
 	a.drawReady = false
+	a.lastInput = protocol.DirectionStop
 	a.soft.reset()
 	a.stop.reset()
 	a.notBefore = now
@@ -190,7 +192,8 @@ func (a *mmoFarmPrediction) advancePaired(c mmoFarmPredictionContext, actual cli
 	// still discard the handoff rather than preserving an old projection.
 	neutral := ctl.PhysicalNeutral && ctl.Direction == protocol.DirectionStop
 	wasActive, last, sampled, had := a.core.Status().Active, a.soft.last, a.soft.sampled, a.soft.have
-	prevWire := a.lastWire
+	prevWire, previousDir := a.lastWire, a.lastInput
+	a.lastInput = ctl.Direction
 	if !neutral {
 		a.stop.reset()
 	}
@@ -296,7 +299,7 @@ func (a *mmoFarmPrediction) advancePaired(c mmoFarmPredictionContext, actual cli
 	st := a.core.Status()
 	if neutral && !st.NeedsFresh && !st.NeedsNeutral && raw.Self.Gate == protocol.MovementReady {
 		if wasActive && had && prevWire.Self.Gate == protocol.MovementReady {
-			a.stop.begin(last, sampled, now, world.Vec{X: prevWire.Pose.X, Y: prevWire.Pose.Y}, prevWire.Self.ActorStep, prevWire.Received, prevWire.Self.EffectiveDirection, c.state.FarmSweepClear)
+			a.stop.begin(last, previousDir, sampled, now, world.Vec{X: prevWire.Pose.X, Y: prevWire.Pose.Y}, prevWire.Self.ActorStep, prevWire.Received, prevWire.Self.EffectiveDirection, c.state.FarmSweepClear)
 		}
 		a.stop.advance(now, o.Position, raw.Self.ActorStep, raw.Received, raw.Self.EffectiveDirection, c.state.FarmSweepClear)
 	} else {

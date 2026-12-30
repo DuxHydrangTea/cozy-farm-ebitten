@@ -126,7 +126,7 @@ func nextFarmConnection() (uint64, bool) {
 	}
 }
 
-// FarmSocket sends only cardinal input and keeps a latest verified pose,
+// FarmSocket sends only direction input and keeps a latest verified pose,
 // not an unbounded queue. It does not update the durable snapshot or own
 // simulation. The connection is explicitly closed on mode/session change.
 type FarmSocket struct {
@@ -360,7 +360,7 @@ func (s *FarmSocket) wakeWriter() {
 }
 
 func (s *FarmSocket) setDirection(d protocol.Direction, bindingEpoch, intentID uint64, physical bool) bool {
-	if !farmDirection(d, true) {
+	if d != protocol.DirectionStop && !protocol.IsMoveDirection(d) {
 		return false
 	}
 	s.mu.Lock()

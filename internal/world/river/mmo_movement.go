@@ -8,12 +8,11 @@ import (
 
 // FarmSweepClear is the pure farm-only counterpart of Move's axis sweep.
 // The caller owns a validated State and never supplies client coordinates.
+// Diagonal swept AABB is conservative: blocked even if only a corner
+// of the bounding box intersects ground. No corner-cutting or tunneling.
 // It changes neither the pose nor resource respawn/collision caches.
 func (s *State) FarmSweepClear(a, b world.Vec) bool {
 	if s == nil || s.InTown() || s.InInterior() || !finiteFarmPose(a) || !finiteFarmPose(b) {
-		return false
-	}
-	if a.X != b.X && a.Y != b.Y {
 		return false
 	}
 	return s.contactsFree(a, b)

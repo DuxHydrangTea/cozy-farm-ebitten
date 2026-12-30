@@ -180,11 +180,15 @@ type JoinResponse struct {
 type Direction string
 
 const (
-	DirectionUp    Direction = "up"
-	DirectionDown  Direction = "down"
-	DirectionLeft  Direction = "left"
-	DirectionRight Direction = "right"
-	DirectionStop  Direction = "stop"
+	DirectionUp        Direction = "up"
+	DirectionDown      Direction = "down"
+	DirectionLeft      Direction = "left"
+	DirectionRight     Direction = "right"
+	DirectionStop      Direction = "stop"
+	DirectionUpLeft    Direction = "up_left"
+	DirectionUpRight   Direction = "up_right"
+	DirectionDownLeft  Direction = "down_left"
+	DirectionDownRight Direction = "down_right"
 )
 
 type Motion string
