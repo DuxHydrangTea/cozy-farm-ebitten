@@ -18,14 +18,12 @@ import (
 
 // Select an explicit, reachable well doorway or water cell. Match the
 // server's refill intent reach (25px well / 76px shore), never Nearby's
-// generic object fallback. Read-only copy supplies the authoritative feet.
+// generic object fallback. Explicit authority feet avoid copying State.
 func mmoRefillTarget(v mmoFarmActionView) (r.Cell, bool) {
 	s := v.state
 	if s == nil || s.Can >= s.Capacity() {
 		return r.Cell{}, false
 	}
-	read := *s
-	read.Player = v.position
 	best, bestD := r.Cell{}, 76.*76.+1
 	found := false
 	take := func(cell r.Cell) {
@@ -37,7 +35,7 @@ func mmoRefillTarget(v mmoFarmActionView) (r.Cell, bool) {
 	for _, o := range s.Objects {
 		if o.Kind == r.Well {
 			door := o.Door()
-			if door.Valid() && world.Dist2(door.Center(), v.position) <= 25*25 && read.Fits(door.Center()) {
+			if door.Valid() && world.Dist2(door.Center(), v.position) <= 25*25 && s.Fits(door.Center()) {
 				take(door)
 			}
 		}
@@ -46,7 +44,7 @@ func mmoRefillTarget(v mmoFarmActionView) (r.Cell, bool) {
 	for rr := row - 5; rr <= row+5; rr++ {
 		for cc := col - 5; cc <= col+5; cc++ {
 			cell := r.At(rr, cc)
-			if read.CanRefillAt(cell) {
+			if s.CanRefillFrom(cell, v.position) {
 				take(cell)
 			}
 		}
