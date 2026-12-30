@@ -57,6 +57,7 @@ type mmoFarmPrediction struct {
 	haveFrame bool
 	drawReady bool
 	soft      mmoSoftPresentation
+	stop      mmoFarmStopPresentation
 
 	// Only predicted visual stride belongs here. The temporary renderer
 	// facing/walk/stride are restored immediately after the scene draw.
@@ -103,6 +104,7 @@ func (a *mmoFarmPrediction) rebind(c mmoFarmPredictionContext, now time.Time) bo
 func (a *mmoFarmPrediction) interrupt(now time.Time) {
 	a.drawReady = false
 	a.soft.reset()
+	a.stop.reset()
 	a.notBefore = now
 	if a.context.valid() {
 		a.core.Advance(a.scope, now, prediction.Control{Direction: protocol.DirectionStop}, a.context.state.FarmSweepClear)
@@ -183,6 +185,15 @@ func (a *mmoFarmPrediction) advancePaired(c mmoFarmPredictionContext, actual cli
 		a.retire(now)
 		return mmoFarmBinding{}
 	}
+	// Capture the actual last drawn feet before a physical Stop clears the
+	// active movement presentation. Hard gates and invalid pairs below
+	// still discard the handoff rather than preserving an old projection.
+	neutral := ctl.PhysicalNeutral && ctl.Direction == protocol.DirectionStop
+	wasActive, last, sampled, had := a.core.Status().Active, a.soft.last, a.soft.sampled, a.soft.have
+	prevWire := a.lastWire
+	if !neutral {
+		a.stop.reset()
+	}
 	a.soft.begin(ctl.Direction)
 	gap := a.haveFrame && frame != a.lastFrame+1
 	a.lastFrame, a.haveFrame = frame, true
@@ -191,6 +202,7 @@ func (a *mmoFarmPrediction) advancePaired(c mmoFarmPredictionContext, actual cli
 		return mmoFarmBinding{}
 	}
 	if raw.Pose != actual {
+		a.stop.reset()
 		// Only a strictly newer, verified observation of this same live,
 		// already-established scope can be an ordinary mailbox race.
 		// Suppress this Draw and do not install or renew either anchor.
@@ -282,6 +294,14 @@ func (a *mmoFarmPrediction) advancePaired(c mmoFarmPredictionContext, actual cli
 	}
 	intent := a.core.Advance(a.scope, now, ctl, c.state.FarmSweepClear)
 	st := a.core.Status()
+	if neutral && !st.NeedsFresh && !st.NeedsNeutral && raw.Self.Gate == protocol.MovementReady {
+		if wasActive && had && prevWire.Self.Gate == protocol.MovementReady {
+			a.stop.begin(last, sampled, now, world.Vec{X: prevWire.Pose.X, Y: prevWire.Pose.Y}, prevWire.Self.ActorStep, prevWire.Received, prevWire.Self.EffectiveDirection, c.state.FarmSweepClear)
+		}
+		a.stop.advance(now, o.Position, raw.Self.ActorStep, raw.Received, raw.Self.EffectiveDirection, c.state.FarmSweepClear)
+	} else {
+		a.stop.reset()
+	}
 	if st.NeedsNeutral || st.NeedsFresh || raw.Self.Gate != protocol.MovementReady || raw.Self.EffectiveDirection != ctl.Direction && raw.Self.EffectiveDirection != protocol.DirectionStop {
 		a.soft.reset()
 	} else if a.soft.proveMotion(o.Position, o.Position, raw.Self.ActorStep, raw.Self.ActorStep, c.state.FarmSweepClear) {
@@ -304,7 +324,13 @@ func (a *mmoFarmPrediction) advancePaired(c mmoFarmPredictionContext, actual cli
 func (a *mmoFarmPrediction) sample(c mmoFarmPredictionContext, frame int, now time.Time, allowed bool) (prediction.Visual, bool) {
 	if !allowed || !a.drawReady || c != a.context || !c.valid() || !a.haveFrame || a.lastFrame != frame {
 		a.soft.reset()
+		a.stop.reset()
 		return prediction.Visual{}, false
+	}
+	if a.stop.ready {
+		if v, ok := a.stop.sample(now, c.state.FarmSweepClear); ok {
+			return v, true
+		}
 	}
 	v, ok := a.core.Sample(a.scope, now, c.state.FarmSweepClear)
 	return a.soft.sample(now, v, ok, c.state.FarmSweepClear)
@@ -386,17 +412,25 @@ func (g *mmoShell) writeFarmDirection(actual protocol.Direction, allowed, physic
 // Same immutable accepted pose/interpolation as before if the new private
 // capability, exact identity, fresh observation or allowed gate is missing.
 func (g *mmoShell) farmRenderVisual(now time.Time) (prediction.Visual, bool) {
+	return g.farmRenderVisualFocused(now, e.IsFocused())
+}
+
+// The same render seam can be exercised by a headless focus witness. The
+// native caller still uses the actual Ebitengine focus state.
+func (g *mmoShell) farmRenderVisualFocused(now time.Time, focused bool) (prediction.Visual, bool) {
 	m := &g.movement
 	legacy := prediction.Visual{Position: m.visualAt(now), Facing: m.pose.Facing, Moving: m.pose.Moving}
-	if !g.farmPredictionAllowed(e.IsFocused()) {
+	if !g.farmPredictionAllowed(focused) {
 		m.prediction.soft.reset()
+		m.prediction.stop.reset()
 		return legacy, false
 	}
-	if !m.prediction.drawReady || (!m.prediction.core.Status().Active && !m.prediction.soft.ready) {
+	if !m.prediction.drawReady || (!m.prediction.core.Status().Active && !m.prediction.soft.ready && !m.prediction.stop.ready) {
 		return legacy, false
 	}
 	ctx, ok := g.farmPredictionContext()
 	if !ok {
+		m.prediction.stop.reset()
 		return legacy, false
 	}
 	if v, ok := m.prediction.sample(ctx, g.frame, now, true); ok {
