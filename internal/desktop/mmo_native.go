@@ -77,6 +77,7 @@ type mmoShell struct {
 
 	townPredictionEnabled bool // negotiated local presentation rollout; never authority
 	farmPredictionEnabled bool // negotiated local presentation rollout; never authority
+	farmCameraEnabled     bool // native farm presentation, independent of negotiated movement
 }
 type mmoResult struct {
 	auth        client.Auth
@@ -116,7 +117,7 @@ func RunMMO(root string, api client.API) error {
 	}
 	sprites, _ := actors.Load(root)
 	motion := nativeMMOMotionPreference()
-	g := &mmoShell{root: root, api: api, ui: &Game{font: face, riverMetrics: &riverTextMetrics{}, reduced: motion.reduced}, sprites: sprites, helpMotion: motion}
+	g := &mmoShell{root: root, api: api, ui: &Game{font: face, riverMetrics: &riverTextMetrics{}, reduced: motion.reduced}, sprites: sprites, helpMotion: motion, farmCameraEnabled: true}
 	_, g.movement.enabled = api.(client.FarmMovementAPI)
 	g.configureMMOMovementRollout()
 	e.SetWindowTitle("Cozy Farm • Online")
@@ -695,6 +696,9 @@ func (g *mmoShell) Update() error {
 	defer func() { g.townHUDNotice.observe(time.Now(), g.town.mode == "town", g.notice) }()
 	g.frame++
 	focused := e.IsFocused()
+	if !focused {
+		g.movement.camera.resetPending = true
+	}
 	// Fresh foreground gestures preempt an idle GET BEFORE any completion is
 	// applied, and are dispatched in this very frame after cancellation.
 	now := time.Now()
@@ -714,6 +718,9 @@ func (g *mmoShell) Update() error {
 	esc := inpututil.IsKeyJustPressed(e.KeyEscape)
 	tab := inpututil.IsKeyJustPressed(e.KeyTab)
 	recovering := g.tickMMORecovery(now)
+	if recovering {
+		g.movement.camera = mmoFarmCameraRuntime{}
+	}
 	if g.systemMenu.blocks() {
 		g.updateMMOSystemMenu(inputReady, recoveryBefore)
 		return nil
@@ -951,7 +958,7 @@ func (g *mmoShell) Draw(screen *e.Image) {
 		_, town := g.townAPI()
 		metadata := fmt.Sprintf("%s · %d xu · V%d · rev %d", g.loaded.Profile.Account.Username, p.s.Coins, g.loaded.Farm.SchemaVersion, g.loaded.Farm.Revision)
 		g.drawMMOFarmHeader(screen, metadata, town)
-		fill(screen, 0, 626, 1280, 94, dark)
+		fill(screen, 0, mmoFarmWorldBottom, 1280, mmoFarmBottomHUDHeight, dark)
 		g.drawFarmCommandBar(screen)
 		g.drawMMORefillHint(screen)
 		g.drawMMOFarmContextHints(screen, g.canEnterMMOIndoor(), g.mmoFishingHint())

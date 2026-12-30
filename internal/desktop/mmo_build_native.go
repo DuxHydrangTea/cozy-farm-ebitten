@@ -442,7 +442,7 @@ func (g *mmoShell) updateMMOBuild(x, y int, click, esc bool) bool {
 	}
 	if click && !mmoBuildPanel.contains(x, y) {
 		// Preserve logout control below the actual world.
-		if x < 0 || x >= 1280 || y < 86 || y >= 626 {
+		if !mmoFarmViewportContains(x, y) || !g.farmCameraInputReady() {
 			return !(mmoLogoutBox.contains(x, y))
 		}
 		if mmoMovementInputDown() {

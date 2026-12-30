@@ -295,8 +295,8 @@ func (g *riverGame) fieldsInView(ox, oy, width, height int, trace *riverTileSoil
 	if trace == nil && g.drawSoilChunks(ox, oy, width, height) {
 		return
 	}
-	for row := oy / 16; row <= (oy+height+8)/16; row++ {
-		for col := ox / 16; col <= (ox+width+8)/16; col++ {
+	for row := max(0, oy/16); row <= min(r.Rows, (oy+height+8)/16); row++ {
+		for col := max(0, ox/16); col <= min(r.Cols, (ox+width+8)/16); col++ {
 			mask := 0
 			for i := 0; i < 4; i++ {
 				p := r.At(row-1+i/2, col-1+i%2)
@@ -314,8 +314,8 @@ func (g *riverGame) fieldsInView(ox, oy, width, height int, trace *riverTileSoil
 			}
 		}
 	}
-	for row := oy / 16; row <= min(r.Rows-1, (oy+height)/16); row++ {
-		for col := ox / 16; col <= min(r.Cols-1, (ox+width)/16); col++ {
+	for row := max(0, oy/16); row <= min(r.Rows-1, (oy+height)/16); row++ {
+		for col := max(0, ox/16); col <= min(r.Cols-1, (ox+width)/16); col++ {
 			p := r.At(row, col)
 			f, ok := g.s.Fields[p.ID()]
 			if !ok || f.Bare {

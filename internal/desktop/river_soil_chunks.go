@@ -253,13 +253,13 @@ func (g *riverGame) drawSoilChunks(ox, oy, width, height int) bool {
 		return false
 	}
 	bounds := g.view.Bounds()
-	if ox < 0 || oy < 0 || width <= 0 || height <= 0 ||
+	if ox < 0 || oy < -riverFarmTopOverscan || width <= 0 || height <= 0 ||
 		bounds.Min != (image.Point{}) || bounds.Dx() > width+1 || bounds.Dy() > height+1 ||
 		width > 640 || height > 360 || bounds.Empty() {
 		return false
 	}
 	budget := soilChunkBuildBudget
-	for row := oy / soilChunkPixels; row <= (oy+bounds.Dy()-1)/soilChunkPixels; row++ {
+	for row := max(0, oy/soilChunkPixels); row <= (oy+bounds.Dy()-1)/soilChunkPixels; row++ {
 		for col := ox / soilChunkPixels; col <= (ox+bounds.Dx()-1)/soilChunkPixels; col++ {
 			coord := soilChunkCoord{row, col}
 			key := soilSignature(g.s.Fields, coord)
