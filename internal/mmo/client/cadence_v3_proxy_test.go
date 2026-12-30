@@ -20,11 +20,14 @@ const (
 	v3DropNone int32 = iota
 	v3DropRelease
 	v3DropCommit
+	v31CorruptDelta
 )
 
 type v3ProxyCounts struct {
 	mode                                                                 atomic.Int32
 	dropped                                                              atomic.Int32
+	deltaEvents, corrupted                                               atomic.Int32
+	lastDeltaFallback                                                    atomic.Value
 	actionHTTP, readHTTP, actionWS, eventWS                              atomic.Int64
 	requestHTTPBytes, responseHTTPBytes, requestWSBytes, responseWSBytes atomic.Int64
 }
@@ -119,6 +122,21 @@ func (c *v3ProxyCounts) newProxy(t *testing.T, upstream string, handler http.Han
 			_ = json.Unmarshal(raw, &envelope)
 			switch envelope.Type {
 			case protocol.FarmV3AckType, protocol.FarmV3RejectType, protocol.FarmV3UnknownType, protocol.FarmV3CommittedType:
+				if envelope.Type == protocol.FarmV3CommittedType && up.Subprotocol() == protocol.FarmCadenceV31Subprotocol {
+					v, e := protocol.DecodeFarmV31Event(raw)
+					if e == nil {
+						if v.PatchMode == "delta_v1" {
+							c.deltaEvents.Add(1)
+							if c.mode.CompareAndSwap(v31CorruptDelta, v3DropNone) {
+								v.ResultViewHash = "sha256:" + strings.Repeat("0", 64)
+								raw, _ = json.Marshal(v)
+								c.corrupted.Add(1)
+							}
+						} else {
+							c.lastDeltaFallback.Store(v.Reason)
+						}
+					}
+				}
 				c.eventWS.Add(1)
 				c.responseWSBytes.Add(int64(len(raw)))
 				if envelope.Type == protocol.FarmV3CommittedType && c.mode.CompareAndSwap(v3DropCommit, v3DropNone) {

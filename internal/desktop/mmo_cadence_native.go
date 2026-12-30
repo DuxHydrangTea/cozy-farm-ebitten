@@ -193,7 +193,11 @@ func (g *mmoShell) sendCadence(ticket *client.CadenceTicket) {
 	copyTicket.Intent.Payload = bytes.Clone(ticket.Intent.Payload)
 	g.cadence.busy = true
 	g.commands.busy = true
+	socket, prior := g.movement.socket, g.loaded
 	g.start(func(ctx context.Context) mmoResult {
+		if socket != nil && socket.CadenceDeltaEnabled() {
+			socket.PrepareCadenceDelta(copyTicket, prior)
+		}
 		// Keep original ticket separate from the transport-owned copy.
 		raw, err := a.SendCadence(ctx, copyTicket)
 		return mmoResult{cadence: &mmoCadenceResult{ticket: *ticket, raw: bytes.Clone(raw), err: err}}
@@ -278,7 +282,7 @@ func (g *mmoShell) finishCadence(r *mmoCadenceResult) {
 			g.clearCadenceFeel()
 			g.notice = "Lệnh đã kết thúc. Đang đồng bộ nông trại."
 		}
-		g.startCadenceRead() // known terminal: GET only.
+		g.startCadenceRead() // known terminal: verified delta or authoritative GET.
 		return
 	}
 	switch t.Phase() {
@@ -290,8 +294,12 @@ func (g *mmoShell) finishCadence(r *mmoCadenceResult) {
 		g.startCadenceVisual(t)
 		g.notice = "Đã lên lịch thao tác; chờ kết quả server."
 		wait := 250 * time.Millisecond
+		slack := 100 * time.Millisecond
+		if g.movement.socket.CadenceDeltaAwaitingForTracker(t) {
+			slack = 250 * time.Millisecond
+		}
 		if ack, ok := t.LastAck(); ok && ack.ImpactAt != nil {
-			wait = max(wait, min(2*time.Second, ack.ImpactAt.Sub(ack.ServerTime)+100*time.Millisecond))
+			wait = max(wait, min(2*time.Second, ack.ImpactAt.Sub(ack.ServerTime)+slack))
 		}
 		g.cadence.nextPoll = time.Now().Add(wait)
 	default:
@@ -372,14 +380,24 @@ func (g *mmoShell) startCadenceRead() {
 		return
 	}
 	a, api, prior := g.auth, g.api, g.loaded
+	delta, scope := g.takeCadenceDelta()
 	g.commands.busy = true
 	g.start(func(ctx context.Context) mmoResult {
+		if delta != nil && scope != nil {
+			if loaded, e := delta.Apply(a, prior); e == nil && ctx.Err() == nil {
+				if state, e := decodeMMOFarm(loaded.Farm); e == nil && ctx.Err() == nil {
+					return mmoResult{auth: a, loaded: loaded, state: state, cadenceRead: true, cadenceDelta: scope}
+				}
+			}
+		}
+		// Patch failure does not discard the exact known receipt or retry ARM.
 		res := loadMMOAfterVerifiedProfile(ctx, api, a, prior)
 		res.cadenceRead = true
 		return res
 	})
 	g.notice = "Server đã kết thúc lệnh. Đang đồng bộ…"
 }
+
 func (g *mmoShell) settleCadenceRead(revision int64) {
 	t := g.cadenceTracker()
 	if t == nil || t.Phase() != client.CadenceReading {
