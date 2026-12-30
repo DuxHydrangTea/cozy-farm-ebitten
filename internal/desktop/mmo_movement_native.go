@@ -249,13 +249,18 @@ func (g *mmoShell) advanceFarmMovement() {
 	actual := g.farmInputDirection()
 	physicalNeutral := allowed && focused && !mmoMovementInputDown() && actual == protocol.DirectionStop
 	g.writeFarmDirection(actual, allowed, physicalNeutral, time.Now(), g.farmPredictionRevisionWaitAllowed(focused))
+	g.maybeReadFarmMovementRevision(pose, time.Now())
+}
+
+func (g *mmoShell) maybeReadFarmMovementRevision(pose client.FarmPose, now time.Time) {
+	m := &g.movement
 	// Movement checkpoints can advance durable revision independently of
 	// tools. Refresh only when observed revision is ahead, coalesced; no
 	// network or database request on every frame. If a foreground gesture
 	// just canceled an idle read, dispatch it this frame; exact movement
 	// revision gates still deny stale mutations, and refresh next frame.
-	if g.pending == nil && !g.farmViewPreemptedThisFrame() && !g.cadencePending() && g.commands.retry == nil && g.preview != nil && pose.Revision > g.loaded.Farm.Revision && !m.nextRead.After(time.Now()) {
-		m.nextRead = time.Now().Add(time.Second)
+	if g.pending == nil && !g.farmViewPreemptedThisFrame() && !g.cadencePending() && g.commands.retry == nil && g.preview != nil && pose.Revision > g.loaded.Farm.Revision && !m.nextRead.After(now) {
+		m.nextRead = now.Add(time.Second)
 		m.reading = true
 		a, api, prior := g.auth, g.api, g.loaded
 		g.start(func(ctx context.Context) mmoResult {

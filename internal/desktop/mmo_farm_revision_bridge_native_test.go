@@ -3,6 +3,8 @@
 package desktop
 
 import (
+	"context"
+	"os"
 	"testing"
 	"time"
 
@@ -139,4 +141,103 @@ func TestMMOFarmRevisionBridgeAuthoritativeEntry(t *testing.T) {
 	if _, ok := h.revisionEntry(&m, scope, pair, at.Add(prediction.MaxHorizon), sweep); ok {
 		t.Fatal("stale entry")
 	}
+}
+
+// Real shell poll/refresh/install/writer and scene selection over actual
+// TCP/WS, scripted focused direction only (not a physical keyboard or FPS).
+// UTC catch-up is triggered by a separate synthetic-fixture owner GET.
+func TestMMOFarmRevisionBridgeActualUTCWire(t *testing.T) {
+	if os.Getenv("COZY_MMO_REBIND_TIMING") != "1" {
+		t.Skip("opt-in shell TCP revision timing")
+	}
+	api, link := feelMovementLoopback(t)
+	g := feelMovementBootstrap(t, api, "qa_rebind_utc", false)
+	feelMovementUntil(t, "neutral ready", func() bool {
+		feelMovementFrame(g, protocol.DirectionStop)
+		s := g.movement.prediction.core.Status()
+		return g.farmMovementReady() && s.ServerTick > 0 && !s.NeedsFresh && !s.NeedsNeutral
+	})
+	m := &g.movement
+	start := world.Vec{X: m.pose.X, Y: m.pose.Y}
+	dir := protocol.DirectionStop
+	for _, d := range []struct {
+		dir   protocol.Direction
+		delta world.Vec
+	}{{protocol.DirectionRight, world.Vec{X: 80}}, {protocol.DirectionLeft, world.Vec{X: -80}}, {protocol.DirectionDown, world.Vec{Y: 80}}, {protocol.DirectionUp, world.Vec{Y: -80}}} {
+		if g.preview.s.FarmSweepClear(start, start.Add(d.delta)) {
+			dir = d.dir
+			break
+		}
+	}
+	if dir == protocol.DirectionStop {
+		t.Fatal("no fixture departure corridor")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var trigger chan error
+	var old prediction.Scope
+	var intent uint64
+	var mismatch time.Time
+	var sawRead bool
+	for ctx.Err() == nil {
+		g.poll()
+		if m.socket == nil {
+			t.Fatal("socket retired", g.notice)
+		}
+		p, ok := g.pollFarmMovementPose()
+		if !ok {
+			t.Fatal("missing wire pose", m.socket.Err())
+		}
+		g.frame++
+		now := time.Now()
+		allowed := g.farmPredictionAllowed(true)
+		g.writeFarmDirection(dir, allowed, false, now, g.farmPredictionRevisionWaitAllowed(true))
+		g.maybeReadFarmMovementRevision(p, time.Now())
+		v, private := g.farmSceneVisual(time.Now(), true)
+		s := m.prediction.core.Status()
+		if trigger == nil && p.Moving && s.Active && !s.NeedsFresh && !s.NeedsNeutral && p.AckSeq > 0 {
+			old = s.Scope
+			intent = s.IntentID
+			trigger = make(chan error, 1)
+			link.clock.Advance(time.Minute)
+			token := g.auth.AccessToken
+			go func() {
+				var err error
+				for range 4 {
+					_, err = api.Farm(ctx, token)
+					if err == nil {
+						break
+					}
+					time.Sleep(15 * time.Millisecond)
+				}
+				trigger <- err
+			}()
+		}
+		if trigger != nil {
+			select {
+			case err := <-trigger:
+				if err != nil {
+					t.Fatal("UTC trigger", err)
+				}
+			default:
+			}
+			if p.Revision > old.Revision && mismatch.IsZero() {
+				mismatch = now
+			}
+			if p.Revision != g.loaded.Farm.Revision && private {
+				t.Fatal("private projection on uninstalled geometry", v)
+			}
+			sawRead = sawRead || m.reading
+			if g.loaded.Farm.Revision > old.Revision && s.Scope.Revision == g.loaded.Farm.Revision && private {
+				if mismatch.IsZero() || !sawRead || s.Scope.Epoch != old.Epoch || s.Scope.Generation != old.Generation || s.IntentID != intent ||
+					s.NeedsNeutral || s.NeedsFresh || !g.farmMovementReady() || world.Dist2(v.Position, world.Vec{X: p.X, Y: p.Y}) > prediction.MaxAheadPixels*prediction.MaxAheadPixels {
+					t.Fatal("held intent/authority did not survive exact install", old, s, v, sawRead)
+				}
+				t.Logf("shell UTC mismatch→first private draw %.3fms, revision %d→%d, epoch %d, intent %d", float64(time.Since(mismatch))/float64(time.Millisecond), old.Revision, s.Scope.Revision, s.Scope.Epoch, s.IntentID)
+				return
+			}
+		}
+		time.Sleep(16 * time.Millisecond)
+	}
+	t.Fatal("shell did not resume private sample after revision", g.loaded.Farm.Revision, m.pose, m.prediction.core.Status(), sawRead, g.notice)
 }
