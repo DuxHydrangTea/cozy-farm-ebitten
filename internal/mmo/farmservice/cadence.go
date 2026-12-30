@@ -3,7 +3,6 @@ package farmservice
 import (
 	"bytes"
 	"context"
-	r "cozyfarm.local/golang/internal/world/river"
 	"encoding/json"
 	"errors"
 	"time"
@@ -12,6 +11,7 @@ import (
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	"cozyfarm.local/golang/internal/mmo/storage"
 	"cozyfarm.local/golang/internal/realtime"
+	r "cozyfarm.local/golang/internal/world/river"
 )
 
 const (
@@ -620,6 +620,7 @@ func (s *Service) commitDueAction(ctx context.Context, l MovementLease, i domain
 		return done
 	}
 	var candidate storage.Snapshot
+	var routeWitness *r.RouteValidationWitness
 	var beforeImage *storage.Snapshot
 	if cap.Reason != "" {
 		done.DeltaReason = cap.Reason
@@ -646,7 +647,7 @@ func (s *Service) commitDueAction(ctx context.Context, l MovementLease, i domain
 				}
 			}
 			observed := s.clock.Now().UTC()
-			next, result, err := domain.ExecuteToolImpact(ctx, fromSnapshot(before), observed, claimed.locked, claimed.held)
+			next, result, witness, err := domain.ExecuteToolImpactWithRouteWitness(ctx, fromSnapshot(before), observed, claimed.locked, claimed.held, a.view.RouteWitness())
 			if err != nil {
 				return storage.Snapshot{}, nil, err
 			}
@@ -659,6 +660,7 @@ func (s *Service) commitDueAction(ctx context.Context, l MovementLease, i domain
 				return storage.Snapshot{}, nil, err
 			}
 			candidate = withFarm(before, next)
+			routeWitness = witness
 			return candidate, body, nil
 		})
 	if err != nil {
@@ -681,7 +683,7 @@ func (s *Service) commitDueAction(ctx context.Context, l MovementLease, i domain
 		// The durable UTC policy is committed with the receipt and survives
 		// restart; this monotonic deadline is at least as conservative.
 		a.recoveryUntil = s.cadence.now().Add(i.Recovery())
-		e.publish(candidate, rec.Revision)
+		e.publishWithRouteWitness(candidate, rec.Revision, routeWitness)
 		if beforeImage != nil && e.actor != nil && e.actor.lease == l && e.actor.rev == rec.Revision && rec.BaseRevision == beforeImage.Revision && rec.Revision == rec.BaseRevision+1 {
 			if candidate.SchemaVersion != beforeImage.SchemaVersion {
 				done.DeltaReason = "unsupported_schema"

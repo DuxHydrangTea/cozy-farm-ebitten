@@ -217,6 +217,8 @@ type State struct {
 	Seed                                         uint32
 	grid                                         [Size]int
 	structureEpoch                               uint64
+	routeMemoEnabled                             bool
+	routeValidation                              *RouteValidationWitness
 	treeZoneEpoch                                uint64 // transient: invalidates forestry reviews across successful zone changes
 	surfaceRouteRetries                          map[string]surfaceRouteAttempt
 }
@@ -765,6 +767,11 @@ func (s *State) Validate() error { return s.validate(false) }
 // ValidateLoaded checks the same world invariants, with a bounded recovery
 // for old saves whose feet now overlap a quarter-tile-offset prop.
 func (s *State) ValidateLoaded() error {
+	s.routeMemoEnabled = false
+	s.routeValidation = nil
+	return s.validateLoaded()
+}
+func (s *State) validateLoaded() error {
 	s.resetPenSession()
 	s.treeZoneEpoch++
 	return s.validate(true)
@@ -871,9 +878,16 @@ func (s *State) validate(loading bool) error {
 	if err := s.validateInterior(loading); err != nil {
 		return err
 	}
+	portalVerified := false
+	beforeRoutePlayer := s.Player
 	if loading {
 		s.surfaceRouteRetries = nil
-		s.preserveLegacySurfaceRoutes()
+		// The stronger portal check also proves every interactive entrance.
+		// If loading changed nothing afterwards, do not traverse the same graph again.
+		portalVerified = s.routeValidation.matches(s, true)
+		if !portalVerified {
+			portalVerified = s.preserveLegacySurfaceRoutes()
+		}
 		if s.InTown() {
 			s.rebindTownContent()
 		} else {
@@ -882,8 +896,27 @@ func (s *State) validate(loading bool) error {
 			}
 		}
 	}
-	if msg := s.Routes(); msg != "" {
-		return fmt.Errorf("%s", msg)
+	portalVerified = s.routeMemoEnabled && portalVerified && !s.InTown() && !s.InInterior() && s.Player == beforeRoutePlayer
+	if !portalVerified && !s.routeValidation.matches(s, false) {
+		if s.routeMemoEnabled && !loading && !s.InTown() && !s.InInterior() {
+			// A fresh pose/geometry needs a real traversal. Check the stronger
+			// portal condition too, so post-commit load can reuse that proof.
+			// A pre-existing blocked portal is tolerated by ordinary Validate.
+			msg := s.farmRoutes(s.Player, true)
+			if msg != "" && msg != blockedTownGate {
+				return fmt.Errorf("%s", msg)
+			}
+			portalVerified = msg == ""
+		} else if msg := s.Routes(); msg != "" {
+			return fmt.Errorf("%s", msg)
+		}
+	}
+	if s.routeMemoEnabled {
+		// Preserve stronger portal evidence only if it still matches exactly.
+		portalVerified = portalVerified || s.routeValidation.matches(s, true)
+		if !s.routeValidation.matches(s, portalVerified) {
+			s.routeValidation = s.captureRouteWitness(portalVerified)
+		}
 	}
 	s.Hotbar.normalize()
 	if !Crop(s.SeedPocket).Valid() {
