@@ -194,7 +194,7 @@ func (g *mmoShell) marketAfterFailure(message string, retry bool) {
 	p.readAt = time.Time{}
 	p.message = message
 	if retry {
-		p.message = "Chưa xác nhận · Đang tự xác minh lệnh cũ / Esc đăng xuất."
+		p.message = "Chưa xác nhận · Đang tự xác minh lệnh cũ / Esc: menu."
 	}
 }
 func mmoMarketReceiptMessage(k protocol.CommandType, raw json.RawMessage) string {

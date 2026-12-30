@@ -54,6 +54,7 @@ type mmoShell struct {
 	farmView          mmoFarmViewUI
 	farmMap           mmoFarmMapUI
 	helpUI            mmoHelpUI
+	systemMenu        mmoSystemMenu
 	helpMotion        riverMotionPreference
 	town              mmoTownRuntime
 	townShop          mmoTownShop
@@ -230,6 +231,7 @@ func (g *mmoShell) resetSession() {
 	g.sessionEpoch++
 	g.recovery = mmoAutoRecovery{}
 	g.helpUI = mmoHelpUI{}
+	g.systemMenu = mmoSystemMenu{}
 	g.closeMMOFarmMap()
 	g.fishing = mmoFishingRuntime{}
 	g.journal = mmoJournalShell{}
@@ -668,7 +670,7 @@ func (g *mmoShell) updateMMOFeel(now time.Time, focused bool) {
 	}
 	owner := g.commandOwner()
 	active := g.preview != nil && p.s != nil && g.auth.AccessToken != "" && focused && !g.recovery.active &&
-		!g.helpUI.open && g.farmMap.phase == "" && g.indoor.mode == "" &&
+		!g.helpUI.open && !g.systemMenu.blocks() && g.farmMap.phase == "" && g.indoor.mode == "" &&
 		(g.town.mode == "" || g.town.mode == "town") &&
 		(g.pending == nil || g.commands.busy || g.movement.reading || g.pending.backgroundView || g.journal.read != nil || g.fishingLocked())
 	farmScene := active && g.town.mode == "" && !p.s.InTown() && !p.s.InInterior()
@@ -696,9 +698,10 @@ func (g *mmoShell) Update() error {
 	// Fresh foreground gestures preempt an idle GET BEFORE any completion is
 	// applied, and are dispatched in this very frame after cancellation.
 	now := time.Now()
-	quiet := g.farmViewIdle(focused && !g.inputFocusBlocked) && !mmoHelpOpenEdge()
+	quiet := g.farmViewIdle(focused && !g.inputFocusBlocked) && !mmoHelpOpenEdge() && !g.systemMenu.blocks()
 	g.prePollMMOFarmView(now, quiet)
 	inputReady := g.mmoFocusInput(focused, e.IsMouseButtonPressed(e.MouseButtonLeft), mmoMovementInputDown())
+	recoveryBefore := g.recovery
 	g.poll()
 	if e.IsWindowBeingClosed() {
 		g.cancel()
@@ -710,10 +713,23 @@ func (g *mmoShell) Update() error {
 	enter := inpututil.IsKeyJustPressed(e.KeyEnter)
 	esc := inpututil.IsKeyJustPressed(e.KeyEscape)
 	tab := inpututil.IsKeyJustPressed(e.KeyTab)
-	if g.tickMMORecovery(now) {
-		if inputReady && (esc || click && mmoLogoutErrorBox.contains(x, y)) {
-			g.logoutMMORecovery()
+	recovering := g.tickMMORecovery(now)
+	if g.systemMenu.blocks() {
+		g.updateMMOSystemMenu(inputReady, recoveryBefore)
+		return nil
+	}
+	if recovering {
+		if inputReady && !g.inputFocusBlocked && g.auth.AccessToken != "" {
+			if click && mmoLogoutErrorBox.contains(x, y) {
+				g.openMMOSystemMenu(true)
+			} else if esc {
+				g.openMMOSystemMenu(false)
+			}
 		}
+		return nil
+	}
+	if inputReady && esc && g.auth.AccessToken != "" {
+		g.handleMMOSystemEscape(now)
 		return nil
 	}
 	if g.updateMMOHelp(inputReady) {
@@ -747,7 +763,7 @@ func (g *mmoShell) Update() error {
 		if g.commands.busy || g.movement.reading || g.pending.backgroundView {
 			return nil
 		}
-		if esc || (click && mmoCancelBox.contains(x, y)) {
+		if g.auth.AccessToken == "" && (esc || (click && mmoCancelBox.contains(x, y))) {
 			g.cancel()
 			g.resetSession()
 			g.notice = "Đã hủy yêu cầu. Bạn có thể đăng nhập lại."
@@ -773,8 +789,8 @@ func (g *mmoShell) Update() error {
 			return nil
 		}
 		logout := g.logoutActionBox()
-		if (click && logout.contains(x, y)) || esc {
-			g.logout()
+		if click && logout.contains(x, y) {
+			g.openMMOSystemMenu(true)
 		}
 		return nil
 	}
@@ -886,6 +902,7 @@ func (g *mmoShell) noticeLines(dst *e.Image, x, y float64, message string) {
 	}
 }
 func (g *mmoShell) Draw(screen *e.Image) {
+	defer g.drawMMOSystemMenu(screen)
 	if g.recovery.active && g.auth.AccessToken != "" {
 		screen.Fill(mocLaBack)
 		fill(screen, 0, 0, 1280, 6, mocLaGold)
@@ -962,7 +979,11 @@ func (g *mmoShell) Draw(screen *e.Image) {
 	if g.pending != nil {
 		g.ui.center(screen, 766, 198, "Đang kết nối…", 31, mocLaInk)
 		g.ui.center(screen, 766, 264, "Tải tài khoản và nông trại từ server.", 21, mocLaInk)
-		g.button(screen, mmoCancelBox, "Hủy", true)
+		if g.auth.AccessToken == "" {
+			g.button(screen, mmoCancelBox, "Hủy", true)
+		} else {
+			g.ui.center(screen, 766, 365, "Đang chờ phản hồi server.", 19, mocLaMuted)
+		}
 		return
 	}
 	if g.auth.AccessToken != "" {

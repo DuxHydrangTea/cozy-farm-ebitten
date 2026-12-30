@@ -694,7 +694,7 @@ func (g *mmoShell) advanceMMOTown(inputReady bool) bool {
 	if g.commands.retry != nil {
 		t.pump.set(protocol.DirectionStop)
 		if inpututil.IsKeyJustPressed(e.KeyEscape) {
-			g.logout()
+			g.openMMOSystemMenu(false)
 		}
 		return true
 	}
@@ -748,7 +748,7 @@ func (g *mmoShell) advanceMMOTown(inputReady bool) bool {
 			return true
 		}
 		if inpututil.IsKeyJustPressed(e.KeyEscape) {
-			g.logout()
+			g.openMMOSystemMenu(false)
 			return true
 		}
 		physical := townDirection()
@@ -757,7 +757,7 @@ func (g *mmoShell) advanceMMOTown(inputReady bool) bool {
 	case "recover_join", "recover_leave":
 		// Recovery is owned by the shared Update-thread coordinator.
 		if inpututil.IsKeyJustPressed(e.KeyEscape) {
-			g.logout()
+			g.openMMOSystemMenu(false)
 		}
 	}
 	return true
@@ -819,7 +819,7 @@ func (g *mmoShell) drawNativeTown(screen *e.Image) bool {
 			p.mmoTown = oldTown
 			if !t.panel.open {
 				fill(screen, 0, 626, 1280, 94, dark)
-				g.ui.fitLabel(screen, 25, 640, 1230, "Phố chung · WASD · F1 trợ giúp · F3 nhật ký/gần đây · F6 kênh · E quầy/hội/cửa hàng/cổng · Esc đăng xuất", 22, white)
+				g.ui.fitLabel(screen, 25, 640, 1230, "Phố chung · WASD · F1 trợ giúp · F3 nhật ký/gần đây · F6 kênh · E quầy/hội/cửa hàng/cổng · Esc: menu", 22, white)
 
 				status := g.townHUDNotice.status(g.loaded.Farm.ModeCommandsBound, g.commands.busy, g.commands.retry != nil)
 				hint := g.mmoFishingHint()
@@ -840,9 +840,9 @@ func (g *mmoShell) drawNativeTown(screen *e.Image) bool {
 	g.ui.center(screen, 640, 230, "Đang kiểm tra chế độ online", 31, cream)
 	g.ui.center(screen, 640, 292, g.notice, 20, mint)
 	if g.commands.retry != nil {
-		g.ui.center(screen, 640, 350, "Đang xác minh lệnh cũ · Esc: đăng xuất", 20, cream)
+		g.ui.center(screen, 640, 350, "Đang xác minh lệnh cũ · Esc: menu", 20, cream)
 	} else if t.mode == "recover_leave" || t.mode == "recover_join" {
-		g.ui.center(screen, 640, 350, "Đang tự xác minh chế độ · Esc: đăng xuất", 20, cream)
+		g.ui.center(screen, 640, 350, "Đang tự xác minh chế độ · Esc: menu", 20, cream)
 	}
 	return true
 }

@@ -398,7 +398,18 @@ func (g *mmoShell) writeFarmDirection(actual protocol.Direction, allowed, physic
 	hint := m.prediction.advancePaired(c, m.pose, raw, m.predictionConsumed, negotiated, g.frame, now,
 		prediction.Control{Allowed: allowed && live, PhysicalNeutral: physicalNeutral, Direction: actual})
 	var sent bool
-	if hint.epoch != 0 && hint.intent != 0 {
+	// Buffer only actual gate-approved physical key edges. A synthesized
+	// Stop (focus/modal/revision/command) keeps the original API, flushing
+	// anything not yet reserved on the wire. No predictor direction is sent.
+	if allowed && (!negotiated || live) && (actual != protocol.DirectionStop || physicalNeutral) {
+		epoch := hint.epoch
+		if negotiated && epoch == 0 {
+			// Neutral/unbound samples carry only the local scope, not an
+			// invented intent. A reset cancels any unsent previous-scope tap.
+			epoch = m.prediction.bindingEpoch
+		}
+		sent = m.socket.SetPhysicalDirectionWithIntent(actual, epoch, hint.intent)
+	} else if hint.epoch != 0 && hint.intent != 0 {
 		sent = m.socket.SetDirectionWithIntent(actual, hint.epoch, hint.intent)
 	} else {
 		// Exact old client behavior for a non-negotiated/invalid frame.

@@ -113,3 +113,65 @@ func TestFarmPredictionBusyTimeoutAndReconnect(t *testing.T) {
 		t.Fatal("metadata/game tick wrote DB")
 	}
 }
+
+// Explicit acknowledged Stop is an idle state, not a timed-out accepted
+// movement. Pings still cannot renew movement input or the lease by fiction.
+func TestFarmPredictionAcknowledgedStopStaysReady(t *testing.T) {
+	s, _, _ := testService(t)
+	l, _ := openTest(t, s, owner, farmID, "idle")
+	for range MovementInputTimeout + 20 {
+		s.TickMovement()
+	}
+	p := getPose(t, s, l)
+	if p.Prediction.Gate != protocol.MovementReady || p.Moving || p.AckSeq != 0 {
+		t.Fatal("initial idle not ready", p)
+	}
+	if err := s.MoveInput(l, 1, protocol.DirectionRight); err != nil {
+		t.Fatal(err)
+	}
+	s.TickMovement()
+	if err := s.MoveInput(l, 2, protocol.DirectionStop); err != nil {
+		t.Fatal(err)
+	}
+	s.TickMovement()
+	stopped := getPose(t, s, l)
+	for range MovementInputTimeout + 20 {
+		s.TickMovement()
+	}
+	p = getPose(t, s, l)
+	if p.Prediction.Gate != protocol.MovementReady || p.AckSeq != 2 || p.Moving || p.X != stopped.X || p.Y != stopped.Y {
+		t.Fatal("explicit Stop falsely timed out", p)
+	}
+	if err := s.MoveInput(l, 3, protocol.DirectionLeft); err != nil {
+		t.Fatal(err)
+	}
+	s.TickMovement()
+	p = getPose(t, s, l)
+	if p.Prediction.Gate != protocol.MovementReady || !p.Moving || p.AckSeq != 3 {
+		t.Fatal("first post-idle movement", p)
+	}
+	for range MovementInputTimeout {
+		if err := s.TouchMovement(l); err != nil {
+			t.Fatal(err)
+		}
+		_ = s.MoveInput(l, 3, protocol.DirectionStop) // duplicate cannot clear timeout
+		s.TickMovement()
+	}
+	p = getPose(t, s, l)
+	if p.Prediction.Gate != protocol.MovementTimeout || p.Moving {
+		t.Fatal("stale input/ping cleared timeout", p)
+	}
+	if err := s.MoveInput(l, 4, protocol.DirectionStop); err != nil {
+		t.Fatal(err)
+	}
+	s.TickMovement()
+	if p = getPose(t, s, l); p.Prediction.Gate != protocol.MovementReady || p.AckSeq != 4 {
+		t.Fatal("fresh Stop not recovered", p)
+	}
+	for range MovementLeaseTimeout {
+		s.TickMovement()
+	}
+	if _, err := s.MovementPose(l); err == nil {
+		t.Fatal("explicit Stop extended expired lease")
+	}
+}

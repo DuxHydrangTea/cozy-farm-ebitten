@@ -212,7 +212,7 @@ func (g *mmoShell) finishMMOIndoor(v *mmoIndoorResult) {
 	fail := func() {
 		v.close()
 		g.recoverIndoorView()
-		g.notice = "Chưa xác minh được chế độ. Đang tự kiểm tra lại; Esc: đăng xuất."
+		g.notice = "Chưa xác minh được chế độ. Đang tự kiểm tra lại; Esc: menu."
 	}
 	if v.err != nil || v.state == nil {
 		fail()
@@ -410,7 +410,7 @@ func (g *mmoShell) advanceMMOIndoor(ready bool) bool {
 	}
 	if ready && g.pending == nil {
 		if inpututil.IsKeyJustPressed(e.KeyEscape) {
-			g.logout()
+			g.openMMOSystemMenu(false)
 		}
 	}
 	return true
@@ -425,7 +425,7 @@ func (g *mmoShell) drawMMOIndoor(dst *e.Image) bool {
 		g.ui.center(dst, 640, 230, "Đang xác minh chế độ nhà online", 31, cream)
 		g.ui.fitLabel(dst, 180, 295, 920, g.notice, 20, mint)
 		if g.indoor.mode == "recover" {
-			g.ui.center(dst, 640, 350, "Đang tự kiểm tra · Esc: đăng xuất", 20, cream)
+			g.ui.center(dst, 640, 350, "Đang tự kiểm tra · Esc: menu", 20, cream)
 		}
 		return true
 	}
@@ -474,7 +474,7 @@ func (g *mmoShell) drawMMOIndoor(dst *e.Image) bool {
 	g.ui.fitLabel(dst, 700, 181, 518, fmt.Sprintf("Tiến trình server · revision %d", p.Revision), 18, farmMuted)
 	g.ui.fitLabel(dst, 700, 218, 518, "WASD / cần trái: di chuyển", 18, farmMuted)
 	g.ui.fitLabel(dst, 700, 250, 518, "E ở cửa: trở về sân nông trại", 18, farmMuted)
-	g.ui.fitLabel(dst, 700, 282, 518, "F1: trợ giúp · Esc: đăng xuất", 18, farmMuted)
+	g.ui.fitLabel(dst, 700, 282, 518, "F1: trợ giúp · Esc: menu", 18, farmMuted)
 	g.button(dst, interiorActionBoxes[interiorBuildButton], "Trang trí · B", false)
 	g.ui.fitLabel(dst, 700, 350, 518, g.notice, 18, farmGreen)
 	return true

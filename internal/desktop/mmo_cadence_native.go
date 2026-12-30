@@ -283,6 +283,7 @@ func (g *mmoShell) finishCadence(r *mmoCadenceResult) {
 	}
 	switch t.Phase() {
 	case client.CadenceArmed:
+		g.captureWaterChargePreview(t, r.ticket, time.Now())
 		g.notice = "Đang giữ công cụ. Thả để thao tác."
 		g.cadence.nextPoll = time.Now().Add(time.Second)
 	case client.CadenceScheduled:
@@ -334,6 +335,7 @@ func (g *mmoShell) advanceCadence(release, escape bool) bool {
 		return true
 	}
 	if release {
+		g.cadence.feel.water = mmoWaterChargePreview{}
 		g.sendCadence(t.Release(l))
 	}
 	if g.pending == nil && !g.cadence.nextPoll.After(time.Now()) {
