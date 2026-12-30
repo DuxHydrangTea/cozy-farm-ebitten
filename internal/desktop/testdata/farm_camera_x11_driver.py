@@ -1,4 +1,4 @@
-"""Move the real OS cursor to the renderer's four edge cell centers."""
+"""Move the real OS cursor to the renderer's four corners and two odd-origin cell centers."""
 import ctypes as C
 import pathlib
 import re
@@ -38,10 +38,10 @@ while time.monotonic()<deadline:
     time.sleep(.05)
 else: raise RuntimeError("native window unavailable")
 scale=min(width/1280,height/720)
-for n in range(4):
+for n in range(6):
     mx,my=map(int,wait(f"phase-{n}").read_text().split())
     px=round(ox+(width-1280*scale)/2+mx*scale)
     py=round(oy+(height-720*scale)/2+my*scale)
     xt.XTestFakeMotionEvent(d,-1,px,py,0);x.XFlush(d)
     wait(f"hit-{n}")
-print("4 real OS cursor edge hit tests passed")
+print("6 real OS cursor edge hit tests passed")

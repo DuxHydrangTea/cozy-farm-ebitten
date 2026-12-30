@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"cozyfarm.local/golang/internal/world"
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
 )
@@ -60,8 +61,9 @@ func TestMMOFarmCameraNativeEdgeInput(t *testing.T) {
 	}
 	// Keep the actual renderer and HUD; choose exact edge cells for the
 	// pointer witness even where no actual planting would be allowed.
-	cells := []r.Cell{r.At(0, 4), r.At(0, r.Cols-5), r.At(r.Rows-1, 4), r.At(r.Rows-1, r.Cols-5)}
-	w := &mmoFarmCameraNativeWitness{g: g, out: out, cells: cells, started: time.Now()}
+	cells := []r.Cell{r.At(0, 4), r.At(0, r.Cols-5), r.At(r.Rows-1, 4), r.At(r.Rows-1, r.Cols-5), r.At(0, 4), r.At(r.Rows-1, r.Cols-5)}
+	positions := []world.Vec{cells[0].Center(), cells[1].Center(), cells[2].Center(), cells[3].Center(), {X: 320.5, Y: 135.5}, {X: 2879.5, Y: 1912.5}}
+	w := &mmoFarmCameraNativeWitness{g: g, out: out, cells: cells, poses: positions, started: time.Now()}
 	width, height := 1280, 720
 	if os.Getenv("COZY_MMO_WIDTH") == "960" {
 		width, height = 960, 600
@@ -75,13 +77,14 @@ func TestMMOFarmCameraNativeEdgeInput(t *testing.T) {
 	if w.phase != len(cells) {
 		t.Fatal("missing edge phases", w.phase)
 	}
-	t.Logf("native %dx%d: four edge/corner pixel oracles, actual OS cursor hit mapping, HUD coverage, snapshot unchanged", width, height)
+	t.Logf("native %dx%d: four corner + two odd-origin pixel oracles, actual OS cursor hit mapping, HUD coverage, snapshot unchanged", width, height)
 }
 
 type mmoFarmCameraNativeWitness struct {
 	g            *mmoShell
 	out          string
 	cells        []r.Cell
+	poses        []world.Vec
 	started      time.Time
 	phase, draws int
 	ready        bool
@@ -106,7 +109,7 @@ func (w *mmoFarmCameraNativeWitness) Update() error {
 		w.B = e.NewImage(1280, 720)
 	}
 	if !w.ready {
-		w.g.preview.s.Player = w.cells[w.phase].Center()
+		w.g.preview.s.Player = w.poses[w.phase]
 		// Position changes are controlled geometry fixtures, not simulated
 		// player commands. Pause every phase until its real Draw and pointer.
 		w.g.frame = 83 + w.phase
@@ -143,6 +146,10 @@ func (w *mmoFarmCameraNativeWitness) Draw(dst *e.Image) {
 		cam, ok := g.farmCameraDrawn()
 		if !ok {
 			w.err = fmt.Errorf("camera missing")
+			return
+		}
+		if w.phase == 4 && (cam.x != 1 || cam.y != -85) || w.phase == 5 && (cam.x != 5119 || cam.y != 3469) {
+			w.err = fmt.Errorf("odd origin mismatch phase %d camera %+v", w.phase, cam)
 			return
 		}
 		// Exact same visual geometry rendered with legacy queue and no
