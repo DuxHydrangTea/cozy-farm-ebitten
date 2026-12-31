@@ -222,15 +222,15 @@ func (g *mmoShell) mmoHoverCamera() riverCamera {
 }
 
 func (g *mmoShell) drawMMOFarmHoverAndWater(dst *e.Image) {
-	if g.mmoFarmHoverBlocked() || !g.mmoHoverSnapshotValid() || g.ui == nil || !e.IsFocused() {
+	if g.mmoFarmHoverBlocked() || !g.mmoHoverSnapshotValid() || g.ui == nil || !g.controls.focused {
 		return
 	}
 	cam := g.mmoHoverCamera() // last actual Draw, not reach or server authority
-	if _, cells, ok := g.mmoWaterPreview(time.Now(), e.IsMouseButtonPressed(e.MouseButtonLeft)); ok {
+	if _, cells, ok := g.mmoWaterPreview(time.Now(), g.controls.mouseDown(e.MouseButtonLeft)); ok {
 		g.drawMMOWaterPreview(dst, cam, cells)
 		return
 	}
-	x, y := e.CursorPosition()
+	x, y := g.controls.x, g.controls.y
 	if q, f, ok := g.mmoCropHoverPlot(cam, x, y); ok {
 		g.drawMMOCropHover(dst, cam, q, f)
 	}

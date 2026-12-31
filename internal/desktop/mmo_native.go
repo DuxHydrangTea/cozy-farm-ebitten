@@ -19,13 +19,14 @@ import (
 	"cozyfarm.local/golang/internal/world"
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
 // mmoShell owns only presentation and ephemeral auth state. In M1 this
 // cannot call River Update, local save adapters or Advance. A snapshot
 // preview is explicitly read-only until M2's authoritative commands.
 type mmoShell struct {
+	events             mmoPresentationEvents
+	controls           mmoInputFrame
 	api                client.API
 	ui                 *Game
 	sprites            *actors.Sprites
@@ -562,6 +563,7 @@ func (g *mmoShell) installMMOSnapshot(loaded client.Loaded, state *r.State) bool
 	}
 	g.loaded = loaded
 	g.preview = p
+	g.events.snapshot(p)
 	g.cachedPreview = p
 	g.hasRevision = true
 	g.lastRevision = loaded.Farm.Revision
@@ -691,21 +693,17 @@ func (g *mmoShell) updateMMOFeel(now time.Time, focused bool) {
 }
 
 func (g *mmoShell) Update() error {
-	defer func() { g.updateMMOFeel(time.Now(), e.IsFocused()) }()
-	defer func() {
-		if g.preview != nil {
-			g.preview.observeRiverXP()
-		}
-	}()
-	defer func() { g.townHUDNotice.observe(time.Now(), g.town.mode == "town", g.notice) }()
+	g.controls.sample()
+	defer func() { g.updateMMOFeel(time.Now(), g.controls.focused) }()
+	defer func() { g.flushPresentation(time.Now()) }()
 	g.frame++
-	focused := e.IsFocused()
+	focused := g.controls.focused
 	// Fresh foreground gestures preempt an idle GET BEFORE any completion is
 	// applied, and are dispatched in this very frame after cancellation.
 	now := time.Now()
-	quiet := g.farmViewIdle(focused && !g.inputFocusBlocked) && !mmoHelpOpenEdge() && !g.systemMenu.blocks()
+	quiet := g.farmViewIdle(focused && !g.inputFocusBlocked) && !g.mmoHelpOpenEdge() && !g.systemMenu.blocks()
 	g.prePollMMOFarmView(now, quiet)
-	inputReady := g.mmoFocusInput(focused, e.IsMouseButtonPressed(e.MouseButtonLeft), mmoMovementInputDown())
+	inputReady := g.mmoFocusInput(focused, g.controls.primary().held, g.mmoMovementInputDown())
 	recoveryBefore := g.recovery
 	g.poll()
 	if e.IsWindowBeingClosed() {
@@ -713,52 +711,18 @@ func (g *mmoShell) Update() error {
 		g.resetSession()
 		return e.Termination
 	}
-	x, y := e.CursorPosition()
-	click := inpututil.IsMouseButtonJustPressed(e.MouseButtonLeft)
-	enter := inpututil.IsKeyJustPressed(e.KeyEnter)
-	esc := inpututil.IsKeyJustPressed(e.KeyEscape)
-	tab := inpututil.IsKeyJustPressed(e.KeyTab)
+	x, y := g.controls.x, g.controls.y
+	click := g.controls.primary().pressed
+	enter := g.controls.tap(e.KeyEnter)
+	esc := g.controls.cancel()
+	tab := g.controls.tap(e.KeyTab)
 	recovering := g.tickMMORecovery(now)
-	if g.systemMenu.blocks() {
-		g.updateMMOSystemMenu(inputReady, recoveryBefore)
-		return nil
-	}
-	if recovering {
-		if inputReady && !g.inputFocusBlocked && g.auth.AccessToken != "" {
-			if click && mmoLogoutErrorBox.contains(x, y) {
-				g.openMMOSystemMenu(true)
-			} else if esc {
-				g.openMMOSystemMenu(false)
-			}
-		}
-		return nil
-	}
-	if inputReady && esc && g.auth.AccessToken != "" {
-		g.handleMMOSystemEscape(now)
-		return nil
-	}
-	if g.updateMMOHelp(inputReady) {
-		return nil
-	}
-	if g.updateMMOFarmMap(inputReady, time.Now()) {
-		return nil
-	}
-	if g.updateMMOFishing(inputReady, time.Now()) {
-		return nil
-	}
-	if g.advanceMMOIndoor(inputReady) {
-		return nil
-	}
-	if g.updateMMOJournal(inputReady, time.Now()) {
-		return nil
-	}
-	if g.advanceMMOTown(inputReady) {
-		g.clearMMOFarmView()
+	if g.routeModalInput(inputReady, recovering, recoveryBefore, now) {
 		return nil
 	}
 	g.advanceFarmMovement()
 	g.tickMMOFarmView(time.Now(), quiet && inputReady)
-	if g.advanceCadence(inputReady && inpututil.IsMouseButtonJustReleased(e.MouseButtonLeft), inputReady && esc && !g.shipping.open) {
+	if g.advanceCadence(inputReady && g.controls.primary().released, inputReady && esc && !g.shipping.open) {
 		return nil
 	}
 	if !inputReady {
@@ -776,13 +740,7 @@ func (g *mmoShell) Update() error {
 		return nil
 	}
 	if g.auth.AccessToken != "" {
-		if g.updateMMOProductive(x, y, click, esc) {
-			return nil
-		}
-		if g.updateMMOBuild(x, y, click, esc) {
-			return nil
-		}
-		if g.updateMMOShipping(x, y, click, esc) {
+		if g.routeFarmPanels() {
 			return nil
 		}
 		// Town handoff has already consumed its own input. Future indoor/fishing
@@ -800,7 +758,7 @@ func (g *mmoShell) Update() error {
 		return nil
 	}
 	if tab {
-		if e.IsKeyPressed(e.KeyShift) {
+		if g.controls.down(e.KeyShift) {
 			g.focus = (g.focus + 3) % 4
 		} else {
 			g.focus = (g.focus + 1) % 4
@@ -847,7 +805,7 @@ func (g *mmoShell) Update() error {
 			limit = auth.MaxPasswordBytes
 		}
 		*dst = appendMMOText(*dst, e.AppendInputChars(nil), limit, g.focus == 1)
-		ticks := inpututil.KeyPressDuration(e.KeyBackspace)
+		ticks := g.controls.backspaceTicks
 		if ticks == 1 || (ticks > 24 && (ticks-24)%4 == 0) {
 			*dst = backMMOText(*dst)
 		}
@@ -866,7 +824,7 @@ func mmoBorder(dst *e.Image, b box, c rgb) {
 }
 func (g *mmoShell) button(dst *e.Image, b box, title string, selected bool) {
 	primary := b == mmoSubmitBox
-	x, y := e.CursorPosition()
+	x, y := g.controls.x, g.controls.y
 	fg := mocLaButton(dst, b, primary, true, selected, b.contains(x, y))
 	g.ui.center(dst, float64(b.x+b.w/2), mocLaLabelY(b, 23), title, 23, fg)
 }

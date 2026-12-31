@@ -10,7 +10,6 @@ import (
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
 // Typed presentation only. Never retain an offline transaction ticket or
@@ -163,7 +162,7 @@ func quoteMMOTownServiceChoices(s *r.State, kind string, index, qty int, choices
 
 func (g *mmoShell) reviewMMOTownService() bool {
 	p := &g.townShop
-	if p.serviceReview != nil || g.townShopLocked() || townDirection() != protocol.DirectionStop || g.town.frame.Snapshot.Sequence <= p.afterStopSeq {
+	if p.serviceReview != nil || g.townShopLocked() || g.townDirection() != protocol.DirectionStop || g.town.frame.Snapshot.Sequence <= p.afterStopSeq {
 		return false
 	}
 	s, ok := g.townServiceProjection()
@@ -188,7 +187,7 @@ func (g *mmoShell) reviewMMOTownService() bool {
 }
 func (g *mmoShell) confirmMMOTownService() bool {
 	p := &g.townShop
-	if p.serviceReview == nil || g.townShopLocked() || townDirection() != protocol.DirectionStop {
+	if p.serviceReview == nil || g.townShopLocked() || g.townDirection() != protocol.DirectionStop {
 		return false
 	}
 	old := *p.serviceReview
@@ -291,8 +290,8 @@ func (g *mmoShell) updateMMOTownService() bool {
 	if p.serviceReview == nil && p.index >= mmoTownServiceRows(s, p.special) {
 		p.index, p.quantity, p.serviceChoices = max(0, mmoTownServiceRows(s, p.special)-1), 1, [3]int{}
 	}
-	key := inpututil.IsKeyJustPressed
-	if key(e.KeyEscape) || farmPadTap(e.StandardGamepadButtonRightRight) || inpututil.IsMouseButtonJustPressed(e.MouseButtonRight) {
+	key := g.controls.tap
+	if key(e.KeyEscape) || g.controls.padTap(e.StandardGamepadButtonRightRight) || g.controls.mouseTap(e.MouseButtonRight) {
 		if p.serviceReview != nil {
 			p.interrupt()
 		} else {
@@ -301,13 +300,13 @@ func (g *mmoShell) updateMMOTownService() bool {
 		return true
 	}
 	if p.serviceReview != nil {
-		if key(e.KeyArrowLeft) || farmPadTap(e.StandardGamepadButtonLeftLeft) {
+		if key(e.KeyArrowLeft) || g.controls.padTap(e.StandardGamepadButtonLeftLeft) {
 			p.confirmFocus = false
 		}
-		if key(e.KeyArrowRight) || farmPadTap(e.StandardGamepadButtonLeftRight) {
+		if key(e.KeyArrowRight) || g.controls.padTap(e.StandardGamepadButtonLeftRight) {
 			p.confirmFocus = true
 		}
-		if key(e.KeyEnter) || key(e.KeySpace) || farmPadTap(e.StandardGamepadButtonRightBottom) {
+		if key(e.KeyEnter) || key(e.KeySpace) || g.controls.padTap(e.StandardGamepadButtonRightBottom) {
 			if p.confirmFocus {
 				g.confirmMMOTownService()
 			} else {
@@ -320,19 +319,19 @@ func (g *mmoShell) updateMMOTownService() bool {
 		case key(e.KeyTab):
 			g.toggleMMOTreeShop()
 			return true
-		case key(e.KeyArrowUp) || key(e.KeyArrowLeft) || farmPadTap(e.StandardGamepadButtonLeftTop):
+		case key(e.KeyArrowUp) || key(e.KeyArrowLeft) || g.controls.padTap(e.StandardGamepadButtonLeftTop):
 			p.index, p.quantity, p.serviceChoices = max(0, p.index-1), 1, [3]int{}
 			return true
-		case key(e.KeyArrowDown) || key(e.KeyArrowRight) || farmPadTap(e.StandardGamepadButtonLeftBottom):
+		case key(e.KeyArrowDown) || key(e.KeyArrowRight) || g.controls.padTap(e.StandardGamepadButtonLeftBottom):
 			p.index, p.quantity, p.serviceChoices = max(0, min(mmoTownServiceRows(s, p.special)-1, p.index+1)), 1, [3]int{}
 			return true
-		case key(e.Key1):
+		case key(e.KeyDigit1):
 			g.cycleMMOKitchenChoice(s, 0)
 			return true
-		case key(e.Key2):
+		case key(e.KeyDigit2):
 			g.cycleMMOKitchenChoice(s, 1)
 			return true
-		case key(e.Key3):
+		case key(e.KeyDigit3):
 			g.cycleMMOKitchenChoice(s, 2)
 			return true
 		case key(e.KeyPageUp):
@@ -350,12 +349,12 @@ func (g *mmoShell) updateMMOTownService() bool {
 		case key(e.KeyEnd):
 			g.serviceClick(s, ttMax)
 			return true
-		case key(e.KeyEnter) || key(e.KeySpace) || farmPadTap(e.StandardGamepadButtonRightBottom):
+		case key(e.KeyEnter) || key(e.KeySpace) || g.controls.padTap(e.StandardGamepadButtonRightBottom):
 			g.reviewMMOTownService()
 			return true
 		}
 	}
-	x, y := e.CursorPosition()
+	x, y := g.controls.x, g.controls.y
 	hit := 0
 	ids := []int{ttCancel, ttConfirm}
 	if p.serviceReview == nil {
@@ -390,10 +389,10 @@ func (g *mmoShell) updateMMOTownService() bool {
 			}
 		}
 	}
-	if inpututil.IsMouseButtonJustPressed(e.MouseButtonLeft) {
+	if g.controls.mouseTap(e.MouseButtonLeft) {
 		p.pressed = hit
 	}
-	if inpututil.IsMouseButtonJustReleased(e.MouseButtonLeft) {
+	if g.controls.mouseRelease(e.MouseButtonLeft) {
 		armed := p.pressed
 		p.pressed = 0
 		if armed != 0 && armed == hit {

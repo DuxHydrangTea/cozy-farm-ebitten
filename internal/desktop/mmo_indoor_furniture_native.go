@@ -11,7 +11,6 @@ import (
 	"cozyfarm.local/golang/internal/world"
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
 // No offline commit ticket is retained. Native preview creates a candidate
@@ -334,33 +333,33 @@ func (g *mmoShell) updateMMOIndoorBuild(s *r.State, ready bool) bool {
 		b.accept = false
 		return b.panel.build
 	}
-	key := inpututil.IsKeyJustPressed
-	x, y := e.CursorPosition()
-	click := inpututil.IsMouseButtonJustPressed(e.MouseButtonLeft)
+	key := g.controls.tap
+	x, y := g.controls.x, g.controls.y
+	click := g.controls.mouseTap(e.MouseButtonLeft)
 	if !b.panel.build {
-		if key(e.KeyB) || farmPadTap(e.StandardGamepadButtonRightTop) || click && interiorActionBoxes[interiorBuildButton].contains(x, y) {
+		if key(e.KeyB) || g.controls.padTap(e.StandardGamepadButtonRightTop) || click && interiorActionBoxes[interiorBuildButton].contains(x, y) {
 			g.toggleMMOIndoorBuild(s)
 			return true
 		}
 		return false
 	}
 	if b.review != nil {
-		if key(e.KeyEscape) || farmPadTap(e.StandardGamepadButtonRightRight) || click && interiorActionBoxes[interiorCancelQuote].contains(x, y) {
+		if key(e.KeyEscape) || g.controls.padTap(e.StandardGamepadButtonRightRight) || click && interiorActionBoxes[interiorCancelQuote].contains(x, y) {
 			b.review = nil
 			b.accept = false
 			return true
 		}
-		if key(e.KeyArrowLeft) || farmPadTap(e.StandardGamepadButtonLeftLeft) {
+		if key(e.KeyArrowLeft) || g.controls.padTap(e.StandardGamepadButtonLeftLeft) {
 			b.accept = false
 		}
-		if key(e.KeyArrowRight) || farmPadTap(e.StandardGamepadButtonLeftRight) {
+		if key(e.KeyArrowRight) || g.controls.padTap(e.StandardGamepadButtonLeftRight) {
 			b.accept = true
 		}
 		if click && interiorActionBoxes[interiorAcceptQuote].contains(x, y) {
 			g.confirmIndoorRequest()
 			return true
 		}
-		if key(e.KeyEnter) || farmPadTap(e.StandardGamepadButtonRightBottom) {
+		if key(e.KeyEnter) || g.controls.padTap(e.StandardGamepadButtonRightBottom) {
 			if b.accept {
 				g.confirmIndoorRequest()
 			} else {
@@ -370,7 +369,7 @@ func (g *mmoShell) updateMMOIndoorBuild(s *r.State, ready bool) bool {
 		}
 		return true
 	}
-	if key(e.KeyB) || key(e.KeyEscape) || farmPadTap(e.StandardGamepadButtonRightRight) {
+	if key(e.KeyB) || key(e.KeyEscape) || g.controls.padTap(e.StandardGamepadButtonRightRight) {
 		g.toggleMMOIndoorBuild(s)
 		return true
 	}
@@ -378,11 +377,11 @@ func (g *mmoShell) updateMMOIndoorBuild(s *r.State, ready bool) bool {
 	if room == nil {
 		return true
 	}
-	if key(e.KeyZ) || farmPadTap(e.StandardGamepadButtonFrontTopLeft) {
+	if key(e.KeyZ) || g.controls.padTap(e.StandardGamepadButtonFrontTopLeft) {
 		b.panel.selected = max(0, b.panel.selected-1)
 		b.panel.moving = 0
 	}
-	if key(e.KeyX) || farmPadTap(e.StandardGamepadButtonFrontTopRight) {
+	if key(e.KeyX) || g.controls.padTap(e.StandardGamepadButtonFrontTopRight) {
 		b.panel.selected = min(len(room.Decor)-1, b.panel.selected+1)
 		b.panel.moving = 0
 	}
@@ -393,7 +392,7 @@ func (g *mmoShell) updateMMOIndoorBuild(s *r.State, ready bool) bool {
 		b.panel.mouseY = y
 		b.panel.previewKnown = false
 	}
-	if d := indoorDirection(); d != protocol.DirectionStop && g.frame%6 == 0 {
+	if d := g.indoorDirection(); d != protocol.DirectionStop && g.frame%6 == 0 {
 		ux, uy := d.UnitVector()
 		if ux < 0 {
 			b.panel.cursor[0] -= 4
@@ -416,7 +415,7 @@ func (g *mmoShell) updateMMOIndoorBuild(s *r.State, ready bool) bool {
 		g.indoorBuildAction(s, interiorMoveButton)
 	case key(e.KeyR):
 		g.indoorBuildAction(s, interiorReclaimButton)
-	case key(e.KeySpace) || key(e.KeyEnter) || farmPadTap(e.StandardGamepadButtonRightBottom):
+	case key(e.KeySpace) || key(e.KeyEnter) || g.controls.padTap(e.StandardGamepadButtonRightBottom):
 		g.indoorBuildAction(s, interiorPlaceButton)
 	}
 	if click {

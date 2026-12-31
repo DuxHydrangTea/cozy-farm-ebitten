@@ -9,7 +9,6 @@ import (
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
 type mmoFarmServiceModel struct {
@@ -305,11 +304,11 @@ func (g *mmoShell) updateMMOFarmService(x, y int, click bool) bool {
 	choices := mmoFarmServiceChoices(s, k)
 	pages := max(1, (len(choices)+mmoServicePageSize-1)/mmoServicePageSize)
 	q.page = min(q.page, pages-1)
-	if click && mmoServicePagePrev.contains(x, y) || inpututil.IsKeyJustPressed(e.KeyPageUp) {
+	if click && mmoServicePagePrev.contains(x, y) || g.controls.tap(e.KeyPageUp) {
 		q.page = max(0, q.page-1)
 		return true
 	}
-	if click && mmoServicePageNext.contains(x, y) || inpututil.IsKeyJustPressed(e.KeyPageDown) {
+	if click && mmoServicePageNext.contains(x, y) || g.controls.tap(e.KeyPageDown) {
 		q.page = min(pages-1, q.page+1)
 		return true
 	}
@@ -358,7 +357,7 @@ func (g *mmoShell) updateMMOFarmService(x, y int, click bool) bool {
 		}
 	}
 	button := func(i int, key e.Key) bool {
-		return click && mmoProductiveButtons[i].contains(x, y) || inpututil.IsKeyJustPressed(key)
+		return click && mmoProductiveButtons[i].contains(x, y) || g.controls.tap(key)
 	}
 	switch k {
 	case r.Shed, r.Silo:

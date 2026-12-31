@@ -6,7 +6,6 @@ import (
 	"time"
 
 	e "github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
 // Presentation-only modal: opening, closing and declining never retire a
@@ -143,8 +142,8 @@ func (g *mmoShell) stepMMOSystemMenu(in mmoSystemInput, before mmoAutoRecovery) 
 }
 
 func (g *mmoShell) updateMMOSystemMenu(ready bool, before mmoAutoRecovery) {
-	q := mmoHelpRuntimeInput(ready)
-	x, y := e.CursorPosition()
+	q := g.mmoHelpRuntimeInput(ready)
+	x, y := g.controls.x, g.controls.y
 	hit := 0
 	if mmoSystemStayBox.contains(x, y) {
 		hit = mmoSystemStay
@@ -152,8 +151,8 @@ func (g *mmoShell) updateMMOSystemMenu(ready bool, before mmoAutoRecovery) {
 	if mmoSystemLeaveBox.contains(x, y) {
 		hit = mmoSystemLeave
 	}
-	tap := inpututil.IsKeyJustPressed
-	in := mmoSystemInput{ready: q.ready && q.focused, quiet: q.quiet, escape: tap(e.KeyEscape) || inpututil.IsMouseButtonJustPressed(e.MouseButtonRight) || farmPadTap(e.StandardGamepadButtonRightRight), choose: tap(e.KeyTab) || tap(e.KeyArrowLeft) || tap(e.KeyArrowRight) || farmPadTap(e.StandardGamepadButtonLeftLeft) || farmPadTap(e.StandardGamepadButtonLeftRight), activate: tap(e.KeyEnter) || farmPadTap(e.StandardGamepadButtonRightBottom), press: q.press, release: q.release, down: q.down, hit: hit}
+	tap := g.controls.tap
+	in := mmoSystemInput{ready: q.ready && q.focused, quiet: q.quiet, escape: tap(e.KeyEscape) || g.controls.mouseTap(e.MouseButtonRight) || g.controls.padTap(e.StandardGamepadButtonRightRight), choose: tap(e.KeyTab) || tap(e.KeyArrowLeft) || tap(e.KeyArrowRight) || g.controls.padTap(e.StandardGamepadButtonLeftLeft) || g.controls.padTap(e.StandardGamepadButtonLeftRight), activate: tap(e.KeyEnter) || g.controls.padTap(e.StandardGamepadButtonRightBottom), press: q.press, release: q.release, down: q.down, hit: hit}
 	g.stopForMMOSystemMenu()
 	// Recovery is always ticked before the overlay. If an ordinary command
 	// is in flight, wait for it to settle instead of cancelling it blindly.
@@ -169,65 +168,67 @@ func (g *mmoShell) updateMMOSystemMenu(ready bool, before mmoAutoRecovery) {
 // One Esc edge has one route, before any new gameplay hotkeys. Existing
 // panel cancel/receipt mechanisms own their retained in-flight work.
 func (g *mmoShell) handleMMOSystemEscape(now time.Time) {
-	switch {
-	case g.helpUI.open:
+	switch g.modalStack().top() {
+	case modalSystem:
+		return
+	case modalHelp:
 		g.closeMMOHelp()
-	case g.helpUI.releaseBlocked:
+	case modalHelpRelease:
 		// The existing release gate owns this edge.
-	case g.farmMap.phase != "":
-		if g.farmMap.phase == "reading" {
+	case modalMap:
+		if g.farmMap.phase == mapPhaseReading {
 			g.farmMap.abandoned = true
 		} else {
 			g.closeMMOFarmMap()
 		}
-	case g.fishingLocked():
+	case modalFishing:
 		// Existing exact-handle close/tombstone path, no implicit logout.
 		g.updateMMOFishing(true, now)
-	case g.journal.ui.open:
+	case modalJournal:
 		g.updateMMOJournal(true, now)
-	case g.indoor.build.review != nil:
+	case modalIndoorReview:
 		g.indoor.build.review = nil
 		g.indoor.build.accept = false
-	case g.indoor.build.panel.build:
+	case modalIndoorBuild:
 		if s, _, _, ok := g.indoorProjection(); ok {
 			g.toggleMMOIndoorBuild(s)
 		} else {
 			g.indoor.build.panel.build = false
 		}
-	case g.townMarket.open:
+	case modalMarket:
 		if g.townMarket.review != nil {
 			g.townMarket.interrupt()
 		} else {
 			g.closeMMOTownMarket()
 		}
-	case g.townShop.open:
+	case modalShop:
 		if g.townShop.review != nil || g.townShop.serviceReview != nil {
 			g.townShop.interrupt()
 		} else {
 			g.closeMMOTownShop()
 		}
-	case g.town.panel != nil && g.town.panel.open:
+	case modalTownPanel:
 		g.town.panel.open = false
 		g.town.panel.press = ""
 		if g.town.mode == "choose" {
 			g.resetMMOTown()
 		}
-	case g.cadencePending():
+	case modalCadence:
 		g.advanceCadence(false, true)
 		return
-	case g.productive.open:
+	case modalProductive:
 		if g.productive.review != nil {
 			g.productive.review = nil
 		} else {
 			g.closeMMOProductive()
 		}
-	case g.building.open:
+	case modalBuilding:
 		if g.building.review != nil || g.building.source != nil || g.building.specialSource != nil {
 			g.cancelMMOBuildReview()
 		} else {
 			g.closeMMOBuild()
 		}
-	case g.shipping.open || g.shipping.bag.open:
+	case modalShipping:
 		if g.shipping.work.review != nil {
 			g.shipping.work.review = nil
 		} else if g.shipping.armed || g.shipping.review != nil {
@@ -235,7 +236,7 @@ func (g *mmoShell) handleMMOSystemEscape(now time.Time) {
 		} else {
 			g.closeMMOShipping()
 		}
-	case g.town.mode == "" && g.indoor.mode == "" && g.commands.kind != "":
+	case modalTool:
 		g.commands.kind = ""
 		// Preserve status/receipt error text during uncertainty.
 		if g.commands.retry == nil && !g.commands.busy {

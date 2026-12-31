@@ -17,7 +17,6 @@ import (
 	"cozyfarm.local/golang/internal/world"
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
 // Online town owns only stream/presentation state. The committed farm
@@ -166,7 +165,7 @@ func (g *mmoShell) resetMMOTown() {
 
 // Compare a fresh socket pose with the exact loaded revision, not a
 // persisted gate position or an interpolated camera preview.
-func (g *mmoShell) canJoinTown() bool { return g.canJoinTownPhysical(indoorDirection()) }
+func (g *mmoShell) canJoinTown() bool { return g.canJoinTownPhysical(g.indoorDirection()) }
 
 // Recheck real neutral input both on opening and choosing a channel; a
 // previously stopped wire ACK is not proof that the player is no longer
@@ -623,8 +622,8 @@ func (g *mmoShell) recoverFarmMode() {
 		return mmoResult{town: g.loadFarmMode(ctx, api, auth, "recover_farm", enabled)}
 	})
 }
-func townDirection() protocol.Direction {
-	return mmoKeyboardDirection()
+func (g *mmoShell) townDirection() protocol.Direction {
+	return g.mmoKeyboardDirection()
 }
 
 // A focus/modal interruption requires a neutral physical state before
@@ -649,7 +648,7 @@ func (g *mmoShell) advanceMMOTown(inputReady bool) bool {
 	t := &g.town
 	g.pollTownStream()
 	if t.mode == "" {
-		if inputReady && e.IsFocused() && g.auth.AccessToken != "" && g.pending == nil && !g.cadencePending() && !g.shipping.open && inpututil.IsKeyJustPressed(e.KeyF6) {
+		if inputReady && g.controls.focused && g.auth.AccessToken != "" && g.pending == nil && !g.cadencePending() && !g.shipping.open && g.controls.tap(e.KeyF6) {
 			g.openTownChooser()
 			return true
 		}
@@ -658,7 +657,7 @@ func (g *mmoShell) advanceMMOTown(inputReady bool) bool {
 	if g.movement.socket != nil {
 		g.movement.socket.SetDirection(protocol.DirectionStop)
 	}
-	if !e.IsFocused() {
+	if !g.controls.focused {
 		g.townShop.interrupt()
 		g.townMarket.interrupt()
 		t.focusBlocked = true
@@ -670,10 +669,10 @@ func (g *mmoShell) advanceMMOTown(inputReady bool) bool {
 		return true
 	}
 	if t.focusBlocked {
-		held := townDirection() != protocol.DirectionStop || e.IsMouseButtonPressed(e.MouseButtonLeft) || (g.townMarket.open && !marketNeutral())
-		for _, key := range []e.Key{e.KeyF6, e.KeyE, e.KeyF, e.KeyT, e.KeyEscape, e.KeyEnter, e.KeyPageUp, e.KeyPageDown, e.KeySpace, e.KeyMinus, e.KeyEqual, e.KeyEnd, e.Key1, e.Key2, e.Key3, e.Key5, e.KeyTab} {
+		held := g.townDirection() != protocol.DirectionStop || g.controls.mouseDown(e.MouseButtonLeft) || (g.townMarket.open && !g.marketNeutral())
+		for _, key := range []e.Key{e.KeyF6, e.KeyE, e.KeyF, e.KeyT, e.KeyEscape, e.KeyEnter, e.KeyPageUp, e.KeyPageDown, e.KeySpace, e.KeyMinus, e.KeyEqual, e.KeyEnd, e.KeyDigit1, e.KeyDigit2, e.KeyDigit3, e.KeyDigit5, e.KeyTab} {
 
-			held = held || e.IsKeyPressed(key)
+			held = held || g.controls.down(key)
 		}
 		t.pump.set(protocol.DirectionStop)
 		if !held {
@@ -687,7 +686,7 @@ func (g *mmoShell) advanceMMOTown(inputReady bool) bool {
 	}
 	if g.commands.retry != nil {
 		t.pump.set(protocol.DirectionStop)
-		if inpututil.IsKeyJustPressed(e.KeyEscape) {
+		if g.controls.cancel() {
 			g.openMMOSystemMenu(false)
 		}
 		return true
@@ -728,31 +727,31 @@ func (g *mmoShell) advanceMMOTown(inputReady bool) bool {
 			t.pump.set(townInputEdge(protocol.DirectionStop, true, true, &t.requireNeutral))
 			return true
 		}
-		if inpututil.IsKeyJustPressed(e.KeyE) && g.townCanReturn() {
+		if g.controls.interact() && g.townCanReturn() {
 			g.beginTownLeave(false)
 			return true
 		}
-		if (inpututil.IsKeyJustPressed(e.KeyE) || farmPadTap(e.StandardGamepadButtonRightBottom)) && g.openMMOTownMarket() {
+		if (g.controls.interact() || g.controls.padTap(e.StandardGamepadButtonRightBottom)) && g.openMMOTownMarket() {
 			return true
 		}
-		if inpututil.IsKeyJustPressed(e.KeyE) && g.openMMOTownShop() {
+		if g.controls.interact() && g.openMMOTownShop() {
 			return true
 		}
-		if inpututil.IsKeyJustPressed(e.KeyE) && g.openMMONearbySocial() {
+		if g.controls.interact() && g.openMMONearbySocial() {
 			return true
 		}
-		if inpututil.IsKeyJustPressed(e.KeyEscape) {
+		if g.controls.cancel() {
 			g.openMMOSystemMenu(false)
 			return true
 		}
-		physical := townDirection()
+		physical := g.townDirection()
 		actual := townInputEdge(physical, true, false, &t.requireNeutral)
 		now := time.Now()
 		t.anim.recordInput(actual, true, now)
 		g.advanceTownPrediction(now, physical, actual)
 	case "recover_join", "recover_leave":
 		// Recovery is owned by the shared Update-thread coordinator.
-		if inpututil.IsKeyJustPressed(e.KeyEscape) {
+		if g.controls.cancel() {
 			g.openMMOSystemMenu(false)
 		}
 	}

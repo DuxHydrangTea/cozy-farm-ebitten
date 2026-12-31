@@ -44,7 +44,7 @@ func (v mmoCadenceVisual) pose(now time.Time) (*toolSwing, bool) {
 	if d < 0 {
 		d = 0
 	}
-	if d >= 400*time.Millisecond {
+	if d >= mmoSwingDuration {
 		return nil, false
 	}
 	return &toolSwing{action: v.action, tick: int(d * 60 / time.Second)}, true
@@ -63,28 +63,12 @@ func (g *mmoShell) startCadenceVisual(t *client.CadenceTracker) {
 	if w.id != a.RequestID || w.kind != q.Type || !g.feelScope(w) {
 		return
 	}
-	action := actors.Till
-	delay := time.Second / 15
-	switch q.Type {
-	case protocol.CommandSow:
-		action = actors.Sow
-		delay = 4 * time.Second / 15
-	case protocol.CommandWater:
-		action = actors.Water
-		delay = 2 * time.Second / 15
-	case protocol.CommandHarvest:
-		action = actors.Harvest
-		delay = 2 * time.Second / 15
-	case protocol.CommandClear:
-		action = actors.Chop
-	case protocol.CommandStrikeSurface:
-		action = actors.Mine
-	}
+	spec := toolVisualSpec(q.Type)
 	dir := w.dir
 	// Server's relative time selects presentation phase only. It never
 	// determines command success, charge or local production.
-	start := time.Now().Add(a.ImpactAt.Sub(a.ServerTime) - delay)
-	g.cadence.visual = mmoCadenceVisual{id: a.RequestID, action: action, start: start, dir: dir}
+	start := time.Now().Add(a.ImpactAt.Sub(a.ServerTime) - spec.impact)
+	g.cadence.visual = mmoCadenceVisual{id: a.RequestID, action: spec.action, start: start, dir: dir}
 }
 
 type mmoCadenceResult struct {

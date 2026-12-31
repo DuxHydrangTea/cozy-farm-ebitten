@@ -25,6 +25,9 @@ func (n *mmoTownHUDNotice) observe(now time.Time, town bool, message string) {
 		n.text = message
 		n.until = now.Add(mmoTownNoticeDuration)
 	}
+	n.expire(now)
+}
+func (n *mmoTownHUDNotice) expire(now time.Time) {
 	if n.text != "" && !now.Before(n.until) {
 		n.text = ""
 	}

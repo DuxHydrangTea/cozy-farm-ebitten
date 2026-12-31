@@ -12,7 +12,6 @@ import (
 	"cozyfarm.local/golang/internal/world"
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
 type mmoFarmMapScope struct {
@@ -21,8 +20,17 @@ type mmoFarmMapScope struct {
 	lease  client.CadenceLease
 	floor  int64
 }
+type mmoMapPhase string
+
+const (
+	mapPhaseStopping mmoMapPhase = "stopping"
+	mapPhaseReading  mmoMapPhase = "reading"
+	mapPhaseMatching mmoMapPhase = "matching"
+	mapPhaseOpen     mmoMapPhase = "open"
+)
+
 type mmoFarmMapUI struct {
-	phase            string // stopping, reading, matching, open
+	phase            mmoMapPhase
 	scope            *mmoFarmMapScope
 	deadline         time.Time
 	abandoned        bool
@@ -32,9 +40,7 @@ type mmoFarmMapUI struct {
 }
 
 func (g *mmoShell) mapContextAvailable() bool {
-	_, unresolved := g.unresolved[g.commandOwner()]
-	_, indoorUnresolved := g.indoorUnresolved()
-	return !g.helpBlocksInput() && g.auth.AccessToken != "" && g.preview != nil && g.preview.s != nil && g.loaded.Profile.Account == g.auth.Account && g.loaded.Profile.FarmID == g.auth.FarmID && g.loaded.Farm.FarmID == g.auth.FarmID && !g.townBlocksFarm() && g.indoor.mode == "" && !g.preview.s.InTown() && !g.preview.s.InInterior() && g.preview.cropReview == nil && g.movement.enabled && g.movement.socket != nil && !g.inputFocusBlocked && !g.shipping.open && !g.shipping.armed && !g.journal.ui.open && g.journal.read == nil && !g.productive.open && !g.building.open && g.building.review == nil && g.building.source == nil && g.building.specialSource == nil && !g.fishingLocked() && !g.townShop.open && !g.townMarket.open && g.townMarket.read == nil && !g.refillAnomalyLocked() && !g.commands.busy && g.commands.retry == nil && !unresolved && !indoorUnresolved && !g.cadencePending() && !g.cadenceVisualActive()
+	return g.farmCapabilities().mapContext
 }
 func (g *mmoShell) beginMMOFarmMap(now time.Time) bool {
 	if g.pending != nil && g.pending.backgroundView {
@@ -53,7 +59,7 @@ func (g *mmoShell) beginMMOFarmMap(now time.Time) bool {
 	}
 	g.clearMMOFarmView()
 	g.farmNeutral = true
-	g.farmMap = mmoFarmMapUI{phase: "stopping", scope: &mmoFarmMapScope{owner: g.commandOwner(), socket: socket, lease: l, floor: max(g.loaded.Farm.Revision, g.lastRevision, g.acknowledgedFloor[g.commandOwner()])}, deadline: now.Add(4 * time.Second)}
+	g.farmMap = mmoFarmMapUI{phase: mapPhaseStopping, scope: &mmoFarmMapScope{owner: g.commandOwner(), socket: socket, lease: l, floor: max(g.loaded.Farm.Revision, g.lastRevision, g.acknowledgedFloor[g.commandOwner()])}, deadline: now.Add(4 * time.Second)}
 	g.notice = ""
 	return true
 }
@@ -89,7 +95,7 @@ func (g *mmoShell) startFarmMapRead(pose client.FarmPose, now time.Time) {
 	}
 	q := g.farmMap.scope
 	q.floor = max(q.floor, pose.Revision)
-	g.farmMap.phase = "reading"
+	g.farmMap.phase = mapPhaseReading
 	g.farmMap.deadline = now.Add(18 * time.Second)
 	a, api := g.auth, g.api
 	g.start(func(ctx context.Context) mmoResult {
@@ -102,7 +108,7 @@ func (g *mmoShell) startFarmMapRead(pose client.FarmPose, now time.Time) {
 }
 func (g *mmoShell) finishFarmMapRead(v mmoResult, now time.Time) {
 	q := v.mapRead
-	if q == nil || g.farmMap.scope != q || g.farmMap.phase != "reading" || g.commandOwner() != q.owner || g.movement.socket != q.socket {
+	if q == nil || g.farmMap.scope != q || g.farmMap.phase != mapPhaseReading || g.commandOwner() != q.owner || g.movement.socket != q.socket {
 		return
 	}
 	abandoned := g.farmMap.abandoned || g.inputFocusBlocked
@@ -146,7 +152,7 @@ func (g *mmoShell) finishFarmMapRead(v mmoResult, now time.Time) {
 		g.closeMMOFarmMap()
 		return
 	}
-	g.farmMap.phase = "matching"
+	g.farmMap.phase = mapPhaseMatching
 	g.farmMap.deadline = now.Add(4 * time.Second)
 }
 func sameMMOMapFeet(a, b client.FarmPose) bool {
@@ -155,7 +161,7 @@ func sameMMOMapFeet(a, b client.FarmPose) bool {
 func (g *mmoShell) currentMapPresentation() bool {
 	m := &g.farmMap
 	p := g.preview
-	if m.phase != "open" || p == nil || p.s != m.state || !p.mapOpen || g.pending != nil || g.loaded.Farm.Revision != m.pose.Revision || !g.loaded.Farm.LastSimulatedAt.Equal(m.cursor) || !g.loaded.Farm.ServerTime.Equal(m.observed) {
+	if m.phase != mapPhaseOpen || p == nil || p.s != m.state || !p.mapOpen || g.pending != nil || g.loaded.Farm.Revision != m.pose.Revision || !g.loaded.Farm.LastSimulatedAt.Equal(m.cursor) || !g.loaded.Farm.ServerTime.Equal(m.observed) {
 		return false
 	}
 	// A STOP heartbeat can be briefly in flight while the actor stays
@@ -205,7 +211,7 @@ func (g *mmoShell) openMatchedFarmMap(now time.Time) bool {
 	if !p.s.Fits(world.Vec{X: pose.X, Y: pose.Y}) {
 		return false
 	}
-	g.farmMap.phase = "open"
+	g.farmMap.phase = mapPhaseOpen
 	g.farmMap.pose, g.farmMap.state, g.farmMap.cursor, g.farmMap.observed = pose, p.s, cursor, observed
 	withMMOMapPose(p, pose, observed, func() {
 		p.mapOpen = true
@@ -220,14 +226,14 @@ func (g *mmoShell) updateMMOFarmMap(inputReady bool, now time.Time) bool {
 	}
 	m := &g.farmMap
 	if m.phase == "" {
-		return inputReady && riverMapToggleTap() && g.beginMMOFarmMap(now)
+		return inputReady && g.controls.mapToggle() && g.beginMMOFarmMap(now)
 	}
 	if g.movement.socket != nil {
 		g.movement.socket.SetDirection(protocol.DirectionStop)
 	}
 	g.farmNeutral = true
-	closeRequested := !inputReady || !e.IsFocused() || riverMapToggleTap() || inpututil.IsKeyJustPressed(e.KeyEscape) || farmPadTap(e.StandardGamepadButtonRightRight)
-	if m.phase == "reading" {
+	closeRequested := !inputReady || !g.controls.focused || g.controls.mapToggle() || g.controls.cancel() || g.controls.padTap(e.StandardGamepadButtonRightRight)
+	if m.phase == mapPhaseReading {
 		// Don't drop an auth-refresh result. It may be the only valid rotated
 		// refresh token; mark abandoned and finish the owned GET safely.
 		m.abandoned = m.abandoned || closeRequested
@@ -237,25 +243,25 @@ func (g *mmoShell) updateMMOFarmMap(inputReady bool, now time.Time) bool {
 		g.closeMMOFarmMap()
 		return true
 	}
-	if m.phase != "open" && now.After(m.deadline) {
+	if m.phase != mapPhaseOpen && now.After(m.deadline) {
 		g.closeMMOFarmMap()
 		g.notice = "Chưa có vị trí dừng / revision hợp lệ. Mở F4 lại."
 		return true
 	}
 	switch m.phase {
-	case "stopping":
+	case mapPhaseStopping:
 		pose, ok := g.currentFarmMapLease()
 		if ok {
 			g.startFarmMapRead(pose, now)
 		}
-	case "matching":
+	case mapPhaseMatching:
 		if !g.openMatchedFarmMap(now) {
 			if pose, ok := g.currentFarmMapLease(); ok && pose.Revision > g.loaded.Farm.Revision {
 				g.closeMMOFarmMap()
 				g.notice = "Nông trại đã đổi. Mở F4 lại."
 			}
 		}
-	case "open":
+	case mapPhaseOpen:
 		if !g.currentMapPresentation() {
 			g.closeMMOFarmMap()
 			g.notice = "Vị trí hoặc phiên bản đã đổi. Mở F4 lại."
@@ -263,8 +269,7 @@ func (g *mmoShell) updateMMOFarmMap(inputReady bool, now time.Time) bool {
 		}
 		p := g.preview
 		withMMOMapPose(p, m.pose, m.observed, func() {
-			x, y := e.CursorPosition()
-			p.stepRiverMapPin(riverMapPinControls(x, y))
+			p.stepRiverMapPin(g.controls.mapPin())
 		})
 		if !p.mapOpen {
 			g.closeMMOFarmMap()
@@ -283,10 +288,10 @@ func (g *mmoShell) drawMMOFarmMap(dst *e.Image) bool {
 		fill(dst, 0, 0, 1280, 720, dark)
 		g.ui.center(dst, 640, 260, "Bản đồ nông trại · server", 31, cream)
 		label := "Đang xác nhận vị trí dừng…"
-		if m.phase == "reading" {
+		if m.phase == mapPhaseReading {
 			label = "Đang lấy ảnh chụp dữ liệu UTC từ server…"
 		}
-		if m.phase == "matching" {
+		if m.phase == mapPhaseMatching {
 			label = "Đang đợi vị trí khớp revision…"
 		}
 		g.ui.center(dst, 640, 318, label, 22, mint)
@@ -300,7 +305,7 @@ func (g *mmoShell) drawMMOFarmMap(dst *e.Image) bool {
 		// invokes the existing actual full-world renderer and exclusive delivery.
 		p.drawRiverMap(dst)
 		g.ui.fitLabel(dst, 956, 548, 188, fmt.Sprintf("UTC dữ liệu %s", m.cursor.UTC().Format("15:04")), 15, mint)
-		if !e.IsFocused() {
+		if !g.controls.focused {
 			p.cancelQueuedFarmJPEG()
 		} else if pose, stopped := g.currentFarmMapLease(); stopped && sameMMOMapFeet(pose, m.pose) {
 			p.drawRequestedFarmJPEG()

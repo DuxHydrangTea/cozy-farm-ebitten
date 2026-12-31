@@ -9,7 +9,6 @@ import (
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
 // F2's work tab is the actual global farm inventory context implemented by
@@ -122,7 +121,7 @@ func (g *mmoShell) updateMMOFarmWork(x, y int, click bool) bool {
 			p.review = nil
 			return true
 		}
-		if click && mmoWorkConfirm.contains(x, y) || inpututil.IsKeyJustPressed(e.KeyEnter) {
+		if click && mmoWorkConfirm.contains(x, y) || g.controls.tap(e.KeyEnter) {
 			g.confirmMMOFarmWork()
 		}
 		return true
@@ -134,9 +133,9 @@ func (g *mmoShell) updateMMOFarmWork(x, y int, click bool) bool {
 			return true
 		}
 	}
-	if inpututil.IsKeyJustPressed(e.KeyPageUp) || inpututil.IsKeyJustPressed(e.KeyPageDown) {
+	if g.controls.tap(e.KeyPageUp) || g.controls.tap(e.KeyPageDown) {
 		step := 1
-		if inpututil.IsKeyJustPressed(e.KeyPageUp) {
+		if g.controls.tap(e.KeyPageUp) {
 			step = -1
 		}
 		p.recipe = (p.recipe + r.FarmRecipeCount + step) % r.FarmRecipeCount
@@ -150,13 +149,13 @@ func (g *mmoShell) updateMMOFarmWork(x, y int, click bool) bool {
 		}
 	}
 	switch {
-	case click && mmoWorkProcess.contains(x, y) || inpututil.IsKeyJustPressed(e.KeyP):
+	case click && mmoWorkProcess.contains(x, y) || g.controls.tap(e.KeyP):
 		g.beginMMOFarmWork(protocol.CommandFarmProcess)
-	case click && mmoWorkOrder.contains(x, y) || inpututil.IsKeyJustPressed(e.KeyO):
+	case click && mmoWorkOrder.contains(x, y) || g.controls.tap(e.KeyO):
 		g.beginMMOFarmWork(protocol.CommandLocalOrder)
-	case click && mmoWorkFodder.contains(x, y) || inpututil.IsKeyJustPressed(e.KeyF):
+	case click && mmoWorkFodder.contains(x, y) || g.controls.tap(e.KeyF):
 		g.beginMMOFarmWork(protocol.CommandCutFodder)
-	case click && mmoWorkWater.contains(x, y) || inpututil.IsKeyJustPressed(e.KeyU):
+	case click && mmoWorkWater.contains(x, y) || g.controls.tap(e.KeyU):
 		g.beginMMOFarmWork(protocol.CommandWateringUpgrade)
 	}
 	return true

@@ -78,6 +78,9 @@ func writeFarmSnapshot(w http.ResponseWriter, r *http.Request, v protocol.FarmRe
 		writeError(w, protocol.CodeInternal)
 		return
 	}
+	writeFarmBytes(w, r, b)
+}
+func writeFarmBytes(w http.ResponseWriter, r *http.Request, b []byte) {
 	w.Header().Add("Vary", "Accept-Encoding")
 	if len(b) < farmGzipThreshold || !gzipAccepted(r.Header) {
 		w.WriteHeader(http.StatusOK)

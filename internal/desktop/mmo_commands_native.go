@@ -14,7 +14,6 @@ import (
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
 type mmoCommandUI struct {
@@ -542,27 +541,27 @@ func (g *mmoShell) updateFarmCommands(x, y int, click, esc bool) bool {
 	boxes := g.commandBoxes()
 	_, cadence := g.cadenceAdapter()
 	switch {
-	case inpututil.IsKeyJustPressed(e.Key1) || click && boxes[0].contains(x, y):
+	case g.controls.tap(e.KeyDigit1) || click && boxes[0].contains(x, y):
 		g.commands.kind = protocol.CommandSow
 		g.notice = ""
 		return true
-	case inpututil.IsKeyJustPressed(e.Key2) || click && boxes[1].contains(x, y):
+	case g.controls.tap(e.KeyDigit2) || click && boxes[1].contains(x, y):
 		g.commands.kind = protocol.CommandWater
 		g.notice = ""
 		return true
-	case inpututil.IsKeyJustPressed(e.Key3) || click && boxes[2].contains(x, y):
+	case g.controls.tap(e.KeyDigit3) || click && boxes[2].contains(x, y):
 		g.commands.kind = protocol.CommandHarvest
 		g.notice = ""
 		return true
-	case cadence && (inpututil.IsKeyJustPressed(e.Key4) || click && boxes[3].contains(x, y)):
+	case cadence && (g.controls.tap(e.KeyDigit4) || click && boxes[3].contains(x, y)):
 		g.commands.kind = protocol.CommandHoe
 		g.notice = ""
 		return true
-	case cadence && (inpututil.IsKeyJustPressed(e.Key5) || click && boxes[4].contains(x, y)):
+	case cadence && (g.controls.tap(e.KeyDigit5) || click && boxes[4].contains(x, y)):
 		g.commands.kind = protocol.CommandClear
 		g.notice = ""
 		return true
-	case inpututil.IsKeyJustPressed(e.KeyC) || click && boxes[5].contains(x, y):
+	case g.controls.tap(e.KeyC) || click && boxes[5].contains(x, y):
 		g.chooseCrop(1)
 		g.commands.kind = protocol.CommandSow
 		g.notice = ""
@@ -656,7 +655,7 @@ func (g *mmoShell) drawFarmCommandBar(dst *e.Image) {
 		}
 		g.drawMMOTool(dst, boxes[3], "4 · Cuốc", g.commands.kind == protocol.CommandHoe, toolIcon("hoe"))
 		key := "axe"
-		mx, my := e.CursorPosition()
+		mx, my := g.controls.x, g.controls.y
 		if cell, ok := g.targetMMOCell(mx, my); ok {
 			if _, surface := g.preview.s.SurfaceResourceAt(cell); surface {
 				key = "pickaxe"
@@ -676,7 +675,7 @@ func (g *mmoShell) drawFarmCommandBar(dst *e.Image) {
 			msg = "Đang đồng bộ kết quả server…"
 		}
 	}
-	if level, _, ok := g.mmoWaterPreview(time.Now(), e.IsMouseButtonPressed(e.MouseButtonLeft)); ok {
+	if level, _, ok := g.mmoWaterPreview(time.Now(), g.controls.mouseDown(e.MouseButtonLeft)); ok {
 		msg = fmt.Sprintf("Tưới · bậc %d (dự kiến) · thả để server xác nhận", level+1)
 	}
 	if msg == "" {
@@ -686,7 +685,7 @@ func (g *mmoShell) drawFarmCommandBar(dst *e.Image) {
 	if g.commands.busy || g.commands.retry != nil || g.cadencePending() || g.commands.kind == "" {
 		return
 	}
-	x, y := e.CursorPosition()
+	x, y := g.controls.x, g.controls.y
 	cell, ok := g.targetMMOCell(x, y)
 	if !ok {
 		return

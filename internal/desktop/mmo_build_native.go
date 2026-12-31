@@ -11,7 +11,6 @@ import (
 	"cozyfarm.local/golang/internal/world"
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
 type mmoBuildMode uint8
@@ -324,7 +323,7 @@ func (g *mmoShell) updateMMOBuild(x, y int, click, esc bool) bool {
 		g.closeMMOBuild()
 		return false
 	}
-	toggle := inpututil.IsKeyJustPressed(e.KeyB)
+	toggle := g.controls.tap(e.KeyB)
 	if !b.open {
 		if !toggle {
 			return false
@@ -342,7 +341,7 @@ func (g *mmoShell) updateMMOBuild(x, y int, click, esc bool) bool {
 		return true
 	}
 	if b.review != nil || b.source != nil || b.specialSource != nil {
-		if mmoMovementInputDown() || b.review != nil && !g.sameFarmReviewContext(b.review.view) || (b.source != nil || b.specialSource != nil) && !g.sameFarmReviewContext(b.sourceView) {
+		if g.mmoMovementInputDown() || b.review != nil && !g.sameFarmReviewContext(b.review.view) || (b.source != nil || b.specialSource != nil) && !g.sameFarmReviewContext(b.sourceView) {
 			g.cancelMMOBuildReview()
 			g.notice = "Vị trí hoặc nông trại đã đổi. Chọn lại."
 		}
@@ -354,12 +353,12 @@ func (g *mmoShell) updateMMOBuild(x, y int, click, esc bool) bool {
 	if b.review != nil {
 		pages := mmoImpactPages(b.review)
 		if pages > 1 {
-			if click && mmoImpactNext.contains(x, y) || inpututil.IsKeyJustPressed(e.KeyPageDown) {
+			if click && mmoImpactNext.contains(x, y) || g.controls.tap(e.KeyPageDown) {
 				b.reviewPage = min(pages-1, b.reviewPage+1)
 				b.reviewSeen = max(b.reviewSeen, b.reviewPage)
 				return true
 			}
-			if click && mmoImpactPrev.contains(x, y) || inpututil.IsKeyJustPressed(e.KeyPageUp) {
+			if click && mmoImpactPrev.contains(x, y) || g.controls.tap(e.KeyPageUp) {
 				b.reviewPage = max(0, b.reviewPage-1)
 				return true
 			}
@@ -368,12 +367,12 @@ func (g *mmoShell) updateMMOBuild(x, y int, click, esc bool) bool {
 			g.cancelMMOBuildReview()
 			return false
 		}
-		if inpututil.IsKeyJustPressed(e.KeyEnter) || click && mmoBuildConfirm.contains(x, y) {
+		if g.controls.tap(e.KeyEnter) || click && mmoBuildConfirm.contains(x, y) {
 			g.confirmMMOBuild()
 		}
 		return true
 	}
-	if click && mmoBuildSpecial.contains(x, y) || inpututil.IsKeyJustPressed(e.KeyT) {
+	if click && mmoBuildSpecial.contains(x, y) || g.controls.tap(e.KeyT) {
 		b.special = !b.special
 		b.kind = r.Fence
 		if b.special {
@@ -385,9 +384,9 @@ func (g *mmoShell) updateMMOBuild(x, y int, click, esc bool) bool {
 		return true
 	}
 	kinds := mmoBuildMenuKinds(b.special)
-	if inpututil.IsKeyJustPressed(e.KeyPageUp) || inpututil.IsKeyJustPressed(e.KeyPageDown) {
+	if g.controls.tap(e.KeyPageUp) || g.controls.tap(e.KeyPageDown) {
 		step := 1
-		if inpututil.IsKeyJustPressed(e.KeyPageUp) {
+		if g.controls.tap(e.KeyPageUp) {
 			step = -1
 		}
 		i := slices.Index(kinds, b.kind)
@@ -406,11 +405,11 @@ func (g *mmoShell) updateMMOBuild(x, y int, click, esc bool) bool {
 			return true
 		}
 	}
-	acquire := click && mmoBuildBuy.contains(x, y) || inpututil.IsKeyJustPressed(e.KeyP)
-	craft := click && mmoBuildCraft.contains(x, y) || inpututil.IsKeyJustPressed(e.KeyC)
+	acquire := click && mmoBuildBuy.contains(x, y) || g.controls.tap(e.KeyP)
+	craft := click && mmoBuildCraft.contains(x, y) || g.controls.tap(e.KeyC)
 	if acquire || craft {
 		g.cancelMMOBuildReview()
-		if mmoMovementInputDown() {
+		if g.mmoMovementInputDown() {
 			g.notice = "Dừng lại trước khi nhận công trình."
 			return true
 		}
@@ -423,15 +422,15 @@ func (g *mmoShell) updateMMOBuild(x, y int, click, esc bool) bool {
 		return true
 	}
 	switch {
-	case click && mmoBuildPlaceBox.contains(x, y) || inpututil.IsKeyJustPressed(e.KeyG):
+	case click && mmoBuildPlaceBox.contains(x, y) || g.controls.tap(e.KeyG):
 		b.mode = mmoBuildPlace
 		g.cancelMMOBuildReview()
 		return true
-	case click && mmoBuildMoveBox.contains(x, y) || inpututil.IsKeyJustPressed(e.KeyM):
+	case click && mmoBuildMoveBox.contains(x, y) || g.controls.tap(e.KeyM):
 		b.mode = mmoBuildMove
 		g.cancelMMOBuildReview()
 		return true
-	case click && mmoBuildReturnBox.contains(x, y) || inpututil.IsKeyJustPressed(e.KeyR):
+	case click && mmoBuildReturnBox.contains(x, y) || g.controls.tap(e.KeyR):
 		b.mode = mmoBuildReturn
 		g.cancelMMOBuildReview()
 		return true
@@ -445,7 +444,7 @@ func (g *mmoShell) updateMMOBuild(x, y int, click, esc bool) bool {
 		if x < 0 || x >= 1280 || y < 86 || y >= 626 {
 			return !(mmoLogoutBox.contains(x, y))
 		}
-		if mmoMovementInputDown() {
+		if g.mmoMovementInputDown() {
 			g.notice = "Dừng lại trước khi chọn vị trí."
 			return true
 		}

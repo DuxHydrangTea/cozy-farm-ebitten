@@ -13,7 +13,6 @@ import (
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	"cozyfarm.local/golang/internal/world"
 	r "cozyfarm.local/golang/internal/world/river"
-	e "github.com/hajimehoshi/ebiten/v2"
 )
 
 // Local scope is assembled independently from the arriving private frame.
@@ -369,15 +368,7 @@ func (g *mmoShell) farmPredictionContext() (mmoFarmPredictionContext, bool) {
 // Includes same-frame modal/cadence changes which happen AFTER movement
 // Update, and modal paths which skip movement Update entirely.
 func (g *mmoShell) farmPredictionAllowed(focused bool) bool {
-	_, unresolved := g.unresolved[g.commandOwner()]
-	_, indoorUnresolved := g.indoorUnresolved()
-	return g.farmPredictionEnabled && focused && !g.inputFocusBlocked && !g.farmNeutral && !g.helpBlocksInput() && !g.recovery.active &&
-		g.farmMap.phase == "" && g.indoor.mode == "" && !g.townBlocksFarm() && !g.fishingLocked() &&
-		!g.journal.ui.open && g.journal.read == nil && !g.building.open && g.building.review == nil && g.building.source == nil && g.building.specialSource == nil &&
-		!g.productive.open && !g.shipping.open && !g.shipping.armed && !g.commands.busy && g.commands.retry == nil &&
-		g.pending == nil && !g.movement.opening && !g.movement.reading &&
-		!g.cadencePending() && !g.cadenceVisualActive() && !g.refillAnomalyLocked() && !unresolved && !indoorUnresolved &&
-		g.preview != nil && g.preview.s != nil && !g.preview.s.InTown() && !g.preview.s.InInterior()
+	return focused && g.farmCapabilities().predict
 }
 
 // Pre-existing actual direction remains the sole writer input. Optional
@@ -437,7 +428,7 @@ func (g *mmoShell) writeFarmDirection(actual protocol.Direction, allowed, physic
 // Same immutable accepted pose/interpolation as before if the new private
 // capability, exact identity, fresh observation or allowed gate is missing.
 func (g *mmoShell) farmRenderVisual(now time.Time) (prediction.Visual, bool) {
-	return g.farmRenderVisualFocused(now, e.IsFocused())
+	return g.farmRenderVisualFocused(now, g.controls.focused)
 }
 
 // The same render seam can be exercised by a headless focus witness. The

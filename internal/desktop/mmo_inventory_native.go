@@ -9,7 +9,6 @@ import (
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
 // The panel's state is presentation only. Its inventory is always the
@@ -203,8 +202,8 @@ func (g *mmoShell) updateMMOShipping(x, y int, click, esc bool) bool {
 		g.closeMMOShipping()
 		return false
 	}
-	toggle := inpututil.IsKeyJustPressed(e.KeyF2)
-	bagTap := inpututil.IsKeyJustPressed(e.KeyI) || click && mmoPersonalBagBox.contains(x, y)
+	toggle := g.controls.tap(e.KeyF2)
+	bagTap := g.controls.tap(e.KeyI) || click && mmoPersonalBagBox.contains(x, y)
 	if g.shipping.bag.open {
 		return g.updateMMOPersonalBag(x, y, click, esc, bagTap, toggle)
 	}
@@ -228,7 +227,7 @@ func (g *mmoShell) updateMMOShipping(x, y int, click, esc bool) bool {
 		g.shipping.work = mmoFarmWorkUI{}
 		return true
 	}
-	if (click && mmoShipWorkBox.contains(x, y) || inpututil.IsKeyJustPressed(e.KeyTab)) && g.loaded.Farm.ModeCommandsBound {
+	if (click && mmoShipWorkBox.contains(x, y) || g.controls.tap(e.KeyTab)) && g.loaded.Farm.ModeCommandsBound {
 		g.disarmMMOShipment()
 		if g.shipping.work.open {
 			g.shipping.work = mmoFarmWorkUI{}
@@ -323,7 +322,7 @@ func shipPresetEnabled(i, n, maxQty int) bool {
 	return false
 }
 func (g *mmoShell) drawShipButton(dst *e.Image, b box, label string, enabled, active bool) {
-	x, y := e.CursorPosition()
+	x, y := g.controls.x, g.controls.y
 	fg := mocLaButton(dst, b, active, enabled, false, b.contains(x, y))
 	g.ui.center(dst, float64(b.x+b.w/2), mocLaLabelY(b, 18), label, 18, fg)
 }

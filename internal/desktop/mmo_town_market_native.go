@@ -14,7 +14,6 @@ import (
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
 type mmoMarketScope struct {
@@ -74,7 +73,7 @@ func (g *mmoShell) marketProjection() (mmoMarketScope, *r.State, bool) {
 	return q, s, ok && p.open && p.mode == q.mode && p.venue == q.venue
 }
 func (g *mmoShell) openMMOTownMarket() bool {
-	if g.marketLocked() || townDirection() != protocol.DirectionStop {
+	if g.marketLocked() || g.townDirection() != protocol.DirectionStop {
 		return false
 	}
 	if _, ok := g.api.(client.ModeCommandAPI); !ok {
@@ -276,7 +275,7 @@ func (g *mmoShell) marketReview(req r.MarketRequest) {
 func (g *mmoShell) confirmMMOMarket() {
 	p := &g.townMarket
 	old := p.review
-	if old == nil || g.marketLocked() || townDirection() != protocol.DirectionStop {
+	if old == nil || g.marketLocked() || g.townDirection() != protocol.DirectionStop {
 		return
 	}
 	scope, s, ok := g.marketProjection()
@@ -612,16 +611,14 @@ func (g *mmoShell) marketActivate(s *r.State, id int) {
 		g.marketReview(req)
 	}
 }
-func marketNeutral() bool {
-	if len(inpututil.AppendPressedKeys(nil)) != 0 || e.IsMouseButtonPressed(e.MouseButtonLeft) || e.IsMouseButtonPressed(e.MouseButtonRight) {
+func (g *mmoShell) marketNeutral() bool {
+	if g.controls.heldCount != 0 || g.controls.mouseDown(e.MouseButtonLeft) || g.controls.mouseDown(e.MouseButtonRight) {
 		return false
 	}
-	for _, pad := range e.AppendGamepadIDs(nil) {
-		if e.IsStandardGamepadLayoutAvailable(pad) {
-			for _, b := range []e.StandardGamepadButton{e.StandardGamepadButtonRightBottom, e.StandardGamepadButtonRightRight, e.StandardGamepadButtonLeftLeft, e.StandardGamepadButtonLeftRight, e.StandardGamepadButtonLeftTop, e.StandardGamepadButtonLeftBottom} {
-				if e.IsStandardGamepadButtonPressed(pad, b) {
-					return false
-				}
+	for _, pad := range g.controls.pads {
+		for _, b := range []e.StandardGamepadButton{e.StandardGamepadButtonRightBottom, e.StandardGamepadButtonRightRight, e.StandardGamepadButtonLeftLeft, e.StandardGamepadButtonLeftRight, e.StandardGamepadButtonLeftTop, e.StandardGamepadButtonLeftBottom} {
+			if pad.buttons[b].held {
+				return false
 			}
 		}
 	}
@@ -649,14 +646,14 @@ func (g *mmoShell) updateMMOTownMarket() bool {
 		p.message = "Phiếu đã đổi hoặc dữ liệu cũ. Làm mới giá và xem lại."
 	}
 	if p.neutral {
-		if marketNeutral() {
+		if g.marketNeutral() {
 			p.neutral = false
 			p.pressed = 0
 		}
 		return true
 	}
-	key := inpututil.IsKeyJustPressed
-	if key(e.KeyEscape) || farmPadTap(e.StandardGamepadButtonRightRight) || inpututil.IsMouseButtonJustPressed(e.MouseButtonRight) {
+	key := g.controls.tap
+	if key(e.KeyEscape) || g.controls.padTap(e.StandardGamepadButtonRightRight) || g.controls.mouseTap(e.MouseButtonRight) {
 		if p.review != nil {
 			p.interrupt()
 		} else {
@@ -677,20 +674,20 @@ func (g *mmoShell) updateMMOTownMarket() bool {
 		i = 0
 	}
 	if len(active) > 0 {
-		if key(e.KeyArrowUp) || key(e.KeyArrowLeft) || farmPadTap(e.StandardGamepadButtonLeftTop) || farmPadTap(e.StandardGamepadButtonLeftLeft) {
+		if key(e.KeyArrowUp) || key(e.KeyArrowLeft) || g.controls.padTap(e.StandardGamepadButtonLeftTop) || g.controls.padTap(e.StandardGamepadButtonLeftLeft) {
 			p.focus = active[(i+len(active)-1)%len(active)]
 			return true
 		}
-		if key(e.KeyArrowDown) || key(e.KeyArrowRight) || key(e.KeyTab) || farmPadTap(e.StandardGamepadButtonLeftBottom) || farmPadTap(e.StandardGamepadButtonLeftRight) {
+		if key(e.KeyArrowDown) || key(e.KeyArrowRight) || key(e.KeyTab) || g.controls.padTap(e.StandardGamepadButtonLeftBottom) || g.controls.padTap(e.StandardGamepadButtonLeftRight) {
 			p.focus = active[(i+1)%len(active)]
 			return true
 		}
-		if key(e.KeyEnter) || key(e.KeySpace) || farmPadTap(e.StandardGamepadButtonRightBottom) {
+		if key(e.KeyEnter) || key(e.KeySpace) || g.controls.padTap(e.StandardGamepadButtonRightBottom) {
 			g.marketActivate(s, p.focus)
 			return true
 		}
 	}
-	x, y := e.CursorPosition()
+	x, y := g.controls.x, g.controls.y
 	hit := 0
 	for _, b := range buttons {
 		if b.enabled && b.b.contains(x, y) {
@@ -698,10 +695,10 @@ func (g *mmoShell) updateMMOTownMarket() bool {
 			break
 		}
 	}
-	if inpututil.IsMouseButtonJustPressed(e.MouseButtonLeft) {
+	if g.controls.mouseTap(e.MouseButtonLeft) {
 		p.pressed = hit
 	}
-	if inpututil.IsMouseButtonJustReleased(e.MouseButtonLeft) {
+	if g.controls.mouseRelease(e.MouseButtonLeft) {
 		armed := p.pressed
 		p.pressed = 0
 		if armed != 0 && armed == hit {

@@ -13,7 +13,6 @@ import (
 	"cozyfarm.local/golang/internal/world"
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
 // Select an explicit, reachable well doorway or water cell. Match the
@@ -74,7 +73,7 @@ func (g *mmoShell) requestMMORefill() bool {
 }
 
 func (g *mmoShell) updateMMORefill() bool {
-	if g.townBlocksFarm() || g.shipping.open || !g.commandAvailable() || !inpututil.IsKeyJustPressed(e.KeyE) {
+	if g.townBlocksFarm() || g.shipping.open || !g.commandAvailable() || !g.controls.interact() {
 		return false
 	}
 	// Stop/requesting movement can race a last stationary server packet.

@@ -10,8 +10,6 @@ import (
 	"cozyfarm.local/golang/internal/mmo/client"
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	r "cozyfarm.local/golang/internal/world/river"
-	e "github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
 // Focused idle keeps real UTC crop/animal progression current. Movement and
@@ -25,7 +23,6 @@ type mmoFarmViewUI struct {
 	ackWaitSince     time.Time
 	proof            *client.ValidatedFarmView
 	request          *mmoFarmViewRequest
-	keys             []e.Key
 	epoch            uint64
 	quiet            bool
 	retired          *mmoPending
@@ -78,7 +75,7 @@ func (g *mmoShell) clearMMOFarmView() {
 	// Preserve the canceled-worker drain across auth/mode changes. No new
 	// periodic request may start until that worker has actually completed.
 	v := &g.farmView
-	*v = mmoFarmViewUI{epoch: v.epoch + 1, retired: v.retired, keys: v.keys[:0], interruptedFrame: v.interruptedFrame}
+	*v = mmoFarmViewUI{epoch: v.epoch + 1, retired: v.retired, interruptedFrame: v.interruptedFrame}
 }
 
 // Cancel/detach only a background GET, before polling its result. A canceled
@@ -120,10 +117,8 @@ func (g *mmoShell) quietFarmViewWitness(now time.Time, scheduleOnly bool) (clien
 	if !valid {
 		return client.FarmViewScope{}, client.FarmPose{}, false
 	}
-	_, unresolved := g.unresolved[g.commandOwner()]
 	preview := g.preview
-	if g.helpBlocksInput() || g.farmMap.phase != "" || p.Moving || g.inputFocusBlocked || g.indoor.mode != "" || g.fishingLocked() || g.shipping.open || g.shipping.armed || g.journal.ui.open || g.journal.read != nil || g.townShop.open || g.townMarket.open || g.townMarket.read != nil || g.productive.open || g.building.open || g.building.review != nil || g.building.source != nil || g.building.specialSource != nil || g.refillAnomalyLocked() || g.commands.busy || g.commands.retry != nil || unresolved || g.cadencePending() || g.cadenceVisualActive() ||
-		preview.fishingModal() || preview.fishing.selected || preview.fishingOtherModal() {
+	if p.Moving || !g.farmCapabilities().refresh || preview.fishingModal() || preview.fishing.selected || preview.fishingOtherModal() {
 		return client.FarmViewScope{}, client.FarmPose{}, false
 	}
 	return scope, p, true
@@ -203,24 +198,7 @@ func (g *mmoShell) farmViewWitness(now time.Time, scheduleOnly bool) (client.Far
 	return client.FarmViewScope{Mode: client.FarmViewFarm, Connection: l.Connection, Generation: l.Generation, RevisionFloor: floor}, p, true
 }
 func (g *mmoShell) farmViewIdle(inputReady bool) bool {
-	if !inputReady {
-		return false
-	}
-	g.farmView.keys = inpututil.AppendPressedKeys(g.farmView.keys[:0])
-	if len(g.farmView.keys) != 0 {
-		return false
-	}
-	g.farmView.keys = inpututil.AppendJustReleasedKeys(g.farmView.keys[:0])
-	if len(g.farmView.keys) != 0 {
-		return false
-	}
-	for _, button := range []e.MouseButton{e.MouseButtonLeft, e.MouseButtonRight, e.MouseButtonMiddle} {
-		if e.IsMouseButtonPressed(button) || inpututil.IsMouseButtonJustReleased(button) {
-			return false
-		}
-	}
-	x, y := e.Wheel()
-	return x == 0 && y == 0
+	return inputReady && g.controls.idle()
 }
 func (g *mmoShell) tickMMOFarmView(now time.Time, idle bool) {
 	g.prePollMMOFarmView(now, idle)
@@ -266,8 +244,9 @@ func (g *mmoShell) tickMMOFarmView(now time.Time, idle bool) {
 	q := &mmoFarmViewRequest{api: api, auth: g.auth, profile: g.loaded.Profile, socket: g.movement.socket, owner: g.preview.s, scope: scope, proof: g.farmView.proof, revision: g.loaded.Farm.Revision, observed: g.loaded.Farm.ServerTime, modeBound: g.loaded.Farm.ModeCommandsBound, natureReady: g.loaded.Farm.NatureReady, epoch: g.farmView.epoch, pose: p}
 	g.farmView.request = q
 	g.farmView.next = now.Add(mmoFarmViewInterval)
+	base := g.loaded.Farm
 	g.startPending(func(ctx context.Context) mmoResult {
-		v, err := api.FarmView(ctx, q.auth, q.scope, q.proof)
+		v, err := api.FarmViewDelta(ctx, q.auth, q.scope, q.proof, base)
 		out := &mmoFarmViewResult{request: q, view: v, err: err}
 		if err == nil {
 			if full, ok := v.Full(); ok {

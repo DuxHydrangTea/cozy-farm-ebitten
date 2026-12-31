@@ -39,6 +39,7 @@ type FarmBackend interface {
 }
 
 type Handler struct {
+	deltas                  *farmDeltaCache
 	auth                    AuthBackend
 	farm                    FarmBackend
 	onLogout                func(RevokedSession)
@@ -53,7 +54,7 @@ type Handler struct {
 }
 
 func NewHandler(auth AuthBackend, farm FarmBackend) *Handler {
-	return &Handler{auth: auth, farm: farm}
+	return &Handler{auth: auth, farm: farm, deltas: &farmDeltaCache{}}
 }
 
 const requestTimeout = 12 * time.Second

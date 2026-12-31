@@ -13,7 +13,6 @@ import (
 	"cozyfarm.local/golang/internal/world"
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
 // Only the server grants a live room. The committed private farm in
@@ -297,11 +296,11 @@ func (g *mmoShell) finishMMOIndoor(v *mmoIndoorResult) {
 		fail()
 	}
 }
-func indoorDirection() protocol.Direction {
-	if d := townDirection(); d != protocol.DirectionStop {
+func (g *mmoShell) indoorDirection() protocol.Direction {
+	if d := g.townDirection(); d != protocol.DirectionStop {
 		return d
 	}
-	in := riverControls()
+	in := g.controls.stick
 	return mmoStickDirection(in.dx, in.dy)
 }
 
@@ -341,7 +340,7 @@ func (g *mmoShell) stepMMOIndoorMovement(d protocol.Direction, ready bool) {
 func (g *mmoShell) advanceMMOIndoor(ready bool) bool {
 	i := &g.indoor
 	if i.mode == "" {
-		if ready && (inpututil.IsKeyJustPressed(e.KeyE) || farmPadTap(e.StandardGamepadButtonRightLeft)) && indoorDirection() == protocol.DirectionStop && g.beginMMOIndoorEnter() {
+		if ready && (g.controls.interact() || g.controls.padTap(e.StandardGamepadButtonRightLeft)) && g.indoorDirection() == protocol.DirectionStop && g.beginMMOIndoorEnter() {
 			return true
 		}
 		return false
@@ -391,13 +390,13 @@ func (g *mmoShell) advanceMMOIndoor(ready bool) bool {
 			i.build.review = nil
 			i.build.accept = false
 		}
-		g.stepMMOIndoorMovement(indoorDirection(), ready && g.pending == nil && valid)
-		if ready && g.pending == nil && valid && indoorDirection() == protocol.DirectionStop && (inpututil.IsKeyJustPressed(e.KeyE) || farmPadTap(e.StandardGamepadButtonRightLeft)) {
+		g.stepMMOIndoorMovement(g.indoorDirection(), ready && g.pending == nil && valid)
+		if ready && g.pending == nil && valid && g.indoorDirection() == protocol.DirectionStop && (g.controls.interact() || g.controls.padTap(e.StandardGamepadButtonRightLeft)) {
 			g.beginMMOIndoorLeave()
 		}
 	}
 	if ready && g.pending == nil {
-		if inpututil.IsKeyJustPressed(e.KeyEscape) {
+		if g.controls.cancel() {
 			g.openMMOSystemMenu(false)
 		}
 	}

@@ -17,7 +17,6 @@ import (
 	"cozyfarm.local/golang/internal/world"
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
 // Native fishing owns only transient input, handles and immutable intent.
@@ -209,7 +208,7 @@ func (g *mmoShell) fishingLocked() bool {
 	return g.fishing.open || pending
 }
 func (g *mmoShell) fishCanOpen() bool {
-	if g.helpBlocksInput() || g.farmMap.phase != "" || g.pending != nil || g.commands.busy || g.commands.retry != nil || g.cadencePending() || g.cadenceVisualActive() || g.refillAnomalyLocked() || g.townMarket.open || g.townMarket.read != nil || g.indoor.mode != "" || g.productive.open || g.shipping.open || g.building.open || g.journal.ui.open || g.townShop.open || g.inputFocusBlocked || mmoMovementInputDown() || townDirection() != protocol.DirectionStop {
+	if g.helpBlocksInput() || g.farmMap.phase != "" || g.pending != nil || g.commands.busy || g.commands.retry != nil || g.cadencePending() || g.cadenceVisualActive() || g.refillAnomalyLocked() || g.townMarket.open || g.townMarket.read != nil || g.indoor.mode != "" || g.productive.open || g.shipping.open || g.building.open || g.journal.ui.open || g.townShop.open || g.inputFocusBlocked || g.mmoMovementInputDown() || g.townDirection() != protocol.DirectionStop {
 		return false
 	}
 	if g.town.panel != nil && g.town.panel.open {
@@ -976,15 +975,15 @@ func (g *mmoShell) finishFishing(out *mmoFishingResult) {
 var mmoFishActionBox = box{730, 285, 185, 40}
 var mmoFishCloseBox = box{365, 285, 165, 40}
 
-func (f *mmoFishingRuntime) physicalDown() bool {
-	raw := fishingRaw(false)
-	if !e.IsMouseButtonPressed(e.MouseButtonLeft) {
+func (g *mmoShell) physicalDown() bool {
+	f := &g.fishing
+	if !g.controls.mouseDown(e.MouseButtonLeft) {
 		f.mouseArmed = false
-	} else if inpututil.IsMouseButtonJustPressed(e.MouseButtonLeft) {
-		x, y := e.CursorPosition()
+	} else if g.controls.mouseTap(e.MouseButtonLeft) {
+		x, y := g.controls.x, g.controls.y
 		f.mouseArmed = mmoFishActionBox.contains(x, y)
 	}
-	return raw.Keyboard || raw.Pad || f.mouseArmed
+	return g.controls.down(e.KeySpace) || g.controls.firstPadDown || f.mouseArmed
 }
 
 // Observe the actual physical edge. A status failure makes the displayed
@@ -1024,16 +1023,16 @@ func (f *mmoFishingRuntime) physicalFishingInput(held bool, now time.Time) (down
 	freshEdge := held && !f.sentDown && !f.pressQueued.IsZero() && now.Sub(f.pressQueued) <= 150*time.Millisecond
 	return true, f.neutral && freshEdge
 }
-func mmoFishCloseClick() bool {
-	x, y := e.CursorPosition()
-	return inpututil.IsMouseButtonJustPressed(e.MouseButtonLeft) && mmoFishCloseBox.contains(x, y)
+func (g *mmoShell) mmoFishCloseClick() bool {
+	x, y := g.controls.x, g.controls.y
+	return g.controls.mouseTap(e.MouseButtonLeft) && mmoFishCloseBox.contains(x, y)
 }
 
 func (g *mmoShell) updateMMOFishing(inputReady bool, now time.Time) bool {
 	f := &g.fishing
 	_, recovering := g.fishingRecovery[g.commandOwner()]
 	if !f.open && !recovering {
-		if inputReady && inpututil.IsKeyJustPressed(e.KeyF) && g.fishOpen() {
+		if inputReady && g.controls.tap(e.KeyF) && g.fishOpen() {
 			return true
 		}
 		return false
@@ -1046,7 +1045,7 @@ func (g *mmoShell) updateMMOFishing(inputReady bool, now time.Time) bool {
 			g.acceptFarmPose(p)
 		}
 	}
-	if !inputReady || !e.IsFocused() || mmoMovementInputDown() || townDirection() != protocol.DirectionStop || mmoFishCloseClick() || inpututil.IsKeyJustPressed(e.KeyEscape) || inpututil.IsKeyJustPressed(e.KeyF) {
+	if !inputReady || !g.controls.focused || g.mmoMovementInputDown() || g.townDirection() != protocol.DirectionStop || g.mmoFishCloseClick() || g.controls.cancel() || g.controls.tap(e.KeyF) {
 		f.closeRequested = true
 		if f.cancelFresh != nil {
 			f.cancelFresh.Store(true)
@@ -1081,7 +1080,7 @@ func (g *mmoShell) updateMMOFishing(inputReady bool, now time.Time) bool {
 		}
 		return true
 	}
-	held := f.physicalDown()
+	held := g.physicalDown()
 	edge := f.observeFishingPhysical(held, now)
 	if f.handle != nil {
 		if g.pending != nil {
@@ -1120,7 +1119,7 @@ func (g *mmoShell) updateMMOFishing(inputReady bool, now time.Time) bool {
 			f.closeRequested = true
 			return true
 		}
-		if inpututil.IsKeyJustPressed(e.KeyEnter) || (f.neutral && edge) {
+		if g.controls.tap(e.KeyEnter) || (f.neutral && edge) {
 			switch f.confirm {
 			case "introduce":
 				if !rod && geometry.canIntroduce() {
@@ -1135,18 +1134,18 @@ func (g *mmoShell) updateMMOFishing(inputReady bool, now time.Time) bool {
 		return true
 	}
 	if view.Pending != nil {
-		if inpututil.IsKeyJustPressed(e.KeyDelete) {
+		if g.controls.tap(e.KeyDelete) {
 			f.confirm = "release"
 			f.confirmCast = view.Pending.CastID
 			f.confirmState = g.preview.s
 			f.confirmRevision = g.loaded.Farm.Revision
 			f.message = "Thả cá về nước? Enter xác nhận · Esc hủy"
-		} else if f.neutral && (edge || inpututil.IsKeyJustPressed(e.KeyEnter)) {
+		} else if f.neutral && (edge || g.controls.tap(e.KeyEnter)) {
 			g.fishIntent("claim", view.Pending.CastID, false)
 		}
 		return true
 	}
-	if inpututil.IsKeyJustPressed(e.KeyJ) {
+	if g.controls.tap(e.KeyJ) {
 		if f.mode == "standard" {
 			f.mode = "easy"
 		} else {

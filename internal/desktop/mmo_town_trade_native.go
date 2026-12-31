@@ -12,7 +12,6 @@ import (
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
 // D1 modal contains detached presentation values only, never an offline
@@ -109,7 +108,7 @@ func (g *mmoShell) townShopMode() (r.TownTradeMode, string, bool) {
 	return 0, "", false
 }
 func (g *mmoShell) openMMOTownShop() bool {
-	if g.pending != nil || g.commands.busy || g.commands.retry != nil || g.cadencePending() || g.cadenceVisualActive() || g.shipping.open || townDirection() != protocol.DirectionStop {
+	if g.pending != nil || g.commands.busy || g.commands.retry != nil || g.cadencePending() || g.cadenceVisualActive() || g.shipping.open || g.townDirection() != protocol.DirectionStop {
 		return false
 	}
 	if _, ok := g.api.(client.ModeCommandAPI); !ok {
@@ -189,7 +188,7 @@ func (g *mmoShell) townShopQuote(s *r.State) (r.TownTradeQuote, bool) {
 }
 func (g *mmoShell) reviewMMOTownShop() bool {
 	p := &g.townShop
-	if !p.open || p.review != nil || g.townShopLocked() || townDirection() != protocol.DirectionStop || g.town.frame.Snapshot.Sequence <= p.afterStopSeq {
+	if !p.open || p.review != nil || g.townShopLocked() || g.townDirection() != protocol.DirectionStop || g.town.frame.Snapshot.Sequence <= p.afterStopSeq {
 		return false
 	}
 	s, ok := g.townShopProjection()
@@ -213,7 +212,7 @@ func (g *mmoShell) reviewMMOTownShop() bool {
 }
 func (g *mmoShell) confirmMMOTownShop() bool {
 	p := &g.townShop
-	if p.review == nil || g.townShopLocked() || townDirection() != protocol.DirectionStop {
+	if p.review == nil || g.townShopLocked() || g.townDirection() != protocol.DirectionStop {
 		return false
 	}
 	old := *p.review
@@ -335,8 +334,8 @@ func (g *mmoShell) updateMMOTownShop() bool {
 		return true
 	}
 	g.refreshTownShopItems(s)
-	key := inpututil.IsKeyJustPressed
-	if key(e.KeyEscape) || farmPadTap(e.StandardGamepadButtonRightRight) || inpututil.IsMouseButtonJustPressed(e.MouseButtonRight) {
+	key := g.controls.tap
+	if key(e.KeyEscape) || g.controls.padTap(e.StandardGamepadButtonRightRight) || g.controls.mouseTap(e.MouseButtonRight) {
 		if p.review != nil {
 			p.interrupt()
 		} else {
@@ -345,13 +344,13 @@ func (g *mmoShell) updateMMOTownShop() bool {
 		return true
 	}
 	if p.review != nil {
-		if key(e.KeyArrowLeft) || farmPadTap(e.StandardGamepadButtonLeftLeft) {
+		if key(e.KeyArrowLeft) || g.controls.padTap(e.StandardGamepadButtonLeftLeft) {
 			p.confirmFocus = false
 		}
-		if key(e.KeyArrowRight) || farmPadTap(e.StandardGamepadButtonLeftRight) {
+		if key(e.KeyArrowRight) || g.controls.padTap(e.StandardGamepadButtonLeftRight) {
 			p.confirmFocus = true
 		}
-		if key(e.KeyEnter) || key(e.KeySpace) || farmPadTap(e.StandardGamepadButtonRightBottom) {
+		if key(e.KeyEnter) || key(e.KeySpace) || g.controls.padTap(e.StandardGamepadButtonRightBottom) {
 			if p.confirmFocus {
 				g.confirmMMOTownShop()
 			} else {
@@ -364,54 +363,54 @@ func (g *mmoShell) updateMMOTownShop() bool {
 		case key(e.KeyTab):
 			g.toggleMMOTreeShop()
 			return true
-		case key(e.KeyArrowLeft) || farmPadTap(e.StandardGamepadButtonLeftLeft):
+		case key(e.KeyArrowLeft) || g.controls.padTap(e.StandardGamepadButtonLeftLeft):
 			if p.index%2 == 1 {
 				p.choose(p.index - 1)
 			}
 			return true
-		case key(e.KeyArrowRight) || farmPadTap(e.StandardGamepadButtonLeftRight):
+		case key(e.KeyArrowRight) || g.controls.padTap(e.StandardGamepadButtonLeftRight):
 			if p.index%2 == 0 {
 				p.choose(p.index + 1)
 			}
 			return true
-		case key(e.KeyArrowUp) || farmPadTap(e.StandardGamepadButtonLeftTop):
+		case key(e.KeyArrowUp) || g.controls.padTap(e.StandardGamepadButtonLeftTop):
 			p.choose(max(0, p.index-2))
 			return true
-		case key(e.KeyArrowDown) || farmPadTap(e.StandardGamepadButtonLeftBottom):
+		case key(e.KeyArrowDown) || g.controls.padTap(e.StandardGamepadButtonLeftBottom):
 			p.choose(min(len(p.items)-1, p.index+2))
 			return true
-		case key(e.KeyPageUp) || farmPadTap(e.StandardGamepadButtonFrontTopLeft):
+		case key(e.KeyPageUp) || g.controls.padTap(e.StandardGamepadButtonFrontTopLeft):
 			g.townShopClick(s, ttPrev)
 			return true
-		case key(e.KeyPageDown) || farmPadTap(e.StandardGamepadButtonFrontTopRight):
+		case key(e.KeyPageDown) || g.controls.padTap(e.StandardGamepadButtonFrontTopRight):
 			g.townShopClick(s, ttNext)
 			return true
-		case key(e.KeyMinus) || farmPadTap(e.StandardGamepadButtonFrontBottomLeft):
+		case key(e.KeyMinus) || g.controls.padTap(e.StandardGamepadButtonFrontBottomLeft):
 			g.townShopClick(s, ttDown)
 			return true
-		case key(e.KeyEqual) || farmPadTap(e.StandardGamepadButtonFrontBottomRight):
+		case key(e.KeyEqual) || g.controls.padTap(e.StandardGamepadButtonFrontBottomRight):
 			g.townShopClick(s, ttUp)
 			return true
-		case key(e.KeyEnd) || farmPadTap(e.StandardGamepadButtonRightTop):
+		case key(e.KeyEnd) || g.controls.padTap(e.StandardGamepadButtonRightTop):
 			g.townShopClick(s, ttMax)
 			return true
-		case key(e.Key1):
+		case key(e.KeyDigit1):
 			g.townShopClick(s, ttOne)
 			return true
-		case key(e.Key5):
+		case key(e.KeyDigit5):
 			g.townShopClick(s, ttFive)
 			return true
-		case key(e.KeyEnter) || key(e.KeySpace) || farmPadTap(e.StandardGamepadButtonRightBottom):
+		case key(e.KeyEnter) || key(e.KeySpace) || g.controls.padTap(e.StandardGamepadButtonRightBottom):
 			g.reviewMMOTownShop()
 			return true
 		}
 	}
-	x, y := e.CursorPosition()
+	x, y := g.controls.x, g.controls.y
 	hit := g.townShopHit(x, y)
-	if inpututil.IsMouseButtonJustPressed(e.MouseButtonLeft) {
+	if g.controls.mouseTap(e.MouseButtonLeft) {
 		p.pressed = hit
 	}
-	if inpututil.IsMouseButtonJustReleased(e.MouseButtonLeft) {
+	if g.controls.mouseRelease(e.MouseButtonLeft) {
 		armed := p.pressed
 		p.pressed = 0
 		if armed != 0 && armed == hit {

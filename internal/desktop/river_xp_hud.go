@@ -46,10 +46,13 @@ type riverXPHUD struct {
 // Observe only on Update after a successful gameplay mutation / accepted
 // snapshot. No XP award, no persisted UI state and no animation clock in Draw.
 // Initial load is silent; repeated/replayed snapshots cannot restart the toast.
-func (h *riverXPHUD) observe(total int64) {
+func (h *riverXPHUD) tickNotice() {
 	if h.notice > 0 {
 		h.notice--
 	}
+}
+func (h *riverXPHUD) observe(total int64) {
+	h.tickNotice()
 	if h.seen && h.value.total == total {
 		return
 	}

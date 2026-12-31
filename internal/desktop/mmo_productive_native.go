@@ -11,7 +11,6 @@ import (
 	"cozyfarm.local/golang/internal/world"
 	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
 // Persistent target identity comes only from the verified snapshot. For
@@ -280,12 +279,12 @@ func (g *mmoShell) updateMMOProductive(x, y int, click, esc bool) bool {
 		g.closeMMOProductive()
 		return false
 	}
-	openKey := inpututil.IsKeyJustPressed(e.KeyE)
+	openKey := g.controls.interact()
 	if !p.open {
 		if !openKey {
 			return false
 		}
-		if mmoMovementInputDown() {
+		if g.mmoMovementInputDown() {
 			g.notice = "Dừng lại trước khi tương tác."
 			return true
 		}
@@ -312,7 +311,7 @@ func (g *mmoShell) updateMMOProductive(x, y int, click, esc bool) bool {
 		g.notice = ""
 		return true
 	}
-	if openKey || esc || p.target.kind == r.Shed && inpututil.IsKeyJustPressed(e.KeyI) || click && mmoProductiveClose.contains(x, y) {
+	if openKey || esc || p.target.kind == r.Shed && g.controls.tap(e.KeyI) || click && mmoProductiveClose.contains(x, y) {
 		g.closeMMOProductive()
 		return true
 	}
@@ -342,7 +341,7 @@ func (g *mmoShell) updateMMOProductive(x, y int, click, esc bool) bool {
 			p.review = nil
 			return true
 		}
-		if inpututil.IsKeyJustPressed(e.KeyEnter) || click && mmoProductiveConfirm.contains(x, y) {
+		if g.controls.tap(e.KeyEnter) || click && mmoProductiveConfirm.contains(x, y) {
 			g.confirmMMOProductive()
 		}
 		return true
@@ -358,7 +357,7 @@ func (g *mmoShell) updateMMOProductive(x, y int, click, esc bool) bool {
 				return true
 			}
 		}
-		if inpututil.IsKeyJustPressed(e.KeyTab) {
+		if g.controls.tap(e.KeyTab) {
 			herd := p.model.object.Herd
 			if len(herd) > 0 {
 				i := 0
@@ -375,16 +374,16 @@ func (g *mmoShell) updateMMOProductive(x, y int, click, esc bool) bool {
 		keys := [7]e.Key{e.KeyN, e.KeyF, e.KeyD, e.KeyC, e.KeyU, e.KeyV, e.KeyR}
 		actions := [7]protocol.CommandType{protocol.CommandPenBuy, protocol.CommandPenFeed, protocol.CommandPenFeedNext, protocol.CommandPenCollect, protocol.CommandPenUpgrade, protocol.CommandPenConvert, protocol.CommandPenRetire}
 		for i, action := range actions {
-			if inpututil.IsKeyJustPressed(keys[i]) || click && mmoProductiveButtons[i].contains(x, y) {
+			if g.controls.tap(keys[i]) || click && mmoProductiveButtons[i].contains(x, y) {
 				g.beginMMOProductive(action)
 				return true
 			}
 		}
 	} else if p.target.kind == r.Hive {
-		if inpututil.IsKeyJustPressed(e.KeyC) || click && mmoProductiveButtons[0].contains(x, y) {
+		if g.controls.tap(e.KeyC) || click && mmoProductiveButtons[0].contains(x, y) {
 			g.beginMMOProductive(protocol.CommandHiveCollect)
 		}
-		if inpututil.IsKeyJustPressed(e.KeyU) || click && mmoProductiveButtons[1].contains(x, y) {
+		if g.controls.tap(e.KeyU) || click && mmoProductiveButtons[1].contains(x, y) {
 			g.beginMMOProductive(protocol.CommandHiveUpgrade)
 		}
 	} else {

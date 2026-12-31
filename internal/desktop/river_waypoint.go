@@ -217,30 +217,34 @@ func (g *riverGame) stepRiverMapPin(in riverMapPinInput) {
 }
 
 func riverMapPinControls(x, y int) riverMapPinInput {
-	tap := inpututil.IsKeyJustPressed
-	key := e.IsKeyPressed
+	var down, hit func(e.StandardGamepadButton) bool
+	for _, id := range e.AppendGamepadIDs(nil) {
+		if e.IsStandardGamepadLayoutAvailable(id) {
+			down = func(b e.StandardGamepadButton) bool { return e.IsStandardGamepadButtonPressed(id, b) }
+			hit = func(b e.StandardGamepadButton) bool { return inpututil.IsStandardGamepadButtonJustPressed(id, b) }
+			break
+		}
+	}
+	return mapPinActions(x, y, inpututil.IsMouseButtonJustPressed(e.MouseButtonLeft), inpututil.IsMouseButtonJustReleased(e.MouseButtonLeft), e.IsKeyPressed, inpututil.IsKeyJustPressed, down, hit)
+}
+
+func mapPinActions(x, y int, press, release bool, key, tap func(e.Key) bool, down, hit func(e.StandardGamepadButton) bool) riverMapPinInput {
 	l, r, u, d := key(e.KeyArrowLeft), key(e.KeyArrowRight), key(e.KeyArrowUp), key(e.KeyArrowDown)
 	in := riverMapPinInput{x: x, y: y,
-		press:   inpututil.IsMouseButtonJustPressed(e.MouseButtonLeft),
-		release: inpututil.IsMouseButtonJustReleased(e.MouseButtonLeft),
+		press:   press,
+		release: release,
 		set:     tap(e.KeyEnter),
 		clear:   tap(e.KeyBackspace),
 		cycle:   tap(e.KeyTab),
 		jpeg:    tap(e.KeyJ),
 	}
-	for _, id := range e.AppendGamepadIDs(nil) {
-		if !e.IsStandardGamepadLayoutAvailable(id) {
-			continue
-		}
-		down := func(b e.StandardGamepadButton) bool { return e.IsStandardGamepadButtonPressed(id, b) }
-		hit := func(b e.StandardGamepadButton) bool { return inpututil.IsStandardGamepadButtonJustPressed(id, b) }
+	if down != nil && hit != nil {
 		l, r = l || down(e.StandardGamepadButtonLeftLeft), r || down(e.StandardGamepadButtonLeftRight)
 		u, d = u || down(e.StandardGamepadButtonLeftTop), d || down(e.StandardGamepadButtonLeftBottom)
 		in.set = in.set || hit(e.StandardGamepadButtonRightBottom)
 		in.clear = in.clear || hit(e.StandardGamepadButtonRightLeft)
 		in.cycle = in.cycle || hit(e.StandardGamepadButtonRightTop)
 		in.jpeg = in.jpeg || hit(e.StandardGamepadButtonRightStick)
-		break
 	}
 	axis := func(lo, hi bool) int {
 		if lo == hi {

@@ -142,4 +142,19 @@ func BenchmarkRiverFarmCropDepth(b *testing.B) {
 			clear(crops)
 		}
 	})
+	// Mirror the warmed gameplay path. Keep the allocating comparison above
+	// so a capacity miss in the benchmark fixture remains distinguishable.
+	b.Run("warmed-gameplay", func(b *testing.B) {
+		scratch := make([]riverFarmCropLayer, 0, riverFarmCropScratchMax)
+		layers := make([]riverFarmDepthLayer, 0, len(others))
+		b.ReportAllocs()
+		b.ResetTimer()
+		for range b.N {
+			crops := collectRiverFarmCrops(scratch[:0], fields, ox, oy, 640, 360)
+			layers = append(layers[:0], others...)
+			drawRiverFarmDepth(crops, layers, drawCrop)
+			clear(crops)
+			clear(layers)
+		}
+	})
 }

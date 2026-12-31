@@ -292,25 +292,14 @@ func (g *mmoShell) tickMMORecovery(now time.Time) bool {
 	if g.pending != nil && g.pending.backgroundView {
 		g.interruptMMOFarmView()
 	}
-	if !r.active || r.kind != kind {
-		r.active = true
-		r.kind = kind
-		r.attempts = 0
-		r.next = now.Add(mmoRecoveryDelay(r.owner, r.epoch, 0))
+	if r.enter(kind, now) {
 		if kind != "farm-match" && kind != "farm-wait" {
 			g.quarantineRecovery()
 		} else if g.movement.socket != nil {
 			g.movement.socket.SetDirection(protocol.DirectionStop)
 		}
 	}
-	if g.pending != nil || g.farmView.retired != nil {
-		return true
-	}
-	if r.next.IsZero() {
-		r.next = now.Add(mmoRecoveryDelay(r.owner, r.epoch, r.attempts))
-		return true
-	}
-	if now.Before(r.next) {
+	if !r.ready(now, g.pending != nil || g.farmView.retired != nil) {
 		return true
 	}
 	// Scope stays tied to the current owner/epoch and exact original

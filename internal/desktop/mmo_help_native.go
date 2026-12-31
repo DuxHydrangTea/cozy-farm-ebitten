@@ -12,7 +12,6 @@ import (
 	"cozyfarm.local/golang/internal/mmo/client"
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	e "github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
 // Device preference only. The offline profile remains in the normal
@@ -165,8 +164,8 @@ func (g *mmoShell) currentHelpScope() (mmoHelpScope, bool) {
 	if g.preview == nil || g.preview.s == nil || g.auth.AccessToken == "" || g.auth.Account.ID == "" || g.auth.FarmID == "" || g.loaded.Profile.Account != g.auth.Account || g.loaded.Profile.FarmID != g.auth.FarmID || g.loaded.Farm.FarmID != g.auth.FarmID || g.preview.s.InTown() || g.preview.s.InInterior() {
 		return q, false
 	}
-	switch {
-	case g.indoor.mode == "room" && g.town.mode == "":
+	switch g.location() {
+	case locationIndoor:
 		socket := g.indoor.socket
 		if socket == nil {
 			return q, false
@@ -177,7 +176,7 @@ func (g *mmoShell) currentHelpScope() (mmoHelpScope, bool) {
 			return q, false
 		}
 		q.mode, q.indoor, q.connection, q.generation = "indoor", socket, l.Connection, l.Generation
-	case g.town.mode == "town" && g.indoor.mode == "":
+	case locationTown:
 		t := &g.town
 		if t.conn == nil || !t.hasFrame || t.frame.Generation != t.conn.Generation() || t.frame.Self.PublicActorID != t.joined.PublicActorID || t.frame.Snapshot.ChannelID != t.joined.ChannelID || !freshTownFrame(time.Now(), t.frame) {
 			return q, false
@@ -187,7 +186,7 @@ func (g *mmoShell) currentHelpScope() (mmoHelpScope, bool) {
 			return q, false
 		}
 		q.mode, q.town, q.connection, q.generation = "town", t.conn, t.conn.Generation(), lease.TownGeneration
-	case g.town.mode == "" && g.indoor.mode == "":
+	case locationFarm:
 		socket := g.movement.socket
 		if socket == nil {
 			return q, false
@@ -204,9 +203,7 @@ func (g *mmoShell) currentHelpScope() (mmoHelpScope, bool) {
 	return q, true
 }
 func (g *mmoShell) canOpenMMOHelp() bool {
-	_, req := g.unresolved[g.commandOwner()]
-	_, indoorReq := g.indoorUnresolved()
-	if g.helpBlocksInput() || g.pending != nil || g.inputFocusBlocked || g.commands.busy || g.commands.retry != nil || req || indoorReq || g.cadencePending() || g.cadenceVisualActive() || g.refillAnomalyLocked() || g.fishingLocked() || g.shipping.open || g.shipping.armed || g.building.open || g.building.review != nil || g.building.source != nil || g.building.specialSource != nil || g.productive.open || g.journal.ui.open || g.journal.read != nil || g.farmMap.phase != "" || g.townShop.open || g.townMarket.open || g.townMarket.read != nil || g.indoor.build.panel.build || g.indoor.build.review != nil || g.town.panel != nil && g.town.panel.open {
+	if !g.farmCapabilities().help {
 		return false
 	}
 	_, ok := g.currentHelpScope()
@@ -270,8 +267,8 @@ func (g *mmoShell) toggleMMOMotion() {
 var mmoHelpMotionBox = box{220, 545, 410, 58}
 var mmoHelpCloseBox = box{650, 545, 410, 58}
 
-func mmoHelpRuntimeInput(ready bool) mmoHelpInput {
-	x, y := e.CursorPosition()
+func (g *mmoShell) mmoHelpRuntimeInput(ready bool) mmoHelpInput {
+	x, y := g.controls.x, g.controls.y
 	w, h := e.WindowSize()
 	hit := 0
 	if mmoHelpMotionBox.contains(x, y) {
@@ -280,60 +277,57 @@ func mmoHelpRuntimeInput(ready bool) mmoHelpInput {
 	if mmoHelpCloseBox.contains(x, y) {
 		hit = mmoHelpClose
 	}
-	press, release := inpututil.IsMouseButtonJustPressed(e.MouseButtonLeft), inpututil.IsMouseButtonJustReleased(e.MouseButtonLeft)
-	down := e.IsMouseButtonPressed(e.MouseButtonLeft)
-	quiet := len(inpututil.AppendPressedKeys(nil)) == 0 && len(inpututil.AppendJustReleasedKeys(nil)) == 0 && !down && !press && !release && !e.IsMouseButtonPressed(e.MouseButtonRight)
+	press, release := g.controls.mouseTap(e.MouseButtonLeft), g.controls.mouseRelease(e.MouseButtonLeft)
+	down := g.controls.mouseDown(e.MouseButtonLeft)
+	quiet := g.controls.heldCount == 0 && g.controls.releaseCount == 0 && !down && !press && !release && !g.controls.mouseDown(e.MouseButtonRight)
 	toggles, closes := 0, 0
-	if inpututil.IsKeyJustPressed(e.KeyF7) {
+	if g.controls.tap(e.KeyF7) {
 		toggles++
 	}
-	if inpututil.IsKeyJustPressed(e.KeyF1) {
+	if g.controls.tap(e.KeyF1) {
 		closes++
 	}
-	if inpututil.IsKeyJustPressed(e.KeyEscape) {
+	if g.controls.cancel() {
 		closes++
 	}
 	for _, b := range []e.MouseButton{e.MouseButtonRight, e.MouseButtonMiddle} {
-		if e.IsMouseButtonPressed(b) || inpututil.IsMouseButtonJustReleased(b) {
+		if g.controls.mouseDown(b) || g.controls.mouseRelease(b) {
 			quiet = false
 		}
 	}
-	for _, pad := range e.AppendGamepadIDs(nil) {
-		if !e.IsStandardGamepadLayoutAvailable(pad) {
-			continue
-		}
+	for _, pad := range g.controls.pads {
 		for _, b := range []e.StandardGamepadButton{e.StandardGamepadButtonRightBottom, e.StandardGamepadButtonRightRight, e.StandardGamepadButtonRightLeft, e.StandardGamepadButtonRightTop, e.StandardGamepadButtonLeftTop, e.StandardGamepadButtonLeftBottom, e.StandardGamepadButtonLeftLeft, e.StandardGamepadButtonLeftRight, e.StandardGamepadButtonFrontTopLeft, e.StandardGamepadButtonFrontTopRight, e.StandardGamepadButtonFrontBottomLeft, e.StandardGamepadButtonFrontBottomRight, e.StandardGamepadButtonLeftStick, e.StandardGamepadButtonRightStick, e.StandardGamepadButtonCenterLeft, e.StandardGamepadButtonCenterRight} {
-			if e.IsStandardGamepadButtonPressed(pad, b) || inpututil.IsStandardGamepadButtonJustReleased(pad, b) {
+			if pad.buttons[b].held || pad.buttons[b].released {
 				quiet = false
 			}
 		}
-		if ax := e.StandardGamepadAxisValue(pad, e.StandardGamepadAxisLeftStickHorizontal); ax > .25 || ax < -.25 {
+		if ax := pad.x; ax > .25 || ax < -.25 {
 			quiet = false
 		}
-		if ay := e.StandardGamepadAxisValue(pad, e.StandardGamepadAxisLeftStickVertical); ay > .25 || ay < -.25 {
+		if ay := pad.y; ay > .25 || ay < -.25 {
 			quiet = false
 		}
-		if inpututil.IsStandardGamepadButtonJustPressed(pad, e.StandardGamepadButtonRightBottom) {
+		if pad.buttons[e.StandardGamepadButtonRightBottom].pressed {
 			toggles++
 		}
-		if inpututil.IsStandardGamepadButtonJustPressed(pad, e.StandardGamepadButtonRightRight) || inpututil.IsStandardGamepadButtonJustPressed(pad, e.StandardGamepadButtonRightStick) {
+		if pad.buttons[e.StandardGamepadButtonRightRight].pressed || pad.buttons[e.StandardGamepadButtonRightStick].pressed {
 			closes++
 		}
 	}
-	return mmoHelpInput{focused: e.IsFocused(), ready: ready, quiet: quiet, viewport: [2]int{w, h}, press: press, release: release, down: down, hit: hit, toggle: toggles > 0 || closes > 1, close: closes > 0 || toggles > 1}
+	return mmoHelpInput{focused: g.controls.focused, ready: ready, quiet: quiet, viewport: [2]int{w, h}, press: press, release: release, down: down, hit: hit, toggle: toggles > 0 || closes > 1, close: closes > 0 || toggles > 1}
 }
-func mmoHelpOpenEdge() bool {
-	return inpututil.IsKeyJustPressed(e.KeyF1) || farmPadTap(e.StandardGamepadButtonRightStick)
+func (g *mmoShell) mmoHelpOpenEdge() bool {
+	return g.controls.tap(e.KeyF1) || g.controls.padTap(e.StandardGamepadButtonRightStick)
 }
 func (g *mmoShell) updateMMOHelp(ready bool) bool {
 	h := &g.helpUI
 	if !h.open && !h.releaseBlocked {
-		if ready && mmoHelpOpenEdge() && g.beginMMOHelp() {
+		if ready && g.mmoHelpOpenEdge() && g.beginMMOHelp() {
 			return true
 		}
 		return false
 	}
-	in := mmoHelpRuntimeInput(ready)
+	in := g.mmoHelpRuntimeInput(ready)
 	if h.releaseBlocked {
 		g.stopMMOHelpMode()
 		if in.focused && in.ready && in.quiet {
@@ -430,7 +424,7 @@ func (g *mmoShell) drawMMOHelp(dst *e.Image) bool {
 }
 
 func (g *mmoShell) drawMocLaHelpButton(dst *e.Image, b box, label string, primary, armed bool) {
-	x, y := e.CursorPosition()
+	x, y := g.controls.x, g.controls.y
 	fg := mocLaButton(dst, b, primary, true, false, b.contains(x, y))
 	if armed {
 		mocLaDraw(dst, "button_pressed", b)

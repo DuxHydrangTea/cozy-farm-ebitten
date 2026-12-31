@@ -160,12 +160,12 @@ func mmoStickDirection(dx, dy float64) protocol.Direction {
 	)
 }
 
-func mmoKeyboardDirection() protocol.Direction {
+func (g *mmoShell) mmoKeyboardDirection() protocol.Direction {
 	return mmoAxisDirection(
-		e.IsKeyPressed(e.KeyW) || e.IsKeyPressed(e.KeyArrowUp),
-		e.IsKeyPressed(e.KeyS) || e.IsKeyPressed(e.KeyArrowDown),
-		e.IsKeyPressed(e.KeyA) || e.IsKeyPressed(e.KeyArrowLeft),
-		e.IsKeyPressed(e.KeyD) || e.IsKeyPressed(e.KeyArrowRight),
+		g.controls.down(e.KeyW) || g.controls.down(e.KeyArrowUp),
+		g.controls.down(e.KeyS) || g.controls.down(e.KeyArrowDown),
+		g.controls.down(e.KeyA) || g.controls.down(e.KeyArrowLeft),
+		g.controls.down(e.KeyD) || g.controls.down(e.KeyArrowRight),
 	)
 }
 
@@ -320,11 +320,11 @@ func (m *mmoMovementUI) visualAt(now time.Time) world.Vec {
 	t := math.Max(0, math.Min(1, float64(now.Sub(m.at))/float64(100*time.Millisecond)))
 	return world.Vec{X: m.from.X + (m.to.X-m.from.X)*t, Y: m.from.Y + (m.to.Y-m.from.Y)*t}
 }
-func mmoMovementInputDown() bool {
-	return e.IsKeyPressed(e.KeyW) || e.IsKeyPressed(e.KeyS) ||
-		e.IsKeyPressed(e.KeyA) || e.IsKeyPressed(e.KeyD) ||
-		e.IsKeyPressed(e.KeyArrowUp) || e.IsKeyPressed(e.KeyArrowDown) ||
-		e.IsKeyPressed(e.KeyArrowLeft) || e.IsKeyPressed(e.KeyArrowRight)
+func (g *mmoShell) mmoMovementInputDown() bool {
+	return g.controls.down(e.KeyW) || g.controls.down(e.KeyS) ||
+		g.controls.down(e.KeyA) || g.controls.down(e.KeyD) ||
+		g.controls.down(e.KeyArrowUp) || g.controls.down(e.KeyArrowDown) ||
+		g.controls.down(e.KeyArrowLeft) || g.controls.down(e.KeyArrowRight)
 }
 
 // Modal dismissal is not a movement edge. Only a real physically neutral
@@ -341,24 +341,6 @@ func (g *mmoShell) farmModalClosed(wasOpen bool) {
 	}
 }
 
-func (g *mmoShell) farmInputDirection() protocol.Direction {
-	if g.farmMap.phase != "" {
-		return protocol.DirectionStop
-	}
-	if g.farmNeutral {
-		if e.IsFocused() && !g.inputFocusBlocked && indoorDirection() == protocol.DirectionStop {
-			g.farmNeutral = false
-		}
-		return protocol.DirectionStop
-	}
-	if g.indoor.mode != "" || g.fishingLocked() {
-		return protocol.DirectionStop
-	}
-	if g.inputFocusBlocked || g.building.review != nil || g.productive.open || g.shipping.open || g.cadencePending() || g.cadenceVisualActive() || g.commands.busy || g.preview == nil || g.preview.s.InTown() || g.preview.s.InInterior() || !e.IsFocused() {
-		return protocol.DirectionStop
-	}
-	return mmoKeyboardDirection()
-}
 func (g *mmoShell) advanceFarmMovement() {
 	m := &g.movement
 	if !m.enabled || m.socket == nil {
@@ -389,12 +371,12 @@ func (g *mmoShell) advanceFarmMovement() {
 	// Capture the visual gate before farmInputDirection can clear its
 	// neutral latch. The original input function is still called exactly
 	// once, and only its direction is sent to the existing writer.
-	focused := e.IsFocused()
+	focused := g.controls.focused
 	allowed := g.farmPredictionAllowed(focused)
 	actual := g.farmInputDirection()
 	now := time.Now()
 	m.anim.recordInput(actual, focused && !g.inputFocusBlocked, now)
-	physicalNeutral := allowed && focused && !mmoMovementInputDown() && actual == protocol.DirectionStop
+	physicalNeutral := allowed && focused && !g.mmoMovementInputDown() && actual == protocol.DirectionStop
 	g.writeFarmDirection(actual, allowed, physicalNeutral, now)
 	// Movement checkpoints can advance durable revision independently of
 	// tools. Refresh only when observed revision is ahead, coalesced; no
@@ -589,7 +571,7 @@ func (g *mmoShell) mmoCamera() riverCamera {
 func (g *mmoShell) drawMMOFarmScene(screen *e.Image) {
 	p, m := g.preview, &g.movement
 	now := time.Now()
-	visual, predicted := g.farmSceneVisual(now, e.IsFocused())
+	visual, predicted := g.farmSceneVisual(now, g.controls.focused)
 	g.withFarmProjection(visual.Position, func() {
 		if m.enabled && m.hasPose {
 			dist := math.Sqrt(world.Dist2(visual.Position, m.lastVisual))

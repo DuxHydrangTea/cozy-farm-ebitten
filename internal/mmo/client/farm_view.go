@@ -169,6 +169,17 @@ func decodeUnchanged(raw []byte) (protocol.FarmUnchangedResponse, bool) {
 	return protocol.FarmUnchangedResponse(w), true
 }
 func (h *HTTP) FarmView(ctx context.Context, a Auth, s FarmViewScope, prior *ValidatedFarmView) (FarmViewResult, error) {
+	return h.readFarmView(ctx, a, s, prior, nil)
+}
+
+// FarmViewDelta borrows the immutable applied snapshot for this read only.
+// The proof remains metadata-only. Old servers ignore the optional encoding.
+func (h *HTTP) FarmViewDelta(ctx context.Context, a Auth, s FarmViewScope, prior *ValidatedFarmView, base Farm) (FarmViewResult, error) {
+	return h.readFarmView(ctx, a, s, prior, &base)
+}
+
+func (h *HTTP) readFarmView(ctx context.Context, a Auth, s FarmViewScope, prior *ValidatedFarmView, base *Farm) (FarmViewResult, error) {
+
 	binding, e := h.viewBinding(a, s)
 	if e != nil {
 		return FarmViewResult{}, e
@@ -190,6 +201,9 @@ func (h *HTTP) FarmView(ctx context.Context, a Auth, s FarmViewScope, prior *Val
 	req.Header.Set("Authorization", "Bearer "+a.AccessToken)
 	if token != "" {
 		req.Header.Set(protocol.FarmViewHeader, token)
+		if base != nil && len(base.Snapshot) <= protocol.FarmDeltaLimit {
+			req.Header.Set(protocol.FarmDeltaHeader, protocol.FarmDeltaVersion)
+		}
 	}
 	res, e := h.http.Do(req)
 	if e != nil {
@@ -200,8 +214,16 @@ func (h *HTTP) FarmView(ctx context.Context, a Auth, s FarmViewScope, prior *Val
 		raw, _ := io.ReadAll(io.LimitReader(res.Body, 8193))
 		return FarmViewResult{}, &Error{res.StatusCode, responseErrorCode(raw)}
 	}
-	raw, e := io.ReadAll(io.LimitReader(res.Body, maxResponse+1))
-	if e != nil || len(raw) > maxResponse {
+	versions := res.Header.Values(protocol.FarmDeltaHeader)
+	limit := maxResponse
+	if len(versions) > 0 {
+		if len(versions) != 1 || versions[0] != protocol.FarmDeltaVersion || base == nil || prior == nil || token != prior.token || prior.binding != binding || base.FarmID != a.FarmID || base.SchemaVersion != prior.metadata.SchemaVersion || base.Revision != prior.metadata.Revision || !base.LastSimulatedAt.Equal(prior.metadata.LastSimulatedAt) {
+			return FarmViewResult{}, ErrResponse
+		}
+		limit = protocol.MaxDeltaBytes
+	}
+	raw, e := io.ReadAll(io.LimitReader(res.Body, int64(limit)+1))
+	if e != nil || len(raw) > limit {
 		return FarmViewResult{}, ErrResponse
 	}
 	// A malformed or duplicated response header cannot create proof. Valid
@@ -210,6 +232,13 @@ func (h *HTTP) FarmView(ctx context.Context, a Auth, s FarmViewScope, prior *Val
 	echoed := ""
 	if len(values) == 1 && protocol.ValidFarmViewToken(values[0]) {
 		echoed = values[0]
+	}
+	if len(versions) > 0 {
+		var ok bool
+		raw, ok = protocol.ExpandFarmDelta(raw, *base, token, echoed)
+		if !ok {
+			return FarmViewResult{}, ErrResponse
+		}
 	}
 	if m, ok := decodeUnchanged(raw); ok {
 		if prior == nil || !protocol.ValidFarmViewToken(token) || token != echoed || token != prior.token || prior.binding != binding || m.FarmID != a.FarmID || m.SchemaVersion != prior.metadata.SchemaVersion || m.Revision != prior.metadata.Revision || m.Revision != s.RevisionFloor || !m.LastSimulatedAt.Equal(prior.metadata.LastSimulatedAt) || m.ServerTime.Before(prior.metadata.ServerTime) {

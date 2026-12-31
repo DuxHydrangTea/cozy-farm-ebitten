@@ -118,6 +118,6 @@ func (h *Handler) serveConditionalFarm(ctx context.Context, w http.ResponseWrite
 			w.Header().Set(protocol.FarmViewHeader, token)
 		}
 	}
-	writeFarmSnapshot(w, request, full)
+	h.writeConditionalSnapshot(w, request, p, token, full)
 	return true
 }

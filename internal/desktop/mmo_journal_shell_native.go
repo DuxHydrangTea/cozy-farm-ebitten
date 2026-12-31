@@ -9,7 +9,6 @@ import (
 	"cozyfarm.local/golang/internal/mmo/client"
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	e "github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
 // Scope is RAM-only and never sent as a command payload. Pointer + actual
@@ -236,29 +235,26 @@ func (g *mmoShell) finishJournalRead(result mmoResult) {
 		g.notice = "Server chưa đồng bộ đủ thời gian. F3 thử lại."
 	}
 }
-func mmoJournalPhysicalInput(inputReady bool) mmoJournalInput {
-	x, y := e.CursorPosition()
-	tap := inpututil.IsKeyJustPressed
-	in := mmoJournalInput{Focused: inputReady && e.IsFocused(), X: x, Y: y, Cancel: tap(e.KeyEscape) || tap(e.KeyF3) || inpututil.IsMouseButtonJustPressed(e.MouseButtonRight), Activate: tap(e.KeyEnter) || tap(e.KeySpace), Down: inpututil.IsMouseButtonJustPressed(e.MouseButtonLeft), Up: inpututil.IsMouseButtonJustReleased(e.MouseButtonLeft)}
-	neutral := !mmoMovementInputDown() && !e.IsMouseButtonPressed(e.MouseButtonLeft) && !e.IsMouseButtonPressed(e.MouseButtonRight) && !e.IsKeyPressed(e.KeyF3) && !e.IsKeyPressed(e.KeyEscape) && !e.IsKeyPressed(e.KeyEnter) && !e.IsKeyPressed(e.KeySpace)
-	moving := mmoMovementInputDown()
+func (g *mmoShell) mmoJournalPhysicalInput(inputReady bool) mmoJournalInput {
+	x, y := g.controls.x, g.controls.y
+	tap := g.controls.tap
+	in := mmoJournalInput{Focused: inputReady && g.controls.focused, X: x, Y: y, Cancel: tap(e.KeyEscape) || tap(e.KeyF3) || g.controls.mouseTap(e.MouseButtonRight), Activate: tap(e.KeyEnter) || tap(e.KeySpace), Down: g.controls.mouseTap(e.MouseButtonLeft), Up: g.controls.mouseRelease(e.MouseButtonLeft)}
+	neutral := !g.mmoMovementInputDown() && !g.controls.mouseDown(e.MouseButtonLeft) && !g.controls.mouseDown(e.MouseButtonRight) && !g.controls.down(e.KeyF3) && !g.controls.down(e.KeyEscape) && !g.controls.down(e.KeyEnter) && !g.controls.down(e.KeySpace)
+	moving := g.mmoMovementInputDown()
 	for _, d := range []struct {
 		k      e.Key
 		b      e.StandardGamepadButton
 		dx, dy int
 	}{{e.KeyArrowLeft, e.StandardGamepadButtonLeftLeft, -1, 0}, {e.KeyArrowRight, e.StandardGamepadButtonLeftRight, 1, 0}, {e.KeyArrowUp, e.StandardGamepadButtonLeftTop, 0, -1}, {e.KeyArrowDown, e.StandardGamepadButtonLeftBottom, 0, 1}} {
-		if tap(d.k) || farmPadTap(d.b) {
+		if tap(d.k) || g.controls.padTap(d.b) {
 			in.DX, in.DY = d.dx, d.dy
 		}
 	}
-	for _, id := range e.AppendGamepadIDs(nil) {
-		if !e.IsStandardGamepadLayoutAvailable(id) {
-			continue
-		}
-		in.Activate = in.Activate || inpututil.IsStandardGamepadButtonJustPressed(id, e.StandardGamepadButtonRightBottom)
-		in.Cancel = in.Cancel || inpututil.IsStandardGamepadButtonJustPressed(id, e.StandardGamepadButtonRightRight)
+	for _, id := range g.controls.pads {
+		in.Activate = in.Activate || id.buttons[e.StandardGamepadButtonRightBottom].pressed
+		in.Cancel = in.Cancel || id.buttons[e.StandardGamepadButtonRightRight].pressed
 		for _, b := range []e.StandardGamepadButton{e.StandardGamepadButtonLeftLeft, e.StandardGamepadButtonLeftRight, e.StandardGamepadButtonLeftTop, e.StandardGamepadButtonLeftBottom, e.StandardGamepadButtonRightBottom, e.StandardGamepadButtonRightRight} {
-			if e.IsStandardGamepadButtonPressed(id, b) {
+			if id.buttons[b].held {
 				neutral = false
 				if b == e.StandardGamepadButtonLeftLeft || b == e.StandardGamepadButtonLeftRight || b == e.StandardGamepadButtonLeftTop || b == e.StandardGamepadButtonLeftBottom {
 					moving = true
@@ -276,7 +272,7 @@ func mmoJournalPhysicalInput(inputReady bool) mmoJournalInput {
 func (g *mmoShell) updateMMOJournal(inputReady bool, now time.Time) bool {
 	j := &g.journal
 	if !j.ui.open {
-		if !inputReady || !inpututil.IsKeyJustPressed(e.KeyF3) || !g.beginMMOJournal(now) {
+		if !inputReady || !g.controls.tap(e.KeyF3) || !g.beginMMOJournal(now) {
 			return false
 		}
 		// The opening edge cannot close or activate the same modal.
@@ -304,7 +300,7 @@ func (g *mmoShell) updateMMOJournal(inputReady bool, now time.Time) bool {
 	}
 	c := g.journalContext(now)
 	j.draw = c
-	in := mmoJournalPhysicalInput(inputReady)
+	in := g.mmoJournalPhysicalInput(inputReady)
 	if inputReady && in.Cancel && j.read != nil {
 		g.closeMMOJournal()
 		return true
