@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"math"
 
-	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
+
+	r "cozyfarm.local/golang/internal/world/river"
+	"cozyfarm.local/golang/pkg/cozykit/effects"
 )
 
 // Presentation only: no timers, tickets or effects are persisted. The clock
@@ -241,9 +243,7 @@ func (g *riverGame) drawTimedJobFeel(dst *e.Image, j r.ProcessingJob, y float64)
 // Keep receipts in the dedicated strip below both queue cards. A long
 // flight across the panel used to obscure the bag count, tabs and labels.
 func timedFlightPosition(_ int, age int) (float64, float64) {
-	t := math.Max(0, math.Min(1, float64(age)/timedFlightTicks))
-	eased := t * t * (3 - 2*t)
-	return 1067 + (1001-1067)*eased, 448
+	return effects.Slide(1067, 1001, float64(age)/timedFlightTicks), 448
 }
 
 const timedFlightChipWidth = 65

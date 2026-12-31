@@ -70,7 +70,7 @@ func mmoBuildRef(o r.Object) protocol.BuildingRef {
 	return q
 }
 func mmoBuildReach(v mmoFarmActionView, o r.Object) bool {
-	return o.Foot.Valid() && o.OffsetOK() && world.Dist2(v.position, o.Anchor()) <= mmoBuildRange*mmoBuildRange
+	return o.Foot.Valid() && o.OffsetOK() && world.InRange(v.position, o.Anchor(), mmoBuildRange)
 }
 func mmoBuildTarget(v mmoFarmActionView, cell r.Cell) (int, r.Object, bool) {
 	if v.state == nil || !cell.Valid() {

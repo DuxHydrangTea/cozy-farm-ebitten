@@ -1,34 +1,32 @@
 package desktop
 
 import (
+	"fmt"
+
+	"github.com/hajimehoshi/ebiten/v2"
+
 	"cozyfarm.local/golang/internal/bedtime"
 	"cozyfarm.local/golang/internal/farm"
 	"cozyfarm.local/golang/internal/town"
 	"cozyfarm.local/golang/internal/world"
-	"fmt"
-	"github.com/hajimehoshi/ebiten/v2"
+	"cozyfarm.local/golang/pkg/cozykit/collision"
+	"cozyfarm.local/golang/pkg/cozykit/ui"
 )
 
 type box struct{ x, y, w, h int }
 
-func (b box) contains(x, y int) bool { return x >= b.x && x < b.x+b.w && y >= b.y && y < b.y+b.h }
-func slots(w, h int) (r [9]box) {
-	const gap = 5
-	const width = 51
-	start := (w - 9*width - 8*gap) / 2
-	for n := range r {
-		r[n] = box{start + n*(width+gap), h - 60, width, 47}
+func (b box) rect() collision.Rect   { return collision.Rect{X: b.x, Y: b.y, W: b.w, H: b.h} }
+func (b box) contains(x, y int) bool { return b.rect().Contains(x, y) }
+func slotRow(w, h int) ui.Row        { return ui.CenteredRow(w, h-60, 9, 51, 47, 5) }
+func slots(w, h int) (slots [9]box) {
+	row := slotRow(w, h)
+	for i := range slots {
+		cell := row.Cell(i)
+		slots[i] = box{cell.X, cell.Y, cell.W, cell.H}
 	}
 	return
 }
-func hitSlot(w, h, x, y int) int {
-	for n, b := range slots(w, h) {
-		if b.contains(x, y) {
-			return n
-		}
-	}
-	return -1
-}
+func hitSlot(w, h, x, y int) int    { return slotRow(w, h).Hit(x, y) }
 func modalButtons(w int) (box, box) { return box{w/2 - 160, 360, 150, 40}, box{w/2 + 10, 360, 150, 40} }
 func (g *Game) item(i int) string {
 	if !g.vi {

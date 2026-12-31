@@ -10,6 +10,8 @@ import (
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	"cozyfarm.local/golang/internal/world"
 	r "cozyfarm.local/golang/internal/world/river"
+	"cozyfarm.local/golang/pkg/cozykit/animation"
+	"cozyfarm.local/golang/pkg/cozykit/timing"
 )
 
 // A purely visual segment between two already accepted server poses.
@@ -45,8 +47,8 @@ func (v mmoTownPresentation) sample(f client.TownFrame, now time.Time, stride fl
 	if !v.matches(f) || f.Self.Motion != protocol.MotionWalk || !now.Before(v.start.Add(v.duration)) {
 		return pos, stride
 	}
-	alpha := max(0., min(1., float64(now.Sub(v.start))/float64(v.duration)))
-	return v.from.Add(v.to.Sub(v.from).Scale(alpha)), math.Mod(v.startStride+v.distance*alpha, 63)
+	alpha := timing.Progress(v.start, now, v.duration)
+	return world.Lerp(v.from, v.to, alpha), animation.Wrap(v.startStride+v.distance*alpha, walkSpec().cycle.Length)
 }
 
 func townVisualChordClear(a, b world.Vec) bool {

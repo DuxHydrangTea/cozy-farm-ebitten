@@ -4,14 +4,29 @@
 // Never derive collision or logical cell IDs from a particular art asset.
 package world
 
-import "math"
+import (
+	"math"
 
-type Vec struct{ X, Y float64 }
+	"cozyfarm.local/golang/pkg/cozykit/geometry"
+	"cozyfarm.local/golang/pkg/cozykit/mathx"
+	"cozyfarm.local/golang/pkg/cozykit/motion"
+)
 
-func (a Vec) Add(b Vec) Vec       { return Vec{a.X + b.X, a.Y + b.Y} }
-func (a Vec) Sub(b Vec) Vec       { return Vec{a.X - b.X, a.Y - b.Y} }
-func (a Vec) Scale(s float64) Vec { return Vec{a.X * s, a.Y * s} }
-func Dist2(a, b Vec) float64      { d := a.Sub(b); return d.X*d.X + d.Y*d.Y }
+// Vec giữ danh tính kiểu của game và dạng dữ liệu lưu.
+type Vec geometry.Vec2
+
+func (a Vec) Add(b Vec) Vec       { return Vec(geometry.Vec2(a).Add(geometry.Vec2(b))) }
+func (a Vec) Sub(b Vec) Vec       { return Vec(geometry.Vec2(a).Sub(geometry.Vec2(b))) }
+func (a Vec) Scale(s float64) Vec { return Vec(geometry.Vec2(a).Scale(s)) }
+func Dist2(a, b Vec) float64      { return geometry.DistanceSquared(geometry.Vec2(a), geometry.Vec2(b)) }
+
+// Lerp nội suy hai vị trí theo tiến độ t.
+func Lerp(a, b Vec, t float64) Vec { return Vec(motion.Lerp(geometry.Vec2(a), geometry.Vec2(b), t)) }
+
+// InRange so sánh vị trí trong thế giới bằng cùng một đơn vị.
+func InRange(a, b Vec, radius float64) bool {
+	return geometry.InRange(geometry.Vec2(a), geometry.Vec2(b), radius)
+}
 
 type Area int
 
@@ -50,7 +65,8 @@ func PenPos(species int) Vec {
 	}
 	return Vec{485 + float64(max(0, species-1)%4)*210, 170}
 }
-func ChestNear(a Area, p Vec) bool { return a == Farm && Dist2(p, ChestPos) <= 95*95 }
+
+func ChestNear(a Area, p Vec) bool { return a == Farm && InRange(p, ChestPos, 95) }
 func Destination(a Area) (Area, Vec) {
 	if a == Farm {
 		return Town, TownStart
@@ -58,7 +74,7 @@ func Destination(a Area) (Area, Vec) {
 	return Farm, FarmReturn
 }
 
-func clamp(v, lo, hi float64) float64 { return max(lo, min(v, hi)) }
+func clamp(v, lo, hi float64) float64 { return mathx.Clamp(v, lo, hi) }
 func finite(v float64) bool           { return !math.IsNaN(v) && !math.IsInf(v, 0) }
 
 const (

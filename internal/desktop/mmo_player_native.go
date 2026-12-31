@@ -2,7 +2,10 @@
 
 package desktop
 
-import "cozyfarm.local/golang/internal/mmo/protocol"
+import (
+	"cozyfarm.local/golang/internal/mmo/protocol"
+	"cozyfarm.local/golang/pkg/cozykit/state"
+)
 
 type playerAction uint8
 
@@ -24,37 +27,19 @@ type playerState struct {
 // One per authenticated shell. Owns player intent only, never a server pose,
 // a socket or an animation clock. The zero value is locked during handoff.
 type playerFSM struct {
-	current, previous playerState
-	enteredTick       int
-	updatedTick       int
-	direction         protocol.Direction
+	state.History[playerState]
+	direction protocol.Direction
 }
 
-func (p *playerFSM) onExit() {
-	if p.current.action == playerMoving {
+// A direction never survives an exit from the moving state.
+func (p *playerFSM) transition(tick int, next playerState) {
+	if p.History.Transition(tick, next) && p.Previous.action == playerMoving {
 		p.direction = protocol.DirectionStop
 	}
 }
 
-func (p *playerFSM) onEnter(next playerState, tick int) {
-	p.current = next
-	p.enteredTick = tick
-}
-
-// Repeated observations (including held movement) are not re-entry.
-// A location change always exits the old state, including Locked -> Locked.
-func (p *playerFSM) transition(tick int, next playerState) {
-	p.updatedTick = tick
-	if next == p.current {
-		return
-	}
-	p.onExit()
-	p.previous = p.current
-	p.onEnter(next, tick)
-}
-
 func (p *playerFSM) output() protocol.Direction {
-	if p.current.action == playerMoving {
+	if p.Current.action == playerMoving {
 		return p.direction
 	}
 	return protocol.DirectionStop
@@ -67,7 +52,7 @@ func (p *playerFSM) grant(tick int, loc mmoLocation, d protocol.Direction) proto
 	if !d.IsValid() || (loc != locationFarm && loc != locationTown && loc != locationIndoor) {
 		return p.block(tick, loc, playerLocked)
 	}
-	if p.current.location == loc && (p.current.action == playerMoving || p.current.action == playerIdle) {
+	if p.Current.location == loc && (p.Current.action == playerMoving || p.Current.action == playerIdle) {
 		return p.steer(tick, d)
 	}
 	return p.startMotion(tick, loc, d)
@@ -76,20 +61,20 @@ func (p *playerFSM) grant(tick int, loc mmoLocation, d protocol.Direction) proto
 // Direction changes within Moving preserve the entry tick. Steer alone
 // cannot interrupt a non-locomotion action or grant control in a new scene.
 func (p *playerFSM) steer(tick int, d protocol.Direction) protocol.Direction {
-	switch p.current.action {
+	switch p.Current.action {
 	case playerIdle:
 		if d.IsMoving() {
-			return p.startMotion(tick, p.current.location, d)
+			return p.startMotion(tick, p.Current.location, d)
 		}
 	case playerMoving:
 		if !d.IsMoving() {
-			return p.startMotion(tick, p.current.location, protocol.DirectionStop)
+			return p.startMotion(tick, p.Current.location, protocol.DirectionStop)
 		}
 		p.direction = d
 	default:
 		return protocol.DirectionStop
 	}
-	p.updatedTick = tick
+	p.UpdatedTick = tick
 	return p.output()
 }
 
@@ -208,7 +193,7 @@ func (g *mmoShell) finishPlayerTick() {
 		g.player.block(g.frame, loc, playerFishing)
 	case loc == locationFarm && (g.cadencePending() || g.cadenceVisualActive()):
 		g.player.block(g.frame, loc, playerUsingTool)
-	case g.player.updatedTick != g.frame || g.player.current.location != loc:
+	case g.player.UpdatedTick != g.frame || g.player.Current.location != loc:
 		g.player.block(g.frame, loc, playerLocked)
 	case loc == locationFarm && (g.farmNeutral || g.shipping.open || g.productive.open || g.building.review != nil || g.commands.busy):
 		g.player.block(g.frame, loc, playerLocked)

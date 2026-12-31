@@ -32,6 +32,16 @@ jobs:
       - name: Go tests
         run: go test ./... -count=1
 
+      - name: CozyKit benchmarks
+        run: go test -run '^$' -bench '^Benchmark[KE]' -benchmem -benchtime=200ms -count=3 ./pkg/cozykit ./pkg/cozykit/ebitenkit ./pkg/cozykit/tilemap
+
+      - name: Check server dependencies
+        shell: pwsh
+        run: |
+          $deps = go list -deps ./cmd/mmo-server
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ($deps -match 'github.com/hajimehoshi/ebiten/|/cozykit/ebitenkit') { throw 'Client dependency in MMO server' }
+
       - name: MMO presentation benchmarks
         run: go test -run '^$' -bench '^BenchmarkMMO(InputRouting|FarmPresentationCameraPair|CropHoverDensePlacement|WaypointCamera)$' -benchmem -count=3 ./internal/desktop
 

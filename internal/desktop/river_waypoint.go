@@ -3,10 +3,12 @@ package desktop
 import (
 	"fmt"
 
-	"cozyfarm.local/golang/internal/world"
-	r "cozyfarm.local/golang/internal/world/river"
 	e "github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
+
+	"cozyfarm.local/golang/internal/world"
+	r "cozyfarm.local/golang/internal/world/river"
+	controls "cozyfarm.local/golang/pkg/cozykit/input"
 )
 
 // A destination belongs to this play session, not to the farm save. It's
@@ -171,7 +173,7 @@ func (g *riverGame) stepRiverMapPin(in riverMapPinInput) {
 				p.axis, p.held = d, 0
 			}
 			p.held++
-			if p.held == 1 || p.held >= 17 && (p.held-17)%4 == 0 {
+			if controls.Repeat(p.held, 17, 4) {
 				step := 1
 				if p.held >= 37 {
 					step = 4

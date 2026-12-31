@@ -77,7 +77,7 @@ func TestMMOReplayHarvestRecovery(t *testing.T) {
 		g.newFarmCommand(target)
 	}
 	g.finishPlayerTick()
-	if g.player.current.action != playerLocked || !g.commands.busy {
+	if g.player.Current.action != playerLocked || !g.commands.busy {
 		t.Fatal("command did not lock movement")
 	}
 	g.newFarmCommand(target)
@@ -139,8 +139,8 @@ func TestMMOReplayLocationInput(t *testing.T) {
 			g.stepIndoorPlayer(g.indoorDirection(), true, false)
 		}
 		g.finishPlayerTick()
-		if g.player.current != step.want {
-			t.Fatalf("tick %d got %+v want %+v", g.frame, g.player.current, step.want)
+		if g.player.Current != step.want {
+			t.Fatalf("tick %d got %+v want %+v", g.frame, g.player.Current, step.want)
 		}
 	}
 }

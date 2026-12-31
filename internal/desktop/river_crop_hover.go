@@ -37,7 +37,7 @@ func (g *riverGame) cropInkBox(q r.Cell, f r.Plot, ox, oy int) box {
 }
 
 func cropOverlap(a, b box) int {
-	return max(0, min(a.x+a.w, b.x+b.w)-max(a.x, b.x)) * max(0, min(a.y+a.h, b.y+b.h)-max(a.y, b.y))
+	return a.rect().OverlapArea(b.rect())
 }
 
 // A card normally sits just above its own plant. At screen edges, under a HUD

@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	rivercontent "cozyfarm.local/golang/content/river"
 	"fmt"
 	"image"
 	"image/color"
@@ -10,13 +9,16 @@ import (
 	"os"
 	"strings"
 
+	e "github.com/hajimehoshi/ebiten/v2"
+
+	rivercontent "cozyfarm.local/golang/content/river"
 	"cozyfarm.local/golang/internal/actors"
 	"cozyfarm.local/golang/internal/animalart"
 	"cozyfarm.local/golang/internal/cropart"
 	"cozyfarm.local/golang/internal/farm"
 	"cozyfarm.local/golang/internal/localart"
 	r "cozyfarm.local/golang/internal/world/river"
-	e "github.com/hajimehoshi/ebiten/v2"
+	"cozyfarm.local/golang/pkg/cozykit/render"
 )
 
 // CheckRiverRenderDefinitions validates the native renderer contract without opening
@@ -591,10 +593,11 @@ func (g *riverGame) drawFarmSceneCropQueue(screen *e.Image, cam riverCamera, wid
 	}
 	px, py := cam.px/2, cam.py/2
 	var aimedRock *riverTilePart
+	objectBounds := render.Margins{Left: 100, Top: 20, Right: 100, Bottom: 210}.Bounds(width, height)
 	for i, o := range viewState.Objects {
 		v := o.Anchor()
 		x, y := int(v.X)-ox, int(v.Y)-oy
-		if x < -100 || x > width+100 || y < -20 || y > height+210 {
+		if !objectBounds.Contains(x, y) {
 			// A Custom pasture may extend far beyond its house. Do not
 			// clip its inhabitants just because the house is offscreen.
 			if o.IsCustomPen() {
@@ -663,10 +666,12 @@ func (g *riverGame) drawFarmSceneCropQueue(screen *e.Image, cam riverCamera, wid
 			})
 		}
 	}
+	viewBounds := g.view.Bounds()
+	itemBounds := render.Margins{Left: 16, Top: 16, Right: 16, Bottom: 16}.Bounds(viewBounds.Dx(), viewBounds.Dy())
 	for n := range viewState.SurfaceResources {
 		v := n.Anchor.Center()
 		x, y := int(v.X)-ox, int(v.Y)-oy
-		if x < -16 || x > g.view.Bounds().Dx()+16 || y < -16 || y > g.view.Bounds().Dy()+16 {
+		if !itemBounds.Contains(x, y) {
 			continue
 		}
 		if im := g.art[surfaceRockArt(n.Item)]; im != nil {
@@ -722,7 +727,7 @@ func (g *riverGame) drawFarmSceneCropQueue(screen *e.Image, cam riverCamera, wid
 	})
 	for _, drop := range viewState.WoodDrops {
 		x, y := int(math.Round(drop.Pos.X))-ox, int(math.Round(drop.Pos.Y))-oy
-		if x < -16 || x > g.view.Bounds().Dx()+16 || y < -16 || y > g.view.Bounds().Dy()+16 {
+		if !itemBounds.Contains(x, y) {
 			continue
 		}
 		add(int(math.Round(drop.Pos.Y)), func() { blitRiver(g.view, g.art["materials"], x-8, y-10-drop.Height(), 1) })

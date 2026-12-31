@@ -58,6 +58,12 @@ Cần trái tay cầm hỗ trợ đi chậm theo độ nghiêng; di chuyển b�
 - Nếu cần quay lại một EXE cũ, chỉ dùng **bản sao được tạo trước khi nâng cấp, tương thích với đúng EXE đó**, trong hồ sơ thử biệt lập. Giữ nguyên cả bản lưu mới lẫn bản sao gốc; không đổi tên/ghi đè hoặc xóa dữ liệu thật để thử. Không có đường hạ cấp save được hỗ trợ. Nếu không có bản sao phù hợp, tiếp tục dùng EXE mới.
 - Phiên bản web có tiến độ riêng trong trình duyệt, không tự đồng bộ với Windows và không hỗ trợ nhập/xuất save trong bản hiện tại. F5 trong game lưu tiến độ; Ctrl+R tải lại trang. Xem [quy trình nghiệm thu và kiểm tra tương thích](docs/release-process.md#gate-tương-thích-save).
 
+## Thư viện CozyKit
+
+[Mở sổ tay HTML](docs/cozykit/index.html) để thử 13 bài Go, 12 bài tích hợp Ebitengine và 7 bài về [TileMap và terrain](docs/cozykit/tilemap.md). Chạy demo riêng bằng `go run ./examples/cozykit`.
+
+Xem [hướng dẫn tiếng Việt](docs/cozykit/README.md), [ví dụ theo từng thao tác](docs/cozykit/cookbook.md) và [kết quả kiểm tra](docs/cozykit/kiem-thu.md).
+
 ## Build và kiểm tra
 
 Chạy `./build.ps1` trong PowerShell với Go và thư mục assets cục bộ. Script chạy test, build rồi kiểm tra River bằng dữ liệu tạm trước khi thay EXE. Dùng `./cozy_farm.exe --help` để xem các tùy chọn.

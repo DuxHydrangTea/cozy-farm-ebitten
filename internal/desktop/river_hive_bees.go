@@ -5,9 +5,11 @@ import (
 	"math"
 	"slices"
 
+	e "github.com/hajimehoshi/ebiten/v2"
+
 	"cozyfarm.local/golang/internal/world"
 	r "cozyfarm.local/golang/internal/world/river"
-	e "github.com/hajimehoshi/ebiten/v2"
+	"cozyfarm.local/golang/pkg/cozykit/mathx"
 )
 
 const (
@@ -149,9 +151,7 @@ func (b *riverHiveBees) choose(slot *hiveBeeSlot, fields map[int]r.Plot) {
 }
 
 func hiveBeeLerp(a, b world.Vec, t float64) world.Vec {
-	t = max(0, min(1, t))
-	t = t * t * (3 - 2*t)
-	return world.Vec{X: a.X + (b.X-a.X)*t, Y: a.Y + (b.Y-a.Y)*t}
+	return world.Lerp(a, b, mathx.SmoothStep(t))
 }
 
 func hiveBeeFlight(a, b world.Vec) int {

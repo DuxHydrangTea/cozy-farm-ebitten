@@ -16,29 +16,29 @@ func TestMMOPlayerLifecycle(t *testing.T) {
 	}
 	p.grant(1, locationFarm, protocol.DirectionStop)
 	p.grant(2, locationFarm, protocol.DirectionLeft)
-	if p.grant(3, locationFarm, protocol.DirectionUpRight) != protocol.DirectionUpRight || p.enteredTick != 2 || p.previous.action != playerIdle {
+	if p.grant(3, locationFarm, protocol.DirectionUpRight) != protocol.DirectionUpRight || p.EnteredTick != 2 || p.Previous.action != playerIdle {
 		t.Fatal("turn restarted motion", p)
 	}
 	p.block(4, locationFarm, playerUsingTool)
-	if p.direction != protocol.DirectionStop || p.previous.action != playerMoving {
+	if p.direction != protocol.DirectionStop || p.Previous.action != playerMoving {
 		t.Fatal("motion not retired", p)
 	}
-	if p.steer(5, protocol.DirectionRight) != protocol.DirectionStop || p.current.action != playerUsingTool {
+	if p.steer(5, protocol.DirectionRight) != protocol.DirectionStop || p.Current.action != playerUsingTool {
 		t.Fatal("steering broke lock")
 	}
 	p.block(6, locationFarm, playerUsingTool)
-	if p.enteredTick != 4 || p.updatedTick != 6 {
+	if p.EnteredTick != 4 || p.UpdatedTick != 6 {
 		t.Fatal("tool restarted", p)
 	}
 	if p.grant(7, locationFarm, protocol.DirectionDown) != protocol.DirectionDown {
 		t.Fatal("lost first permitted tick")
 	}
 	p.grant(8, locationTown, protocol.DirectionLeft)
-	if p.enteredTick != 8 || p.previous.location != locationFarm || p.output() != protocol.DirectionLeft {
+	if p.EnteredTick != 8 || p.Previous.location != locationFarm || p.output() != protocol.DirectionLeft {
 		t.Fatal("handoff", p)
 	}
 	p.grant(9, locationTransition, protocol.DirectionRight)
-	if p.output() != protocol.DirectionStop || p.current.action != playerLocked {
+	if p.output() != protocol.DirectionStop || p.Current.action != playerLocked {
 		t.Fatal("motion during handoff")
 	}
 }
@@ -52,7 +52,7 @@ func TestMMOPlayerActivityGuards(t *testing.T) {
 			if loc == locationFarm || (loc == locationTown && a == playerFishing) {
 				want = a
 			}
-			if p.current.action != want || p.steer(3, protocol.DirectionLeft) != protocol.DirectionStop {
+			if p.Current.action != want || p.steer(3, protocol.DirectionLeft) != protocol.DirectionStop {
 				t.Fatalf("loc=%d action=%d fsm=%+v", loc, a, p)
 			}
 		}
@@ -66,7 +66,7 @@ func TestMMOPlayerTickAcrossScenes(t *testing.T) {
 	end := func(loc mmoLocation, action playerAction) {
 		t.Helper()
 		g.finishPlayerTick()
-		if g.player.current != (playerState{loc, action}) || g.player.updatedTick != g.frame {
+		if g.player.Current != (playerState{loc, action}) || g.player.UpdatedTick != g.frame {
 			t.Fatalf("tick %d: %+v", g.frame, g.player)
 		}
 		if action != playerMoving && g.player.output() != protocol.DirectionStop {

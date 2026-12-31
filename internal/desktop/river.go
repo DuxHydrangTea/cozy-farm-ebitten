@@ -6,14 +6,16 @@ import (
 	"slices"
 	"sync/atomic"
 
+	e "github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/inpututil"
+
 	"cozyfarm.local/golang/internal/actors"
 	"cozyfarm.local/golang/internal/animalart"
 	"cozyfarm.local/golang/internal/cropart"
 	"cozyfarm.local/golang/internal/save"
 	"cozyfarm.local/golang/internal/world"
 	r "cozyfarm.local/golang/internal/world/river"
-	e "github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/inpututil"
+	"cozyfarm.local/golang/pkg/cozykit/camera"
 )
 
 const poseTicks = 4
@@ -296,8 +298,8 @@ func (g *riverGame) cameraPixelsAt(pos world.Vec) riverCamera {
 	if g.follow.ready && g.follow.last == pos {
 		center = g.follow.center
 	}
-	x := max(0, min(2*r.Cols*r.Tile-1280, int(math.Round(2*center.X))-640))
-	y := max(0, min(2*r.Rows*r.Tile-720, int(math.Round(2*center.Y))-360))
+	x := camera.Origin(int(math.Round(2*center.X)), 2*r.Cols*r.Tile, 1280)
+	y := camera.Origin(int(math.Round(2*center.Y)), 2*r.Rows*r.Tile, 720)
 	if g.cropReview != nil {
 		ox, oy := g.cropReview.origin()
 		x, y = 2*ox, 2*oy

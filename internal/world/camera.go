@@ -1,42 +1,29 @@
 package world
 
-import "math"
+import (
+	"math"
+
+	"cozyfarm.local/golang/pkg/cozykit/camera"
+	"cozyfarm.local/golang/pkg/cozykit/geometry"
+)
 
 type Camera struct {
 	Target, Offset Vec
 	Zoom           float64
 }
 
-func (c Camera) Screen(p Vec) Vec { return p.Sub(c.Target).Scale(c.Zoom).Add(c.Offset) }
-func (c Camera) World(p Vec) Vec {
-	if c.Zoom <= 0 {
-		return c.Target
-	}
-	return p.Sub(c.Offset).Scale(1 / c.Zoom).Add(c.Target)
+func (c Camera) transform() camera.Transform {
+	return camera.Transform{Target: geometry.Vec2(c.Target), Offset: geometry.Vec2(c.Offset), Zoom: c.Zoom}
 }
+func (c Camera) Screen(p Vec) Vec { return Vec(c.transform().Screen(geometry.Vec2(p))) }
+func (c Camera) World(p Vec) Vec  { return Vec(c.transform().World(geometry.Vec2(p))) }
+
 func cameraTrack(center, from, to Vec, dt float64) Vec {
 	if !(dt > 0 && dt < 1e6) {
 		return center
 	}
-	k := dt * (math.Ln2 / 0.080)
-	a := -math.Expm1(-k)
-	b := 1 - a/k
-	if k <= 1e-4 {
-		b = k*0.5 - k*k/6
-	}
-	p := center.Add(from.Sub(center).Scale(a)).Add(to.Sub(from).Scale(b))
-	if from.X == to.X && math.Abs(p.X-to.X) <= 0.002 {
-		p.X = to.X
-	}
-	if from.Y == to.Y && math.Abs(p.Y-to.Y) <= 0.002 {
-		p.Y = to.Y
-	}
-	return p
-}
-func cameraOffset(center, span, zoom, logical, physical float64) float64 {
-	s := physical / logical
-	last := max(0, math.Floor((span*zoom-logical)*s))
-	return center*zoom - clamp(math.Round((center*zoom-logical/2)*s), 0, last)/s
+	follow := camera.Follow{Rate: math.Ln2 / 0.080, Snap: 0.002}
+	return Vec(follow.Track(geometry.Vec2(center), geometry.Vec2(from), geometry.Vec2(to), dt))
 }
 
 // FitCamera is renderer-independent; retain Target between samples. Set cut on
@@ -60,5 +47,5 @@ func FitCamera(center, from, player Vec, dt, w, h, rw, rh float64, overview, cut
 	if !cut {
 		pos = keep(cameraTrack(keep(center), keep(from), goal, dt))
 	}
-	return Camera{pos, Vec{cameraOffset(pos.X, WorldW, z, w, rw), cameraOffset(pos.Y, WorldH, z, h, rh)}, z}
+	return Camera{pos, Vec{camera.PixelOffset(pos.X, WorldW, z, w, rw), camera.PixelOffset(pos.Y, WorldH, z, h, rh)}, z}
 }

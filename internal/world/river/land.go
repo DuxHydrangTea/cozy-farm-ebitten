@@ -3,12 +3,14 @@
 package river
 
 import (
-	"cozyfarm.local/golang/internal/realtime"
 	"fmt"
 	"math"
 
 	"cozyfarm.local/golang/internal/collection"
+	"cozyfarm.local/golang/internal/realtime"
 	"cozyfarm.local/golang/internal/world"
+	"cozyfarm.local/golang/pkg/cozykit/geometry"
+	"cozyfarm.local/golang/pkg/cozykit/grid"
 )
 
 const (
@@ -26,9 +28,9 @@ func (p Cell) Valid() bool       { return p.Row >= 0 && p.Row < Rows && p.Col >=
 func (p Cell) ID() int           { return p.Row*Cols + p.Col }
 func From(i int) Cell            { return At(i/Cols, i%Cols) }
 func (p Cell) Center() world.Vec {
-	return world.Vec{X: float64(p.Col*Tile + 8), Y: float64(p.Row*Tile + 8)}
+	return world.Vec(grid.Square(Tile).Center(p.Row, p.Col))
 }
-func Locate(v world.Vec) Cell { return At(int(math.Floor(v.Y/Tile)), int(math.Floor(v.X/Tile))) }
+func Locate(v world.Vec) Cell { return At(grid.Square(Tile).Locate(geometry.Vec2(v))) }
 
 type Terrain uint8
 

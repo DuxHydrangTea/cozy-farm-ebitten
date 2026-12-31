@@ -71,7 +71,7 @@ func TestMMOPlayerFarmInterruptions(t *testing.T) {
 		t.Helper()
 		g.frame++
 		d := g.farmInputDirection()
-		if g.player.current != (playerState{locationFarm, want}) || (d == protocol.DirectionLeft) != (want == playerMoving) {
+		if g.player.Current != (playerState{locationFarm, want}) || (d == protocol.DirectionLeft) != (want == playerMoving) {
 			t.Fatalf("got %+v direction %v", g.player, d)
 		}
 	}
@@ -121,12 +121,12 @@ func TestMMOPlayerTownNeutral(t *testing.T) {
 	} {
 		g.frame++
 		got := g.stepTownPlayer(c.physical, c.focused, c.blocked)
-		if g.player.current != (playerState{locationTown, c.want}) || g.town.requireNeutral != c.neutral || (got == right) != (c.want == playerMoving) {
+		if g.player.Current != (playerState{locationTown, c.want}) || g.town.requireNeutral != c.neutral || (got == right) != (c.want == playerMoving) {
 			t.Fatalf("step %d: state=%+v neutral=%v direction=%s", n, g.player, g.town.requireNeutral, got)
 		}
 	}
 	g.town.mode = "leaving"
-	if g.stepTownPlayer(right, true, false) != stop || g.player.current.location != locationTransition {
+	if g.stepTownPlayer(right, true, false) != stop || g.player.Current.location != locationTransition {
 		t.Fatal("motion leaked into handoff")
 	}
 }
@@ -149,7 +149,7 @@ func TestMMOPlayerIndoorStopWitness(t *testing.T) {
 					if actual != want || confirm != (ready && !busy && input == stop) || g.indoor.neutral != (neutral || !ready || busy) {
 						t.Fatalf("ready=%v busy=%v neutral=%v input=%v -> %v confirm=%v latch=%v", ready, busy, neutral, input, actual, confirm, g.indoor.neutral)
 					}
-					if g.indoor.neutral && g.player.current.action != playerLocked {
+					if g.indoor.neutral && g.player.Current.action != playerLocked {
 						t.Fatal("unconfirmed release unlocked player")
 					}
 				}
@@ -167,8 +167,8 @@ func TestMMOPlayerInactiveSceneCannotGrantMovement(t *testing.T) {
 			g.controls.focused = true
 			g.controls.keys[e.KeyD].held = true
 			g.town.mode = mode
-			if got := g.farmInputDirection(); got != protocol.DirectionStop || g.player.current != (playerState{g.location(), playerLocked}) {
-				t.Fatalf("inactive farm granted %v in %s: %+v", got, mode, g.player.current)
+			if got := g.farmInputDirection(); got != protocol.DirectionStop || g.player.Current != (playerState{g.location(), playerLocked}) {
+				t.Fatalf("inactive farm granted %v in %s: %+v", got, mode, g.player.Current)
 			}
 			g.controls.keys[e.KeyD].held = false
 			g.farmNeutral = true

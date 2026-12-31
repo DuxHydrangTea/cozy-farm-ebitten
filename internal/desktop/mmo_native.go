@@ -12,13 +12,15 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	e "github.com/hajimehoshi/ebiten/v2"
+
 	"cozyfarm.local/golang/internal/actors"
 	"cozyfarm.local/golang/internal/mmo/auth"
 	"cozyfarm.local/golang/internal/mmo/client"
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	"cozyfarm.local/golang/internal/world"
 	r "cozyfarm.local/golang/internal/world/river"
-	e "github.com/hajimehoshi/ebiten/v2"
+	controls "cozyfarm.local/golang/pkg/cozykit/input"
 )
 
 func RunMMO(root string, api client.API) error {
@@ -537,7 +539,7 @@ func (g *mmoShell) Update() error {
 		}
 		*dst = appendMMOText(*dst, g.controls.loginChars(), limit, g.focus == 1)
 		ticks := g.controls.backspaceTicks
-		if ticks == 1 || (ticks > 24 && (ticks-24)%4 == 0) {
+		if controls.Repeat(ticks, 28, 4) {
 			*dst = backMMOText(*dst)
 		}
 	}

@@ -10,6 +10,7 @@ import (
 
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	"cozyfarm.local/golang/internal/world"
+	"cozyfarm.local/golang/pkg/cozykit/timing"
 )
 
 const (
@@ -296,8 +297,8 @@ func (p *Predictor) simAt(now time.Time, sweep Sweep) world.Vec {
 	if p.leg.start.IsZero() {
 		return p.sim
 	}
-	x := math.Max(0, math.Min(1, float64(now.Sub(p.leg.start))/float64(StepDuration)))
-	chord := p.leg.from.Add(p.leg.to.Sub(p.leg.from).Scale(x))
+	x := timing.Progress(p.leg.start, now, StepDuration)
+	chord := world.Lerp(p.leg.from, p.leg.to, x)
 	if axis(p.leg.from, p.leg.to) || sweep == nil || clearSweep(sweep, chord, chord) {
 		return chord
 	}

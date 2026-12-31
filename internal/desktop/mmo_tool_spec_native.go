@@ -7,6 +7,7 @@ import (
 
 	"cozyfarm.local/golang/internal/actors"
 	"cozyfarm.local/golang/internal/mmo/protocol"
+	"cozyfarm.local/golang/pkg/cozykit/animation"
 )
 
 // Presentation only. Server cooldowns and retry windows are independent.
@@ -58,10 +59,16 @@ const (
 )
 
 type mmoWalkSpec struct {
-	maxDelta, epsilon, speed, maxStep, cycle float64
-	hold, turn                               time.Duration
+	maxDelta   float64
+	cycle      animation.WalkCycle
+	hold, turn time.Duration
 }
 
 func walkSpec() mmoWalkSpec {
-	return mmoWalkSpec{maxDelta: 0.05, epsilon: 0.01, speed: 105, maxStep: 6, cycle: 63, hold: 85 * time.Millisecond, turn: 140 * time.Millisecond}
+	return mmoWalkSpec{
+		maxDelta: 0.05,
+		cycle:    animation.WalkCycle{Length: 63, Epsilon: 0.01, Speed: 105, MaxStep: 6},
+		hold:     85 * time.Millisecond,
+		turn:     140 * time.Millisecond,
+	}
 }

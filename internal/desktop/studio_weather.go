@@ -1,17 +1,20 @@
 package desktop
 
 import (
-	"cozyfarm.local/golang/internal/farm"
-	"github.com/hajimehoshi/ebiten/v2"
 	"math"
+
+	"github.com/hajimehoshi/ebiten/v2"
+
+	"cozyfarm.local/golang/internal/farm"
+	"cozyfarm.local/golang/pkg/cozykit/effects"
+	"cozyfarm.local/golang/pkg/cozykit/mathx"
 )
 
 // RGBA colors passed to Ebitengine primitives must be premultiplied.
 func photoColor(c rgb, opacity float64) rgb {
-	a := math.Max(0, math.Min(1, opacity))
-	return rgb{uint8(math.Round(float64(c.R) * a)), uint8(math.Round(float64(c.G) * a)), uint8(math.Round(float64(c.B) * a)), uint8(math.Round(255 * a))}
+	return rgb(effects.FadeRGB(c.R, c.G, c.B, opacity))
 }
-func studioEase(k float64) float64 { k = math.Max(0, math.Min(1, k)); return k * k * (3 - 2*k) }
+func studioEase(k float64) float64 { return mathx.SmoothStep(k) }
 func studioNoise(v int) float64 {
 	u := uint32(v)*747796405 + 2891336453
 	m := ((u >> ((u >> 28) + 4)) ^ u) * 277803737

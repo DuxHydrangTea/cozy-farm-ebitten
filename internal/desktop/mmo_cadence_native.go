@@ -5,14 +5,15 @@ package desktop
 import (
 	"bytes"
 	"context"
-	"cozyfarm.local/golang/internal/actors"
 	"encoding/json"
 	"errors"
 	"time"
 
+	"cozyfarm.local/golang/internal/actors"
 	"cozyfarm.local/golang/internal/mmo/client"
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	r "cozyfarm.local/golang/internal/world/river"
+	"cozyfarm.local/golang/pkg/cozykit/timing"
 )
 
 type mmoCadenceUI struct {
@@ -208,7 +209,7 @@ func (g *mmoShell) finishCadence(r *mmoCadenceResult) {
 					// player or deny tools for longer than one swing.
 					now := g.clock.retry.now()
 					g.cadence.cooldownOwner = g.commandOwner()
-					g.cadence.cooldownUntil = now.Add(max(0, min(400*time.Millisecond, failure.RetryAt.Sub(now))))
+					g.cadence.cooldownUntil = timing.CooldownUntil(now, failure.RetryAt, 400*time.Millisecond)
 					g.notify(msgCooldown)
 				case "ACTION_BUSY":
 					g.notify(msgActionBusy)

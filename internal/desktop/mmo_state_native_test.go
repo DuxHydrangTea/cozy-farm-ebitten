@@ -36,7 +36,7 @@ func TestMMOStateMovement(t *testing.T) {
 		t.Helper()
 		g.frame++
 		d := g.farmInputDirection()
-		got := g.player.current.action
+		got := g.player.Current.action
 		if got != want || (d != protocol.DirectionStop) != (want == playerMoving) {
 			t.Fatalf("state %v dir %v want %v", got, d, want)
 		}

@@ -34,7 +34,7 @@ func mmoRefillTarget(v mmoFarmActionView) (r.Cell, bool) {
 	for _, o := range s.Objects {
 		if o.Kind == r.Well {
 			door := o.Door()
-			if door.Valid() && world.Dist2(door.Center(), v.position) <= mmoWellRange*mmoWellRange && s.Fits(door.Center()) {
+			if door.Valid() && world.InRange(door.Center(), v.position, mmoWellRange) && s.Fits(door.Center()) {
 				take(door)
 			}
 		}

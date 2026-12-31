@@ -6,11 +6,12 @@ import (
 	"math"
 	"sort"
 
-	c "cozyfarm.local/golang/content/river"
+	e "github.com/hajimehoshi/ebiten/v2"
 
+	c "cozyfarm.local/golang/content/river"
 	"cozyfarm.local/golang/internal/landground"
 	r "cozyfarm.local/golang/internal/world/river"
-	e "github.com/hajimehoshi/ebiten/v2"
+	"cozyfarm.local/golang/pkg/cozykit/camera"
 )
 
 // The terrain, streets, artists' anchors and actors all use the same native
@@ -188,11 +189,7 @@ func (g *riverGame) paintTownBrickBacking(dst *e.Image, p r.Cell, x, y int) {
 	}
 }
 func townCamAxis(center float64, tiles, screen int) int {
-	extent := 2*r.Tile*tiles - screen
-	if extent <= 0 {
-		return extent / 2
-	}
-	return max(0, min(extent, int(math.Round(center*2))-screen/2))
+	return camera.Origin(int(math.Round(center*2)), 2*r.Tile*tiles, screen)
 }
 func (g *riverGame) townCamera() riverCamera {
 	cols, rows := r.TownDimensions()

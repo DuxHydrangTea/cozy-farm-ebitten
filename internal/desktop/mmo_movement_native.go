@@ -8,11 +8,14 @@ import (
 	"os"
 	"time"
 
+	e "github.com/hajimehoshi/ebiten/v2"
+
 	"cozyfarm.local/golang/internal/mmo/client"
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	"cozyfarm.local/golang/internal/world"
 	r "cozyfarm.local/golang/internal/world/river"
-	e "github.com/hajimehoshi/ebiten/v2"
+	controls "cozyfarm.local/golang/pkg/cozykit/input"
+	"cozyfarm.local/golang/pkg/cozykit/timing"
 )
 
 type mmoMovementUI struct {
@@ -64,7 +67,7 @@ func (a *mmoWalkAnim) step(now time.Time, dist float64, visualMoving bool, visua
 	a.lastDrawAt = now
 
 	holdingMove := a.inputDir.IsMoving()
-	movedNow := dist > spec.epsilon
+	movedNow := dist > spec.cycle.Epsilon
 	if (predicted && !visualMoving && !holdingMove) || (!predicted && previousPredicted && !poseMoving && !holdingMove) {
 		movedNow = false
 	}
@@ -83,13 +86,7 @@ func (a *mmoWalkAnim) step(now time.Time, dist float64, visualMoving bool, visua
 	}
 
 	if a.walk {
-		advance := dist
-		if advance <= spec.epsilon {
-			advance = spec.speed * dt
-		} else if advance > spec.maxStep {
-			advance = spec.maxStep
-		}
-		a.stride = math.Mod(a.stride+advance, spec.cycle)
+		a.stride = spec.cycle.Advance(a.stride, dist, dt)
 	} else {
 		a.stride = 0
 	}
@@ -143,17 +140,7 @@ func mmoAxisDirection(up, down, left, right bool) protocol.Direction {
 }
 
 func mmoStickDirection(dx, dy float64) protocol.Direction {
-	if math.Hypot(dx, dy) <= 0.2 {
-		return protocol.DirectionStop
-	}
-	const octant = math.Sqrt2 - 1 // tan(22.5 deg)
-	ax, ay := math.Abs(dx), math.Abs(dy)
-	return mmoAxisDirection(
-		dy < 0 && ay >= ax*octant,
-		dy > 0 && ay >= ax*octant,
-		dx < 0 && ax >= ay*octant,
-		dx > 0 && ax >= ay*octant,
-	)
+	return mmoAxisDirection(controls.Octants(dx, dy, 0.2))
 }
 
 func (g *mmoShell) mmoKeyboardDirection() protocol.Direction {
@@ -313,8 +300,8 @@ func (g *mmoShell) pollFarmMovementPose() (client.FarmPose, bool) {
 	return pose, ok
 }
 func (m *mmoMovementUI) visualAt(now time.Time) world.Vec {
-	t := math.Max(0, math.Min(1, float64(now.Sub(m.at))/float64(100*time.Millisecond)))
-	return world.Vec{X: m.from.X + (m.to.X-m.from.X)*t, Y: m.from.Y + (m.to.Y-m.from.Y)*t}
+	t := timing.Progress(m.at, now, 100*time.Millisecond)
+	return world.Lerp(m.from, m.to, t)
 }
 func (g *mmoShell) mmoMovementInputDown() bool {
 	return g.controls.down(e.KeyW) || g.controls.down(e.KeyS) ||

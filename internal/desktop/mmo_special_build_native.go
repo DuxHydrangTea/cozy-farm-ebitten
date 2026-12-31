@@ -26,7 +26,7 @@ func mmoTreeSpecies(k r.Kind) (r.TreeSpecies, bool) {
 	return r.TreeSpecies{}, false
 }
 func mmoSpecialBuildReach(v mmoFarmActionView, c r.Cell) bool {
-	return c.Valid() && world.Dist2(c.Center(), v.position) <= mmoBuildRange*mmoBuildRange
+	return c.Valid() && world.InRange(c.Center(), v.position, mmoBuildRange)
 }
 func mmoSpecialTarget(v mmoFarmActionView, c r.Cell) (mmoSpecialBuildRef, bool) {
 	if v.state == nil || !c.Valid() {
