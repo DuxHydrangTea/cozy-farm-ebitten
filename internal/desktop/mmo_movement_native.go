@@ -239,14 +239,14 @@ func (g *mmoShell) finishFarmMovement(result mmoMovementResult) {
 	g.movement.opening = false
 	g.commands.busy = false
 	if result.err != nil || result.movement == nil {
-		g.notice = "Chưa kết nối được di chuyển. Đang tự xác minh lại."
+		g.notify(msgConnectingFarm)
 		return
 	}
 	socket := result.movement
 	lease, ok := socket.CadenceLease()
 	if !ok || lease.AccountID != g.auth.Account.ID || lease.FarmID != g.auth.FarmID {
 		socket.Close()
-		g.notice = "Kết nối farm không khớp."
+		g.notify(msgWrongFarm)
 		return
 	}
 	g.movement.prediction.retire(time.Now())
@@ -256,7 +256,7 @@ func (g *mmoShell) finishFarmMovement(result mmoMovementResult) {
 	}
 	g.movement.hasPose = false
 	g.pollFarmMovementPose()
-	g.notice = "Di chuyển bằng WASD hoặc phím mũi tên."
+	g.notify(msgMovementHelp)
 }
 func (g *mmoShell) farmMovementReady() bool {
 	if !g.movement.enabled {
@@ -362,7 +362,7 @@ func (g *mmoShell) advanceFarmMovement() {
 			m.pose.Moving = false
 			m.at = time.Now()
 		}
-		g.notice = "Mất kết nối di chuyển. Đang tự xác minh lại."
+		g.notify(msgMovementLost)
 		return
 	}
 	if g.tryFastForwardPoseCheckpoint(pose) {
@@ -493,11 +493,10 @@ func (m *mmoMovementUI) withPresentation(p *riverGame, pose world.Vec, draw func
 	if scratch.busy {
 		scratch = new(mmoFarmPresentation)
 	}
-	original := p.s
+	original := p.renderState()
 	scratch.busy = true
 	scratch.state = *original
 	scratch.state.Player = pose
-	p.s = &scratch.state
 	// The borrowed view changes only Player; pen geometry is identical.
 	// Lend the cache identity to this scratch only if it belonged to the
 	// exact original (or to its enclosing borrow). penPathPlans still
@@ -506,7 +505,6 @@ func (m *mmoMovementUI) withPresentation(p *riverGame, pose world.Vec, draw func
 		p.penPathCache.owner = &scratch.state
 	}
 	defer func() {
-		p.s = original
 		if p.penPathCache.owner == &scratch.state {
 			// Keep the map on the original identity only when its revision
 			// matches. Lazy layout/session changes limited to a scratch must
@@ -523,7 +521,7 @@ func (m *mmoMovementUI) withPresentation(p *riverGame, pose world.Vec, draw func
 		scratch.state = r.State{}
 		scratch.busy = false
 	}()
-	draw()
+	p.withRenderView(riverRenderView{state: &scratch.state}, draw)
 }
 
 func (g *mmoShell) withFarmProjection(position world.Vec, draw func()) {

@@ -90,13 +90,14 @@ func (g *riverGame) riverDisplayedNotice() string {
 }
 
 func (g *riverGame) riverPresentControl(c riverControl) riverControl {
+	scene := g.renderState()
 	if !g.inputHints.pad {
 		return c
 	}
 	switch c.id {
 	case rhHelp:
 		c.key = "Túi > R3"
-		if g.s != nil && g.s.InTown() {
+		if scene != nil && scene.InTown() {
 			c.key = "R3"
 		}
 		if g.help {

@@ -143,8 +143,9 @@ func (g *riverGame) gardenNormalize(v r.GardenView) {
 	p.qty = max(1, min(max(1, v.Lines[p.selected].Max), p.qty))
 }
 func (g *riverGame) gardenButtons() []farmButton {
+	scene := g.renderState()
 	p := &g.gardenBoard
-	if p.owner == nil || p.owner != g.s {
+	if p.owner == nil || p.owner != scene {
 		return nil
 	}
 	add := func(id, x, y, w, h int, label string, on bool) farmButton {
@@ -153,7 +154,7 @@ func (g *riverGame) gardenButtons() []farmButton {
 	if g.gardenPreviewing() {
 		return []farmButton{add(gardenCancel, 350, 515, 260, 48, "Hủy xem trước", true), add(gardenConfirm, 670, 515, 260, 48, "Xác nhận", true)}
 	}
-	v := g.s.CommunityGardenView()
+	v := scene.CommunityGardenView()
 	out := []farmButton{add(gardenClose, 1026, 88, 110, 42, "Đóng", true)}
 	if v.Phase == r.GardenFunding {
 		for i, l := range v.Lines {
@@ -492,12 +493,13 @@ func gardenClaimPreviewCopy(q r.GardenClaimQuote) gardenPreviewCopy {
 }
 
 func (g *riverGame) drawGardenBoard(dst *e.Image) {
+	scene := g.renderState()
 	p := &g.gardenBoard
-	if p.owner == nil || p.owner != g.s {
+	if p.owner == nil || p.owner != scene {
 		return
 	}
 	u := g.ui
-	v := g.s.CommunityGardenView()
+	v := scene.CommunityGardenView()
 	fill(dst, 0, 0, 1280, 720, rgb{15, 32, 25, 175})
 	bevel(dst, 116, 72, 1046, marketPanelBottom-72, farmCream)
 	fill(dst, 126, 82, 1026, 61, farmGreen)
@@ -542,7 +544,7 @@ func (g *riverGame) drawGardenBoard(dst *e.Image) {
 		case r.GardenConstruction:
 			u.center(dst, 640, 184, "Đủ vật liệu · đang làm vườn", 29, farmGreen)
 			u.center(dst, 640, 240, "Hoàn thành: "+gardenDayTime(v.ReadyMinute), 25, bark)
-			left := max(0, v.ReadyMinute-g.s.Minutes)
+			left := max(0, v.ReadyMinute-scene.Minutes)
 			u.center(dst, 640, 290, fmt.Sprintf("Còn %d giờ %02d phút", left/60, left%60), 22, bark)
 			u.center(dst, 640, 390, "Hãy quay lại sau 06:00 để nhận hạt giống.", 22, farmMuted)
 		case r.GardenCompleted:

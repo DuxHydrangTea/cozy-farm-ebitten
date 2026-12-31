@@ -686,8 +686,9 @@ func (g *riverGame) drawCollectionIcon(dst *e.Image, row r.CollectionEntryView, 
 	}
 }
 func (g *riverGame) drawCollectionPanel(dst *e.Image) {
+	scene := g.renderState()
 	p := &g.journalUI
-	if p.owner == nil || p.owner != g.s {
+	if p.owner == nil || p.owner != scene {
 		return
 	}
 	v := g.collectionProject()
@@ -701,7 +702,7 @@ func (g *riverGame) drawCollectionPanel(dst *e.Image) {
 	}
 	u.fitLabel(dst, titleX, 68, 430-titleX, "SỔ BỘ SƯU TẬP", 31, farmCream)
 	u.label(dst, 448, 76, fmt.Sprintf("Đã khám phá %d/%d mục", v.discovered, v.total), 23, white)
-	u.fitLabel(dst, 793, 77, 247, fmt.Sprintf("%d xu", g.s.Coins), 20, white)
+	u.fitLabel(dst, 793, 77, 247, fmt.Sprintf("%d xu", scene.Coins), 20, white)
 	controls := g.collectionControls(v)
 	if p.preview.action != "" {
 		pCopy := *p

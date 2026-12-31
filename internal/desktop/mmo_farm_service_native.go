@@ -242,16 +242,16 @@ func mmoFarmServiceQuote(v mmoFarmActionView, target mmoProductiveTarget, action
 func (g *mmoShell) beginMMOFarmService(action protocol.CommandType) {
 	v, ok := g.plainFarmView()
 	if !ok {
-		g.notice = "Chờ server xác nhận đã dừng."
+		g.notify(msgAwaitStop)
 		return
 	}
 	p, reason := mmoFarmServiceQuote(v, g.productive.target, action, g.productive.selection)
 	if reason != "" {
-		g.notice = reason
+		g.notifyText(noticeHint, reason)
 		return
 	}
 	g.productive.review = &p
-	g.notice = p.label
+	g.notifyText(noticeHint, p.label)
 }
 
 var mmoServiceQtyBoxes = [6]box{{190, 417, 80, 38}, {278, 417, 80, 38}, {366, 417, 80, 38}, {454, 417, 80, 38}, {542, 417, 80, 38}, {630, 417, 109, 38}}

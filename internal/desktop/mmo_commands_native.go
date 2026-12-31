@@ -36,7 +36,7 @@ func (g *mmoShell) restoreUnresolvedCommand() {
 	if entry := g.tracker.pending(g.commandOwner()); entry != nil {
 		q := cloneMMORequest(entry.request)
 		g.commands.retry = &q
-		g.notice = "Còn lệnh chưa xác nhận. Đang tự xác minh đúng lệnh cũ."
+		g.notify(msgVerifyCommand)
 	}
 }
 
@@ -100,15 +100,15 @@ func (g *mmoShell) targetMMOCell(x, y int) (r.Cell, bool) {
 	return cell, cell.Valid()
 }
 func (g *mmoShell) newFarmCommand(cell r.Cell) {
-	if g.inputFocusBlocked || !g.commandAvailable() || !cell.Valid() || g.pending != nil || g.commands.retry != nil || g.cadencePending() || g.cadenceVisualActive() || g.commands.kind == "" {
+	if g.gameplayPolicy(actionFarmTool) != inputAllowed || !g.commandAvailable() || !cell.Valid() || g.commands.kind == "" {
 		return
 	}
 	if g.commands.kind == protocol.CommandSow && !g.commands.cropChosen {
-		g.notice = "Không có hạt giống. Chọn hạt từ túi trước."
+		g.notify(msgNoSeeds)
 		return
 	}
 	if g.movement.enabled && (!g.farmMovementReady() || g.movement.pose.Moving) {
-		g.notice = "Dừng lại và chờ đồng bộ vị trí trước khi thao tác."
+		g.notify(msgStopBeforeTool)
 		return
 	}
 	var q protocol.CommandRequest
@@ -121,7 +121,7 @@ func (g *mmoShell) newFarmCommand(cell r.Cell) {
 			}
 		}
 		if notice := g.farmToolPrecheck(kind, cell); notice != "" {
-			g.notice = notice
+			g.notifyText(noticeHint, notice)
 			return
 		}
 		q, err = client.NewToolIntent(g.loaded.Farm.Revision, kind, cell.Row, cell.Col, uint8(g.commands.crop))
@@ -129,14 +129,14 @@ func (g *mmoShell) newFarmCommand(cell r.Cell) {
 		q, err = client.NewCommand(g.loaded.Farm.Revision, g.commands.kind, cell.Row, cell.Col, uint8(g.commands.crop))
 	}
 	if err != nil {
-		g.notice = "Không tạo được yêu cầu."
+		g.notify(msgRequestFailed)
 		return
 	}
 	if g.beginCadence(q) {
 		return
 	}
 	if g.movement.enabled {
-		g.notice = "Chưa có transport cadence; công cụ đang khóa."
+		g.notify(msgNoCadence)
 		return
 	}
 	g.sendFarmCommand(q)
@@ -176,11 +176,11 @@ func (g *mmoShell) sendMMOCommand(q protocol.CommandRequest, scope client.ModeCo
 		return
 	}
 	if recovering && !sameMMORequest(prior.request, q) {
-		g.notice = "Còn lệnh chưa xác nhận. Đang tự xác minh đúng lệnh cũ."
+		g.notify(msgVerifyCommand)
 		return
 	}
 	if recovering && prior.scope != scope {
-		g.notice = "Lệnh cũ thuộc chế độ khác."
+		g.notify(msgWrongMode)
 		return
 	}
 	retainedBound := recovering && prior.intent != nil
@@ -193,18 +193,18 @@ func (g *mmoShell) sendMMOCommand(q protocol.CommandRequest, scope client.ModeCo
 	if modeBound {
 		api, ok := g.api.(client.ModeCommandAPI)
 		if !ok || !retainedBound && !g.loaded.Farm.ModeCommandsBound {
-			g.notice = "Server chưa xác nhận lệnh theo phiên di chuyển. Chờ tự xác minh quyền thao tác."
+			g.notify(msgAwaitMode)
 			return
 		}
 		modeAPI = api
 		if !recovering {
 			if g.cadenceVisualActive() || q.ExpectedRevision != g.loaded.Farm.Revision {
-				g.notice = "Chờ đồng bộ tiến trình trước khi thao tác."
+				g.notify(msgAwaitRevision)
 				return
 			}
 			if scope == client.ModeFarm {
 				if !g.farmMovementReady() || g.townBlocksFarm() || g.movement.pose.Moving {
-					g.notice = "Dừng lại và chờ vị trí server."
+					g.notify(msgAwaitPosition)
 					return
 				}
 				farm = g.movement.socket
@@ -213,12 +213,12 @@ func (g *mmoShell) sendMMOCommand(q protocol.CommandRequest, scope client.ModeCo
 				}
 				pose, lease, stopped := farm.StoppedWitness()
 				if !stopped || lease.AccountID != owner.account || lease.FarmID != owner.farm || pose.Revision != q.ExpectedRevision {
-					g.notice = "Chờ server xác nhận đã dừng và đúng tiến trình."
+					g.notify(msgAwaitStopped)
 					return
 				}
 			} else {
 				if _, ok := g.townCommandProjection(); !ok {
-					g.notice = "Dừng lại ở đúng quầy và chờ phố cập nhật."
+					g.notify(msgAwaitCounter)
 					return
 				}
 				town = g.town.conn
@@ -226,7 +226,7 @@ func (g *mmoShell) sendMMOCommand(q protocol.CommandRequest, scope client.ModeCo
 		}
 		if retainedBound {
 			if !sameMMORequest(prior.intent.Request(), q) {
-				g.notice = "Lệnh trước đó không khớp."
+				g.notify(msgWrongRequest)
 				return
 			}
 			intent = *prior.intent // immutable provenance survives a capability downgrade
@@ -240,7 +240,7 @@ func (g *mmoShell) sendMMOCommand(q protocol.CommandRequest, scope client.ModeCo
 				intent, e = client.NewModeCommandIntent(g.auth, g.loaded, scope, q, farm, town)
 			}
 			if e != nil {
-				g.notice = "Lệnh hoặc phiên không hợp lệ."
+				g.notify(msgBadSession)
 				return
 			}
 		}
@@ -250,7 +250,7 @@ func (g *mmoShell) sendMMOCommand(q protocol.CommandRequest, scope client.ModeCo
 			return
 		}
 		if _, cadence := g.cadenceAdapter(); cadence && isMMOTool(q.Type) {
-			g.notice = "Công cụ cần phiên thao tác M2."
+			g.notify(msgToolSession)
 			return
 		}
 		legacy = api
@@ -346,13 +346,13 @@ func (g *mmoShell) finishFarmCommand(result mmoCommandResult) {
 	if g.auth.AccessToken == "" {
 		g.resetSession()
 		if refillMismatch {
-			g.notice = "Kết quả châm bình chưa khớp. Đăng nhập lại để đồng bộ."
+			g.notify(msgRefillLogin)
 		} else if out.Receipt != nil {
-			g.notice = "Server đã xử lý. Đăng nhập lại để đồng bộ tiến trình."
+			g.notify(msgReceiptLogin)
 		} else if out.RetrySame {
-			g.notice = "Phiên đã hết. Đăng nhập lại để tiếp tục lệnh chưa xác nhận."
+			g.notify(msgRetryLogin)
 		} else {
-			g.notice = "Phiên đã hết. Đăng nhập lại để đọc tiến trình server."
+			g.notify(msgReadLogin)
 		}
 		return
 	}
@@ -369,7 +369,7 @@ func (g *mmoShell) finishFarmCommand(result mmoCommandResult) {
 			g.installMMOSnapshot(out.Loaded, result.state)
 		}
 		g.commands.retry = &q
-		g.notice = "Chưa nhận xác nhận. Đang tự xác minh đúng lệnh cũ."
+		g.notify(msgRetryOriginal)
 		return
 	}
 	g.commands.retry = nil
@@ -387,11 +387,11 @@ func (g *mmoShell) finishFarmCommand(result mmoCommandResult) {
 		g.invalidateMMOModeAuth()
 		g.hideMMOPreview()
 		if refillMismatch {
-			g.notice = "Kết quả châm bình không khớp. Đang tự xác minh lại."
+			g.notify(msgRefillMismatch)
 		} else if out.Receipt != nil {
-			g.notice = "Server đã xử lý. Đang tự xác minh kết quả."
+			g.notify(msgVerifyReceipt)
 		} else {
-			g.notice = "Không đồng bộ được dữ liệu mới. Hãy thử lại."
+			g.notify(msgSyncFailed)
 		}
 		return
 	}
@@ -405,11 +405,11 @@ func (g *mmoShell) finishFarmCommand(result mmoCommandResult) {
 		var apiErr *client.Error
 		if errors.As(out.CommandErr, &apiErr) && apiErr.Code == string(protocol.CodeForbidden) {
 			if bound {
-				g.notice = "Phiên/quầy đã đổi. Chọn lại lệnh sau khi đồng bộ."
+				g.notify(msgVenueChanged)
 				return
 			}
 			g.resetSession()
-			g.notice = "Không có quyền thao tác. Hãy đăng nhập lại."
+			g.notify(msgForbidden)
 			return
 		}
 		var label = "Server từ chối thao tác. Kiểm tra ô đất và tầm với."
@@ -421,63 +421,63 @@ func (g *mmoShell) finishFarmCommand(result mmoCommandResult) {
 				label = "Túi đầy. Hãy giải phóng chỗ trước."
 			}
 		}
-		g.notice = label
+		g.notifyText(noticeError, label)
 		return
 	}
 	if out.Receipt != nil {
 		switch result.request.Type {
 		case protocol.CommandSow:
-			g.notice = "Server đã gieo hạt."
+			g.notify(msgSeedPlanted)
 		case protocol.CommandWater:
-			g.notice = "Server đã tưới cây."
+			g.notify(msgWatered)
 		case protocol.CommandRefill:
-			g.notice = "Server đã châm đầy bình."
+			g.notify(msgRefilled)
 		case protocol.CommandResidentGreet:
-			g.notice = "Server đã ghi nhận chào hỏi."
+			g.notify(msgGreeted)
 		case protocol.CommandResidentGift:
-			g.notice = "Server đã ghi nhận tặng quà."
+			g.notify(msgGifted)
 		case protocol.CommandGardenDonate:
-			g.notice = "Server đã ghi nhận đóng góp."
+			g.notify(msgDonated)
 		case protocol.CommandGardenClaim:
-			g.notice = "Server đã trao hạt giống."
+			g.notify(msgSeedReward)
 		case protocol.CommandGardenInauguration:
-			g.notice = "Server đã ghi nhận dự lễ."
+			g.notify(msgCeremony)
 		case protocol.CommandResidentStory:
-			g.notice = "Server đã đánh dấu mẩu chuyện đã đọc."
+			g.notify(msgStoryRead)
 		case protocol.CommandResidentPin:
 			var v protocol.ResidentPinPayload
 			if json.Unmarshal(result.request.Payload, &v) == nil {
 				if v.Pinned {
-					g.notice = "Server đã ghim đơn hàng."
+					g.notify(msgOrderPinned)
 				} else {
-					g.notice = "Server đã bỏ ghim đơn hàng."
+					g.notify(msgOrderUnpinned)
 				}
 			}
 		case protocol.CommandCollectionClaim:
-			g.notice = "Server đã nhận phần thưởng bộ sưu tập."
+			g.notify(msgCollectionReward)
 		case protocol.CommandCollectionObserve:
-			g.notice = "Server đã ghi nhận quan sát."
+			g.notify(msgObserved)
 		case protocol.CommandShip, protocol.CommandWithdrawShip:
 			var payload protocol.ItemQuantityPayload
 			if json.Unmarshal(result.request.Payload, &payload) == nil {
-				g.notice = fmt.Sprintf("Server đã gửi %d vào giỏ giao hàng.", payload.Quantity)
+				g.notify(msgShipped, payload.Quantity)
 				if result.request.Type == protocol.CommandWithdrawShip {
-					g.notice = fmt.Sprintf("Server đã lấy %d về túi.", payload.Quantity)
+					g.notify(msgWithdrawn, payload.Quantity)
 				}
 			}
 		case protocol.CommandBuildAcquire, protocol.CommandBuildPlace, protocol.CommandBuildMove, protocol.CommandBuildReclaim, protocol.CommandHiveBuy, protocol.CommandHivePlace, protocol.CommandHiveMove, protocol.CommandHiveReturn, protocol.CommandTreePlace, protocol.CommandTreeMove, protocol.CommandTreeReturn:
-			g.notice = "Server đã cập nhật công trình."
+			g.notify(msgBuildingUpdated)
 		case protocol.CommandResidentDelivery, protocol.CommandKitchenStart, protocol.CommandKitchenCollect:
-			g.notice = "Server đã xác nhận đơn/mẻ bếp."
+			g.notify(msgKitchenUpdated)
 			g.townShop.afterCommit(g.notice)
 		case protocol.CommandMarketDeposit, protocol.CommandMarketWithdraw, protocol.CommandMarketReprice, protocol.CommandMarketOpen, protocol.CommandMarketClose, protocol.CommandMarketCollect, protocol.CommandFairEntry, protocol.CommandFairReturn, protocol.CommandFairOrder, protocol.CommandFairClaim:
-			g.notice = mmoMarketReceiptMessage(result.request.Type, out.Receipt.Result)
+			g.notifyText(noticeReceipt, mmoMarketReceiptMessage(result.request.Type, out.Receipt.Result))
 			if result.state != nil && g.loaded.Farm.Revision >= out.Receipt.Revision {
 				g.marketAfterCommit(g.notice)
 			}
 
 		case protocol.CommandTreeBuy, protocol.CommandForgeUpgrade:
-			g.notice = "Server đã cập nhật kho giống/công cụ."
+			g.notify(msgStockUpdated)
 			g.townShop.afterCommit(g.notice)
 		case protocol.CommandTownTrade:
 			var v protocol.TownTradePayload
@@ -486,17 +486,17 @@ func (g *mmoShell) finishFarmCommand(result mmoCommandResult) {
 				if v.Mode == "sell" {
 					verb = "bán"
 				}
-				g.notice = fmt.Sprintf("Server đã %s %d × %s.", verb, v.Quantity, r.FarmItem(v.ItemID).Name())
+				g.notify(msgTraded, verb, v.Quantity, r.FarmItem(v.ItemID).Name())
 				g.townShop.afterCommit(g.notice)
 			}
 
 		case protocol.CommandHarvest:
-			g.notice = "Server đã thu hoạch vào túi."
+			g.notify(msgHarvested)
 			var result struct {
 				Quantity int `json:"quantity"`
 			}
 			if json.Unmarshal(out.Receipt.Result, &result) == nil && result.Quantity > 0 {
-				g.notice = fmt.Sprintf("Server đã thu +%d nông sản vào túi.", result.Quantity)
+				g.notify(msgHarvestCount, result.Quantity)
 			}
 		}
 	}
@@ -510,7 +510,7 @@ func (g *mmoShell) updateFarmCommands(x, y int, click, esc bool) bool {
 	}
 	if esc && g.commands.kind != "" {
 		g.commands.kind = ""
-		g.notice = ""
+		g.notify(msgClear)
 		return true
 	}
 	boxes := g.commandBoxes()
@@ -518,28 +518,28 @@ func (g *mmoShell) updateFarmCommands(x, y int, click, esc bool) bool {
 	switch {
 	case g.controls.tap(e.KeyDigit1) || click && boxes[0].contains(x, y):
 		g.commands.kind = protocol.CommandSow
-		g.notice = ""
+		g.notify(msgClear)
 		return true
 	case g.controls.tap(e.KeyDigit2) || click && boxes[1].contains(x, y):
 		g.commands.kind = protocol.CommandWater
-		g.notice = ""
+		g.notify(msgClear)
 		return true
 	case g.controls.tap(e.KeyDigit3) || click && boxes[2].contains(x, y):
 		g.commands.kind = protocol.CommandHarvest
-		g.notice = ""
+		g.notify(msgClear)
 		return true
 	case cadence && (g.controls.tap(e.KeyDigit4) || click && boxes[3].contains(x, y)):
 		g.commands.kind = protocol.CommandHoe
-		g.notice = ""
+		g.notify(msgClear)
 		return true
 	case cadence && (g.controls.tap(e.KeyDigit5) || click && boxes[4].contains(x, y)):
 		g.commands.kind = protocol.CommandClear
-		g.notice = ""
+		g.notify(msgClear)
 		return true
 	case g.controls.tap(e.KeyC) || click && boxes[5].contains(x, y):
 		g.chooseCrop(1)
 		g.commands.kind = protocol.CommandSow
-		g.notice = ""
+		g.notify(msgClear)
 		return true
 	}
 	if click {

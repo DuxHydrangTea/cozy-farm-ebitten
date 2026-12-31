@@ -68,6 +68,9 @@ func (g *mmoShell) recoverIndoorView() {
 }
 
 func mmoIndoorProjection(s *r.State, pose protocol.IndoorPose) (*r.State, bool) {
+	return projectIndoor(s, pose, nil)
+}
+func projectIndoor(s *r.State, pose protocol.IndoorPose, scratch *mmoSceneScratch) (*r.State, bool) {
 	if s == nil || s.InTown() || s.InInterior() || s.Interior == nil ||
 		s.Interior.HouseID != r.MainHouseInteriorID || s.Interior.RoomID != pose.RoomID ||
 		pose.RoomID != r.MMOIndoorRoomID || pose.Generation == 0 || !s.NearInteriorEntrance() {
@@ -77,16 +80,28 @@ func mmoIndoorProjection(s *r.State, pose protocol.IndoorPose) (*r.State, bool) 
 	if math.IsNaN(at.X) || math.IsNaN(at.Y) || math.IsInf(at.X, 0) || math.IsInf(at.Y, 0) {
 		return nil, false
 	}
-	cp := *s
-	room := *s.Interior
-	room.Visit = &r.InteriorVisit{Position: at}
-	cp.Interior = &room
+	var cp *r.State
+	var room *r.HouseInterior
+	var visit *r.InteriorVisit
+	if scratch == nil {
+		cp, room, visit = new(r.State), new(r.HouseInterior), new(r.InteriorVisit)
+	} else {
+		cp, room, visit = &scratch.state, &scratch.room, &scratch.visit
+	}
+	*cp = *s
+	*room = *s.Interior
+	*visit = r.InteriorVisit{Position: at}
+	room.Visit = visit
+	cp.Interior = room
 	if !cp.InteriorFits(at) {
 		return nil, false
 	}
-	return &cp, true
+	return cp, true
 }
 func (g *mmoShell) indoorProjection() (*r.State, protocol.IndoorPose, client.IndoorLease, bool) {
+	return g.indoorView(nil)
+}
+func (g *mmoShell) indoorView(scratch *mmoSceneScratch) (*r.State, protocol.IndoorPose, client.IndoorLease, bool) {
 	i := &g.indoor
 	if i.mode != "room" || i.socket == nil || g.preview == nil || g.preview.s == nil || !g.loaded.Farm.ModeCommandsBound ||
 		g.loaded.Profile.Account != g.auth.Account || g.loaded.Profile.FarmID != g.auth.FarmID || g.loaded.Farm.FarmID != g.auth.FarmID ||
@@ -98,7 +113,7 @@ func (g *mmoShell) indoorProjection() (*r.State, protocol.IndoorPose, client.Ind
 	if !ok || !live || p.Generation != l.Generation || p.Revision != g.loaded.Farm.Revision || l.AccountID != g.auth.Account.ID || l.FarmID != g.auth.FarmID {
 		return nil, p, l, false
 	}
-	s, ok := mmoIndoorProjection(g.preview.s, p)
+	s, ok := projectIndoor(g.preview.s, p, scratch)
 	return s, p, l, ok
 }
 func (g *mmoShell) canEnterMMOIndoor() bool {
@@ -209,7 +224,7 @@ func (g *mmoShell) finishMMOIndoor(v *mmoIndoorResult) {
 	fail := func() {
 		v.close()
 		g.recoverIndoorView()
-		g.notice = "Chưa xác minh được chế độ. Đang tự kiểm tra lại; Esc: menu."
+		g.notify(msgCheckLocation)
 	}
 	if v.err != nil || v.state == nil {
 		fail()
@@ -269,7 +284,7 @@ func (g *mmoShell) finishMMOIndoor(v *mmoIndoorResult) {
 		g.indoor.socket = v.recovery.Indoor
 		g.indoor.mode = "room"
 		g.indoor.neutral = true
-		g.notice = "Đã vào nhà. WASD để đi, E ở cửa để ra."
+		g.notify(msgEnteredHouse)
 	case client.IndoorRecoveryFarm:
 		if v.recovery.Farm == nil || v.recovery.Indoor != nil {
 			fail()
@@ -289,7 +304,7 @@ func (g *mmoShell) finishMMOIndoor(v *mmoIndoorResult) {
 		g.closeFarmMovement()
 		g.finishFarmMovement(mmoMovementResult{movement: v.recovery.Farm})
 		g.farmNeutral = true
-		g.notice = "Đã xác minh đang ở sân nông trại."
+		g.notify(msgReturnedFarm)
 	default:
 		fail()
 	}
@@ -313,7 +328,7 @@ func (g *mmoShell) stepMMOIndoorMovement(d protocol.Direction, ready bool) {
 	p, live := i.socket.LatestPose()
 	if !live {
 		g.recoverIndoorView()
-		g.notice = "Mất kết nối nhà. Đang tự xác minh lại."
+		g.notify(msgIndoorLost)
 		return
 	}
 	actual, confirm := g.stepIndoorPlayer(d, ready, p.Busy)
@@ -334,7 +349,7 @@ func (g *mmoShell) advanceMMOIndoor(ready bool) bool {
 		p, live := i.socket.LatestPose()
 		if !live {
 			g.recoverIndoorView()
-			g.notice = "Mất kết nối nhà. Đang tự xác minh lại."
+			g.notify(msgIndoorLost)
 			return true
 		}
 		if g.pending == nil && p.Revision > g.loaded.Farm.Revision && time.Now().After(i.nextRead) {
@@ -392,7 +407,9 @@ func (g *mmoShell) drawMMOIndoor(dst *e.Image) bool {
 		return false
 	}
 	dst.Fill(dark)
-	s, p, _, ok := g.indoorProjection()
+	scratch := g.borrowScene()
+	defer scratch.release()
+	s, p, _, ok := g.indoorView(scratch)
 	if !ok {
 		g.ui.center(dst, 640, 230, "Đang xác minh chế độ nhà online", 31, cream)
 		g.ui.fitLabel(dst, 180, 295, 920, g.notice, 20, mint)
@@ -402,16 +419,15 @@ func (g *mmoShell) drawMMOIndoor(dst *e.Image) bool {
 		return true
 	}
 	// Borrow the real renderer on the Update/Draw thread, without copying
-	// its locks/atomics. Restore every presentation field and the exact
-	// canonical pointer before returning. No offline update or save.
+	// its locks/atomics. Restore animation fields after drawing. The farm
+	// snapshot stays bound throughout. No offline update or save.
 	render := g.preview
-	oldState, oldPanel, oldHelp := render.s, render.interiorUI, render.help
+	oldPanel, oldHelp := render.interiorUI, render.help
 	oldWalk, oldFrame, oldIdle, oldStride, oldDir := render.walk, render.frame, render.idle, render.stride, render.dir
 	defer func() {
-		render.s, render.interiorUI, render.help = oldState, oldPanel, oldHelp
+		render.interiorUI, render.help = oldPanel, oldHelp
 		render.walk, render.frame, render.idle, render.stride, render.dir = oldWalk, oldFrame, oldIdle, oldStride, oldDir
 	}()
-	render.s = s
 	render.interiorUI = g.indoor.build.panel
 	render.help = false
 	render.walk = p.Moving
@@ -424,7 +440,7 @@ func (g *mmoShell) drawMMOIndoor(dst *e.Image) bool {
 	if p.Facing.IsMoving() {
 		render.dir = mmoDirectionCell(p.Facing)
 	}
-	render.drawInteriorFrame(dst)
+	render.withRenderView(riverRenderView{state: s}, func() { render.drawInteriorFrame(dst) })
 	// Reuse native build art and layout but replace the offline save control.
 	if g.indoor.build.panel.build {
 		b := interiorActionBoxes[interiorSaveButton]

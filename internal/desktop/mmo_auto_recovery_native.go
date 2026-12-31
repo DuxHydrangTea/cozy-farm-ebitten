@@ -136,7 +136,7 @@ func (g *mmoShell) recoverySessionFailed(message string) {
 	// resetSession exactly as in explicit logout/re-login.
 	g.cancel()
 	g.resetSession()
-	g.notice = message
+	g.notifyText(noticeRecovery, message)
 }
 func recoveryPermanent(err error) bool {
 	if errors.Is(err, client.ErrIdentity) || client.IsUnauthenticated(err) {

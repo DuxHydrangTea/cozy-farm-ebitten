@@ -38,7 +38,7 @@ func (g *mmoShell) journalSnapshotInstalled(revision int64, now time.Time) {
 	j.readAt = now
 	if j.ui.open && j.revision != revision {
 		g.closeMMOJournal()
-		g.notice = "Tiến trình đã đổi. F3 mở lại sổ."
+		g.notify(msgJournalChanged)
 	}
 }
 func (g *mmoShell) closeMMOJournal() {
@@ -122,17 +122,10 @@ func (g *mmoShell) journalContext(now time.Time) mmoJournalContext {
 	return c
 }
 func (g *mmoShell) journalCanOpen() bool {
-	if g.helpBlocksInput() || g.farmMap.phase != "" || g.townMarket.open || g.townMarket.read != nil || g.fishingLocked() || g.indoor.mode != "" || g.townShop.open || g.pending != nil || g.commands.busy || g.commands.retry != nil || g.cadencePending() || g.cadenceVisualActive() || g.shipping.open || g.building.open || g.productive.open || g.refillAnomalyLocked() || g.inputFocusBlocked || g.journal.read != nil {
-
-		return false
-	}
-	if g.tracker.unresolved(g.commandOwner()) {
+	if g.gameplayPolicy(actionJournal) != inputAllowed {
 		return false
 	}
 	if _, ok := g.api.(client.ModeCommandAPI); !ok || !g.loaded.Farm.ModeCommandsBound {
-		return false
-	}
-	if g.town.panel != nil && g.town.panel.open {
 		return false
 	}
 	_, ok := g.journalScope()
@@ -195,12 +188,12 @@ func (g *mmoShell) finishJournalRead(result mmoJournalRead) {
 	}
 	if result.auth.AccessToken == "" {
 		g.resetSession()
-		g.notice = "Phiên đã hết. Đăng nhập lại."
+		g.notify(msgSessionExpired)
 		return
 	}
 	if result.auth.Account != g.auth.Account || result.auth.FarmID != g.auth.FarmID {
 		g.resetSession()
-		g.notice = "Tài khoản không khớp."
+		g.notify(msgIdentityMismatch)
 		return
 	}
 	if result.auth.AccessToken != prior.token {
@@ -214,7 +207,7 @@ func (g *mmoShell) finishJournalRead(result mmoJournalRead) {
 		} else {
 			g.closeFarmMovement()
 		}
-		g.notice = "Phiên đã đổi. Kết nối lại trước khi mở sổ."
+		g.notify(msgJournalSession)
 		return
 	}
 	scope, ok := g.journalScope()
@@ -224,13 +217,13 @@ func (g *mmoShell) finishJournalRead(result mmoJournalRead) {
 	}
 	if result.err != nil || result.state == nil || result.loaded.Profile.Account != g.auth.Account || result.loaded.Profile.FarmID != prior.owner.farm || result.loaded.Farm.FarmID != prior.owner.farm || result.loaded.Farm.Revision < max(g.lastRevision, g.acknowledgedFloor[prior.owner]) {
 		g.closeMMOJournal()
-		g.notice = "Không đồng bộ được sổ. F3 thử lại."
+		g.notify(msgJournalSync)
 		return
 	}
 	// The read updates only the private snapshot, never opens a second actor.
 	if g.installMMOSnapshot(result.loaded, result.state) && !g.journalFresh(time.Now()) {
 		g.closeMMOJournal()
-		g.notice = "Server chưa đồng bộ đủ thời gian. F3 thử lại."
+		g.notify(msgJournalClock)
 	}
 }
 func (g *mmoShell) mmoJournalPhysicalInput(inputReady bool) mmoJournalInput {
@@ -337,14 +330,14 @@ func (g *mmoShell) submitMMOJournalIntent(scope mmoJournalScope, c mmoJournalCon
 	// Recheck the actual atomic witness immediately before the shared sender.
 	next := g.journalContext(time.Now())
 	if next.key() != c.key() || !next.writeReady() || intent.Revision != next.Revision || (journalTownAction(intent.Type) && intent.Lease != next.Lease) {
-		g.notice = "Vị trí hoặc dữ liệu đã đổi. F3 mở lại."
+		g.notify(msgJournalPosition)
 		g.closeMMOJournal()
 		return false
 	}
 	q, err := client.NewNonToolCommand(intent.Revision, intent.Type, intent.Payload)
 	if err != nil {
 		g.closeMMOJournal()
-		g.notice = "Không tạo được yêu cầu."
+		g.notify(msgRequestFailed)
 		return false
 	}
 	// Do not set focusBlocked before sender's own guard. Close presentation

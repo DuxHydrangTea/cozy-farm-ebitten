@@ -218,7 +218,7 @@ func (g *mmoShell) finishMMOIndoorFurniture(v *mmoIndoorResult) {
 	}
 	if out.Auth.AccessToken == "" {
 		g.resetSession()
-		g.notice = "Phiên đã hết. Đăng nhập lại để xác minh giao dịch."
+		g.notify(msgFurnitureExpired)
 		return
 	}
 	if out.Auth.Account != g.auth.Account || out.Auth.FarmID != g.auth.FarmID {
@@ -231,12 +231,12 @@ func (g *mmoShell) finishMMOIndoorFurniture(v *mmoIndoorResult) {
 	}
 	if out.RetrySame {
 		g.recoverIndoorView()
-		g.notice = "Chưa có xác nhận. Đang tự xác minh đúng giao dịch."
+		g.notify(msgFurniturePending)
 		return
 	}
 	if out.ReadErr != nil || v.err != nil || v.state == nil {
 		g.recoverIndoorView()
-		g.notice = "Đang tự xác minh tiến trình nội thất."
+		g.notify(msgFurnitureSync)
 		return
 	}
 	loaded := out.Loaded
@@ -263,16 +263,16 @@ func (g *mmoShell) finishMMOIndoorFurniture(v *mmoIndoorResult) {
 		g.indoor.build.panel.previewOK = false
 		g.indoor.build.panel.previewReason = ""
 		if out.Receipt != nil {
-			g.notice = "Server đã cập nhật nội thất."
+			g.notify(msgFurnitureUpdated)
 		} else {
-			g.notice = "Giao dịch chưa thực hiện. Hãy xem lại."
+			g.notify(msgFurnitureRejected)
 		}
 		return
 	}
 	// Receipt reconciled but current mode is still unknown. Do not open farm
 	// or recreate an old room lease based on the committed snapshot alone.
 	g.recoverIndoorView()
-	g.notice = "Đã xác minh giao dịch. Đang tự kiểm tra chế độ nhà/sân."
+	g.notify(msgFurnitureVerified)
 }
 func (g *mmoShell) toggleMMOIndoorBuild(s *r.State) {
 	b := &g.indoor.build

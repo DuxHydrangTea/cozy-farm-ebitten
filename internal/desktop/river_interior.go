@@ -389,7 +389,7 @@ func (g *riverGame) interiorPlacementRequest() r.InteriorRequest {
 	d := room.Decor[p.selected]
 	op := r.InteriorPlace
 	if p.moving != 0 {
-		for _, o := range g.s.InteriorPlacements() {
+		for _, o := range g.renderState().InteriorPlacements() {
 			if o.ID == p.moving {
 				d, _ = room.Find(o.Decor)
 				break

@@ -96,7 +96,7 @@ func (g *mmoShell) submit() {
 	}
 	name, pw, register := strings.TrimSpace(g.username), g.password, g.register
 	if len(name) < 3 || len(name) > 32 || !validMMOUsername(name) || len(pw) < auth.MinPasswordBytes || len(pw) > auth.MaxPasswordBytes || !utf8.ValidString(pw) {
-		g.notice = "Tên 3–32 ký tự (chữ, số, _ hoặc -); mật khẩu 12–128 byte."
+		g.notify(msgCredentials)
 		return
 	}
 	g.password = ""
@@ -197,20 +197,20 @@ func (g *mmoShell) finishSnapshotRead(result mmoSnapshotResult) {
 			// after its owned full-read validation failed.
 			g.invalidateMMOModeAuth()
 		}
-		g.notice = mmoNotice(result.err)
+		g.notifyText(noticeError, mmoNotice(result.err))
 		g.preview = nil
 		g.loaded = client.Loaded{}
 		return
 	}
 	if g.refillAnomalyLocked() && (result.source != readSession || !g.reconcileMMORefill(result.loaded, result.state)) {
 		g.hideMMOPreview()
-		g.notice = "Kết quả châm bình chưa khớp. Đang tự xác minh lại."
+		g.notify(msgVerifyRefill)
 		return
 	}
 	if g.installMMOSnapshot(result.loaded, result.state) {
 		if _, pending := g.indoorUnresolved(); pending {
 			g.indoor = mmoIndoorRuntime{mode: "recover", floor: g.lastRevision, neutral: true}
-			g.notice = "Đang tự xác minh giao dịch nội thất."
+			g.notify(msgVerifyFurniture)
 		} else {
 			g.openFarmMovement()
 		}
@@ -230,7 +230,7 @@ func (g *mmoShell) installMMOSnapshot(loaded client.Loaded, state *r.State) bool
 	}
 	if g.hasRevision && loaded.Farm.Revision < g.lastRevision {
 		g.invalidateMMOModeAuth()
-		g.notice = "Server trả phiên bản cũ. Đang tự xác minh lại."
+		g.notify(msgStaleSnapshot)
 		g.preview = nil
 		g.loaded = client.Loaded{}
 		return false
@@ -246,7 +246,7 @@ func (g *mmoShell) installMMOSnapshot(loaded client.Loaded, state *r.State) bool
 		g.clearMMOSoilChunks()
 		g.hideMMOPreview()
 		g.cachedPreview = nil
-		g.notice = mmoNotice(client.ErrIdentity)
+		g.notifyText(noticeError, mmoNotice(client.ErrIdentity))
 		return false
 	}
 	f := loaded.Farm
@@ -256,7 +256,7 @@ func (g *mmoShell) installMMOSnapshot(loaded client.Loaded, state *r.State) bool
 		!f.LastSimulatedAt.Equal(time.Unix(state.Realtime.AppliedUnix, 0).UTC()) || f.ServerTime.Before(f.LastSimulatedAt) {
 		g.invalidateMMOModeAuth()
 		g.hideMMOPreview()
-		g.notice = mmoNotice(client.ErrResponse)
+		g.notifyText(noticeError, mmoNotice(client.ErrResponse))
 		return false
 	}
 	// Install a coherent snapshot only on the update thread. Reuse the
@@ -269,7 +269,7 @@ func (g *mmoShell) installMMOSnapshot(loaded client.Loaded, state *r.State) bool
 	if p == nil {
 		p = &riverGame{s: state, ui: g.ui, route: state.VisitorRoute(), dir: r.At(1, 0), aim: r.At(-1, -1), moving: -1, kind: r.Fence, tool: riverBareHand, view: e.NewImage(641, 361), foreground: e.NewImage(641, 361), playerLayer: e.NewImage(64, 64)}
 		if err := p.loadRiver(g.root); err != nil {
-			g.notice = "Không tải được asset nông trại. Kiểm tra thư mục assets."
+			g.notify(msgMissingArt)
 			g.preview = nil
 			g.loaded = client.Loaded{}
 			return false
@@ -466,7 +466,7 @@ func (g *mmoShell) Update() error {
 		if g.auth.AccessToken == "" && (esc || (click && mmoCancelBox.contains(x, y))) {
 			g.cancel()
 			g.resetSession()
-			g.notice = "Đã hủy yêu cầu. Bạn có thể đăng nhập lại."
+			g.notify(msgLoginCanceled)
 		}
 		return nil
 	}
@@ -509,7 +509,7 @@ func (g *mmoShell) Update() error {
 			g.focus = 0
 			g.register = !g.register
 			g.password = ""
-			g.notice = ""
+			g.notify(msgClear)
 			return nil
 		}
 	}
@@ -524,7 +524,7 @@ func (g *mmoShell) Update() error {
 			g.focus = 0
 			g.register = !g.register
 			g.password = ""
-			g.notice = ""
+			g.notify(msgClear)
 			return nil
 		}
 	}
@@ -543,7 +543,7 @@ func (g *mmoShell) Update() error {
 	}
 	if esc {
 		g.password = ""
-		g.notice = ""
+		g.notify(msgClear)
 	}
 	return nil
 }

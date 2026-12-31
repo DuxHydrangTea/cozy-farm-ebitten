@@ -48,7 +48,8 @@ type farmJPEGResult struct {
 var riverMapJPEGBox = box{714, 70, 307, 40}
 
 func (g *riverGame) canFarmJPEG() bool {
-	return g.s != nil && !g.s.InTown() && !g.s.InInterior() && g.mapOpen && g.cropReview == nil
+	scene := g.renderState()
+	return scene != nil && !scene.InTown() && !scene.InInterior() && g.mapOpen && g.cropReview == nil
 }
 func (g *riverGame) farmJPEGReadyAt(now time.Time) bool {
 	return g.canFarmJPEG() && g.farmJPEG.phase == farmJPEGIdle && !now.Before(g.farmJPEG.readyAt)
@@ -145,6 +146,7 @@ func cloneFarmJPEGWind(w riverWind) riverWind {
 // targets and frame-local wind are swapped; no copying the live game,
 // no change to the player's follow/camera, clock, Save revision or world.
 func (g *riverGame) captureFarmJPEGFrame() (pixels *image.RGBA, err error) {
+	scene := g.renderState()
 	if !g.canFarmJPEG() {
 		return nil, fmt.Errorf("chỉ chụp khi mở bản đồ nông trại")
 	}
@@ -201,8 +203,8 @@ func (g *riverGame) captureFarmJPEGFrame() (pixels *image.RGBA, err error) {
 	g.animalHeadings.pen = maps.Clone(oldHeadings.pen)
 	g.route = slices.Clone(oldRoute)
 	g.effects = slices.Clone(oldEffects)
-	g.wind.begin(g.frame, g.s.Rain())
-	cam := riverCamera{px: 2 * int(math.Round(g.s.Player.X)), py: 2 * int(math.Round(g.s.Player.Y))}
+	g.wind.begin(g.frame, scene.Rain())
+	cam := riverCamera{px: 2 * int(math.Round(scene.Player.X)), py: 2 * int(math.Round(scene.Player.Y))}
 	g.drawFarmScene(screen, cam, farmJPEGWidth, farmJPEGHeight, 1, true)
 	pixels = image.NewRGBA(bounds)
 	screen.ReadPixels(pixels.Pix)

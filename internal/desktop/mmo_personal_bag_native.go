@@ -96,7 +96,7 @@ func (a mmoBagEntry) name() string {
 }
 func (g *mmoShell) openMMOPersonalBag() {
 	g.shipping = mmoShippingUI{open: true, item: -1, count: 1, bag: mmoPersonalBagUI{open: true, selected: mmoBagEntry{item: -1}}}
-	g.notice = ""
+	g.notify(msgClear)
 	g.selectMMOBagTab(mmoBagPersonal)
 }
 func (g *mmoShell) selectMMOBagTab(tab int) {
@@ -106,7 +106,7 @@ func (g *mmoShell) selectMMOBagTab(tab int) {
 	if len(items) > 0 {
 		b.selected = items[0]
 	}
-	g.notice = ""
+	g.notify(msgClear)
 }
 func mmoBagWarehouseTarget(v mmoFarmActionView) (mmoProductiveTarget, bool) {
 	if v.state == nil {
@@ -139,12 +139,12 @@ func (g *mmoShell) openMMOWarehouseFromBag() bool {
 	}
 	v, ok := g.plainFarmView()
 	if !ok {
-		g.notice = "Chờ server xác nhận đã dừng."
+		g.notify(msgAwaitStop)
 		return false
 	}
 	target, ok := mmoBagWarehouseTarget(v)
 	if !ok {
-		g.notice = "Đến gần cửa kho rồi mở lại."
+		g.notify(msgWarehouseRange)
 		return false
 	}
 	model, ok := mmoProductiveRead(v, target)
@@ -156,7 +156,7 @@ func (g *mmoShell) openMMOWarehouseFromBag() bool {
 	g.shipping = mmoShippingUI{}
 	g.productive = mmoProductiveUI{open: true, target: target, model: model,
 		selection: mmoFarmServiceSelectionDefault(model.state, target.kind, model.service)}
-	g.notice = ""
+	g.notify(msgClear)
 	return true
 }
 func (g *mmoShell) updateMMOPersonalBag(x, y int, click, esc, bagTap, f2Tap bool) bool {
@@ -201,7 +201,7 @@ func (g *mmoShell) updateMMOPersonalBag(x, y int, click, esc, bagTap, f2Tap bool
 		at := b.page*mmoBagPageSize + i
 		if at < len(items) && mmoBagCell(i).contains(x, y) {
 			b.selected = items[at]
-			g.notice = ""
+			g.notify(msgClear)
 			return true
 		}
 	}

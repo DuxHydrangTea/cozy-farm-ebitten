@@ -158,6 +158,7 @@ func riverMapRainLines(look r.RainForecast) (now, next string) {
 }
 
 func (g *riverGame) drawRiverMap(dst *e.Image) {
+	scene := g.renderState()
 	if !g.mapOpen {
 		return
 	}
@@ -182,7 +183,7 @@ func (g *riverGame) drawRiverMap(dst *e.Image) {
 		fill(dst, px-size/2, py-size/2, size, size, ink)
 	}
 	var cropCounts [len(riverMapCropLegend)]int
-	for id, p := range g.s.Fields {
+	for id, p := range scene.Fields {
 		if status := riverMapCropState(p); status != riverMapNoCrop {
 			cropCounts[status]++
 			cell := r.From(id)
@@ -192,7 +193,7 @@ func (g *riverGame) drawRiverMap(dst *e.Image) {
 	cam := g.cameraPixels()
 	q := float64(riverMapScale) / (2 * r.Tile)
 	border(dst, x+float64(cam.x)*q, y+float64(cam.y)*q, 1280*q, 720*q, 1, cream)
-	for _, m := range riverMapMarkers(g.s) {
+	for _, m := range riverMapMarkers(scene) {
 		mx, my := riverMapPoint(m.pos)
 		mark(mx, my, 8, m.ink)
 	}
@@ -206,7 +207,7 @@ func (g *riverGame) drawRiverMap(dst *e.Image) {
 			g.ui.label(dst, sx+7, sy-12, fishSpotName(spot.ID), 14, deep)
 		}
 	}
-	px, py := riverMapPoint(g.s.Player)
+	px, py := riverMapPoint(scene.Player)
 	mark(px, py, 11, mint)
 	border(dst, x, y, float64(b.w), float64(b.h), 2, bark)
 
@@ -233,7 +234,7 @@ func (g *riverGame) drawRiverMap(dst *e.Image) {
 	legendRow(8, "Đường và cầu", riverMapPalette[r.Road], riverMapNoCrop)
 	legendRow(9, "Suối và ao", riverMapPalette[r.Water], riverMapNoCrop)
 	g.ui.fitLabel(dst, sideX+13, sideY+296, 192, "Khung sáng: vùng đang nhìn", 14, cream)
-	at := r.Locate(g.s.Player)
+	at := r.Locate(scene.Player)
 	g.ui.fitLabel(dst, sideX+13, sideY+318, 192, fmt.Sprintf("Bạn ở hàng %d, cột %d", at.Row+1, at.Col+1), 15, paper)
 	fill(dst, sideX+13, sideY+348, 187, 1, farmMuted)
 	g.ui.fitLabel(dst, sideX+13, sideY+358, 188, g.riverMapForecastHeading(), 15, cream)

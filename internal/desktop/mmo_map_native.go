@@ -60,7 +60,7 @@ func (g *mmoShell) beginMMOFarmMap(now time.Time) bool {
 	g.clearMMOFarmView()
 	g.farmNeutral = true
 	g.farmMap = mmoFarmMapUI{phase: mapPhaseStopping, scope: &mmoFarmMapScope{owner: g.commandOwner(), socket: socket, lease: l, floor: max(g.loaded.Farm.Revision, g.lastRevision, g.acknowledgedFloor[g.commandOwner()])}, deadline: now.Add(4 * time.Second)}
-	g.notice = ""
+	g.notify(msgClear)
 	return true
 }
 func (g *mmoShell) currentFarmMapLease() (client.FarmPose, bool) {
@@ -115,7 +115,7 @@ func (g *mmoShell) finishFarmMapRead(v mmoMapRead, now time.Time) {
 	if v.auth.Account != g.auth.Account || v.auth.FarmID != g.auth.FarmID {
 		g.closeMMOFarmMap()
 		g.resetSession()
-		g.notice = "Không xác minh được chủ nông trại. Đăng nhập lại."
+		g.notify(msgOwnerMismatch)
 		return
 	}
 	rotated := v.auth.AccessToken != g.auth.AccessToken
@@ -127,9 +127,9 @@ func (g *mmoShell) finishFarmMapRead(v mmoMapRead, now time.Time) {
 	if v.err != nil || v.state == nil || v.loaded.Profile.Account != g.auth.Account || v.loaded.Profile.FarmID != q.owner.farm || v.loaded.Farm.FarmID != q.owner.farm || v.loaded.Farm.Revision < q.floor || v.state.InTown() || v.state.InInterior() {
 		g.closeMMOFarmMap()
 		if v.err != nil {
-			g.notice = mmoNotice(v.err)
+			g.notifyText(noticeError, mmoNotice(v.err))
 		} else {
-			g.notice = "Bản đồ chưa có dữ liệu server hợp lệ."
+			g.notify(msgMapInvalid)
 		}
 		if rotated {
 			g.hideMMOPreview()
@@ -143,7 +143,7 @@ func (g *mmoShell) finishFarmMapRead(v mmoMapRead, now time.Time) {
 	if rotated {
 		g.openFarmMovement()
 		g.farmNeutral = true
-		g.notice = "Phiên đã đổi. Mở F4 lại sau khi nối di chuyển."
+		g.notify(msgMapSession)
 		return
 	}
 	if abandoned {
@@ -179,22 +179,25 @@ func mmoMapFacing(d protocol.Direction) r.Cell {
 // A shallow State copy changes only the render position; the renderer reads
 // all settled economics/crops/weather from the immutable snapshot. Restore
 // all temporary UI/animation fields even if a GPU call fails.
-func withMMOMapPose(p *riverGame, pose client.FarmPose, observed time.Time, draw func()) {
-	original := p.s
-	cp := *original
-	cp.Player = world.Vec{X: pose.X, Y: pose.Y}
+func (v *mmoWorldView) withMMOMapPose(p *riverGame, pose client.FarmPose, observed time.Time, draw func()) {
+	scratch := v.borrowScene()
+	defer scratch.release()
+	scratch.state = *p.s
+	scratch.state.Player = world.Vec{X: pose.X, Y: pose.Y}
 	frame, dir, walk, stride, idle := p.frame, p.dir, p.walk, p.stride, p.idle
 	clock := p.realtimeSession.view
-	p.s = &cp
+	// JPEG rendering builds pen geometry keyed by the projected state.
+	// Never retain that key when the same scratch can serve a later map.
+	pens := p.penPathCache
 	p.frame = max(0, int(observed.Unix()%86400)) * 60
 	p.dir, p.walk, p.stride, p.idle = mmoMapFacing(pose.Facing), false, 0, float64(p.frame%120)/60
 	p.realtimeSession.view.Active = true
 	defer func() {
-		p.s = original
 		p.frame, p.dir, p.walk, p.stride, p.idle = frame, dir, walk, stride, idle
 		p.realtimeSession.view = clock
+		p.penPathCache = pens
 	}()
-	draw()
+	p.withRenderView(riverRenderView{state: &scratch.state}, draw)
 }
 func (g *mmoShell) openMatchedFarmMap(now time.Time) bool {
 	pose, ok := g.currentFarmMapLease()
@@ -211,17 +214,14 @@ func (g *mmoShell) openMatchedFarmMap(now time.Time) bool {
 	}
 	g.farmMap.phase = mapPhaseOpen
 	g.farmMap.pose, g.farmMap.state, g.farmMap.cursor, g.farmMap.observed = pose, p.s, cursor, observed
-	withMMOMapPose(p, pose, observed, func() {
+	g.withMMOMapPose(p, pose, observed, func() {
 		p.mapOpen = true
-		p.mapRain = p.s.ForecastRain()
+		p.mapRain = p.renderState().ForecastRain()
 		p.resetRiverMapPinInput()
 	})
 	return true
 }
 func (g *mmoShell) updateMMOFarmMap(inputReady bool, now time.Time) bool {
-	if g.preview != nil {
-		g.preview.pollFarmJPEG()
-	}
 	m := &g.farmMap
 	if m.phase == "" {
 		return inputReady && g.controls.mapToggle() && g.beginMMOFarmMap(now)
@@ -243,7 +243,7 @@ func (g *mmoShell) updateMMOFarmMap(inputReady bool, now time.Time) bool {
 	}
 	if m.phase != mapPhaseOpen && now.After(m.deadline) {
 		g.closeMMOFarmMap()
-		g.notice = "Chưa có vị trí dừng / revision hợp lệ. Mở F4 lại."
+		g.notify(msgMapStop)
 		return true
 	}
 	switch m.phase {
@@ -256,17 +256,17 @@ func (g *mmoShell) updateMMOFarmMap(inputReady bool, now time.Time) bool {
 		if !g.openMatchedFarmMap(now) {
 			if pose, ok := g.currentFarmMapLease(); ok && pose.Revision > g.loaded.Farm.Revision {
 				g.closeMMOFarmMap()
-				g.notice = "Nông trại đã đổi. Mở F4 lại."
+				g.notify(msgMapChanged)
 			}
 		}
 	case mapPhaseOpen:
 		if !g.currentMapPresentation() {
 			g.closeMMOFarmMap()
-			g.notice = "Vị trí hoặc phiên bản đã đổi. Mở F4 lại."
+			g.notify(msgMapPosition)
 			return true
 		}
 		p := g.preview
-		withMMOMapPose(p, m.pose, m.observed, func() {
+		g.withMMOMapPose(p, m.pose, m.observed, func() {
 			p.stepRiverMapPin(g.controls.mapPin())
 		})
 		if !p.mapOpen {
@@ -298,7 +298,7 @@ func (g *mmoShell) drawMMOFarmMap(dst *e.Image) bool {
 	}
 	p := g.preview
 	dst.Fill(dark)
-	withMMOMapPose(p, m.pose, m.observed, func() {
+	g.withMMOMapPose(p, m.pose, m.observed, func() {
 		// Existing native survey is a map, not the exported image. The J button
 		// invokes the existing actual full-world renderer and exclusive delivery.
 		p.drawRiverMap(dst)

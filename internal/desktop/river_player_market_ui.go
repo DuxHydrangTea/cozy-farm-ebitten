@@ -179,6 +179,7 @@ func marketSaleQuantity(x r.StallSale) string {
 	return fmt.Sprintf("×%d", x.Quantity)
 }
 func (g *riverGame) marketButtons() []farmButton {
+	scene := g.renderState()
 	p := &g.marketPanel
 	var b []farmButton
 	add := func(id, x, y, w, h int, label string, enabled bool) {
@@ -194,7 +195,7 @@ func (g *riverGame) marketButtons() []farmButton {
 	}
 	add(mkClose, 1030, 88, 105, 42, "Đóng", true)
 	if p.mode == r.MarketStallMode {
-		m := g.s.PlayerMarketView()
+		m := scene.PlayerMarketView()
 		add(mkStock, 144, 144, 230, 43, "Hàng trưng bày", true)
 		add(mkRevenue, 390, 144, 230, 43, "Doanh thu", true)
 		add(mkHours, 636, 144, 230, 43, "Lịch / mở cửa", true)
@@ -204,7 +205,7 @@ func (g *riverGame) marketButtons() []farmButton {
 				name := fmt.Sprintf("Ô %d · Trống", i+1)
 				if x.Quantity > 0 || x.Sold > 0 {
 					name = fmt.Sprintf("Ô %d · %s ×%d · %d xu", i+1, x.Item.Name(), x.Quantity, x.UnitPrice)
-					if g.s.UnitEconomyActive() {
+					if scene.UnitEconomyActive() {
 						name = fmt.Sprintf("Ô %d · %s ×%d · %d xu/đv", i+1, x.Item.Name(), x.Quantity, x.UnitPrice)
 					}
 				}
@@ -218,7 +219,7 @@ func (g *riverGame) marketButtons() []farmButton {
 			add(mkDeposit, 144, 480, 150, 40, "Trưng bày", !m.IsOpen && p.selected >= 0)
 			add(mkWithdraw, 302, 480, 150, 40, "Rút hàng", !m.IsOpen && m.Slots[p.slot].Quantity > 0)
 			add(mkPrice, 460, 480, 156, 40, "Đổi giá", !m.IsOpen && m.Slots[p.slot].Quantity > 0)
-			if g.s.UnitEconomyActive() {
+			if scene.UnitEconomyActive() {
 				limit := g.marketQtyLimit(m)
 				add(mkOne, 144, 552, 150, 26, "1", !m.IsOpen && p.qty > 1)
 				add(mkLot, 304, 552, 150, 26, fmt.Sprintf("Lô ×%d", g.marketLot()), !m.IsOpen && limit > 1)
@@ -231,10 +232,10 @@ func (g *riverGame) marketButtons() []farmButton {
 			if m.IsOpen {
 				name = "Đóng quầy"
 			}
-			add(mkToggle, 144, 505, 472, 45, name, m.IsOpen || g.s.Minutes%r.Day >= r.MarketStart && g.s.Minutes%r.Day < r.MarketEnd)
+			add(mkToggle, 144, 505, 472, 45, name, m.IsOpen || scene.Minutes%r.Day >= r.MarketStart && scene.Minutes%r.Day < r.MarketEnd)
 		}
 	} else {
-		f := g.s.FairMarketView()
+		f := scene.FairMarketView()
 		x := f.Instance(p.day)
 		days := g.marketDays()
 		idx := sort.SearchInts(days, p.day)
@@ -246,29 +247,29 @@ func (g *riverGame) marketButtons() []farmButton {
 				st = "Đã trả"
 			}
 			name := ent.Item.Name()
-			if g.s.UnitEconomyActive() {
-				name = fmt.Sprintf("%s ×%d", name, g.s.ItemYield(ent.Item))
+			if scene.UnitEconomyActive() {
+				name = fmt.Sprintf("%s ×%d", name, scene.ItemYield(ent.Item))
 			}
 			add(mkReturn+i, 144, 253+i*44, 472, 38, fmt.Sprintf("%s · %s%s", name, st, func() string {
-				if !ent.Returned && x.Phase(g.s.Minutes) == r.FairClosed {
+				if !ent.Returned && x.Phase(scene.Minutes) == r.FairClosed {
 					return " · Nhận lại"
 				}
 				return ""
-			}()), !ent.Returned && x.Phase(g.s.Minutes) == r.FairClosed)
+			}()), !ent.Returned && x.Phase(scene.Minutes) == r.FairClosed)
 		}
-		open := p.day == r.FairCalendarDay(g.s.Minutes) && x.Phase(g.s.Minutes) == r.FairOpen
+		open := p.day == r.FairCalendarDay(scene.Minutes) && x.Phase(scene.Minutes) == r.FairOpen
 		entryLabel := "Trưng bày một món"
-		if g.s.UnitEconomyActive() {
+		if scene.UnitEconomyActive() {
 			entryLabel = fmt.Sprintf("Trưng bày ×%d đơn vị", g.marketLot())
 		}
-		add(mkEntry, 656, 520, 480, 40, entryLabel, open && p.selected >= 0 && len(x.Entries) < r.FairEntryLimit && (!g.s.UnitEconomyActive() || g.s.BagQty(p.selected) >= g.marketLot()))
-		order := g.s.FairSpecialOrder()
-		label := fmt.Sprintf("Giao %d lúa + %d trứng · +%d xu", order[0].Quantity, order[1].Quantity, g.s.CoinScale(20))
+		add(mkEntry, 656, 520, 480, 40, entryLabel, open && p.selected >= 0 && len(x.Entries) < r.FairEntryLimit && (!scene.UnitEconomyActive() || scene.BagQty(p.selected) >= g.marketLot()))
+		order := scene.FairSpecialOrder()
+		label := fmt.Sprintf("Giao %d lúa + %d trứng · +%d xu", order[0].Quantity, order[1].Quantity, scene.CoinScale(20))
 		if x.SubmittedOrder {
 			label = "Đã giao đơn đặc biệt"
 		}
 		add(mkOrder, 144, 398, 472, 42, label, open && !x.SubmittedOrder)
-		label = fmt.Sprintf("2 điểm · %d xu", g.s.CoinScale(10))
+		label = fmt.Sprintf("2 điểm · %d xu", scene.CoinScale(10))
 		if x.Claimed2 {
 			label = "2 điểm · Đã nhận"
 		}
@@ -284,7 +285,7 @@ func (g *riverGame) marketButtons() []farmButton {
 		page := min(p.page, max(0, (len(items)-1)/marketPageSize))
 		for row, i := 0, page*marketPageSize; row < marketPageSize && i < len(items); row, i = row+1, i+1 {
 			item := items[i]
-			add(mkItem+row, 656, 218+row*34, 480, 32, fmt.Sprintf("%s   ·   Có %d", item.Name(), g.s.BagQty(item)), true)
+			add(mkItem+row, 656, 218+row*34, 480, 32, fmt.Sprintf("%s   ·   Có %d", item.Name(), scene.BagQty(item)), true)
 		}
 		add(mkPrev, 656, 492, 102, 27, "‹ Trang", page > 0)
 		add(mkNext, 1034, 492, 102, 27, "Trang ›", (page+1)*marketPageSize < len(items))
@@ -537,6 +538,7 @@ func (g *riverGame) marketInput() {
 }
 
 func (g *riverGame) drawPlayerMarket(dst *e.Image) {
+	scene := g.renderState()
 	p := &g.marketPanel
 	if p.mode == 0 {
 		return
@@ -554,7 +556,7 @@ func (g *riverGame) drawPlayerMarket(dst *e.Image) {
 		titleX += 42
 	}
 	u.fitLabel(dst, titleX, 94, 640-titleX, title, 27, farmCream)
-	u.fitLabel(dst, 660, 98, 350, fmt.Sprintf("Ngày %d · %02d:%02d · %d xu", r.FairCalendarDay(g.s.Minutes), g.s.Minutes%r.Day/60, g.s.Minutes%60, g.s.Coins), 20, farmCream)
+	u.fitLabel(dst, 660, 98, 350, fmt.Sprintf("Ngày %d · %02d:%02d · %d xu", r.FairCalendarDay(scene.Minutes), scene.Minutes%r.Day/60, scene.Minutes%60, scene.Coins), 20, farmCream)
 	if p.ticket != nil {
 		q := p.ticket.Quote()
 		u.center(dst, 640, 177, "Xem trước · chưa thay đổi hàng hay tiền", 28, bark)
@@ -588,7 +590,7 @@ func (g *riverGame) drawPlayerMarket(dst *e.Image) {
 			u.label(dst, 320, y, "Đổi đơn giá cho hàng còn lại.", 23, bark)
 		}
 	} else if p.mode == r.MarketStallMode {
-		m := g.s.PlayerMarketView()
+		m := scene.PlayerMarketView()
 		open := "Đã đóng"
 		if m.IsOpen {
 			open = "Đang mở"
@@ -598,14 +600,14 @@ func (g *riverGame) drawPlayerMarket(dst *e.Image) {
 		case 0:
 			u.fitLabel(dst, 210, 437, 110, fmt.Sprintf("SL %d", p.qty), 21, bark)
 			label := fmt.Sprintf("Giá %d%% · mỗi ô tối đa 10 món", p.percent)
-			if g.s.UnitEconomyActive() {
+			if scene.UnitEconomyActive() {
 				label = fmt.Sprintf("Giá %d%% · chọn mặt hàng", p.percent)
 			}
 			if p.selected >= 0 {
-				if price, ok := g.s.StallUnitPrice(p.selected, p.percent); ok {
-					label = fmt.Sprintf("%s · %d xu/món · Có %d", p.selected.Name(), price, g.s.BagQty(p.selected))
-					if g.s.UnitEconomyActive() {
-						label = fmt.Sprintf("%s · %d xu/đv · Có %d · Ô tối đa %d", p.selected.Name(), price, g.s.BagQty(p.selected), g.s.StallSlotLimit(p.selected))
+				if price, ok := scene.StallUnitPrice(p.selected, p.percent); ok {
+					label = fmt.Sprintf("%s · %d xu/món · Có %d", p.selected.Name(), price, scene.BagQty(p.selected))
+					if scene.UnitEconomyActive() {
+						label = fmt.Sprintf("%s · %d xu/đv · Có %d · Ô tối đa %d", p.selected.Name(), price, scene.BagQty(p.selected), scene.StallSlotLimit(p.selected))
 					}
 				}
 			}
@@ -634,10 +636,10 @@ func (g *riverGame) drawPlayerMarket(dst *e.Image) {
 			u.label(dst, 144, 391, "Không cần đứng quầy · chơi tiếp ở nông trại.", 20, farmGreen)
 		}
 	} else {
-		f := g.s.FairMarketView()
+		f := scene.FairMarketView()
 		x := f.Instance(p.day)
 		phase := "Chưa đến kỳ"
-		switch x.Phase(g.s.Minutes) {
+		switch x.Phase(scene.Minutes) {
 		case r.FairOpen:
 			phase = "Đang diễn ra"
 		case r.FairClosed:
@@ -646,7 +648,7 @@ func (g *riverGame) drawPlayerMarket(dst *e.Image) {
 			phase = "Đã hoàn tất"
 		}
 		u.fitLabel(dst, 264, 153, 236, fmt.Sprintf("Ngày %d · %s", p.day, phase), 19, bark)
-		u.fitLabel(dst, 144, 199, 320, fmt.Sprintf("Điểm %d/5 · Kỳ tiếp: ngày %d", x.Score(), r.FairNextDay(g.s.Minutes)), 21, farmGreen)
+		u.fitLabel(dst, 144, 199, 320, fmt.Sprintf("Điểm %d/5 · Kỳ tiếp: ngày %d", x.Score(), r.FairNextDay(scene.Minutes)), 21, farmGreen)
 		for i := 0; i < 5; i++ {
 			c := farmLine
 			if i < x.Score() {
@@ -654,7 +656,7 @@ func (g *riverGame) drawPlayerMarket(dst *e.Image) {
 			}
 			fill(dst, 480+float64(i*27), 202, 23, 16, c)
 		}
-		u.fitLabel(dst, 144, 376, 472, fmt.Sprintf("Đơn: lúa %d/%d · trứng %d/%d", g.s.BagQty(r.ProduceItem(r.CropWheat)), g.s.FairSpecialOrder()[0].Quantity, g.s.BagQty(r.EggItem), g.s.FairSpecialOrder()[1].Quantity), 17, farmMuted)
+		u.fitLabel(dst, 144, 376, 472, fmt.Sprintf("Đơn: lúa %d/%d · trứng %d/%d", scene.BagQty(r.ProduceItem(r.CropWheat)), scene.FairSpecialOrder()[0].Quantity, scene.BagQty(r.EggItem), scene.FairSpecialOrder()[1].Quantity), 17, farmMuted)
 		u.label(dst, 144, 229, "Ba nhóm: nông sản / chăn nuôi / chế biến", 17, farmMuted)
 		u.label(dst, 656, 188, "Chọn món từ túi · giữ lại đến 17:00", 21, bark)
 		u.fitLabel(dst, 144, 508, 472, "Túi đầy không mất hàng; Ghế vào Kho xây dựng.", 18, farmMuted)
@@ -701,13 +703,13 @@ func (g *riverGame) drawPlayerMarket(dst *e.Image) {
 				}
 			}
 			if b.id >= mkSlot && b.id < mkSlot+r.StallSlotCount && p.mode == r.MarketStallMode {
-				slot := g.s.PlayerMarketView().Slots[b.id-mkSlot]
+				slot := scene.PlayerMarketView().Slots[b.id-mkSlot]
 				if slot.Quantity > 0 || slot.Sold > 0 {
 					icon = slot.Item
 				}
 			}
 			if b.id >= mkReturn && b.id < mkReturn+r.FairEntryLimit && p.mode == r.MarketFairMode {
-				entries := g.s.FairMarketView().Instance(p.day).Entries
+				entries := scene.FairMarketView().Instance(p.day).Entries
 				i := b.id - mkReturn
 				if i < len(entries) {
 					icon = entries[i].Item

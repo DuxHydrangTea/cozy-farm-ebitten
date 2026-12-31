@@ -35,6 +35,7 @@ func penPathCosmeticKind(k r.Kind) bool {
 }
 
 func (g *riverGame) makePenPathPlan(o r.Object, owner int, status r.PenRenderStatus) penPathPlan {
+	scene := g.renderState()
 	p := penPathPlan{cells: make(map[r.Cell]bool), wide: make(map[r.Cell]bool)}
 	add := func(c r.Cell) {
 		if !p.cells[c] {
@@ -69,7 +70,7 @@ func (g *riverGame) makePenPathPlan(o r.Object, owner int, status r.PenRenderSta
 	region := map[r.Cell]bool{}
 	trough := map[r.Cell]bool{}
 	if o.IsCustomPen() {
-		full, ok := g.s.PenStatusAt(owner)
+		full, ok := scene.PenStatusAt(owner)
 		if !ok || full.Reason != r.PenReady {
 			return p
 		}
@@ -88,25 +89,25 @@ func (g *riverGame) makePenPathPlan(o r.Object, owner int, status r.PenRenderSta
 		if !c.Valid() || r.Land(c) != r.Grass {
 			return false
 		}
-		if _, field := g.s.Fields[c.ID()]; field {
+		if _, field := scene.Fields[c.ID()]; field {
 			return false
 		}
-		i := g.s.Index(c)
-		decor := i >= 0 && i != owner && penPathCosmeticKind(g.s.Objects[i].Kind)
+		i := scene.Index(c)
+		decor := i >= 0 && i != owner && penPathCosmeticKind(scene.Objects[i].Kind)
 		if i >= 0 && i != owner && !decor {
 			return false
 		}
 		if o.IsCustomPen() {
-			return region[c] && i != owner && (decor || trough[c] || g.s.Fits(c.Center()))
+			return region[c] && i != owner && (decor || trough[c] || scene.Fits(c.Center()))
 		}
 		// Standard props are drawn after terrain and are not domain
 		// objects. Keeping Fits protects the actual barn/coop footprint.
 		if c.Row == o.Foot.Row+1 && (c.Col == o.Foot.Col-1 || c.Col == o.Foot.Col+1) {
 			// Exterior ground immediately beside the one-cell gate outlet.
 			// Never widen through either real gate post/rail.
-			return i < 0 && g.s.Fits(c.Center())
+			return i < 0 && scene.Fits(c.Center())
 		}
-		return o.Covers(c) && !r.PenRailPresent(o, c) && (decor || g.s.Fits(c.Center()))
+		return o.Covers(c) && !r.PenRailPresent(o, c) && (decor || scene.Fits(c.Center()))
 	}
 
 	// Three native ground cells across: keep the original 16px path
@@ -170,8 +171,8 @@ func (g *riverGame) makePenPathPlan(o r.Object, owner int, status r.PenRenderSta
 			outside := flank.Add(1, 0)
 			if p.cells[inside] && p.cells[outside] &&
 				r.PenRailPresent(o, flank) && r.Land(flank) == r.Grass &&
-				g.s.Index(flank) == owner {
-				if _, field := g.s.Fields[flank.ID()]; field {
+				scene.Index(flank) == owner {
+				if _, field := scene.Fields[flank.ID()]; field {
 					continue
 				}
 				add(flank)
@@ -192,11 +193,11 @@ func (g *riverGame) makePenPathPlan(o r.Object, owner int, status r.PenRenderSta
 						continue
 					}
 					delete(p.wide, c)
-					gi := g.s.Index(gate)
-					if gi < 0 || g.s.Objects[gi].Kind != r.Gate {
+					gi := scene.Index(gate)
+					if gi < 0 || scene.Objects[gi].Kind != r.Gate {
 						continue
 					}
-					if _, field := g.s.Fields[gate.ID()]; field {
+					if _, field := scene.Fields[gate.ID()]; field {
 						continue
 					}
 					for _, side := range penWidthDirs[axis^1] {
@@ -205,11 +206,11 @@ func (g *riverGame) makePenPathPlan(o r.Object, owner int, status r.PenRenderSta
 						if !p.cells[inside] || r.Land(flank) != r.Grass {
 							continue
 						}
-						fi := g.s.Index(flank)
-						if fi < 0 || g.s.Objects[fi].Kind != r.Fence {
+						fi := scene.Index(flank)
+						if fi < 0 || scene.Objects[fi].Kind != r.Fence {
 							continue
 						}
-						if _, field := g.s.Fields[flank.ID()]; field {
+						if _, field := scene.Fields[flank.ID()]; field {
 							continue
 						}
 						add(gate)
@@ -242,13 +243,14 @@ type riverPenPathCache struct {
 }
 
 func (g *riverGame) penPathPlans(statuses map[int]r.PenRenderStatus) map[int]penPathPlan {
+	scene := g.renderState()
 	cache := &g.penPathCache
-	revision := g.s.PenVisualRevision()
-	if cache.owner == g.s && cache.plans != nil && cache.revision == revision && cache.registry == rivercontent.Active() {
+	revision := scene.PenVisualRevision()
+	if cache.owner == scene && cache.plans != nil && cache.revision == revision && cache.registry == rivercontent.Active() {
 		return cache.plans
 	}
 	out := make(map[int]penPathPlan)
-	for i, o := range g.s.Objects {
+	for i, o := range scene.Objects {
 		if !o.Kind.Pen() {
 			continue
 		}
@@ -260,7 +262,7 @@ func (g *riverGame) penPathPlans(statuses map[int]r.PenRenderStatus) map[int]pen
 	}
 	// Custom status projection may already have warmed its existing layout;
 	// sample the read-only revision after planning, not a transactional ref.
-	*cache = riverPenPathCache{owner: g.s, revision: g.s.PenVisualRevision(), plans: out, registry: rivercontent.Active()}
+	*cache = riverPenPathCache{owner: scene, revision: scene.PenVisualRevision(), plans: out, registry: rivercontent.Active()}
 	return out
 }
 
@@ -268,7 +270,7 @@ func (g *riverGame) penPathPlans(statuses map[int]r.PenRenderStatus) map[int]pen
 // these detached read-only maps; never feed them to a transactional pen UI.
 func (g *riverGame) penSceneGeometry() (map[int]r.PenRenderStatus, map[int]penPathPlan, map[r.Cell]bool) {
 	c := &g.penPathCache
-	if c.sceneReady && c.owner == g.s && c.revision == g.s.PenVisualRevision() && c.registry == rivercontent.Active() {
+	if c.sceneReady && c.owner == g.renderState() && c.revision == g.renderState().PenVisualRevision() && c.registry == rivercontent.Active() {
 		return c.statuses, c.plans, c.joins
 	}
 	statuses := g.customPenRenderStatus()

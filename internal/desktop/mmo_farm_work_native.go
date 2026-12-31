@@ -76,16 +76,16 @@ func mmoWorkRecipeBox(i int) box { return box{107, 188 + i*58, 470, 51} }
 func (g *mmoShell) beginMMOFarmWork(action protocol.CommandType) {
 	v, ok := g.plainFarmView()
 	if !ok {
-		g.notice = "Chờ server xác nhận đã dừng."
+		g.notify(msgAwaitStop)
 		return
 	}
 	p, reason := mmoFarmWorkQuote(v, action, g.shipping.work.recipe, g.shipping.work.batches)
 	if reason != "" {
-		g.notice = reason
+		g.notifyText(noticeHint, reason)
 		return
 	}
 	g.shipping.work.review = &p
-	g.notice = p.label
+	g.notifyText(noticeHint, p.label)
 }
 func (g *mmoShell) confirmMMOFarmWork() {
 	p := g.shipping.work.review
@@ -94,7 +94,7 @@ func (g *mmoShell) confirmMMOFarmWork() {
 	}
 	if !g.sameFarmReviewContext(p.view) {
 		g.shipping.work.review = nil
-		g.notice = "Tiến trình đã đổi. Chọn lại."
+		g.notify(msgProgressChanged)
 		return
 	}
 	if g.sendPlainFarmAction(p.view, p.action, p.payload) {
@@ -102,7 +102,7 @@ func (g *mmoShell) confirmMMOFarmWork() {
 	} else if !g.sameFarmReviewContext(p.view) {
 		g.shipping.work.review = nil
 	} else {
-		g.notice = "Chờ server xác nhận đã dừng. Bấm xác nhận lại."
+		g.notify(msgConfirmStop)
 	}
 }
 func (g *mmoShell) updateMMOFarmWork(x, y int, click bool) bool {
@@ -114,7 +114,7 @@ func (g *mmoShell) updateMMOFarmWork(x, y int, click bool) bool {
 	}
 	if p.review != nil && !g.sameFarmReviewContext(p.review.view) {
 		p.review = nil
-		g.notice = "Tiến trình đã đổi. Chọn lại."
+		g.notify(msgProgressChanged)
 	}
 	if p.review != nil {
 		if click && mmoWorkCancel.contains(x, y) {

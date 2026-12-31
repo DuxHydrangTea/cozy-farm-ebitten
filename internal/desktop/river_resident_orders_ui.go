@@ -122,7 +122,7 @@ func (g *riverGame) interruptResidentOrderInput() {
 }
 
 func (g *riverGame) residentSelected() (r.ResidentOrderOffer, bool) {
-	for _, o := range g.s.ResidentOffers() {
+	for _, o := range g.renderState().ResidentOffers() {
 		if o.ID == g.residentOrders.selected {
 			return o, true
 		}
@@ -141,6 +141,7 @@ func (g *riverGame) residentSelectFirst() {
 	}
 }
 func (g *riverGame) residentBoardButtons() []farmButton {
+	scene := g.renderState()
 	p := &g.residentOrders
 	if !p.open {
 		return nil
@@ -153,7 +154,7 @@ func (g *riverGame) residentBoardButtons() []farmButton {
 		return a
 	}
 	a := []farmButton{}
-	for i, o := range g.s.ResidentOffers() {
+	for i, o := range scene.ResidentOffers() {
 		label := r.ResidentOrderName(o.ResidentID)
 		a = append(a, farmButton{roCard + i, box{161, 226 + 112*i, 365, 99}, label, true})
 	}
@@ -167,7 +168,7 @@ func (g *riverGame) residentBoardButtons() []farmButton {
 	}
 	a = append(a, farmButton{roRoute, box{728, 545, 176, 45}, "Chỉ đường", true})
 	if ok {
-		q, _ := g.s.QuoteResidentDelivery(o.ID)
+		q, _ := scene.QuoteResidentDelivery(o.ID)
 		a = append(a, farmButton{roDeliver, box{919, 545, 177, 45}, "Xem phiếu giao", q.Ready})
 		if len(o.Needs) > roLinesPerPage {
 			a = append(a, farmButton{roPrev, residentPagePrevBox, "‹ Trước", p.page > 0},
@@ -393,7 +394,7 @@ func (g *riverGame) drawResidentOrders(dst *e.Image) {
 	if !p.open {
 		return
 	}
-	u, s := g.ui, g.s
+	u, s := g.ui, g.renderState()
 	fill(dst, 0, 0, 1280, 720, p.feel.scrim())
 	bevel(dst, 137, 77, 1006, 560, farmCream)
 	fill(dst, 148, 88, 984, 60, farmGreen)

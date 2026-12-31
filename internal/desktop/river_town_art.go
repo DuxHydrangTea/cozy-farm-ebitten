@@ -196,12 +196,12 @@ func townCamAxis(center float64, tiles, screen int) int {
 }
 func (g *riverGame) townCamera() riverCamera {
 	cols, rows := r.TownDimensions()
-	player := g.s.Player
+	player := g.renderState().Player
 	center := player
-	if g.townRenderPosition != nil && g.mmoTown != nil {
+	if g.renderView.townPosition != nil && g.renderTown() != nil {
 		// Ignore the stale farm camera follow state for a temporary online
 		// town render. All state-based checks still see the exact server pose.
-		player = *g.townRenderPosition
+		player = *g.renderView.townPosition
 		center = player
 	} else if g.follow.ready && g.follow.last == player {
 		center = g.follow.center
@@ -326,6 +326,7 @@ func (g *riverGame) drawTownFrame(screen *e.Image) {
 	g.drawTownFrameWithGarden(screen, g.gardenPhaseForDraw())
 }
 func (g *riverGame) drawTownFrameWithGarden(screen *e.Image, phase r.GardenPhase) {
+	viewState := g.renderState()
 	t := &c.Active().Town
 	soil, visual := gardenVisualLayers(t, phase)
 	cam := g.cameraPixels()
@@ -337,18 +338,18 @@ func (g *riverGame) drawTownFrameWithGarden(screen *e.Image, phase r.GardenPhase
 	g.drawTownGround(t, ox, oy)
 	g.drawGardenGround(base, soil, ox, oy)
 	t = visual
-	animals := g.s.TownAnimalsAt(g.townCosmeticPoseTime())
+	animals := viewState.TownAnimalsAt(g.townCosmeticPoseTime())
 	g.drawWaterYards(base, animals, ox, oy)
 	g.drawFishingStand(base, ox, oy)
-	night := float32(math.Min(1, math.Max(0, math.Cos(g.s.Hour()*math.Pi/12)*2+.25)))
-	red, green, blue := riverSceneTint(night, float32(g.s.Clouds())*.18)
+	night := float32(math.Min(1, math.Max(0, math.Cos(viewState.Hour()*math.Pi/12)*2+.25)))
+	red, green, blue := riverSceneTint(night, float32(viewState.Clouds())*.18)
 	var op e.DrawImageOptions
 	op.Filter = e.FilterNearest
 	op.ColorScale.Scale(red, green, blue, 1)
 	op.GeoM.Scale(2, 2)
 	op.GeoM.Translate(-float64(cam.x%2), -float64(cam.y%2))
-	lampLighting := riverLampLighting{screen: screen, scene: op, night: night, dim: float32(g.s.Clouds()) * .18}
-	life := g.s.TownLifeAt(g.townPoseTime(), !g.townModalOpen() && !g.debugCollision)
+	lampLighting := riverLampLighting{screen: screen, scene: op, night: night, dim: float32(viewState.Clouds()) * .18}
+	life := viewState.TownLifeAt(g.townPoseTime(), !g.townModalOpen() && !g.debugCollision)
 	layerList := townYardLayers(townActorLayers(t, cam.py/2, life), animals)
 	peers := g.mmoTownPoses()
 	if len(peers) > 0 {
@@ -403,7 +404,7 @@ func (g *riverGame) drawTownFrameWithGarden(screen *e.Image, phase r.GardenPhase
 			pop.GeoM.Reset()
 			pop.GeoM.Scale(2, 2)
 			pop.GeoM.Translate(float64(cam.px-cam.x-64), float64(cam.py-cam.y-82))
-			rr, gg, bb := riverSceneTint(riverPlayerDarkness(night), float32(g.s.Clouds())*.18)
+			rr, gg, bb := riverSceneTint(riverPlayerDarkness(night), float32(viewState.Clouds())*.18)
 			pop.ColorScale.Reset()
 			pop.ColorScale.Scale(rr, gg, bb, 1)
 			screen.DrawImage(g.playerLayer, &pop)
@@ -471,10 +472,11 @@ func (g *riverGame) drawTownFixture(dst *e.Image, f c.TownFixture, ox, oy int, n
 const townSignOffsetX, townSignOffsetY = 7, -12
 
 func (g *riverGame) drawTownResident(dst *e.Image, n c.TownResident, ox, oy int) {
+	scene := g.renderState()
 	v := townPt(n.Cell).Center()
 	facing := "south"
-	if math.Abs(v.X-g.s.Player.X) > math.Abs(v.Y-g.s.Player.Y) && math.Abs(v.X-g.s.Player.X) < 30 {
-		if g.s.Player.X < v.X {
+	if math.Abs(v.X-scene.Player.X) > math.Abs(v.Y-scene.Player.Y) && math.Abs(v.X-scene.Player.X) < 30 {
+		if scene.Player.X < v.X {
 			facing = "west"
 		} else {
 			facing = "east"
@@ -509,7 +511,7 @@ func (g *riverGame) drawTownCollision(dst *e.Image, cam riverCamera) {
 		border(dst, x, y, w, h, 2, collisionObjectInk)
 		return true
 	})
-	p := r.PlayerContactPoints(g.s.Player)
+	p := r.PlayerContactPoints(g.renderState().Player)
 	x, y := math.Round(2*p[0].X)-float64(cam.x), math.Round(2*p[0].Y)-float64(cam.y)
 	border(dst, x, y, math.Round(2*p[2].X)-float64(cam.x)-x+1, math.Round(2*p[2].Y)-float64(cam.y)-y+1, 1, collisionFeetInk)
 	fill(dst, 947, 92, 305, 33, rgb{29, 49, 48, 245})
@@ -569,26 +571,27 @@ var townSeed = rgb{154, 214, 153, 255}
 var townSale = rgb{255, 181, 119, 255}
 
 func (g *riverGame) drawTownWorldHUD(dst *e.Image, t *c.TownSpec) {
+	scene := g.renderState()
 	const panelW = 260
 	fill(dst, 28, 21, panelW, 62, rgb{36, 55, 49, 244})
 	fill(dst, 28, 21, 4, 62, townSeed)
 	area := "THỊ TRẤN"
-	if label := t.AreaLabel(int(g.s.Player.Y)/r.Tile, int(g.s.Player.X)/r.Tile); label != "" {
+	if label := t.AreaLabel(int(scene.Player.Y)/r.Tile, int(scene.Player.X)/r.Tile); label != "" {
 		area += "   /   " + label
 	}
 	g.ui.fitLabel(dst, 45, 25, panelW-28, area, 13, townSeed)
 	g.ui.fitLabel(dst, 44, 44, panelW-28, t.Name, 25, cream)
 	fill(dst, 985, 21, 267, 93, rgb{36, 55, 49, 244})
-	clock := fmt.Sprintf("%02d:%02d     •     %d xu", g.s.Minutes/60%24, g.s.Minutes%60, g.s.Coins)
+	clock := fmt.Sprintf("%02d:%02d     •     %d xu", scene.Minutes/60%24, scene.Minutes%60, scene.Coins)
 	if g.riverRealClockActive() {
-		clock = fmt.Sprintf("%02d:%02d · giờ thực · %d xu", g.s.Minutes/60%24, g.s.Minutes%60, g.s.Coins)
+		clock = fmt.Sprintf("%02d:%02d · giờ thực · %d xu", scene.Minutes/60%24, scene.Minutes%60, scene.Coins)
 	}
 	g.ui.fitLabel(dst, 998, 35, 242, clock, 21, cream)
 	g.drawRiverXP(dst, riverTownXPBox)
 	g.drawTownNotice(dst)
 	g.drawGardenCeremonyNotice(dst)
 	a := g.townActionCaption()
-	active := g.s.NearTravel() || g.s.NearbyVenue() != "" || g.s.NearbyResident() != "" || g.s.NearbyResidentGreetingAt(g.townPoseTime()) != ""
+	active := scene.NearTravel() || scene.NearbyVenue() != "" || scene.NearbyResident() != "" || scene.NearbyResidentGreetingAt(g.townPoseTime()) != ""
 	btn := townWorldButtons()
 	keys := [3]string{g.riverHint("E", "X"), g.riverHint("I", "Menu"), g.riverHint("F4", "LT")}
 	labels := [3]string{a, "Túi", "Bản đồ"}

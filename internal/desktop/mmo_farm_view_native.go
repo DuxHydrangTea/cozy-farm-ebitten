@@ -281,7 +281,7 @@ func (g *mmoShell) finishMMOFarmViewWitness(out *mmoFarmViewResult, now time.Tim
 		g.clearMMOFarmView()
 		g.closeFarmMovement()
 		g.hideMMOPreview()
-		g.notice = mmoNotice(err)
+		g.notifyText(noticeError, mmoNotice(err))
 	}
 	if out.err != nil {
 		fail(out.err)

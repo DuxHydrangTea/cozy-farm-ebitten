@@ -27,31 +27,32 @@ func (g *riverGame) openTownCollectionPanel() bool {
 	return g.openCollectionPanel()
 }
 func (g *riverGame) townModalOpen() bool {
-	return (g.mmoTown != nil && g.mmoTown.open) || g.gardenModal() || g.affinityModal() || g.collectionModal() || g.kitchenPanel.owner != nil || g.marketPanel.mode != 0 || g.forge.owner != nil || g.fishingModal() || g.residentOrders.open || g.townTrade.open || g.townUI.bag || g.mapOpen || g.help || g.saveExit.open
+	return (g.renderTown() != nil && g.renderTown().open) || g.gardenModal() || g.affinityModal() || g.collectionModal() || g.kitchenPanel.owner != nil || g.marketPanel.mode != 0 || g.forge.owner != nil || g.fishingModal() || g.residentOrders.open || g.townTrade.open || g.townUI.bag || g.mapOpen || g.help || g.saveExit.open
 }
 func (g *riverGame) townActionCaption() string {
-	if g.s.NearTravel() {
+	scene := g.renderState()
+	if scene.NearTravel() {
 		return "Về nông trại"
 	}
-	if g.s.NearbyVenue() == r.GardenBoardID {
+	if scene.NearbyVenue() == r.GardenBoardID {
 		return "Bảng vườn cộng đồng"
 	}
-	if g.s.AtKitchen() {
+	if scene.AtKitchen() {
 		return "Bếp quán trọ · nấu ăn"
 	}
-	switch g.s.NearbyMarket() {
+	switch scene.NearbyMarket() {
 	case r.MarketStallMode:
-		if g.s.PlayerMarketView().IsOpen {
+		if scene.PlayerMarketView().IsOpen {
 			return "Quầy của bạn · đang mở"
 		}
 		return "Quầy của bạn · đã đóng"
 	case r.MarketFairMode:
-		if r.FairPhaseAt(r.FairCalendarDay(g.s.Minutes), g.s.Minutes) == r.FairOpen {
+		if r.FairPhaseAt(r.FairCalendarDay(scene.Minutes), scene.Minutes) == r.FairOpen {
 			return "Hội chợ đang diễn ra"
 		}
-		return fmt.Sprintf("Hội chợ · ngày %d", r.FairNextDay(g.s.Minutes))
+		return fmt.Sprintf("Hội chợ · ngày %d", r.FairNextDay(scene.Minutes))
 	}
-	switch g.s.NearbyTownService() {
+	switch scene.NearbyTownService() {
 	case "seed_shop":
 		return "Mua hạt / cám"
 	case "produce_market":
@@ -59,13 +60,13 @@ func (g *riverGame) townActionCaption() string {
 	case "blacksmith":
 		return "Nâng cấp công cụ"
 	}
-	if id := g.s.NearbyResidentGreetingAt(g.townPoseTime()); id != "" {
-		if !g.s.ResidentMet(id) {
+	if id := scene.NearbyResidentGreetingAt(g.townPoseTime()); id != "" {
+		if !scene.ResidentMet(id) {
 			return "Làm quen " + r.ResidentOrderName(id)
 		}
 		return "Trò chuyện " + r.ResidentOrderName(id)
 	}
-	if g.s.NearbyResident() != "" || g.s.NearbyVenue() != "" {
+	if scene.NearbyResident() != "" || scene.NearbyVenue() != "" {
 		return "Trò chuyện"
 	}
 	return "Tương tác"

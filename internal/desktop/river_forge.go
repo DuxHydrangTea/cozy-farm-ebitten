@@ -83,7 +83,8 @@ func (g *riverGame) interruptForgeInput() {
 }
 
 func (g *riverGame) forgeHere() bool {
-	return g.forge.owner != nil && g.forge.owner == g.s && g.s.AtForge()
+	scene := g.renderState()
+	return g.forge.owner != nil && g.forge.owner == scene && scene.AtForge()
 }
 
 func (g *riverGame) forgeReview() {

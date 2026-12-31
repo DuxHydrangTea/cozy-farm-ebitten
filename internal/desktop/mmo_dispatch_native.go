@@ -159,9 +159,9 @@ func (v mmoSnapshotResult) applyMMO(g *mmoShell, _ mmoViewWitness) mmoObservatio
 }
 func (v mmoLogoutResult) applyMMO(g *mmoShell, _ mmoViewWitness) mmoObservation {
 	if v.err != nil {
-		g.notice = "Đã đăng xuất trên máy; server chưa xác nhận hủy phiên."
+		g.notify(msgLogoutUnconfirmed)
 	} else {
-		g.notice = "Đã đăng xuất."
+		g.notify(msgLoggedOut)
 	}
 	return mmoObservation{skipRecovery, nil}
 }
@@ -232,7 +232,7 @@ func (g *mmoShell) start(work func(context.Context) mmoResult) {
 		return
 	}
 	g.clearMMOFarmView()
-	g.notice = ""
+	g.notify(msgClear)
 	g.startPending(work)
 }
 func (g *mmoNetwork) startPending(work func(context.Context) mmoResult) {

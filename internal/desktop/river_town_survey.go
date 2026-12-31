@@ -78,6 +78,7 @@ func (g *riverGame) townSurvey(t *c.TownSpec) *e.Image {
 	return g.townSurveyWithGarden(t, g.gardenPhaseForDraw())
 }
 func (g *riverGame) townSurveyWithGarden(t *c.TownSpec, phase r.GardenPhase) *e.Image {
+	scene := g.renderState()
 	soil, visual := gardenVisualLayers(t, phase)
 	ground := g.townGroundLayer(t)
 	m := &g.townGround
@@ -98,16 +99,16 @@ func (g *riverGame) townSurveyWithGarden(t *c.TownSpec, phase r.GardenPhase) *e.
 	}
 	g.drawGardenGround(dst, soil, 0, 0)
 	t = visual
-	life := g.s.TownLifeAt(g.townPoseTime(), false)
-	animals := g.s.TownAnimalsAt(g.townPoseTime())
+	life := scene.TownLifeAt(g.townPoseTime(), false)
+	animals := scene.TownAnimalsAt(g.townPoseTime())
 	g.drawWaterYards(dst, animals, 0, 0)
-	for _, l := range townYardLayers(townActorLayers(t, int(g.s.Player.Y), life), animals) {
+	for _, l := range townYardLayers(townActorLayers(t, int(scene.Player.Y), life), animals) {
 		if l.yard {
 			g.drawYardAnimal(dst, animals.Poses[l.index], 0, 0)
 			continue
 		}
 		if l.player {
-			g.actors.DrawPlayer(dst, g.s.Player.X, g.s.Player.Y, 1, g.townFacing(), g.walk, g.playerTime())
+			g.actors.DrawPlayer(dst, scene.Player.X, scene.Player.Y, 1, g.townFacing(), g.walk, g.playerTime())
 			continue
 		}
 		if l.boundary {

@@ -103,10 +103,11 @@ func (m *riverMMOTown) acceptSnapshot(generation uint64, snapshot protocol.TownS
 }
 
 func (g *riverGame) mmoTownPoses() []townclient.Pose {
-	if g.mmoTown == nil || g.s == nil || !g.s.InTown() {
+	scene := g.renderState()
+	if g.renderTown() == nil || scene == nil || !scene.InTown() {
 		return nil
 	}
-	return g.mmoTown.peers.Poses(g.mmoTown.clock())
+	return g.renderTown().peers.Poses(g.renderTown().clock())
 }
 
 func mmoTownLayers(layers []townLayer, peers []townclient.Pose, ox, oy int) []townLayer {
@@ -350,10 +351,10 @@ func mmoChannelStatus(s string) string {
 	}
 }
 func (g *riverGame) drawMMOTownHUD(dst *e.Image) {
-	if g.mmoTown == nil {
+	if g.renderTown() == nil {
 		return
 	}
-	m := g.mmoTown
+	m := g.renderTown()
 	label := "Chọn kênh"
 	if c := m.channels.Current(); c != "" {
 		name := strings.TrimPrefix(c, "town-")
@@ -372,7 +373,7 @@ func (g *riverGame) drawMMOTownHUD(dst *e.Image) {
 	g.ui.label(dst, float64(b.x+57), float64(b.y+10), label, 21, farmCream)
 }
 func (g *riverGame) drawMMOChannelPanel(dst *e.Image) {
-	m := g.mmoTown
+	m := g.renderTown()
 	if m == nil || !m.open {
 		return
 	}
@@ -438,17 +439,35 @@ func (g *riverGame) drawMMOChannelPanel(dst *e.Image) {
 	u.fitLabel(dst, 312, 598, 656, msg, 18, bark)
 }
 
+// The shared offline adapter may run without a native MMO input frame.
 func (g *riverGame) tickMMOTown() bool {
-	m := g.mmoTown
+	if g.mmoTown == nil {
+		return false
+	}
+	x, y := e.CursorPosition()
+	return g.stepChannelPanel(g.mmoTown, channelPanelInput{
+		focused: e.IsFocused(), x: x, y: y, tap: inpututil.IsKeyJustPressed,
+		press:   inpututil.IsMouseButtonJustPressed(e.MouseButtonLeft),
+		release: inpututil.IsMouseButtonJustReleased(e.MouseButtonLeft),
+		held:    e.IsMouseButtonPressed(e.MouseButtonLeft),
+	})
+}
+
+type channelPanelInput struct {
+	focused, press, release, held bool
+	x, y                          int
+	tap                           func(e.Key) bool
+}
+
+func (g *riverGame) stepChannelPanel(m *riverMMOTown, in channelPanelInput) bool {
 	if m == nil {
 		return false
 	}
-	if !e.IsFocused() {
+	if !in.focused {
 		m.press = ""
 		return m.open
 	}
-	x, y := e.CursorPosition()
-	key := inpututil.IsKeyJustPressed
+	x, y, key := in.x, in.y, in.tap
 	if !m.open {
 		if !g.townModalOpen() && key(e.KeyF6) {
 			m.open = true
@@ -457,19 +476,19 @@ func (g *riverGame) tickMMOTown() bool {
 			m.refreshChannels()
 			return true
 		}
-		if !g.townModalOpen() && g.mmoChannelHUDHit(x, y) {
-			if inpututil.IsMouseButtonJustPressed(e.MouseButtonLeft) {
+		if !g.townModalOpen() && mmoChannelHUD.contains(x, y) {
+			if in.press {
 				m.press = "open"
 				g.townUI.pressed = 0
 				return true
 			}
-			if inpututil.IsMouseButtonJustReleased(e.MouseButtonLeft) && m.press == "open" {
+			if in.release && m.press == "open" {
 				m.press = ""
 				m.open = true
 				m.refreshChannels()
 				return true
 			}
-			if m.press == "open" && e.IsMouseButtonPressed(e.MouseButtonLeft) {
+			if m.press == "open" && in.held {
 				return true
 			}
 		}
@@ -521,10 +540,10 @@ func (g *riverGame) tickMMOTown() bool {
 	if key(e.KeyEnter) && m.focus >= 0 && m.focus < len(rows) {
 		action = "join:" + rows[m.focus].ID
 	}
-	if inpututil.IsMouseButtonJustPressed(e.MouseButtonLeft) {
+	if in.press {
 		m.press = hit
 	}
-	if inpututil.IsMouseButtonJustReleased(e.MouseButtonLeft) {
+	if in.release {
 		if hit == m.press {
 			action = hit
 		}

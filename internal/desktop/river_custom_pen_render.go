@@ -44,12 +44,13 @@ func (g *riverGame) queueCustomPenAnimals(index int, o r.Object, ox, oy, width, 
 // pass. Existing Standard pens never enter this path. No geometry is inferred
 // by the renderer from the old integrated yard sizes.
 func (g *riverGame) customPenRenderStatus() map[int]r.PenRenderStatus {
+	scene := g.renderState()
 	var out map[int]r.PenRenderStatus
-	for i, o := range g.s.Objects {
+	for i, o := range scene.Objects {
 		if !o.IsCustomPen() {
 			continue
 		}
-		status, ok := g.s.PenRenderStatusAt(i)
+		status, ok := scene.PenRenderStatusAt(i)
 		if !ok {
 			continue
 		}

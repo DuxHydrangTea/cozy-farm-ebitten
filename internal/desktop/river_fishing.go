@@ -50,10 +50,11 @@ func (g *riverGame) fishingSyncOwner() {
 }
 
 func (g *riverGame) fishingStatus() (r.FishingView, bool) {
-	if g.s == nil {
+	scene := g.renderState()
+	if scene == nil {
 		return r.FishingView{}, false
 	}
-	view, rod, err := g.s.FishingStatus()
+	view, rod, err := scene.FishingStatus()
 	if err != nil {
 		return r.FishingView{}, false
 	}
@@ -122,7 +123,8 @@ func (g *riverGame) fishingBeforeSave() {
 	g.fishingDisarm(true)
 }
 func (g *riverGame) fishingOtherModal() bool {
-	return g.s.InInterior() || g.gardenModal() || g.affinityModal() || g.collectionModal() || g.kitchenPanel.owner != nil || g.marketPanel.mode != 0 || g.forge.owner != nil || g.help || g.mapOpen || g.build || g.inv.open || g.cropPicker || g.farmPanel.open || g.siloPanel.open || g.hivePanel.open || g.warehousePanel.open ||
+	scene := g.renderState()
+	return scene.InInterior() || g.gardenModal() || g.affinityModal() || g.collectionModal() || g.kitchenPanel.owner != nil || g.marketPanel.mode != 0 || g.forge.owner != nil || g.help || g.mapOpen || g.build || g.inv.open || g.cropPicker || g.farmPanel.open || g.siloPanel.open || g.hivePanel.open || g.warehousePanel.open ||
 		g.townTrade.open || g.townUI.bag || g.residentOrders.open || g.saveExit.open || g.cropReview != nil
 }
 
@@ -541,12 +543,13 @@ func (g *riverGame) fishingPanelInput() {
 }
 
 func (g *riverGame) fishingLabel() string {
+	scene := g.renderState()
 	v, rod := g.fishingStatus()
 	switch {
 	case v.Pending != nil:
 		return "Cá đang chờ"
 	case !rod:
-		if g.s != nil && g.s.FishingCanIntroduce(r.FishingInput{Facing: fishingFacing(g.dir)}) {
+		if scene != nil && scene.FishingCanIntroduce(r.FishingInput{Facing: fishingFacing(g.dir)}) {
 			return "Nhận cần"
 		}
 		return "Tìm ao câu"
@@ -846,13 +849,14 @@ func drawFishingBiteCue(dst *e.Image, x, y, radius float64) {
 // not an animation-only or color-only cue. This is vector feedback, not a
 // fabricated sprite. Draw never advances any fishing clock.
 func (g *riverGame) drawFishingLine(dst *e.Image) {
+	scene := g.renderState()
 	v, _ := g.fishingStatus()
 	target, ok := fishingActiveTarget(v)
 	if !ok {
 		return
 	}
 	p := target.Center()
-	x, y := 32+p.X-g.s.Player.X, 41+p.Y-g.s.Player.Y
+	x, y := 32+p.X-scene.Player.X, 41+p.Y-scene.Player.Y
 	stroke(dst, 32, 26, x, y, 1, deep)
 	stroke(dst, 32, 25, x, y-1, 1, white)
 	if v.Phase == r.FishingBite {

@@ -10,16 +10,17 @@ import (
 // the rod only the town pond is relevant; after that wake the guide when the
 // rod is equipped. The guide doesn't grant a rod or choose a cast target.
 func (g *riverGame) fishingGuideSpot(view r.FishingView, rod bool) (r.FishingSpot, bool) {
-	if g.s == nil || g.fishingOtherModal() || g.fishingModal() ||
+	scene := g.renderState()
+	if scene == nil || g.fishingOtherModal() || g.fishingModal() ||
 		view.Pending != nil || view.Phase != r.FishingIdle || rod && !g.fishing.selected {
 		return r.FishingSpot{}, false
 	}
 	const reach = 5 * r.Tile
 	for _, spot := range r.FishingSpots() {
-		if g.s.InTown() != (spot.Site == r.FishingTown) || !rod && spot.ID != r.FishingTownPond {
+		if scene.InTown() != (spot.Site == r.FishingTown) || !rod && spot.ID != r.FishingTownPond {
 			continue
 		}
-		if world.Dist2(g.s.Player, spot.Stance.Center()) <= reach*reach {
+		if world.Dist2(scene.Player, spot.Stance.Center()) <= reach*reach {
 			return spot, true
 		}
 	}
@@ -27,14 +28,15 @@ func (g *riverGame) fishingGuideSpot(view r.FishingView, rod bool) (r.FishingSpo
 }
 
 func (g *riverGame) fishingGuideCaption(spot r.FishingSpot, rod bool) (message string, ready bool) {
-	cell := r.Locate(g.s.Player)
+	scene := g.renderState()
+	cell := r.Locate(scene.Player)
 	if cell == spot.Targets[0] {
 		return "Lùi khỏi mép nước về ô viền sáng · Quay lại nhìn nước", false
 	}
 	if cell != spot.Stance {
 		return "Đến ô viền sáng ở bờ khô · Quay mặt về phía nước", false
 	}
-	if at, valid := g.s.FishingSpotAt(spot.Facing); !valid || at.ID != spot.ID {
+	if at, valid := scene.FishingSpotAt(spot.Facing); !valid || at.ID != spot.ID {
 		return "Chân hoặc đường câu bị chắn · Dịch nhẹ trong ô viền sáng", false
 	}
 	if fishingFacing(g.dir) != spot.Facing {

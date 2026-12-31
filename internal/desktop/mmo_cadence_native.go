@@ -8,7 +8,6 @@ import (
 	"cozyfarm.local/golang/internal/actors"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"time"
 
 	"cozyfarm.local/golang/internal/mmo/client"
@@ -122,7 +121,7 @@ func (g *mmoShell) beginCadence(q protocol.CommandRequest) bool {
 	}
 	l, ok := g.cadenceLive()
 	if !ok || l.Generation == 0 {
-		g.notice = "Chưa có kết nối nông trại để thao tác."
+		g.notify(msgFarmOffline)
 		return true
 	}
 	if g.cadence.owners == nil {
@@ -130,7 +129,7 @@ func (g *mmoShell) beginCadence(q protocol.CommandRequest) bool {
 	}
 	owner := g.commandOwner()
 	if g.cadence.cooldownOwner == owner && time.Now().Before(g.cadence.cooldownUntil) {
-		g.notice = "Công cụ đang hồi."
+		g.notify(msgCooldown)
 		return true
 	}
 	t := g.cadence.owners[owner]
@@ -150,7 +149,7 @@ func (g *mmoShell) beginCadence(q protocol.CommandRequest) bool {
 	}
 	ticket, err := t.BeginWithSurface(q, l, surface)
 	if err != nil {
-		g.notice = "Còn thao tác chưa xác nhận."
+		g.notify(msgActionPending)
 		return true
 	}
 	g.cadence.live = l
@@ -173,7 +172,7 @@ func (g *mmoShell) sendCadence(ticket *client.CadenceTicket) {
 		}
 		g.cadence.visual = mmoCadenceVisual{}
 		g.clearCadenceFeel()
-		g.notice = "Đã mất kết nối; cần kiểm tra lệnh cũ."
+		g.notify(msgCadenceLost)
 		return
 	}
 	copyTicket := *ticket
@@ -198,7 +197,7 @@ func (g *mmoShell) finishCadence(r *mmoCadenceResult) {
 		t.Disconnect()
 		g.cadence.visual = mmoCadenceVisual{}
 		g.clearCadenceFeel()
-		g.notice = "Mất kết nối. Kiểm tra lại lệnh trên server."
+		g.notify(msgCheckCommand)
 		g.cadence.nextPoll = time.Now().Add(time.Second)
 		return
 	}
@@ -207,7 +206,7 @@ func (g *mmoShell) finishCadence(r *mmoCadenceResult) {
 		g.clearCadenceFeel()
 		if t.RejectArm(r.ticket, r.err) {
 			g.cadence.nextPoll = time.Time{}
-			g.notice = "Không thể sử dụng công cụ tại đây."
+			g.notify(msgInvalidTool)
 			var failure *client.ActionFailure
 			if errors.As(r.err, &failure) {
 				switch failure.Code {
@@ -217,11 +216,11 @@ func (g *mmoShell) finishCadence(r *mmoCadenceResult) {
 					now := time.Now()
 					g.cadence.cooldownOwner = g.commandOwner()
 					g.cadence.cooldownUntil = now.Add(max(0, min(400*time.Millisecond, failure.RetryAt.Sub(now))))
-					g.notice = "Công cụ đang hồi."
+					g.notify(msgCooldown)
 				case "ACTION_BUSY":
-					g.notice = "Server đang xử lý thao tác khác."
+					g.notify(msgActionBusy)
 				case "BAG_FULL":
-					g.notice = "Túi đồ đã đầy."
+					g.notify(msgBagFull)
 				}
 			}
 			return
@@ -232,14 +231,14 @@ func (g *mmoShell) finishCadence(r *mmoCadenceResult) {
 			// lease. The tracker remains unresolved and only statuses
 			// the same UUID; it never auto-arms after reconnect.
 			g.closeFarmMovement()
-			g.notice = "Phiên thao tác đã đầy. Đang kết nối lại để kiểm tra lệnh cũ."
+			g.notify(msgCadenceFull)
 			// Shared coordinator will establish a new verified lease.
 			return
 		}
-		g.notice = "Chưa nhận xác nhận. Chỉ kiểm tra lệnh cũ."
+		g.notify(msgCheckReceipt)
 		var actionErr *client.ActionFailure
 		if errors.As(r.err, &actionErr) && actionErr.Code == "ACTION_COOLDOWN" {
-			g.notice = "Công cụ đang hồi. Kiểm tra lại lệnh cũ."
+			g.notify(msgCheckCooldown)
 		}
 		g.cadence.nextPoll = time.Now().Add(time.Second)
 		return
@@ -248,7 +247,7 @@ func (g *mmoShell) finishCadence(r *mmoCadenceResult) {
 	if err != nil {
 		g.cadence.visual = mmoCadenceVisual{}
 		g.clearCadenceFeel()
-		g.notice = "Chưa xác minh được lệnh. Kiểm tra lại."
+		g.notify(msgUnknownCommand)
 		g.cadence.nextPoll = time.Now().Add(time.Second)
 		return
 	}
@@ -256,11 +255,11 @@ func (g *mmoShell) finishCadence(r *mmoCadenceResult) {
 		if receipt, ok := t.Receipt(); ok {
 			owner := g.commandOwner()
 			g.acknowledge(owner, receipt.Revision)
-			g.notice = "Server đã xử lý. Đang đồng bộ nông trại."
+			g.notify(msgSyncAccepted)
 		} else {
 			g.cadence.visual = mmoCadenceVisual{}
 			g.clearCadenceFeel()
-			g.notice = "Lệnh đã kết thúc. Đang đồng bộ nông trại."
+			g.notify(msgSyncFinished)
 		}
 		g.startCadenceRead() // known terminal: GET only.
 		return
@@ -268,18 +267,18 @@ func (g *mmoShell) finishCadence(r *mmoCadenceResult) {
 	switch t.Phase() {
 	case client.CadenceArmed:
 		g.captureWaterChargePreview(t, r.ticket, time.Now())
-		g.notice = "Đang giữ công cụ. Thả để thao tác."
+		g.notify(msgHolding)
 		g.cadence.nextPoll = time.Now().Add(time.Second)
 	case client.CadenceScheduled:
 		g.startCadenceVisual(t)
-		g.notice = "Đã lên lịch thao tác; chờ kết quả server."
+		g.notify(msgScheduled)
 		wait := 250 * time.Millisecond
 		if ack, ok := t.LastAck(); ok && ack.ImpactAt != nil {
 			wait = max(wait, min(2*time.Second, ack.ImpactAt.Sub(ack.ServerTime)+100*time.Millisecond))
 		}
 		g.cadence.nextPoll = time.Now().Add(wait)
 	default:
-		g.notice = "Đang chờ server."
+		g.notify(msgWaiting)
 	}
 	if next != nil {
 		g.sendCadence(next)
@@ -306,7 +305,7 @@ func (g *mmoShell) advanceCadence(release, escape bool) bool {
 		g.cadence.live = l
 		g.cadence.nextPoll = time.Now().Add(250 * time.Millisecond)
 		if t.Phase() != client.CadenceReading {
-			g.notice = "Mất kết nối. Cần kiểm tra lệnh cũ."
+			g.notify(msgDisconnected)
 		}
 	}
 	if !ok {
@@ -343,7 +342,7 @@ func (g *mmoShell) cadenceReconnect() bool {
 		if g.movement.enabled {
 			return false
 		}
-		g.notice = "Chờ kết nối farm; chưa thể kiểm tra lệnh."
+		g.notify(msgWaitingForFarm)
 		return true
 	}
 	if ticket := t.Status(l); ticket != nil {
@@ -362,7 +361,7 @@ func (g *mmoShell) startCadenceRead() {
 		res.source = readCadence
 		return res
 	})
-	g.notice = "Server đã kết thúc lệnh. Đang đồng bộ…"
+	g.notify(msgCadenceSync)
 }
 func (g *mmoShell) settleCadenceRead(revision int64) {
 	t := g.cadenceTracker()
@@ -377,7 +376,7 @@ func (g *mmoShell) settleCadenceRead(revision int64) {
 	}
 	if committed {
 		g.commitCadenceFeel(intent, receipt, revision, time.Now())
-		g.notice = "Server đã xử lý thao tác."
+		g.notify(msgActionAccepted)
 		// Receipt was validated strictly by the tracker. Decode only
 		// presentation quantity; never update the farm locally.
 		var result struct {
@@ -388,23 +387,23 @@ func (g *mmoShell) settleCadenceRead(revision int64) {
 		if json.Unmarshal(receipt.Result, &result) == nil {
 			switch intent.Type {
 			case protocol.CommandSow:
-				g.notice = "Server đã gieo hạt."
+				g.notify(msgSeedPlanted)
 			case protocol.CommandWater:
-				g.notice = fmt.Sprintf("Server đã tưới %d ô.", result.Affected)
+				g.notify(msgWaterCount, result.Affected)
 			case protocol.CommandHoe:
-				g.notice = fmt.Sprintf("Server đã cuốc %d ô.", result.Affected)
+				g.notify(msgHoeCount, result.Affected)
 			case protocol.CommandHarvest:
-				g.notice = fmt.Sprintf("Server đã thu +%d nông sản vào túi.", result.Quantity)
+				g.notify(msgHarvestCount, result.Quantity)
 			case protocol.CommandClear, protocol.CommandStrikeSurface:
 				if result.Quantity > 0 {
-					g.notice = fmt.Sprintf("Server đã nhận +%d %s.", result.Quantity, r.FarmItem(result.ItemID).Name())
+					g.notify(msgItemReceived, result.Quantity, r.FarmItem(result.ItemID).Name())
 				} else {
-					g.notice = "Server đã xác nhận tác động."
+					g.notify(msgImpactConfirmed)
 				}
 			}
 		}
 	} else {
 		g.clearCadenceFeel()
-		g.notice = "Đã kiểm tra trạng thái server. Chọn thao tác mới."
+		g.notify(msgStateChecked)
 	}
 }

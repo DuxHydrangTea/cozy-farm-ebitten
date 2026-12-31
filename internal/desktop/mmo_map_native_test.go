@@ -122,8 +122,8 @@ func TestMMOFarmMapActualWireOwnedRefreshAndNeutral(t *testing.T) {
 	}
 	canonical, _ := json.Marshal(g.preview.s)
 	frame, follow, cam, ptr := p.frame, p.follow, p.cameraPixels(), p.s
-	withMMOMapPose(p, g.farmMap.pose, g.farmMap.observed, func() {
-		if p.s.Player != wireState.Player || p.frame == frame && g.farmMap.observed.Unix()%86400 != 0 {
+	g.withMMOMapPose(p, g.farmMap.pose, g.farmMap.observed, func() {
+		if p.s != ptr || p.renderState().Player != wireState.Player || p.frame == frame && g.farmMap.observed.Unix()%86400 != 0 {
 			t.Fatal("not exact live feet/UTC cosmetic frame")
 		}
 		p.stepRiverMapPin(riverMapPinInput{jpeg: true})
@@ -177,12 +177,13 @@ func TestMMOMapJPEGNativeRenderer(t *testing.T) {
 	before, _ := json.Marshal(s)
 	cam, follow, frame, oldView := p.cameraPixels(), p.follow, p.frame, p.view
 	outdir := t.TempDir()
+	var views mmoWorldView
 	witness := &farmJPEGNativeWitness{g: p}
 	witness.check = func() error {
 		var pixels *image.RGBA
 		var captureErr error
-		withMMOMapPose(p, pose, f.ServerTime, func() {
-			if p.s.Player != pos {
+		views.withMMOMapPose(p, pose, f.ServerTime, func() {
+			if p.s != s || p.renderState().Player != pos {
 				captureErr = fmt.Errorf("wrong presentation pose")
 				return
 			}

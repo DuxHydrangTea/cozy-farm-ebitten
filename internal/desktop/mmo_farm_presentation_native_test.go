@@ -39,7 +39,7 @@ func presentationWorldBytes(t *testing.T, s *r.State) []byte {
 func assertReleasedPresentation(t *testing.T, g *mmoShell, original *r.State) {
 	t.Helper()
 	pres := g.movement.presentation
-	if g.preview.s != original || pres == nil || pres.busy || !reflect.DeepEqual(pres.state, r.State{}) {
+	if g.preview.s != original || g.preview.renderView != (riverRenderView{}) || pres == nil || pres.busy || !reflect.DeepEqual(pres.state, r.State{}) {
 		t.Fatal("presentation did not restore the original pointer and discard borrowed references")
 	}
 	if g.preview.penPathCache.owner == &pres.state {
@@ -54,7 +54,10 @@ func TestMMOFarmPresentationScratchAndNestedCamera(t *testing.T) {
 	before := presentationWorldBytes(t, original)
 	originalCamera := p.cameraPixels()
 	g.withFarmPose(func() {
-		outer := p.s
+		if p.s != original {
+			t.Fatal("visual pose replaced authority")
+		}
+		outer := p.renderState()
 		if outer == original || outer.Player != g.movement.to {
 			t.Fatal("draw used incorrect presentation pose")
 		}
@@ -66,15 +69,15 @@ func TestMMOFarmPresentationScratchAndNestedCamera(t *testing.T) {
 		wantState := *original
 		wantState.Player = g.movement.lastVisual
 		want := (&riverGame{s: &wantState, follow: p.follow}).cameraPixels()
-		if got := g.mmoCamera(); got != want || p.s != outer || outer.Player != g.movement.to {
+		if got := g.mmoCamera(); got != want || p.renderState() != outer || outer.Player != g.movement.to {
 			t.Fatalf("nested camera mismatch: got %+v want %+v", got, want)
 		}
 		g.withFarmPose(func() {
-			if p.s == outer || p.s == original || p.s.Player != g.movement.to {
+			if p.renderState() == outer || p.renderState() == original || p.renderState().Player != g.movement.to {
 				t.Fatal("nested draw aliased active scratch")
 			}
 		})
-		if p.s != outer || !g.movement.presentation.busy {
+		if p.renderState() != outer || !g.movement.presentation.busy {
 			t.Fatal("nested draw released outer borrow")
 		}
 	})
@@ -93,8 +96,8 @@ func TestMMOFarmPresentationScratchAndNestedCamera(t *testing.T) {
 	secondBefore := presentationWorldBytes(t, second)
 	p.s = second
 	g.withFarmPose(func() {
-		if p.s != &scratch.state || p.s.Coins != second.Coins || p.s.Stock != second.Stock ||
-			!reflect.DeepEqual(p.s.Fields, second.Fields) {
+		if p.renderState() != &scratch.state || p.renderState().Coins != second.Coins || p.renderState().Stock != second.Stock ||
+			!reflect.DeepEqual(p.renderState().Fields, second.Fields) {
 			t.Fatal("scratch reused stale snapshot contents")
 		}
 	})
@@ -117,7 +120,7 @@ func TestMMOFarmPresentationPenCacheIdentity(t *testing.T) {
 	var firstPlans map[int]penPathPlan
 	g.withFarmPose(func() {
 		firstPlans = p.penPathPlans(p.customPenRenderStatus())
-		if p.penPathCache.owner != p.s || len(firstPlans) == 0 {
+		if p.penPathCache.owner != p.renderState() || len(firstPlans) == 0 {
 			t.Fatal("expected real pen cache built on borrowed pointer")
 		}
 	})
@@ -175,13 +178,13 @@ func TestMMOFarmPresentationPenCacheLayoutNestedPanic(t *testing.T) {
 	before := presentationWorldBytes(t, s)
 	first := p.penPathPlans(p.customPenRenderStatus())
 	g.withFarmPose(func() {
-		outer := p.s
+		outer := p.renderState()
 		g.withFarmPose(func() {
-			if got := p.penPathPlans(p.customPenRenderStatus()); penPlansIdentity(got) != penPlansIdentity(first) || p.penPathCache.owner != p.s {
+			if got := p.penPathPlans(p.customPenRenderStatus()); penPlansIdentity(got) != penPlansIdentity(first) || p.penPathCache.owner != p.renderState() {
 				t.Fatal("nested borrow rebuilt unchanged layout")
 			}
 		})
-		if p.penPathCache.owner != outer || p.s != outer {
+		if p.penPathCache.owner != outer || p.renderState() != outer {
 			t.Fatal("nested borrow failed to restore owner")
 		}
 	})
@@ -281,9 +284,9 @@ func TestMMOFarmPresentationExportAndCameraParity(t *testing.T) {
 	pose := client.FarmPose{X: original.Player.X + 1, Y: original.Player.Y + 2, Facing: protocol.DirectionLeft}
 	p.mapOpen = true
 	frame, follow, cam := p.frame, p.follow, p.cameraPixels()
-	withMMOMapPose(p, pose, time.Unix(1700000000, 0), func() {
-		mapState := p.s
-		if mapState == original || mapState == &g.movement.presentation.state ||
+	g.withMMOMapPose(p, pose, time.Unix(1700000000, 0), func() {
+		mapState := p.renderState()
+		if p.s != original || mapState == original || mapState == &g.movement.presentation.state ||
 			mapState.Player != (world.Vec{X: pose.X, Y: pose.Y}) {
 			t.Fatal("export replaced its exact server-pose presentation")
 		}

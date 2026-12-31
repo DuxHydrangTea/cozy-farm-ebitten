@@ -55,7 +55,7 @@ func riverMapCellPoint(q r.Cell) (float64, float64) {
 // square targets its actual entrance rather than the solid footprint.
 func (g *riverGame) riverMapSnapTarget(q r.Cell, x, y float64) r.Cell {
 	best := 7.0 * 7.0
-	for _, m := range riverMapMarkers(g.s) {
+	for _, m := range riverMapMarkers(g.renderState()) {
 		px, py := riverMapPoint(m.pos)
 		d := (px-x)*(px-x) + (py-y)*(py-y)
 		if d < best && m.target.Valid() {
@@ -67,7 +67,7 @@ func (g *riverGame) riverMapSnapTarget(q r.Cell, x, y float64) r.Cell {
 
 func (g *riverGame) resetRiverMapPinInput() {
 	p := &g.mapPin
-	p.cursor = r.Locate(g.s.Player)
+	p.cursor = r.Locate(g.renderState().Player)
 	p.cursorVisible, p.pointer = false, riverMapPointerNone
 	p.axis, p.held, p.landmark = r.Cell{}, 0, -1
 	p.note = ""
@@ -111,6 +111,7 @@ func (g *riverGame) closeRiverMap() {
 }
 
 func (g *riverGame) stepRiverMapPin(in riverMapPinInput) {
+	scene := g.renderState()
 	if !g.mapOpen {
 		return
 	}
@@ -150,11 +151,11 @@ func (g *riverGame) stepRiverMapPin(in riverMapPinInput) {
 	// from the previous pointer owner, including when both arrive together.
 	if in.cycle {
 		p.axis, p.held = r.Cell{}, 0
-		markers := riverMapMarkers(g.s)
+		markers := riverMapMarkers(scene)
 		for range len(markers) {
 			p.landmark = (p.landmark + 1) % len(markers)
 			q := markers[p.landmark].target
-			if q.Valid() && g.s.Fits(q.Center()) {
+			if q.Valid() && scene.Fits(q.Center()) {
 				p.pointer = riverMapPointerNone
 				p.cursor, p.cursorVisible = q, true
 				p.note = markers[p.landmark].name + " · Chọn để ghim cửa."
@@ -189,7 +190,7 @@ func (g *riverGame) stepRiverMapPin(in riverMapPinInput) {
 		p.pointer = riverMapPointerNone
 		p.cursorVisible = true
 		target := p.cursor
-		if !g.s.Fits(target.Center()) {
+		if !scene.Fits(target.Center()) {
 			x, y := riverMapCellPoint(target)
 			target = g.riverMapSnapTarget(target, x, y)
 		}
@@ -260,17 +261,18 @@ func mapPinActions(x, y int, press, release bool, key, tap func(e.Key) bool, dow
 }
 
 func (g *riverGame) riverMapPinBearing() string {
+	scene := g.renderState()
 	if !g.mapPin.hasPin {
 		return ""
 	}
 	q := g.mapPin.pin
-	if !g.s.Fits(q.Center()) {
+	if !scene.Fits(q.Center()) {
 		return "Ô đã bị chặn"
 	}
-	if world.Dist2(g.s.Player, q.Center()) <= float64(r.Tile*r.Tile)/4 {
+	if world.Dist2(scene.Player, q.Center()) <= float64(r.Tile*r.Tile)/4 {
 		return "Đã tới ghim"
 	}
-	return riverTipBearing(g.s.Player, q.Center())
+	return riverTipBearing(scene.Player, q.Center())
 }
 
 // Keep the complete legacy note in its dedicated footer, separate from

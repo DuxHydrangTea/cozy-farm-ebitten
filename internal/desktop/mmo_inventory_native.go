@@ -49,7 +49,7 @@ func (g *mmoShell) closeMMOShipping() {
 func (g *mmoShell) openMMOShipping() {
 	g.shipping = mmoShippingUI{open: true, item: -1, count: 1}
 	if g.commands.retry == nil {
-		g.notice = ""
+		g.notify(msgClear)
 	}
 	for i, id := range g.shipItems() {
 		if g.shipping.item < 0 {
@@ -72,7 +72,7 @@ func (g *mmoShell) shipMax() int {
 	return g.preview.s.MaxShip(g.shipping.item)
 }
 func (g *mmoShell) shipLocked() bool {
-	return g.inputFocusBlocked || g.pending != nil || g.commands.retry != nil || g.commands.busy || g.cadencePending() || g.cadenceVisualActive() || !g.farmMovementReady()
+	return g.gameplayPolicy(actionShip) != inputAllowed || !g.farmMovementReady()
 }
 
 // Bound-mode shipment consent is scoped to the exact observed item/amount,
@@ -118,17 +118,17 @@ func (g *mmoShell) armMMOShipment() {
 		return
 	}
 	if !g.shipmentContextOK() {
-		g.notice = "Chờ vị trí server và phiên nông trại."
+		g.notify(msgAwaitFarm)
 		return
 	}
 	view, ok := g.plainFarmView()
 	if !ok {
-		g.notice = "Chờ server xác nhận đã dừng, rồi chọn lại số lượng."
+		g.notify(msgAwaitQuantity)
 		return
 	}
 	quote, ok := g.shipmentQuote(view)
 	if !ok {
-		g.notice = "Số lượng hoặc vật phẩm không hợp lệ."
+		g.notify(msgInvalidQuantity)
 		return
 	}
 	g.shipping.review = &quote
@@ -154,7 +154,7 @@ func (g *mmoShell) confirmMMOShipment() {
 	}
 	if g.shipmentBound() && !g.validMMOShipmentReview() {
 		g.disarmMMOShipment()
-		g.notice = "Tiến trình hoặc vị trí đã đổi. Chọn lại số lượng."
+		g.notify(msgQuantityChanged)
 		return
 	}
 	if g.shipLocked() || g.shipping.count <= 0 || g.shipping.count > g.shipMax() {
@@ -170,11 +170,11 @@ func (g *mmoShell) confirmMMOShipment() {
 		// witness yet. Do not lose already displayed consent, but never POST
 		// until a fresh witness matches it exactly.
 		if view, ok := g.plainFarmView(); !ok {
-			g.notice = "Chờ server xác nhận đã dừng. Bấm xác nhận lại."
+			g.notify(msgConfirmStop)
 			return
 		} else if view != prior.view {
 			g.disarmMMOShipment()
-			g.notice = "Tiến trình hoặc vị trí đã đổi. Chọn lại số lượng."
+			g.notify(msgQuantityChanged)
 			return
 		}
 		if g.sendPlainFarmAction(prior.view, kind, protocol.ItemQuantityPayload{ItemID: int(prior.item), Quantity: prior.count}) {
@@ -184,7 +184,7 @@ func (g *mmoShell) confirmMMOShipment() {
 	}
 	q, err := client.NewShipmentCommand(g.loaded.Farm.Revision, kind, int(g.shipping.item), g.shipping.count)
 	if err != nil {
-		g.notice = "Số lượng hoặc vật phẩm không hợp lệ."
+		g.notify(msgInvalidQuantity)
 		return
 	}
 	g.sendFarmCommand(q)
@@ -241,7 +241,7 @@ func (g *mmoShell) updateMMOShipping(x, y int, click, esc bool) bool {
 	}
 	if g.shipmentBound() && g.shipping.armed && !g.validMMOShipmentReview() {
 		g.disarmMMOShipment()
-		g.notice = "Tiến trình hoặc vị trí đã đổi. Chọn lại số lượng."
+		g.notify(msgQuantityChanged)
 	}
 	if g.shipLocked() || !click {
 		return true
@@ -257,12 +257,12 @@ func (g *mmoShell) updateMMOShipping(x, y int, click, esc bool) bool {
 	case mmoShipSend.contains(x, y):
 		g.shipping.withdraw = false
 		g.shipping.count = 1
-		g.notice = ""
+		g.notify(msgClear)
 		g.armMMOShipment()
 	case mmoShipTake.contains(x, y):
 		g.shipping.withdraw = true
 		g.shipping.count = 1
-		g.notice = ""
+		g.notify(msgClear)
 		g.armMMOShipment()
 	case mmoShipConfirm.contains(x, y):
 		g.confirmMMOShipment()
@@ -272,7 +272,7 @@ func (g *mmoShell) updateMMOShipping(x, y int, click, esc bool) bool {
 			if at < len(items) && mmoShipRow(i).contains(x, y) {
 				g.shipping.item = items[at]
 				g.shipping.count = 1
-				g.notice = ""
+				g.notify(msgClear)
 				g.armMMOShipment()
 				return true
 			}
@@ -297,7 +297,7 @@ func (g *mmoShell) updateMMOShipping(x, y int, click, esc bool) bool {
 				n = g.shipMax()
 			}
 			g.shipping.count = max(1, min(n, g.shipMax()))
-			g.notice = ""
+			g.notify(msgClear)
 			g.armMMOShipment()
 			return true
 		}

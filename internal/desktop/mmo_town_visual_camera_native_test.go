@@ -32,12 +32,12 @@ func TestMMOTownVisualCameraNeverChangesAuthority(t *testing.T) {
 	reachBefore := r.TownPortalReach(view.Player)
 	// Native MMO Draw sets the override even when idle or debug/fishing
 	// suppresses interpolation. It must not reuse stale farm follow.
-	g.townRenderPosition = &view.Player
+	g.renderView.townPosition = &view.Player
 	cols, rows := r.TownDimensions()
 	if cam := g.townCamera(); cam != (riverCamera{townCamAxis(b.X, cols, 1280), townCamAxis(b.Y-42, rows, 720), int(math.Round(2 * b.X)), int(math.Round(2 * b.Y))}) {
 		t.Fatal("idle/native override reused stale farm follow")
 	}
-	g.townRenderPosition = &visual
+	g.renderView.townPosition = &visual
 	cam := g.townCamera()
 	if cam != (riverCamera{townCamAxis(visual.X, cols, 1280), townCamAxis(visual.Y-42, rows, 720), int(math.Round(2 * visual.X)), int(math.Round(2 * visual.Y))}) {
 		t.Fatal("visual camera not aligned with sprite")
@@ -45,12 +45,12 @@ func TestMMOTownVisualCameraNeverChangesAuthority(t *testing.T) {
 	if view.Player != b || farm.Player != r.FarmTownGate().Center() || farm.InTown() || r.TownPortalReach(view.Player) != reachBefore {
 		t.Fatal("render position changed authoritative state")
 	}
-	g.townRenderPosition = nil
+	g.renderView.townPosition = nil
 	if g.townCamera() != before {
 		t.Fatal("temporary render leaked")
 	}
 	g.mmoTown = nil
-	g.townRenderPosition = &visual
+	g.renderView.townPosition = &visual
 	if g.townCamera() != before {
 		t.Fatal("offline fallback consumed online override")
 	}

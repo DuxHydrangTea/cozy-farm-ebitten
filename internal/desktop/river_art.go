@@ -285,6 +285,7 @@ func (g *riverGame) riverObject(o r.Object, ox, oy int, alpha float32) {
 }
 
 func (g *riverGame) riverObjectWithLamp(o r.Object, ox, oy int, alpha float32, lampKey string, aimedRock *riverTilePart) {
+	scene := g.renderState()
 	a := g.art
 	spec := r.ObjectSpecFor(o.Kind)
 	key := spec.Sprite
@@ -314,7 +315,7 @@ func (g *riverGame) riverObjectWithLamp(o r.Object, ox, oy int, alpha float32, l
 		live := g.view != g.ghost
 		if live {
 			snap := g.treeFXSnapshot(o)
-			tip := g.treeFX.tip(g.s, snap, g.treeReduced(), g.treeRenderExport)
+			tip := g.treeFX.tip(scene, snap, g.treeReduced(), g.treeRenderExport)
 			if tip != 0 {
 				riverTreeFXDrawBands(g.view, treeImage, dx, dy, 0, visual.pin, float64(tip), alpha)
 				return
@@ -329,7 +330,7 @@ func (g *riverGame) riverObjectWithLamp(o r.Object, ox, oy int, alpha float32, l
 	shape := r.ContentGroundKind(o.Kind)
 	switch {
 	case shape == "gate":
-		hinge := g.s.GateGroundAt(o.Foot)
+		hinge := scene.GateGroundAt(o.Foot)
 		// Use only native pixels inside this gate cell: a shifted end cap
 		// cannot paint a fictitious beam into a neighboring empty tile.
 		src, target := riverGateArtPlan(hinge)
@@ -436,13 +437,14 @@ func riverSceneTint(night, dim float32) (red, green, blue float32) {
 }
 
 func (g *riverGame) drawRiverFrame(screen *e.Image) {
-	g.wind.begin(g.frame, g.s.Rain())
+	scene := g.renderState()
+	g.wind.begin(g.frame, scene.Rain())
 	g.drawn = true
-	if g.s.InInterior() {
+	if scene.InInterior() {
 		g.drawInteriorFrame(screen)
 		return
 	}
-	if g.s.InTown() {
+	if scene.InTown() {
 		g.drawTownFrame(screen)
 		return
 	}
@@ -484,16 +486,17 @@ func (g *riverGame) drawFarmScene(screen *e.Image, cam riverCamera, width, heigh
 // forceLegacyCrops is an internal exact A/B oracle, not a gameplay setting.
 // Full-map exports always keep the original closure queue.
 func (g *riverGame) drawFarmSceneCropQueue(screen *e.Image, cam riverCamera, width, height int, scale float64, export, forceLegacyCrops bool) riverTileSourceTrace {
+	viewState := g.renderState()
 	previousTreeExport := g.treeRenderExport
 	g.treeRenderExport = export
 	defer func() { g.treeRenderExport = previousTreeExport }()
 	ox, oy := cam.x/2, cam.y/2
 	base := g.view
-	clouds := g.s.Clouds()
+	clouds := viewState.Clouds()
 	var op e.DrawImageOptions
 	op.Filter = e.FilterNearest
 	op.GeoM.Scale(scale, scale)
-	night := float32(math.Min(1, math.Max(0, math.Cos(g.s.Hour()*math.Pi/12)*2+.25)))
+	night := float32(math.Min(1, math.Max(0, math.Cos(viewState.Hour()*math.Pi/12)*2+.25)))
 	lampKey := riverLampArtKey(night)
 	dim := float32(clouds) * .18
 	red, green, blue := riverSceneTint(night, dim)
@@ -559,7 +562,7 @@ func (g *riverGame) drawFarmSceneCropQueue(screen *e.Image, cam riverCamera, wid
 		for row := oy / 16; row <= min(r.Rows-1, (oy+height+64)/16); row++ {
 			for col := max(0, (ox-32)/16); col <= min(r.Cols-1, (ox+width+32)/16); col++ {
 				p := r.At(row, col)
-				f := g.s.Fields[p.ID()]
+				f := viewState.Fields[p.ID()]
 				if f.Bare || !f.Planted {
 					continue
 				}
@@ -571,7 +574,7 @@ func (g *riverGame) drawFarmSceneCropQueue(screen *e.Image, cam riverCamera, wid
 		if g.farmCropScratch == nil {
 			g.farmCropScratch = make([]riverFarmCropLayer, 0, riverFarmCropScratchMax)
 		}
-		crops = collectRiverFarmCrops(g.farmCropScratch[:0], g.s.Fields, ox, oy, width, height)
+		crops = collectRiverFarmCrops(g.farmCropScratch[:0], viewState.Fields, ox, oy, width, height)
 		// Keep only the bounded value buffer. There is no held plot reference.
 		defer func() { clear(crops); g.farmCropScratch = crops[:0] }()
 	}
@@ -588,7 +591,7 @@ func (g *riverGame) drawFarmSceneCropQueue(screen *e.Image, cam riverCamera, wid
 	}
 	px, py := cam.px/2, cam.py/2
 	var aimedRock *riverTilePart
-	for i, o := range g.s.Objects {
+	for i, o := range viewState.Objects {
 		v := o.Anchor()
 		x, y := int(v.X)-ox, int(v.Y)-oy
 		if x < -100 || x > width+100 || y < -20 || y > height+210 {
@@ -618,7 +621,7 @@ func (g *riverGame) drawFarmSceneCropQueue(screen *e.Image, cam riverCamera, wid
 		if o.IsTree() {
 			_, sprite = g.treeVisualFor(o)
 		}
-		if !export && (i == g.moving || sprite != nil && o.Solid() && math.Abs(v.X-g.s.Player.X) < float64(o.FootprintSpec().Width*8+10) && foot > py && foot-py < sprite.Bounds().Dy()) {
+		if !export && (i == g.moving || sprite != nil && o.Solid() && math.Abs(v.X-viewState.Player.X) < float64(o.FootprintSpec().Width*8+10) && foot > py && foot-py < sprite.Bounds().Dy()) {
 			alpha = .45
 		}
 		// Capture the value only after visibility culling. Capturing the range
@@ -660,7 +663,7 @@ func (g *riverGame) drawFarmSceneCropQueue(screen *e.Image, cam riverCamera, wid
 			})
 		}
 	}
-	for n := range g.s.SurfaceResources {
+	for n := range viewState.SurfaceResources {
 		v := n.Anchor.Center()
 		x, y := int(v.X)-ox, int(v.Y)-oy
 		if x < -16 || x > g.view.Bounds().Dx()+16 || y < -16 || y > g.view.Bounds().Dy()+16 {
@@ -717,7 +720,7 @@ func (g *riverGame) drawFarmSceneCropQueue(screen *e.Image, cam riverCamera, wid
 			g.cropGesture(px-ox, py-oy, ox, oy, a)
 		}
 	})
-	for _, drop := range g.s.WoodDrops {
+	for _, drop := range viewState.WoodDrops {
 		x, y := int(math.Round(drop.Pos.X))-ox, int(math.Round(drop.Pos.Y))-oy
 		if x < -16 || x > g.view.Bounds().Dx()+16 || y < -16 || y > g.view.Bounds().Dy()+16 {
 			continue
@@ -725,8 +728,8 @@ func (g *riverGame) drawFarmSceneCropQueue(screen *e.Image, cam riverCamera, wid
 		add(int(math.Round(drop.Pos.Y)), func() { blitRiver(g.view, g.art["materials"], x-8, y-10-drop.Height(), 1) })
 	}
 	if !export {
-		g.treeFX.queueOn(g.s, func() *e.Image { return g.view }, g.art, ox, oy, g.treeReduced(), export, add)
-		g.hiveBees.visit(g.s, ox, oy, width, height, g.treeReduced(), export, func(p riverHiveBeePose) {
+		g.treeFX.queueOn(viewState, func() *e.Image { return g.view }, g.art, ox, oy, g.treeReduced(), export, add)
+		g.hiveBees.visit(viewState, ox, oy, width, height, g.treeReduced(), export, func(p riverHiveBeePose) {
 			add(p.depth, func() { g.hiveBeeAtlas.draw(g.view, p, ox, oy) })
 		})
 		for _, fx := range g.effects {
@@ -734,7 +737,9 @@ func (g *riverGame) drawFarmSceneCropQueue(screen *e.Image, cam riverCamera, wid
 		}
 	}
 	drawRiverFarmDepthObjects(crops, layers, func(c riverFarmCropLayer) { g.drawFarmCropLayer(c, ox, oy, export) },
-		func(i int, alpha float32) { g.drawLitFarmObject(g.s.Objects[i], ox, oy, alpha, lampKey, lampLighting) })
+		func(i int, alpha float32) {
+			g.drawLitFarmObject(viewState.Objects[i], ox, oy, alpha, lampKey, lampLighting)
+		})
 	if export {
 		// Same existing cloud sprite/tint, one world-sized deterministic plane.
 		// Camera-local transient leaves are omitted rather than tiled.
@@ -760,7 +765,7 @@ func (g *riverGame) drawFarmSceneCropQueue(screen *e.Image, cam riverCamera, wid
 		// The rain atlas contains thin one-pixel diagonals. Half-scale
 		// nearest filtering can erase them completely. Preserve its original
 		// pixels and match the ordinary *display* pixel density instead.
-		count := int(g.s.Rain() * 280 * float64(farmJPEGWidth*farmJPEGHeight) / float64(1280*720))
+		count := int(viewState.Rain() * 280 * float64(farmJPEGWidth*farmJPEGHeight) / float64(1280*720))
 		for i := 0; i < count; i++ {
 			n := uint64(r.Hash(i))
 			x := int((n/7+uint64(max(0, g.frame)))%uint64(farmJPEGWidth+16)) - 8 - ox
@@ -771,7 +776,7 @@ func (g *riverGame) drawFarmSceneCropQueue(screen *e.Image, cam riverCamera, wid
 			blitRiver(screen, g.art["rain"], x, y, .92)
 		}
 	} else {
-		for i := 0; i < int(g.s.Rain()*280); i++ {
+		for i := 0; i < int(viewState.Rain()*280); i++ {
 			n := int(r.Hash(i))
 			blitRiver(screen, g.art["rain"], (n+g.frame*2)%1300-16, (n/100+g.frame*8)%740-16, .92)
 		}

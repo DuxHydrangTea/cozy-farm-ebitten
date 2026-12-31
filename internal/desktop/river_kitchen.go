@@ -137,6 +137,7 @@ func (g *riverGame) kitchenCandidate() (r.CookingCandidate, bool) {
 	return c[i], true
 }
 func (g *riverGame) kitchenButtons() []farmButton {
+	scene := g.renderState()
 	p := &g.kitchenPanel
 	if p.owner == nil {
 		return nil
@@ -155,7 +156,7 @@ func (g *riverGame) kitchenButtons() []farmButton {
 		}
 		out := []farmButton{}
 		for j, id := range c.Ingredients[i].Allowed {
-			label := fmt.Sprintf("%s · cần %d / có %d", id.Name(), g.kitchenNeed(c, i, id), g.s.BagQty(id))
+			label := fmt.Sprintf("%s · cần %d / có %d", id.Name(), g.kitchenNeed(c, i, id), scene.BagQty(id))
 			if id == p.choices[i] {
 				label = "Đã chọn: " + label
 			}
@@ -187,7 +188,7 @@ func (g *riverGame) kitchenButtons() []farmButton {
 			if need > slot.Units*p.batch {
 				quantity = fmt.Sprintf(" · tổng cần %d", need)
 			}
-			out = append(out, add(kitchenChoice+i, 656, 174+i*47, 480, 42, fmt.Sprintf("%s%s · Có %d%s", name, quantity, g.s.BagQty(item), func() string {
+			out = append(out, add(kitchenChoice+i, 656, 174+i*47, 480, 42, fmt.Sprintf("%s%s · Có %d%s", name, quantity, scene.BagQty(item), func() string {
 				if len(slot.Allowed) > 1 {
 					return " ›"
 				}
@@ -197,18 +198,18 @@ func (g *riverGame) kitchenButtons() []farmButton {
 		for i, b := range []int{1, 5, 10} {
 			out = append(out, add(kitchenBatch1+i, 656+i*162, 330, 154, 40, fmt.Sprintf("×%d", b), b <= c.MaxBatch))
 		}
-		_, err := g.s.PreviewKitchenStart(c.ID, p.choices, p.batch)
+		_, err := scene.PreviewKitchenStart(c.ID, p.choices, p.batch)
 		out = append(out, add(kitchenStart, 656, 420, 480, 43, "Nạp mẻ", err == nil))
 	}
-	for i, j := range g.s.KitchenJobs() {
+	for i, j := range scene.KitchenJobs() {
 		label := "Đang đợi"
-		switch j.Phase(g.s.Minutes) {
+		switch j.Phase(scene.Minutes) {
 		case r.ProcessingWorking:
 			label = "Đang nấu"
 		case r.ProcessingReady:
 			label = "Nhận món"
 		}
-		_, err := g.s.PreviewKitchenCollect(j.ID)
+		_, err := scene.PreviewKitchenCollect(j.ID)
 		if errors.Is(err, r.ErrEconomyCapacity) {
 			label = "Túi đầy"
 		}
@@ -448,6 +449,7 @@ func (g *riverGame) kitchenInput() {
 	g.kitchenPointer(x, y, inpututil.IsMouseButtonJustPressed(e.MouseButtonLeft), inpututil.IsMouseButtonJustReleased(e.MouseButtonLeft))
 }
 func (g *riverGame) drawKitchen(dst *e.Image) {
+	scene := g.renderState()
 	p := &g.kitchenPanel
 	if p.owner == nil {
 		return
@@ -465,7 +467,7 @@ func (g *riverGame) drawKitchen(dst *e.Image) {
 		tx = 184
 	}
 	u.label(dst, tx, 94, "Bếp quán trọ Ba Mái", 27, farmCream)
-	u.fitLabel(dst, 650, 98, 350, fmt.Sprintf("Ngày %d · %02d:%02d · %d xu", r.FairCalendarDay(g.s.Minutes), g.s.Minutes%r.Day/60, g.s.Minutes%60, g.s.Coins), 20, farmCream)
+	u.fitLabel(dst, 650, 98, 350, fmt.Sprintf("Ngày %d · %02d:%02d · %d xu", r.FairCalendarDay(scene.Minutes), scene.Minutes%r.Day/60, scene.Minutes%60, scene.Coins), 20, farmCream)
 	if p.picker > 0 {
 		c, _ := g.kitchenCandidate()
 		u.center(dst, 640, 158, "Chọn "+c.Ingredients[p.picker-1].Label, 26, bark)
@@ -487,7 +489,7 @@ func (g *riverGame) drawKitchen(dst *e.Image) {
 		}
 		for _, a := range j.Outputs {
 			g.farmIcon(dst, a.Item, 350, y+12)
-			u.label(dst, 380, y, fmt.Sprintf("%s ×%d · giá %d xu", a.Item.Name(), a.Quantity, g.s.ItemPrice(a.Item)*a.Quantity), 22, farmGreen)
+			u.label(dst, 380, y, fmt.Sprintf("%s ×%d · giá %d xu", a.Item.Name(), a.Quantity, scene.ItemPrice(a.Item)*a.Quantity), 22, farmGreen)
 			y += 38
 		}
 		if !t.Collecting() {
@@ -503,23 +505,23 @@ func (g *riverGame) drawKitchen(dst *e.Image) {
 			out, _ := r.KitchenProduct(c.ID)
 			g.farmIcon(dst, out, 680, 155)
 			u.fitLabel(dst, 704, 144, 430, fmt.Sprintf("%s · %d phút/món", c.Name, c.DurationMinutes), 21, bark)
-			pview, err := r.PlanCookingCandidate(g.s, c.ID, p.choices, p.batch, g.s.KitchenUnlocks())
+			pview, err := r.PlanCookingCandidate(scene, c.ID, p.choices, p.batch, scene.KitchenUnlocks())
 			if lock := g.kitchenLock(c); lock != "" {
 				u.fitLabel(dst, 656, 385, 480, lock, 19, clay)
 			} else if err != nil {
 				u.fitLabel(dst, 656, 385, 480, kitchenFeedback(err), 19, clay)
 			} else {
 				u.fitLabel(dst, 656, 382, 480, fmt.Sprintf("%d món · %d phút · giá %d xu (nguyên liệu %d xu)", pview.OutputUnits, pview.DurationMinutes, pview.ProposedSaleValue, pview.RawValue), 19, farmGreen)
-				if _, err := g.s.PreviewKitchenStart(c.ID, p.choices, p.batch); err != nil {
+				if _, err := scene.PreviewKitchenStart(c.ID, p.choices, p.batch); err != nil {
 					u.fitLabel(dst, 656, 402, 480, kitchenFeedback(err), 13, clay)
 				}
 			}
 		}
 		u.label(dst, 144, 395, "HÀNG ĐỢI · tối đa 2 mẻ", 19, bark)
-		for i, j := range g.s.KitchenJobs() {
+		for i, j := range scene.KitchenJobs() {
 			y := float64(429 + i*62)
 			phase := "Chờ"
-			switch j.Phase(g.s.Minutes) {
+			switch j.Phase(scene.Minutes) {
 			case r.ProcessingWorking:
 				phase = "Nấu"
 			case r.ProcessingReady:
@@ -527,13 +529,13 @@ func (g *riverGame) drawKitchen(dst *e.Image) {
 			}
 			u.fitLabel(dst, 144, y, 285, fmt.Sprintf("%s ×%d · %s", r.KitchenJobName(j), j.Batch, phase), 19, bark)
 			u.fitLabel(dst, 144, y+23, 285, fmt.Sprintf("Xong ngày %d · %02d:%02d", r.FairCalendarDay(j.ReadyMinute), j.ReadyMinute%r.Day/60, j.ReadyMinute%60), 15, farmMuted)
-			if j.Phase(g.s.Minutes) == r.ProcessingWorking {
+			if j.Phase(scene.Minutes) == r.ProcessingWorking {
 				fill(dst, 144, y+45, 260, 5, farmLine)
-				progress := float64(g.s.Minutes-j.StartMinute) / float64(j.ReadyMinute-j.StartMinute)
+				progress := float64(scene.Minutes-j.StartMinute) / float64(j.ReadyMinute-j.StartMinute)
 				fill(dst, 144, y+45, 260*progress, 5, farmGreen)
 			}
 		}
-		if len(g.s.KitchenJobs()) == 0 {
+		if len(scene.KitchenJobs()) == 0 {
 			u.label(dst, 144, 447, "Chưa có mẻ. Nạp rồi quay lại khi xong.", 18, farmMuted)
 		}
 		u.fitLabel(dst, 656, 544, 480, "Bếp dùng túi nông sản · không lấy hàng đã ký gửi.", 17, farmMuted)

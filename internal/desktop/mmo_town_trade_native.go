@@ -127,13 +127,13 @@ func (g *mmoShell) openMMOTownShop() bool {
 		}
 		g.townShop = mmoTownShop{open: true, special: special, venue: s.NearbyVenue(), quantity: 1, afterStopSeq: g.town.frame.Snapshot.Sequence}
 		g.town.requireNeutral = true
-		g.notice = ""
+		g.notify(msgClear)
 		return true
 	}
 	s, _ := g.townCommandProjection()
 	g.townShop = mmoTownShop{open: true, mode: mode, venue: venue, items: s.TownTradeItems(mode), quantity: 1, afterStopSeq: g.town.frame.Snapshot.Sequence}
 	g.town.requireNeutral = true
-	g.notice = ""
+	g.notify(msgClear)
 	return true
 }
 func (g *mmoShell) closeMMOTownShop() {
@@ -150,7 +150,7 @@ func (g *mmoShell) townShopProjection() (*r.State, bool) {
 	return s, true
 }
 func (g *mmoShell) townShopLocked() bool {
-	return g.pending != nil || g.commands.busy || g.commands.retry != nil || g.cadencePending() || g.cadenceVisualActive() || g.inputFocusBlocked
+	return g.gameplayPolicy(actionShop) != inputAllowed
 }
 func (g *mmoShell) refreshTownShopItems(s *r.State) {
 	p := &g.townShop
@@ -330,7 +330,7 @@ func (g *mmoShell) updateMMOTownShop() bool {
 	s, ok := g.townShopProjection()
 	if !ok {
 		g.closeMMOTownShop()
-		g.notice = "Quầy hoặc vị trí đã đổi."
+		g.notify(msgCounterChanged)
 		return true
 	}
 	g.refreshTownShopItems(s)

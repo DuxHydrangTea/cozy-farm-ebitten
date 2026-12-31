@@ -223,8 +223,8 @@ func BenchmarkMMOFarmLivestockDrawPass(b *testing.B) {
 		b.ResetTimer()
 		for n := 0; n < b.N; n++ {
 			movement.withPresentation(g, cold.Player, func() {
-				for slot := range g.s.Objects[idx].Herd {
-					_, _ = g.s.LivestockPoseAtCosmeticRealtime(idx, slot, 12.5)
+				for slot := range g.renderState().Objects[idx].Herd {
+					_, _ = g.renderState().LivestockPoseAtCosmeticRealtime(idx, slot, 12.5)
 				}
 			})
 		}
@@ -239,11 +239,10 @@ func BenchmarkMMOFarmLivestockDrawPass(b *testing.B) {
 		b.ResetTimer()
 		for n := 0; n < b.N; n++ {
 			movement.withPresentation(g, s.Player, func() {
-				for slot := range g.s.Objects[customIdx].Herd {
+				for slot := range g.renderState().Objects[customIdx].Herd {
 					_, _ = g.riverLivestockPose(customIdx, slot)
 				}
 			})
 		}
 	})
 }
-

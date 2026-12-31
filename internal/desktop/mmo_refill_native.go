@@ -57,16 +57,16 @@ func (g *mmoShell) requestMMORefill() bool {
 	}
 	v, ok := g.plainFarmView()
 	if !ok {
-		g.notice = "Dừng lại và chờ đồng bộ trước khi châm bình."
+		g.notify(msgRefillStop)
 		return false
 	}
 	if v.state.Can >= v.state.Capacity() {
-		g.notice = "Bình đã đầy."
+		g.notify(msgCanFull)
 		return false
 	}
 	cell, ok := mmoRefillTarget(v)
 	if !ok {
-		g.notice = "Đến gần cửa giếng hoặc bờ nước để châm bình."
+		g.notify(msgRefillRange)
 		return false
 	}
 	return g.sendPlainFarmAction(v, protocol.CommandRefill, protocol.TilePayload{Row: cell.Row, Col: cell.Col})
@@ -80,7 +80,7 @@ func (g *mmoShell) updateMMORefill() bool {
 	// Re-evaluate the current gates without entering a second movement state.
 	probe := g.player
 	if g.applyFarmInput(&probe) != protocol.DirectionStop {
-		g.notice = "Dừng di chuyển trước khi châm bình."
+		g.notify(msgRefillMoving)
 		return true
 	}
 	g.requestMMORefill()
@@ -170,6 +170,6 @@ func (g *mmoShell) reconcileMMORefill(loaded client.Loaded, state *r.State) bool
 		return false
 	}
 	delete(g.refillAnomalies, owner)
-	g.notice = "Đã đọc lại trạng thái nông trại từ server."
+	g.notify(msgRefillChecked)
 	return true
 }

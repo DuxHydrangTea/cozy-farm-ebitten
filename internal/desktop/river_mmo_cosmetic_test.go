@@ -149,7 +149,7 @@ func TestFEEL01CosmeticBeeRefreshProjectionAndSceneIsolation(t *testing.T) {
 	projected := 0
 	var movement mmoMovementUI
 	movement.withPresentation(g, s.Player, func() {
-		projected = len(hiveBeePoses(b, g.s, false, false))
+		projected = len(hiveBeePoses(b, g.renderState(), false, false))
 	})
 	if projected != 3 {
 		t.Fatal("bee draw lost due to render-owned State pointer", projected)

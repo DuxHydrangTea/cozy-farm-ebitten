@@ -244,16 +244,16 @@ func (g *mmoShell) closeMMOProductive() {
 func (g *mmoShell) beginMMOProductive(action protocol.CommandType) {
 	v, ok := g.plainFarmView()
 	if !ok {
-		g.notice = "Chờ server xác nhận đã dừng."
+		g.notify(msgAwaitStop)
 		return
 	}
 	p, reason := mmoProductiveQuote(v, g.productive.target, action, g.productive.animalID)
 	if reason != "" {
-		g.notice = reason
+		g.notifyText(noticeHint, reason)
 		return
 	}
 	g.productive.review = &p
-	g.notice = p.label
+	g.notifyText(noticeHint, p.label)
 }
 func (g *mmoShell) confirmMMOProductive() {
 	p := g.productive.review
@@ -262,7 +262,7 @@ func (g *mmoShell) confirmMMOProductive() {
 	}
 	if !g.sameFarmReviewContext(p.view) {
 		g.productive.review = nil
-		g.notice = "Trạng thái đã đổi. Chọn lại."
+		g.notify(msgSelectionChanged)
 		return
 	}
 	if g.sendPlainFarmAction(p.view, p.action, p.payload) {
@@ -270,7 +270,7 @@ func (g *mmoShell) confirmMMOProductive() {
 	} else if !g.sameFarmReviewContext(p.view) {
 		g.productive.review = nil
 	} else {
-		g.notice = "Chờ server xác nhận đã dừng. Bấm xác nhận lại."
+		g.notify(msgConfirmStop)
 	}
 }
 func (g *mmoShell) updateMMOProductive(x, y int, click, esc bool) bool {
@@ -285,12 +285,12 @@ func (g *mmoShell) updateMMOProductive(x, y int, click, esc bool) bool {
 			return false
 		}
 		if g.mmoMovementInputDown() {
-			g.notice = "Dừng lại trước khi tương tác."
+			g.notify(msgInteractionStop)
 			return true
 		}
 		v, ok := g.plainFarmView()
 		if !ok {
-			g.notice = "Chờ server xác nhận đã dừng."
+			g.notify(msgAwaitStop)
 			return true
 		}
 		target, ok := mmoProductiveNear(v)
@@ -308,7 +308,7 @@ func (g *mmoShell) updateMMOProductive(x, y int, click, esc bool) bool {
 		if len(model.object.Herd) > 0 {
 			p.animalID = model.object.Herd[0].ID
 		}
-		g.notice = ""
+		g.notify(msgClear)
 		return true
 	}
 	if openKey || esc || p.target.kind == r.Shed && g.controls.tap(e.KeyI) || click && mmoProductiveClose.contains(x, y) {
@@ -321,7 +321,7 @@ func (g *mmoShell) updateMMOProductive(x, y int, click, esc bool) bool {
 	}
 	if p.review != nil && !g.sameFarmReviewContext(p.review.view) {
 		p.review = nil
-		g.notice = "Dữ liệu đã đổi. Chọn lại."
+		g.notify(msgDataChanged)
 	}
 	if p.model.state != g.preview.s {
 		v, ok := g.plainFarmView()
@@ -331,7 +331,7 @@ func (g *mmoShell) updateMMOProductive(x, y int, click, esc bool) bool {
 		m, ok := mmoProductiveRead(v, p.target)
 		if !ok {
 			g.closeMMOProductive()
-			g.notice = "Công trình đã đổi. Đến cửa và mở lại."
+			g.notify(msgFacilityChanged)
 			return true
 		}
 		p.model = m

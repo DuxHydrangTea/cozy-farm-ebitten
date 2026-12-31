@@ -240,7 +240,7 @@ func (g *mmoShell) handleMMOSystemEscape(now time.Time) {
 		g.commands.kind = ""
 		// Preserve status/receipt error text during uncertainty.
 		if g.commands.retry == nil && !g.commands.busy {
-			g.notice = ""
+			g.notify(msgClear)
 		}
 	default:
 		g.openMMOSystemMenu(false)

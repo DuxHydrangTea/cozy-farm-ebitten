@@ -27,19 +27,11 @@ type mmoFarmActionView struct {
 func (g *mmoShell) plainFarmView() (mmoFarmActionView, bool) {
 	owner := g.commandOwner()
 	_, command := g.api.(client.CommandAPI)
-	if g.helpBlocksInput() || !command || g.farmMap.phase != "" || g.indoor.mode != "" || g.farmNeutral || g.refillAnomalyLocked() || g.townBlocksFarm() || g.inputFocusBlocked || g.auth.AccessToken == "" ||
-
-		owner.account == "" || owner.farm == "" || g.preview == nil ||
-		g.preview.s == nil || g.preview.s.InTown() || g.preview.s.InInterior() ||
-		g.loaded.Farm.FarmID != owner.farm || g.loaded.Profile.Account.ID != owner.account || g.loaded.Profile.FarmID != owner.farm || !g.hasRevision ||
-		g.loaded.Farm.Revision != g.lastRevision ||
-		g.loaded.Farm.Revision < g.acknowledgedFloor[owner] ||
-		g.pending != nil || g.commands.busy || g.commands.retry != nil ||
-		g.cadencePending() || g.cadenceVisualActive() ||
+	if !command || g.gameplayPolicy(actionFarmReview) != inputAllowed || g.auth.AccessToken == "" ||
+		owner.account == "" || owner.farm == "" || g.loaded.Farm.FarmID != owner.farm ||
+		g.loaded.Profile.Account.ID != owner.account || g.loaded.Profile.FarmID != owner.farm || !g.hasRevision ||
+		g.loaded.Farm.Revision != g.lastRevision || g.loaded.Farm.Revision < g.acknowledgedFloor[owner] ||
 		!g.movement.enabled || g.movement.socket == nil || !g.movement.hasPose {
-		return mmoFarmActionView{}, false
-	}
-	if g.tracker.unresolved(owner) {
 		return mmoFarmActionView{}, false
 	}
 	// Read the live socket, not the interpolated camera or persisted player.
@@ -59,12 +51,12 @@ func (g *mmoShell) plainFarmView() (mmoFarmActionView, bool) {
 func (g *mmoShell) sendPlainFarmAction(view mmoFarmActionView, kind protocol.CommandType, payload any) bool {
 	current, ok := g.plainFarmView()
 	if !ok || current != view {
-		g.notice = "Vị trí hoặc nông trại đã đổi. Hãy chọn lại."
+		g.notify(msgReviewExpired)
 		return false
 	}
 	q, err := client.NewNonToolCommand(view.revision, kind, payload)
 	if err != nil {
-		g.notice = "Không tạo được yêu cầu hợp lệ."
+		g.notify(msgInvalidRequest)
 		return false
 	}
 	g.sendFarmCommand(q)

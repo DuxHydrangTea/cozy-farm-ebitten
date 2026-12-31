@@ -150,18 +150,19 @@ func interiorExitLabelBox(doorX, doorY float64) box {
 }
 
 func (g *riverGame) drawInteriorFrame(dst *e.Image) {
+	scene := g.renderState()
 	room := r.ActiveInteriorRoom()
 	u, p := g.ui, &g.interiorUI
 	fill(dst, 0, 0, 1280, 720, rgb{28, 48, 43, 255})
 	bevel(dst, 42, 100, 632, 560, farmCream)
 	bevel(dst, 680, 100, 558, 560, farmCream)
 	u.label(dst, 70, 28, "Nhà của bạn", 34, cream)
-	clock := fmt.Sprintf("Ngày %d · %02d:%02d", g.s.Minutes/r.Day+1, (g.s.Minutes%r.Day)/60, g.s.Minutes%60)
+	clock := fmt.Sprintf("Ngày %d · %02d:%02d", scene.Minutes/r.Day+1, (scene.Minutes%r.Day)/60, scene.Minutes%60)
 	if g.riverRealClockActive() {
 		clock = g.riverRealtimeClockText()
 	}
 	u.fitLabel(dst, 74, 76, 550, clock, 18, cream)
-	u.label(dst, 910, 28, fmt.Sprintf("Xu %d", g.s.Coins), 28, cream)
+	u.label(dst, 910, 28, fmt.Sprintf("Xu %d", scene.Coins), 28, cream)
 	g.drawRiverXP(dst, riverInteriorXPBox)
 	if g.notice > 0 && g.msg != "" {
 		u.fitLabel(dst, 700, 76, 520, g.msg, 16, cream)
@@ -188,8 +189,8 @@ func (g *riverGame) drawInteriorFrame(dst *e.Image) {
 		y      float64
 		player bool
 	}
-	draw := []drawEntry{{y: g.s.InteriorPosition().Y, player: true}}
-	for _, o := range g.s.InteriorPlacements() {
+	draw := []drawEntry{{y: scene.InteriorPosition().Y, player: true}}
+	for _, o := range scene.InteriorPlacements() {
 		foot, ok := r.InteriorPlacementFoot(o)
 		depth := float64(o.Y)
 		if ok {
@@ -208,7 +209,7 @@ func (g *riverGame) drawInteriorFrame(dst *e.Image) {
 	})
 	for _, v := range draw {
 		if v.player {
-			at := g.s.InteriorPosition()
+			at := scene.InteriorPosition()
 			x := float64(interiorScreenX) + at.X*interiorZoom
 			y := float64(interiorScreenY) + at.Y*interiorZoom
 			g.actors.DrawPlayer(dst, x, y, interiorZoom, g.townFacing(), g.walk && !u.reduced, g.playerTime())
@@ -230,7 +231,7 @@ func (g *riverGame) drawInteriorFrame(dst *e.Image) {
 		req := g.interiorPlacementRequest()
 		var d rc.InteriorDecor
 		if req.Operation == r.InteriorMove {
-			for _, o := range g.s.InteriorPlacements() {
+			for _, o := range scene.InteriorPlacements() {
 				if o.ID == req.PlacementID {
 					d, _ = room.Find(o.Decor)
 					break
@@ -253,12 +254,12 @@ func (g *riverGame) drawInteriorFrame(dst *e.Image) {
 		border(dst, x-3, y-3, 7, 7, 2, paper)
 	}
 	if g.riverCollisionVisible() {
-		g.s.InteriorCollisionRects(func(f image.Rectangle) bool {
+		scene.InteriorCollisionRects(func(f image.Rectangle) bool {
 			x, y := interiorScreenPoint(f.Min.X, f.Min.Y)
 			border(dst, x, y, float64(f.Dx()*interiorZoom), float64(f.Dy()*interiorZoom), 2, rgb{76, 211, 232, 255})
 			return true
 		})
-		pts := r.PlayerContactPoints(g.s.InteriorPosition())
+		pts := r.PlayerContactPoints(scene.InteriorPosition())
 		x, y := float64(interiorScreenX)+pts[0].X*interiorZoom, float64(interiorScreenY)+pts[0].Y*interiorZoom
 		border(dst, x, y, (pts[2].X-pts[0].X)*interiorZoom, (pts[2].Y-pts[0].Y)*interiorZoom, 2, paper)
 	}
@@ -296,7 +297,7 @@ func (g *riverGame) drawInteriorFrame(dst *e.Image) {
 				interiorDrawImage(dst, im, int(x+4), int(y+(h-float64(im.Bounds().Dy()))/2), 1, 1)
 			}
 			u.fitLabel(dst, x+58, y+4, w-66, d.Name, 18, bark)
-			u.fitLabel(dst, x+58, y+27, w-66, fmt.Sprintf("%d xu · kho %d", g.s.CoinScale(d.Price), g.s.InteriorStock(d.ID)), 15, farmMuted)
+			u.fitLabel(dst, x+58, y+27, w-66, fmt.Sprintf("%d xu · kho %d", scene.CoinScale(d.Price), scene.InteriorStock(d.ID)), 15, farmMuted)
 		}
 		u.fitLabel(dst, 700, 416, 518, p.previewReason, 16, func() rgb {
 			if p.previewOK {

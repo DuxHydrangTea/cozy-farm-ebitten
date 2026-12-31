@@ -171,8 +171,10 @@ func (g *mmoShell) canJoinTown() bool { return g.canJoinTownPhysical(g.indoorDir
 // previously stopped wire ACK is not proof that the player is no longer
 // holding movement after a modal/focus transition.
 func (g *mmoShell) canJoinTownPhysical(direction protocol.Direction) bool {
-	if direction != protocol.DirectionStop || g.farmNeutral || g.inputFocusBlocked || g.farmMap.phase != "" || g.fishingLocked() || g.indoor.mode != "" || g.preview == nil || g.preview.s == nil || g.preview.s.InTown() || g.preview.s.InInterior() ||
-		g.movement.socket == nil || g.auth.AccessToken == "" || g.loaded.Profile.Account != g.auth.Account || g.loaded.Profile.FarmID != g.auth.FarmID || g.loaded.Farm.FarmID != g.auth.FarmID || !g.hasRevision || g.loaded.Farm.Revision != g.lastRevision || g.loaded.Farm.Revision < g.acknowledgedFloor[g.commandOwner()] || g.pending != nil || g.commands.busy || g.commands.retry != nil || g.cadencePending() || g.cadenceVisualActive() || g.shipping.open || g.building.open || g.productive.open {
+	if direction != protocol.DirectionStop || g.gameplayPolicy(actionTownJoin) != inputAllowed ||
+		g.movement.socket == nil || g.auth.AccessToken == "" || g.loaded.Profile.Account != g.auth.Account ||
+		g.loaded.Profile.FarmID != g.auth.FarmID || g.loaded.Farm.FarmID != g.auth.FarmID || !g.hasRevision ||
+		g.loaded.Farm.Revision != g.lastRevision || g.loaded.Farm.Revision < g.acknowledgedFloor[g.commandOwner()] {
 		return false
 	}
 	p, lease, ok := g.movement.socket.StoppedWitness()
@@ -209,7 +211,7 @@ func (g *mmoShell) refreshTownChannels() {
 }
 func (g *mmoShell) openTownChooser() {
 	if !g.canJoinTown() {
-		g.notice = "Đến cổng phố, dừng lại và chờ vị trí server."
+		g.notify(msgTownGate)
 		return
 	}
 	g.initTownPanel()
@@ -411,7 +413,7 @@ func (g *mmoShell) pollTownStream() {
 		t.mode = "recover_join"
 		t.target = t.joined.ChannelID
 		t.uncertain = true
-		g.notice = "Mất cập nhật vị trí phố. Đang tự kết nối lại đúng kênh."
+		g.notify(msgTownLost)
 	}
 }
 func (g *mmoShell) finishTown(res *mmoTownResult) {
@@ -460,7 +462,7 @@ func (g *mmoShell) finishTown(res *mmoTownResult) {
 			}
 			t.mode = "recover_join"
 			t.uncertain = true
-			g.notice = "Chưa xác nhận kênh. Đang tự xác minh đúng kênh."
+			g.notify(msgVerifyChannel)
 			return
 		}
 		// A typed self frame alone is not mutation/refresh readiness. Require the
@@ -510,7 +512,7 @@ func (g *mmoShell) finishTown(res *mmoTownResult) {
 		t.frames, t.terminal = t.conn.Frames(life)
 		t.pump = newMMOTownDirectionPump(life, t.conn)
 		g.bindTownPrediction()
-		g.notice = "Đã vào phố chung. F6 đổi kênh; E tại cổng để về."
+		g.notify(msgTownEntered)
 		t.panel.refreshChannels()
 	case "leave", "recover_farm":
 		if res.err != nil || res.farm == nil {
@@ -524,7 +526,7 @@ func (g *mmoShell) finishTown(res *mmoTownResult) {
 			} else {
 				t.mode = "recover_leave"
 			}
-			g.notice = "Chưa xác nhận về nông trại. Đang tự xác minh tiến trình."
+			g.notify(msgVerifyReturn)
 			return
 		}
 		if res.auth.Account != g.auth.Account || res.auth.FarmID != g.auth.FarmID || res.loaded.Farm.Revision < t.revisionFloor {
@@ -546,6 +548,9 @@ func (g *mmoShell) finishTown(res *mmoTownResult) {
 // Render/inspect only: copy the trusted farm state and overlay the exact
 // current self pose. Never mutate the original Player/TownVisit/clock.
 func mmoTownProjection(s *r.State, f client.TownFrame) (*r.State, bool) {
+	return projectTown(s, f, nil)
+}
+func projectTown(s *r.State, f client.TownFrame, scratch *mmoSceneScratch) (*r.State, bool) {
 	if s == nil || s.InTown() || s.InInterior() || f.Self.PublicActorID == "" {
 		return nil, false
 	}
@@ -553,10 +558,18 @@ func mmoTownProjection(s *r.State, f client.TownFrame) (*r.State, bool) {
 	if !r.TownSweepClear(pos, pos) {
 		return nil, false
 	}
-	cp := *s
-	cp.TownVisit = &r.TownVisit{Zone: rc.Active().Town.ID, Content: rc.Active().Digest(), FarmReturn: s.Player}
+	var cp *r.State
+	var visit *r.TownVisit
+	if scratch == nil {
+		cp, visit = new(r.State), new(r.TownVisit)
+	} else {
+		cp, visit = &scratch.state, &scratch.town
+	}
+	*cp = *s
+	cp.TownVisit = visit
+	*visit = r.TownVisit{Zone: rc.Active().Town.ID, Content: rc.Active().Digest(), FarmReturn: s.Player}
 	cp.Player = pos
-	return &cp, true
+	return cp, true
 }
 func (g *mmoShell) townCanReturn() bool {
 	t := &g.town
@@ -682,10 +695,7 @@ func (g *mmoShell) advanceMMOTown(inputReady bool) bool {
 			t.mode = "recover_leave"
 			return true
 		}
-		old := g.preview.mmoTown
-		g.preview.mmoTown = t.panel
-		g.preview.tickMMOTown()
-		g.preview.mmoTown = old
+		g.routeChannelPanel()
 		if !t.panel.open && t.mode == "choose" {
 			g.resetMMOTown()
 		}
@@ -698,16 +708,10 @@ func (g *mmoShell) advanceMMOTown(inputReady bool) bool {
 			t.mode = "recover_join"
 			return true
 		}
-		if g.updateMMOTownMarket() {
+		if g.routeTradePanel() {
 			return true
 		}
-		if g.updateMMOTownShop() {
-			return true
-		}
-		old := g.preview.mmoTown
-		g.preview.mmoTown = t.panel
-		handled := g.preview.tickMMOTown()
-		g.preview.mmoTown = old
+		handled := g.routeChannelPanel()
 		if t.mode != "town" || handled || t.panel.open {
 			t.pump.set(g.stepTownPlayer(protocol.DirectionStop, true, true))
 			return true
@@ -749,23 +753,16 @@ func (g *mmoShell) drawNativeTown(screen *e.Image) bool {
 	}
 	if t.mode == "choose" && g.preview != nil {
 		g.drawMMOFarmScene(screen)
-		old := g.preview.mmoTown
-		g.preview.mmoTown = t.panel
-		g.preview.drawMMOChannelPanel(screen)
-		g.preview.mmoTown = old
+		g.preview.withRenderView(riverRenderView{town: t.panel}, func() { g.preview.drawMMOChannelPanel(screen) })
 		return true
 	}
 	if t.mode == "town" && t.hasFrame && g.preview != nil {
-		if cp, ok := mmoTownProjection(g.preview.s, t.frame); ok {
+		scratch := g.borrowScene()
+		defer scratch.release()
+		if cp, ok := projectTown(g.preview.s, t.frame, scratch); ok {
 			p := g.preview
-			old, oldTown := p.s, p.mmoTown
-			p.s = cp
-			p.mmoTown = t.panel
 			p.frame = g.frame
-			p.walk = t.frame.Self.Motion == protocol.MotionWalk
-			p.stride = t.stride
 			now := time.Now()
-			oldPresentation := p.townRenderPosition
 			// Always isolate the online camera from stale farm follow, even
 			// for idle or suppressed interpolation. The detached state stays
 			// at the exact server pose. Accepted movement is essential spatial
@@ -798,18 +795,17 @@ func (g *mmoShell) drawNativeTown(screen *e.Image) bool {
 			prevPredicted := t.lastPredicted
 			t.lastPredicted = predicted
 			walk, stride, stableFacing := t.anim.step(now, dist, visualMoving, facing, t.frame.Self.Motion == protocol.MotionWalk, predicted, prevPredicted)
-			p.townRenderPosition = &renderPos
-			p.walk = walk
-			p.stride = stride
+			scratch.position = renderPos
 			p.idle = float64(g.frame%120) / 60
-			p.dir = mmoDirectionCell(stableFacing)
-			p.drawRiverFrame(screen)
-			p.townRenderPosition = oldPresentation
-			p.stride = t.stride
-			p.walk = t.frame.Self.Motion == protocol.MotionWalk
-			p.dir = mmoDirectionCell(t.frame.Self.Facing)
-			p.s = old
-			p.mmoTown = oldTown
+			p.withRenderView(riverRenderView{state: cp, town: t.panel, townPosition: &scratch.position}, func() {
+				p.walk, p.stride, p.dir = walk, stride, mmoDirectionCell(stableFacing)
+				defer func() {
+					p.stride = t.stride
+					p.walk = t.frame.Self.Motion == protocol.MotionWalk
+					p.dir = mmoDirectionCell(t.frame.Self.Facing)
+				}()
+				p.drawRiverFrame(screen)
+			})
 			if !t.panel.open {
 				fill(screen, 0, 626, 1280, 94, dark)
 				g.ui.fitLabel(screen, 25, 640, 1230, "Phố chung · WASD · F1 trợ giúp · F3 nhật ký/gần đây · F6 kênh · E quầy/hội/cửa hàng/cổng · Esc: menu", 22, white)

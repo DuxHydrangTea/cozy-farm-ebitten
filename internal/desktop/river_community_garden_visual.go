@@ -9,10 +9,11 @@ import (
 // Renderer uses the real detached domain view. Empty is only a nil/no-feature
 // presentation sentinel, not persistent state.
 func (g *riverGame) gardenPhaseForDraw() r.GardenPhase {
-	if g.s == nil {
+	scene := g.renderState()
+	if scene == nil {
 		return ""
 	}
-	return g.s.CommunityGardenView().Phase
+	return scene.CommunityGardenView().Phase
 }
 func gardenVisualEnabled(p r.GardenPhase) bool {
 	return p == r.GardenFunding || p == r.GardenConstruction || p == r.GardenCompleted

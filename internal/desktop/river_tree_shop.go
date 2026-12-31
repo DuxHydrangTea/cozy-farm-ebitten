@@ -37,11 +37,12 @@ func (g *riverGame) treeShopChoose(i int) bool {
 	return true
 }
 func (g *riverGame) treeShopQuote(quantity int) (r.TreeQuote, error) {
+	scene := g.renderState()
 	sp, ok := g.townTrade.treeSpecies()
-	if !ok || g.s == nil {
+	if !ok || scene == nil {
 		return r.TreeQuote{Reason: "Giống cây không hợp lệ"}, r.ErrTreeUnavailable
 	}
-	return g.s.QuoteTreeAction(r.TreeActionRequest{Action: r.TreeBuy, Species: sp.ID, Quantity: quantity})
+	return scene.QuoteTreeAction(r.TreeActionRequest{Action: r.TreeBuy, Species: sp.ID, Quantity: quantity})
 }
 func (g *riverGame) treeShopLimit() int {
 	q, err := g.treeShopQuote(1)

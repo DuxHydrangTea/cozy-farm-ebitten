@@ -85,12 +85,8 @@ func (g *mmoShell) townPredictionLive() bool {
 // conservative gates; a visual fallback never blocks an existing wire send.
 func (g *mmoShell) townPredictionAllowed() bool {
 	t := &g.town
-	return g.townPredictionLive() && t.panel != nil && !t.panel.open && !t.focusBlocked && !t.requireNeutral &&
-		!g.inputFocusBlocked && !g.helpBlocksInput() && g.farmMap.phase == "" && !g.fishingLocked() &&
-		!g.journal.ui.open && g.indoor.mode == "" && !g.recovery.active && g.pending == nil &&
-		!g.commands.busy && g.commands.retry == nil && !g.cadencePending() && !g.cadenceVisualActive() &&
-		!g.townMarket.open && g.townMarket.read == nil && !g.townShop.open && !g.productive.open && !g.shipping.open &&
-		!g.building.open && g.preview != nil && g.preview.s != nil && !g.preview.debugCollision &&
+	return g.townPredictionLive() && t.panel != nil && g.gameplayPolicy(actionTownPrediction) == inputAllowed &&
+		g.preview != nil && g.preview.s != nil && !g.preview.debugCollision &&
 		g.hasRevision && g.loaded.Profile.Account == g.auth.Account && g.loaded.Profile.FarmID == g.auth.FarmID &&
 		g.loaded.Farm.FarmID == g.auth.FarmID && g.loaded.Farm.Revision == g.lastRevision &&
 		g.loaded.Farm.Revision >= g.acknowledgedFloor[g.commandOwner()]

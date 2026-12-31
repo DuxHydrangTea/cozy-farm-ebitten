@@ -31,6 +31,7 @@ type mmoSession struct {
 }
 
 type mmoWorldView struct {
+	sceneScratch  *mmoSceneScratch
 	loaded        client.Loaded
 	preview       *riverGame
 	cachedPreview *riverGame

@@ -174,6 +174,7 @@ func (g *riverGame) drawTownMap(dst *e.Image) {
 	g.drawTownMapWithGarden(dst, g.gardenPhaseForDraw())
 }
 func (g *riverGame) drawTownMapWithGarden(dst *e.Image, phase r.GardenPhase) {
+	scene := g.renderState()
 	t := &rc.Active().Town
 	garden, gardenApproach, hasGarden := rc.CommunityGardenLandmark(t)
 	g.townGround.resolve(t)
@@ -251,7 +252,7 @@ func (g *riverGame) drawTownMapWithGarden(dst *e.Image, phase r.GardenPhase) {
 			case r.PlayerStallVenue:
 				pin(townPt(*f.Approach), "Q", f.Name, "Trưng bày · 09:00–17:00", townSale)
 			case r.ProduceFairVenue:
-				pin(townPt(*f.Approach), "H", f.Name, fmt.Sprintf("Hội ngày %d · 09:00–17:00", r.FairNextDay(g.s.Minutes)), maize)
+				pin(townPt(*f.Approach), "H", f.Name, fmt.Sprintf("Hội ngày %d · 09:00–17:00", r.FairNextDay(scene.Minutes)), maize)
 			default:
 				pin(townPt(*f.Approach), "N", f.Name, "Gặp người dân", maize)
 			}
@@ -270,7 +271,7 @@ func (g *riverGame) drawTownMapWithGarden(dst *e.Image, phase r.GardenPhase) {
 			pin(spot.Stance, "F", "Ao câu · Chú Đức", "Bờ nam, hướng bắc · nhận cần", maize)
 		}
 	}
-	px, py := toMap(g.s.Player.X, g.s.Player.Y)
+	px, py := toMap(scene.Player.X, scene.Player.Y)
 	border(dst, px-7, py-7, 15, 15, 3, white)
 	// Hollow marker leaves the actual player visible.
 	u.label(dst, 801, footer, "□  Bạn đang ở đây", 19, white)

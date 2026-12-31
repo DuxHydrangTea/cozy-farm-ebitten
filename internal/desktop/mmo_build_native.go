@@ -281,18 +281,18 @@ func (g *mmoShell) cancelMMOBuildReview() {
 func (g *mmoShell) beginMMOBuild(action func(mmoFarmActionView) (mmoBuildReview, string)) {
 	v, ok := g.plainFarmView()
 	if !ok {
-		g.notice = "Dừng lại và chờ đồng bộ trước khi xây."
+		g.notify(msgBuildStop)
 		return
 	}
 	review, reason := action(v)
 	if reason != "" {
-		g.notice = reason
+		g.notifyText(noticeHint, reason)
 		return
 	}
 	g.building.review = &review
 	g.building.reviewPage = 0
 	g.building.reviewSeen = 0
-	g.notice = review.label
+	g.notifyText(noticeHint, review.label)
 }
 func (g *mmoShell) confirmMMOBuild() {
 	p := g.building.review
@@ -303,7 +303,7 @@ func (g *mmoShell) confirmMMOBuild() {
 	// confirmation. A fresh preview is required on movement/change.
 	if !g.sameFarmReviewContext(p.view) {
 		g.cancelMMOBuildReview()
-		g.notice = "Vị trí hoặc nông trại đã đổi. Chọn lại."
+		g.notify(msgReviewChanged)
 		return
 	}
 	if g.sendPlainFarmAction(p.view, p.action, p.payload) {
@@ -314,7 +314,7 @@ func (g *mmoShell) confirmMMOBuild() {
 		// A Stop keepalive in flight temporarily blocks sending, not the
 		// read-only review. Never discard long multi-page consent for a
 		// harmless heartbeat; explicit confirmation must be repeated.
-		g.notice = "Chờ server xác nhận đã dừng. Bấm xác nhận lại."
+		g.notify(msgConfirmStop)
 	}
 }
 func (g *mmoShell) updateMMOBuild(x, y int, click, esc bool) bool {
@@ -329,7 +329,7 @@ func (g *mmoShell) updateMMOBuild(x, y int, click, esc bool) bool {
 			return false
 		}
 		*b = mmoBuildUI{open: true, kind: r.Fence}
-		g.notice = "Xây & mở rộng · B đóng, chọn mẫu hoặc vị trí."
+		g.notify(msgBuildHelp)
 		return true
 	}
 	if toggle || esc || click && mmoBuildClose.contains(x, y) {
@@ -343,7 +343,7 @@ func (g *mmoShell) updateMMOBuild(x, y int, click, esc bool) bool {
 	if b.review != nil || b.source != nil || b.specialSource != nil {
 		if g.mmoMovementInputDown() || b.review != nil && !g.sameFarmReviewContext(b.review.view) || (b.source != nil || b.specialSource != nil) && !g.sameFarmReviewContext(b.sourceView) {
 			g.cancelMMOBuildReview()
-			g.notice = "Vị trí hoặc nông trại đã đổi. Chọn lại."
+			g.notify(msgReviewChanged)
 		}
 	}
 	if g.commands.retry != nil {
@@ -410,7 +410,7 @@ func (g *mmoShell) updateMMOBuild(x, y int, click, esc bool) bool {
 	if acquire || craft {
 		g.cancelMMOBuildReview()
 		if g.mmoMovementInputDown() {
-			g.notice = "Dừng lại trước khi nhận công trình."
+			g.notify(msgCollectStop)
 			return true
 		}
 		g.beginMMOBuild(func(v mmoFarmActionView) (mmoBuildReview, string) {
@@ -445,7 +445,7 @@ func (g *mmoShell) updateMMOBuild(x, y int, click, esc bool) bool {
 			return !(mmoLogoutBox.contains(x, y))
 		}
 		if g.mmoMovementInputDown() {
-			g.notice = "Dừng lại trước khi chọn vị trí."
+			g.notify(msgPlacementStop)
 			return true
 		}
 		p := g.mmoCamera().worldAt(x, y)
@@ -456,7 +456,7 @@ func (g *mmoShell) updateMMOBuild(x, y int, click, esc bool) bool {
 		if b.mode == mmoBuildMove && b.source == nil && b.specialSource == nil {
 			v, ok := g.plainFarmView()
 			if !ok {
-				g.notice = "Chờ đồng bộ trước khi chọn vật thể."
+				g.notify(msgSelectAfterSync)
 				return true
 			}
 			if special, ok := mmoSpecialTarget(v, cell); ok {
@@ -464,12 +464,12 @@ func (g *mmoShell) updateMMOBuild(x, y int, click, esc bool) bool {
 				b.kind = special.kind
 				b.specialSource = &special
 				b.sourceView = v
-				g.notice = "Chọn vị trí mới."
+				g.notify(msgPickDestination)
 				return true
 			}
 			_, o, ok := mmoBuildTarget(v, cell)
 			if !ok || o.Kind == r.Path {
-				g.notice = "Không thể di chuyển vật thể này."
+				g.notify(msgCannotMove)
 				return true
 			}
 			q := mmoBuildRef(o)
@@ -478,7 +478,7 @@ func (g *mmoShell) updateMMOBuild(x, y int, click, esc bool) bool {
 			b.kind = o.Kind
 			b.special = false
 			b.custom = o.IsCustomPen()
-			g.notice = "Chọn vị trí mới."
+			g.notify(msgPickDestination)
 			return true
 		}
 		if b.mode == mmoBuildReturn {

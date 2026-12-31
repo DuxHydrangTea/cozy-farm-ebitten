@@ -113,7 +113,7 @@ func TestMMOTownPredictionImmediateDetachedVisual(t *testing.T) {
 	}
 	render := &riverGame{s: cp, mmoTown: &riverMMOTown{}}
 	before := r.TownPortalReach(cp.Player)
-	render.townRenderPosition = &v.Position
+	render.renderView.townPosition = &v.Position
 	cam := render.townCamera()
 	if cam.px == int(a.X*2) || cp.Player != a || r.TownPortalReach(cp.Player) != before || farm.Player != r.FarmTownGate().Center() {
 		t.Fatal("visual camera contaminated portal/farm state")

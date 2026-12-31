@@ -66,7 +66,7 @@ type riverGame struct {
 	townBoundaryImages                          map[string][16]*e.Image
 	townUI                                      riverTownUI
 	mmoTown                                     *riverMMOTown // nil for all offline gameplay
-	townRenderPosition                          *world.Vec    // temporary draw-only MMO town visual position
+	renderView                                  riverRenderView
 	forge                                       riverForgePanel
 	townTrade                                   riverTownTradePanel // transient, shopkeeper-bound review
 	dockTrim                                    *e.Image            // same deck art, without its authored flat water matte on supports
@@ -281,10 +281,11 @@ func (f *riverFollow) advance(p world.Vec) {
 type riverCamera struct{ x, y, px, py int }
 
 func (g *riverGame) cameraPixels() riverCamera {
-	if g.s.InTown() {
+	scene := g.renderState()
+	if scene.InTown() {
 		return g.townCamera()
 	}
-	return g.cameraPixelsAt(g.s.Player)
+	return g.cameraPixelsAt(scene.Player)
 }
 
 // Farm presentation math needs only a pose and the follow/review state. A

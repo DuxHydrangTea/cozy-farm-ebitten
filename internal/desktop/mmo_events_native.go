@@ -16,24 +16,28 @@ type mmoXPChanged struct {
 	total   int64
 }
 type mmoNoticeChanged struct {
-	pending, town bool
-	text          string
+	pending bool
+	id      mmoNoticeID
+	kind    mmoNoticeKind
+	text    string
 }
 
 func (q *mmoPresentationEvents) snapshot(p *riverGame) {
 	q.xp = mmoXPChanged{p, p.s.TotalXP}
 }
 
-// Legacy command handlers share a receipt string. Publish only its final
-// visible change; intermediate reset/restore must not rearm expired text.
+// Consume only the final value. A clear followed by the same receipt
+// in one Update cannot restart an expired notice. A mode change may
+// expose an existing message without publishing another event.
 func (g *mmoShell) flushPresentation(now time.Time) {
 	q := &g.events
 	town := g.town.mode == "town"
-	if !town || g.notice != g.townHUDNotice.observed {
-		q.notice = mmoNoticeChanged{true, town, g.notice}
-	}
-	if n := q.notice; n.pending {
-		g.townHUDNotice.observe(now, n.town, n.text)
+	if !town {
+		g.townHUDNotice = mmoTownHUDNotice{}
+	} else if q.notice.pending {
+		g.townHUDNotice.observe(now, true, q.notice.text)
+	} else if g.notice != g.townHUDNotice.observed {
+		g.townHUDNotice.observe(now, true, g.notice)
 	} else {
 		g.townHUDNotice.expire(now)
 	}

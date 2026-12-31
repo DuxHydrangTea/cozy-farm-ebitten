@@ -122,7 +122,7 @@ func (f *riverMiningFeel) collected(s *r.State, n r.SurfaceResource, event r.Eco
 func (g *riverGame) miningRecoil(n r.SurfaceResource) int {
 	f := &g.miningFeel
 	x := f.impact
-	if !g.miningMotion() || f.owner != g.s || x.id != n.ID || x.remaining != n.Remaining || x.age >= 7 {
+	if !g.miningMotion() || f.owner != g.renderState() || x.id != n.ID || x.remaining != n.Remaining || x.age >= 7 {
 		return 0
 	}
 	return [...]int{1, 1, 0, -1, -1, 0, 0}[x.age]

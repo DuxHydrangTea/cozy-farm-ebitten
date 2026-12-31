@@ -258,7 +258,7 @@ func (g *mmoShell) withCadenceFeel(now time.Time, draw func()) {
 	}
 	p.treeFX = riverTreeFX{}
 	if v.treeOwned {
-		p.treeFX.impact(p.s, v.witness.tree, v.treeAfter, 1, v.witness.dir.Col < 0, false)
+		p.treeFX.impact(p.renderState(), v.witness.tree, v.treeAfter, 1, v.witness.dir.Col < 0, false)
 		for i := range p.treeFX.hits[:p.treeFX.n] {
 			p.treeFX.hits[i].age = age
 		}

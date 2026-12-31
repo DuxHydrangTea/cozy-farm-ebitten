@@ -64,8 +64,7 @@ func (g *mmoShell) marketScope() (mmoMarketScope, *r.State, bool) {
 	return mmoMarketScope{g.auth, t.conn, t.conn.Generation(), lease.TownGeneration, t.joined.ChannelID, t.joined.PublicActorID, s.NearbyVenue(), s.NearbyMarket(), t.frame.Self.X, t.frame.Self.Y, t.frame.Self.Facing}, s, true
 }
 func (g *mmoShell) marketLocked() bool {
-	unresolved := g.tracker.unresolved(g.commandOwner())
-	return g.pending != nil || g.commands.busy || g.commands.retry != nil || unresolved || g.cadencePending() || g.cadenceVisualActive() || g.inputFocusBlocked || g.refillAnomalyLocked() || g.townShop.open || g.journal.ui.open || g.shipping.open || g.building.open
+	return g.gameplayPolicy(actionMarket) != inputAllowed
 }
 func (g *mmoShell) marketProjection() (mmoMarketScope, *r.State, bool) {
 	q, s, ok := g.marketScope()
@@ -128,13 +127,13 @@ func (g *mmoShell) finishMarketRead(out mmoMarketRead) {
 		} else {
 			g.recoverTownCommandView()
 		}
-		g.notice = mmoNotice(client.ErrIdentity)
+		g.notifyText(noticeError, mmoNotice(client.ErrIdentity))
 		return
 	}
 	if out.auth.AccessToken != q.auth.AccessToken {
 		g.invalidateMMOModeAuth()
 		g.auth = out.auth
-		g.notice = "Phiên đã đổi. Kết nối lại kênh trước khi giao dịch."
+		g.notify(msgTradeSession)
 		return
 	}
 	p := &g.townMarket
@@ -152,7 +151,7 @@ func (g *mmoShell) finishMarketRead(out mmoMarketRead) {
 		if out.state != nil && !out.loaded.Farm.ModeCommandsBound {
 			g.loaded.Farm.ModeCommandsBound = false
 			g.recoverTownCommandView()
-			g.notice = "Server chưa xác nhận giao dịch theo phiên."
+			g.notify(msgTradeUnavailable)
 		}
 		return
 	}
@@ -636,7 +635,7 @@ func (g *mmoShell) updateMMOTownMarket() bool {
 	scope, s, ok := g.marketProjection()
 	if !ok {
 		g.closeMMOTownMarket()
-		g.notice = "Quầy hoặc vị trí đã đổi."
+		g.notify(msgCounterChanged)
 		return true
 	}
 	if old := p.review; old != nil && (scope != old.scope || g.preview.s != old.state || g.loaded.Farm.Revision != old.revision || !p.readAt.Equal(old.readAt) || !g.marketFresh(time.Now())) {

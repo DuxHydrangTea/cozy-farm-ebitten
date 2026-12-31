@@ -127,8 +127,9 @@ func (g *riverGame) affinityGiftItems() []r.FarmItem {
 	return out
 }
 func (g *riverGame) affinityButtons() []farmButton {
+	scene := g.renderState()
 	p := &g.affinityPanel
-	if p.owner == nil || p.owner != g.s {
+	if p.owner == nil || p.owner != scene {
 		return nil
 	}
 	add := func(id, x, y, w, h int, label string, on bool) farmButton {
@@ -146,7 +147,7 @@ func (g *riverGame) affinityButtons() []farmButton {
 		out := []farmButton{add(affBack, 144, 88, 125, 43, "Trở về", true)}
 		for i := 0; i < affinityGiftPageSize && page*affinityGiftPageSize+i < len(items); i++ {
 			item := items[page*affinityGiftPageSize+i]
-			out = append(out, add(affItem+i, 300+(i%2)*350, 220+(i/2)*78, 330, 62, fmt.Sprintf("%s ×%d · +%d", item.Name(), g.s.BagQty(item), min(100-g.s.ResidentAffinityScore(g.affinityID()), r.AffinityGiftValue(g.affinityID(), item))), true))
+			out = append(out, add(affItem+i, 300+(i%2)*350, 220+(i/2)*78, 330, 62, fmt.Sprintf("%s ×%d · +%d", item.Name(), scene.BagQty(item), min(100-scene.ResidentAffinityScore(g.affinityID()), r.AffinityGiftValue(g.affinityID(), item))), true))
 		}
 		out = append(out, add(affPrev, 300, 485, 160, 40, "‹ Trước", page > 0), add(affNext, 820, 485, 160, 40, "Tiếp ›", (page+1)*affinityGiftPageSize < len(items)))
 		return out
@@ -155,12 +156,12 @@ func (g *riverGame) affinityButtons() []farmButton {
 	for i, profile := range r.AffinityProfiles() {
 		name := r.ResidentOrderName(profile.ID)
 		label := name + " · chưa gặp"
-		if g.s.ResidentMet(profile.ID) {
-			label = fmt.Sprintf("%s · %d/100", name, g.s.ResidentAffinityScore(profile.ID))
+		if scene.ResidentMet(profile.ID) {
+			label = fmt.Sprintf("%s · %d/100", name, scene.ResidentAffinityScore(profile.ID))
 		}
 		out = append(out, add(affProfile+i, 144, 160+i*48, 306, 42, label, true))
 	}
-	v := g.s.ResidentAffinityAt(g.affinityID(), g.townPoseTime())
+	v := scene.ResidentAffinityAt(g.affinityID(), g.townPoseTime())
 	for i, s := range v.Stories {
 		label := fmt.Sprintf("%d · Chưa mở", s.Threshold)
 		if s.Unlocked {
@@ -569,8 +570,9 @@ func (g *riverGame) affinityText(dst *e.Image, x, y, w, size float64, txt string
 	}
 }
 func (g *riverGame) drawAffinity(dst *e.Image) {
+	scene := g.renderState()
 	p := &g.affinityPanel
-	if p.owner == nil || p.owner != g.s {
+	if p.owner == nil || p.owner != scene {
 		return
 	}
 	u := g.ui
@@ -578,7 +580,7 @@ func (g *riverGame) drawAffinity(dst *e.Image) {
 	bevel(dst, 116, 72, 1046, marketPanelBottom-72, farmCream)
 	fill(dst, 126, 82, 1026, 61, farmGreen)
 	u.center(dst, 640, 96, "Nhật ký cư dân", 27, farmCream)
-	v := g.s.ResidentAffinityAt(g.affinityID(), g.townPoseTime())
+	v := scene.ResidentAffinityAt(g.affinityID(), g.townPoseTime())
 	if p.mode == 3 && p.ticket != nil {
 		q := p.ticket.Quote()
 		u.center(dst, 640, 165, "Xem trước tặng quà · chưa thay đổi túi", 26, bark)
@@ -669,7 +671,7 @@ func (g *riverGame) drawAffinity(dst *e.Image) {
 			}
 		} else if p.mode == 0 && b.id >= affProfile && b.id < affProfile+len(r.AffinityProfiles()) {
 			id := r.AffinityProfiles()[b.id-affProfile].ID
-			if g.s.ResidentMet(id) && g.residentIdleSprite(dst, id, x+5, y+5, 32, true) {
+			if scene.ResidentMet(id) && g.residentIdleSprite(dst, id, x+5, y+5, 32, true) {
 				labelX = x + 43
 			}
 		} else if p.mode == 1 && b.id >= affItem && b.id < affItem+affinityGiftPageSize {

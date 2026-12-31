@@ -124,23 +124,16 @@ func (p *playerFSM) block(tick int, loc mmoLocation, action playerAction) protoc
 // Only the supplied FSM changes here. Refill probes a copy and must not
 // release the live movement latch or change the player's transition history.
 func (g *mmoShell) applyFarmInput(p *playerFSM) protocol.Direction {
-	if loc := g.location(); loc != locationFarm {
-		return p.block(g.frame, loc, playerLocked)
-	}
-	if g.farmMap.phase != "" || g.farmNeutral {
-		return p.block(g.frame, locationFarm, playerLocked)
-	}
-	if g.fishingLocked() {
+	switch g.gameplayPolicy(actionFarmMove) {
+	case inputAllowed:
+		return p.grant(g.frame, locationFarm, g.mmoKeyboardDirection())
+	case blockedFishing:
 		return p.block(g.frame, locationFarm, playerFishing)
-	}
-	if g.cadencePending() || g.cadenceVisualActive() {
+	case blockedTool:
 		return p.block(g.frame, locationFarm, playerUsingTool)
+	default:
+		return p.block(g.frame, g.location(), playerLocked)
 	}
-	if g.inputFocusBlocked || g.building.review != nil || g.productive.open || g.shipping.open ||
-		g.commands.busy || g.preview == nil || g.preview.s == nil || g.preview.s.InTown() || g.preview.s.InInterior() || !g.controls.focused {
-		return p.block(g.frame, locationFarm, playerLocked)
-	}
-	return p.grant(g.frame, locationFarm, g.mmoKeyboardDirection())
 }
 func (g *mmoShell) farmInputDirection() protocol.Direction {
 	actual := g.applyFarmInput(&g.player)

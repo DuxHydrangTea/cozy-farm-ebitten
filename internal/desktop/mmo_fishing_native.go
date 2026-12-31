@@ -208,13 +208,7 @@ func (g *mmoShell) fishingLocked() bool {
 	return g.fishing.open || pending
 }
 func (g *mmoShell) fishCanOpen() bool {
-	if g.helpBlocksInput() || g.farmMap.phase != "" || g.pending != nil || g.commands.busy || g.commands.retry != nil || g.cadencePending() || g.cadenceVisualActive() || g.refillAnomalyLocked() || g.townMarket.open || g.townMarket.read != nil || g.indoor.mode != "" || g.productive.open || g.shipping.open || g.building.open || g.journal.ui.open || g.townShop.open || g.inputFocusBlocked || g.mmoMovementInputDown() || g.townDirection() != protocol.DirectionStop {
-		return false
-	}
-	if g.town.panel != nil && g.town.panel.open {
-		return false
-	}
-	if g.tracker.unresolved(g.commandOwner()) {
+	if g.gameplayPolicy(actionFish) != inputAllowed {
 		return false
 	}
 	_, ok := g.api.(client.FishingAPI)
@@ -735,7 +729,7 @@ func (g *mmoShell) fishInstall(out *mmoFishingResult) bool {
 	}
 	if out.auth.AccessToken == "" || out.auth.Account != g.auth.Account || out.auth.FarmID != g.auth.FarmID {
 		g.resetSession()
-		g.notice = "Phiên đã hết, đăng nhập lại để đồng bộ câu cá."
+		g.notify(msgFishingExpired)
 		return false
 	}
 	if out.auth.AccessToken != g.auth.AccessToken {
@@ -790,7 +784,7 @@ func (g *mmoShell) finishFishing(out *mmoFishingResult) {
 			// Endpoint was replaced while this worker held the old auth.
 			// Neither its read nor its old credentials are valid here.
 			g.resetSession()
-			g.notice = "Kết nối đã thay đổi. Đăng nhập lại để đồng bộ câu cá."
+			g.notify(msgFishingChanged)
 		}
 		return
 	}
@@ -816,14 +810,14 @@ func (g *mmoShell) finishFishing(out *mmoFishingResult) {
 			g.inputFocusBlocked = true
 			g.town.requireNeutral = true
 			if ok && out.startCloseErr == nil {
-				g.notice = "Đã thu dây câu và đồng bộ nông trại."
+				g.notify(msgFishingClosed)
 			} else if ok {
-				g.notice = "Đã đọc tiến trình; chưa xác nhận đóng lượt câu."
+				g.notify(msgFishingRead)
 			} else if g.auth.AccessToken != "" {
 				if out.startCloseErr != nil {
-					g.notice = "Chưa xác nhận đóng lượt câu; tiến trình chưa xác minh. Đang tự xác minh."
+					g.notify(msgFishingClosePending)
 				} else {
-					g.notice = "Chưa xác minh được tiến trình sau lượt câu. Đang tự xác minh."
+					g.notify(msgFishingVerify)
 				}
 			}
 			return
@@ -956,14 +950,14 @@ func (g *mmoShell) finishFishing(out *mmoFishingResult) {
 		g.inputFocusBlocked = true
 		g.town.requireNeutral = true
 		if ok && out.err == nil {
-			g.notice = "Đã đồng bộ nông trại sau khi thu dây câu."
+			g.notify(msgFishingSynced)
 		} else if ok {
-			g.notice = "Đã đọc tiến trình; chưa xác nhận đóng lượt câu. Không có phần thưởng tự động."
+			g.notify(msgFishingNoReward)
 		} else if g.auth.AccessToken != "" {
 			if out.err != nil {
-				g.notice = "Chưa xác nhận đóng lượt câu; tiến trình chưa xác minh. Đang tự xác minh."
+				g.notify(msgFishingClosePending)
 			} else {
-				g.notice = "Chưa xác minh kết quả. Đang tự xác minh trước khi tiếp tục."
+				g.notify(msgVerifyResult)
 			}
 		}
 	}

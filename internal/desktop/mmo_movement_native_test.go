@@ -19,7 +19,7 @@ func TestMMOMovementPresentationDoesNotOverwriteSnapshot(t *testing.T) {
 	g.acceptFarmPose(p)
 	g.movement.at = time.Now().Add(-time.Second)
 	g.withFarmPose(func() {
-		if g.preview.s.Player.X != original.X+10 {
+		if g.preview.s.Player != original || g.preview.renderState().Player.X != original.X+10 {
 			t.Fatal("presentation pose missing")
 		}
 	})

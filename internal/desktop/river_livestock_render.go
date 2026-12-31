@@ -35,19 +35,20 @@ func riverLivestockMotion(p r.LivestockPose) animalart.LivestockMotion {
 	return m
 }
 func (g *riverGame) riverLivestockPose(index, slot int) (r.LivestockPose, bool) {
-	if g.s == nil {
+	scene := g.renderState()
+	if scene == nil {
 		return r.LivestockPose{}, false
 	}
 	if second, active := g.mmoCosmeticSecond(); active {
 		// Full-map export is pinned to the accepted durable cursor, not the
 		// live presentation phase.
 		if g.treeRenderExport {
-			return g.s.LivestockPoseAtRealtime(index, slot, float64(g.s.Realtime.AppliedUnix%60))
+			return scene.LivestockPoseAtRealtime(index, slot, float64(scene.Realtime.AppliedUnix%60))
 		}
-		if g.clientLivestock.activeFor(g.s) {
-			return g.clientLivestock.pose(g.s, index, slot, g.treeReduced())
+		if g.clientLivestock.activeFor(scene) {
+			return g.clientLivestock.pose(scene, index, slot, g.treeReduced())
 		}
-		return g.s.LivestockPoseAtCosmeticRealtime(index, slot, second)
+		return scene.LivestockPoseAtCosmeticRealtime(index, slot, second)
 	}
 	active, second := g.realtimeVisualSecond()
 	return g.riverLivestockPoseWithClock(index, slot, active, second)
@@ -56,13 +57,14 @@ func (g *riverGame) riverLivestockPose(index, slot int) (r.LivestockPose, bool) 
 // Call this with the frame's accepted realtime snapshot. The legacy path
 // deliberately ignores second so old scripted QA keeps the same cadence.
 func (g *riverGame) riverLivestockPoseWithClock(index, slot int, realtime bool, second float64) (r.LivestockPose, bool) {
-	if g.s == nil {
+	scene := g.renderState()
+	if scene == nil {
 		return r.LivestockPose{}, false
 	}
 	if realtime {
-		return g.s.LivestockPoseAtRealtime(index, slot, second)
+		return scene.LivestockPoseAtRealtime(index, slot, second)
 	}
-	return g.s.LivestockPoseAt(index, slot, float64(g.frame%120)/120)
+	return scene.LivestockPoseAt(index, slot, float64(g.frame%120)/120)
 }
 func (g *riverGame) queueRiverLivestock(index int, o r.Object, ox, oy, width, height int, add func(int, func())) {
 	species := farm.Cow

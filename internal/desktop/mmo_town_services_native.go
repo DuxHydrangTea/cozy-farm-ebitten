@@ -284,7 +284,7 @@ func (g *mmoShell) updateMMOTownService() bool {
 	s, ok := g.townServiceProjection()
 	if !ok {
 		g.closeMMOTownShop()
-		g.notice = "Quầy hoặc vị trí đã đổi."
+		g.notify(msgCounterChanged)
 		return true
 	}
 	if p.serviceReview == nil && p.index >= mmoTownServiceRows(s, p.special) {

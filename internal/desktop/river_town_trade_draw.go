@@ -7,6 +7,7 @@ import (
 )
 
 func (g *riverGame) drawTownTrade(dst *e.Image) {
+	scene := g.renderState()
 	p := &g.townTrade
 	if !p.open {
 		return
@@ -26,7 +27,7 @@ func (g *riverGame) drawTownTrade(dst *e.Image) {
 	bevel(dst, 98, 90, 1084, 535, farmCream)
 	fill(dst, 108, 100, 1064, 65, accent)
 	u.label(dst, 128, 108, title, 31, farmCream)
-	u.fitLabel(dst, 687, 122, 342, fmt.Sprintf("Ví của bạn: %d xu", g.s.Coins), 22, farmCream)
+	u.fitLabel(dst, 687, 122, 342, fmt.Sprintf("Ví của bạn: %d xu", scene.Coins), 22, farmCream)
 	g.drawTradeButton(dst, ttBack, "Đóng", false, true, accent)
 	u.label(dst, 125, 176, section, 23, accent)
 	if p.mode == r.TownBuy {
@@ -58,12 +59,12 @@ func (g *riverGame) drawTownTrade(dst *e.Image) {
 			}
 			g.farmIcon(dst, id, x+30, y+37)
 			u.fitLabel(dst, x+57, y+12, 158, id.Name(), 19, bark)
-			u.fitLabel(dst, x+57, y+43, 158, fmt.Sprintf("%d xu  ·  Túi: %d", g.s.TownUnitPrice(p.mode, id), g.s.BagQty(id)), 15, farmMuted)
+			u.fitLabel(dst, x+57, y+43, 158, fmt.Sprintf("%d xu  ·  Túi: %d", scene.TownUnitPrice(p.mode, id), scene.BagQty(id)), 15, farmMuted)
 		}
 		g.drawTradeButton(dst, ttPrev, "‹ Trước", false, start > 0, accent)
 		g.drawTradeButton(dst, ttNext, "Sau ›", false, start+townPageSize < len(p.items), accent)
 		u.center(dst, 352, 505, fmt.Sprintf("%d / %d", start/townPageSize+1, (len(p.items)+townPageSize-1)/townPageSize), 19, farmMuted)
-		q := g.s.QuoteTownTrade(p.mode, p.item(), p.quantity)
+		q := scene.QuoteTownTrade(p.mode, p.item(), p.quantity)
 		g.farmIcon(dst, p.item(), 689, 246)
 		u.fitLabel(dst, 723, 225, 379, p.item().Name(), 25, bark)
 		u.fitLabel(dst, 662, 276, 444, fmt.Sprintf("Đơn giá: %d xu    ·    Trong túi: %d", q.Unit, q.BagBefore), 18, farmMuted)

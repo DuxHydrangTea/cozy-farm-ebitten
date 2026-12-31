@@ -323,7 +323,7 @@ func TestMMOFarmPredictionVisualGateAndActionAuthority(t *testing.T) {
 	g.movement.pose = client.FarmPose{Generation: 9, Revision: 7, X: actual.X, Y: actual.Y, Facing: protocol.DirectionDown}
 	before, _ := json.Marshal(p)
 	g.withFarmProjection(pos, func() {
-		if g.preview.s == p || g.preview.s.Player != pos {
+		if g.preview.s != p || g.preview.renderState() == p || g.preview.renderState().Player != pos {
 			t.Fatal("temporary render projection missing")
 		}
 	})

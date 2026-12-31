@@ -117,12 +117,13 @@ func (g *riverGame) originalFXScope() string {
 	}
 }
 func (g *riverGame) originalSteamActive() bool {
+	scene := g.renderState()
 	p := &g.kitchenPanel
-	if g.s == nil || p.owner != g.s || !g.s.InTown() || !g.s.AtKitchen() || p.ticket != nil || p.picker != 0 || g.saveExit.open || g.affinityModal() || g.gardenModal() || g.collectionModal() || g.marketPanel.mode != 0 || g.residentOrders.open || g.forge.owner != nil || g.fishingModal() || g.mapOpen || g.help {
+	if scene == nil || p.owner != scene || !scene.InTown() || !scene.AtKitchen() || p.ticket != nil || p.picker != 0 || g.saveExit.open || g.affinityModal() || g.gardenModal() || g.collectionModal() || g.marketPanel.mode != 0 || g.residentOrders.open || g.forge.owner != nil || g.fishingModal() || g.mapOpen || g.help {
 		return false
 	}
-	for _, j := range g.s.KitchenJobs() {
-		if j.Phase(g.s.Minutes) == r.ProcessingWorking {
+	for _, j := range scene.KitchenJobs() {
+		if j.Phase(scene.Minutes) == r.ProcessingWorking {
 			return true
 		}
 	}
