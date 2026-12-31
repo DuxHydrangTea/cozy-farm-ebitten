@@ -125,7 +125,7 @@ func (p *mmoTownDirectionPump) setBound(d protocol.Direction, epoch, intentID ui
 	}
 }
 func (g *mmoShell) townAPI() (client.TownAPI, bool) { a, ok := g.api.(client.TownAPI); return a, ok }
-func (g *mmoShell) townBlocksFarm() bool            { return g.town.mode != "" }
+func (g *mmoPlayerController) townBlocksFarm() bool { return g.town.mode != "" }
 func (g *mmoShell) closeTownStream() {
 	g.townMarket = mmoTownMarketUI{}
 	g.townShop = mmoTownShop{}
@@ -204,7 +204,7 @@ func (g *mmoShell) refreshTownChannels() {
 	token := g.auth.AccessToken
 	g.start(func(ctx context.Context) mmoResult {
 		list, err := a.Channels(ctx, token)
-		return mmoResult{town: &mmoTownResult{kind: "list", list: list, err: err}}
+		return &mmoTownResult{kind: "list", list: list, err: err}
 	})
 }
 func (g *mmoShell) openTownChooser() {
@@ -285,7 +285,7 @@ func (g *mmoShell) beginTownJoin(epoch uint64, channel string, retry bool) {
 		joined, err := a.Join(op, auth.AccessToken, channel)
 		res := &mmoTownResult{kind: "join", epoch: epoch, target: channel, joined: joined, err: err}
 		if err != nil {
-			return mmoResult{town: res}
+			return res
 		}
 		// POST may checkpoint a newer private revision. Read the exact owned
 		// V12 snapshot AFTER success and BEFORE attaching/presenting the room.
@@ -304,7 +304,7 @@ func (g *mmoShell) beginTownJoin(epoch uint64, channel string, retry bool) {
 			_ = res.conn.Close()
 			res.conn = nil
 		}
-		return mmoResult{town: res}
+		return res
 	})
 
 }
@@ -539,7 +539,7 @@ func (g *mmoShell) finishTown(res *mmoTownResult) {
 			res.farm.Close()
 			return
 		}
-		g.finishFarmMovement(mmoResult{movement: res.farm})
+		g.finishFarmMovement(mmoMovementResult{movement: res.farm})
 	}
 }
 
@@ -590,10 +590,10 @@ func (g *mmoShell) beginTownLeave(retry bool) {
 		_ = conn.SendDirection(op, protocol.DirectionStop)
 		err := a.Leave(op, auth.AccessToken)
 		if err != nil {
-			return mmoResult{town: &mmoTownResult{kind: "leave", err: err}}
+			return &mmoTownResult{kind: "leave", err: err}
 		}
 		_ = conn.Close()
-		return mmoResult{town: g.loadFarmMode(op, api, auth, "leave", enabled)}
+		return g.loadFarmMode(op, api, auth, "leave", enabled)
 	})
 }
 func (g *mmoShell) loadFarmMode(ctx context.Context, api client.API, auth client.Auth, kind string, enabled bool) *mmoTownResult {
@@ -619,7 +619,7 @@ func (g *mmoShell) recoverFarmMode() {
 	g.town.pump.set(protocol.DirectionStop)
 	api, auth, enabled := g.api, g.auth, g.farmPredictionEnabled
 	g.start(func(ctx context.Context) mmoResult {
-		return mmoResult{town: g.loadFarmMode(ctx, api, auth, "recover_farm", enabled)}
+		return g.loadFarmMode(ctx, api, auth, "recover_farm", enabled)
 	})
 }
 func (g *mmoShell) townDirection() protocol.Direction {

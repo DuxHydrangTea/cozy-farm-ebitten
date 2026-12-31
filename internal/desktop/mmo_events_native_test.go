@@ -11,7 +11,10 @@ import (
 
 func TestMMOPresentationReplay(t *testing.T) {
 	p := &riverGame{s: &r.State{}}
-	g := mmoShell{preview: p, notice: "ok"}
+	g := mmoShell{
+		mmoWorldView:    mmoWorldView{preview: p},
+		mmoPresentation: mmoPresentation{notice: "ok"},
+	}
 	g.town.mode = "town"
 	now := time.Unix(10, 0)
 	p.observeRiverXP()

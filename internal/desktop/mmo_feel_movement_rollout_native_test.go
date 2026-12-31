@@ -46,7 +46,10 @@ func TestFEEL01MovementRolloutConfiguration(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("COZY_MMO_MOVEMENT_V1", tc.env)
-			g := &mmoShell{api: tc.api, movement: mmoMovementUI{enabled: true}}
+			g := &mmoShell{
+				mmoNetwork:          mmoNetwork{api: tc.api},
+				mmoPlayerController: mmoPlayerController{movement: mmoMovementUI{enabled: true}},
+			}
 			g.configureMMOMovementRollout()
 			if g.farmPredictionEnabled != tc.want || g.townPredictionEnabled != tc.want {
 				t.Fatalf("farm/town = %t/%t, want %t", g.farmPredictionEnabled, g.townPredictionEnabled, tc.want)
@@ -156,7 +159,12 @@ func feelMovementBootstrap(t *testing.T, api *client.HTTP, name string, legacy b
 	if loaded.err != nil {
 		t.Fatal(loaded.err)
 	}
-	g := &mmoShell{api: api, auth: a, ui: &Game{riverMetrics: &riverTextMetrics{}}, movement: mmoMovementUI{enabled: true}}
+	g := &mmoShell{
+		mmoSession:          mmoSession{auth: a},
+		mmoNetwork:          mmoNetwork{api: api},
+		mmoPlayerController: mmoPlayerController{movement: mmoMovementUI{enabled: true}},
+		mmoPresentation:     mmoPresentation{ui: &Game{riverMetrics: &riverTextMetrics{}}},
+	}
 	t.Setenv("COZY_MMO_MOVEMENT_V1", "")
 	if legacy {
 		t.Setenv("COZY_MMO_MOVEMENT_V1", "1")

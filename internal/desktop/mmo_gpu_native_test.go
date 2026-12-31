@@ -101,7 +101,10 @@ func TestMMONativeGPU(t *testing.T) {
 		t.Fatal(err)
 	}
 	sprites, _ := actors.Load(root)
-	q := &mmoNativeWitness{shell: &mmoShell{api: api, root: root, ui: &Game{font: face, riverMetrics: &riverTextMetrics{}}, sprites: sprites}, out: out, width: width, height: height, fail: &fail, loggedOut: &loggedOut, n: &registers, started: time.Now()}
+	q := &mmoNativeWitness{shell: &mmoShell{
+		mmoNetwork:      mmoNetwork{api: api},
+		mmoPresentation: mmoPresentation{ui: &Game{font: face, riverMetrics: &riverTextMetrics{}}, sprites: sprites, root: root},
+	}, out: out, width: width, height: height, fail: &fail, loggedOut: &loggedOut, n: &registers, started: time.Now()}
 	e.SetWindowSize(width, height)
 	e.SetRunnableOnUnfocused(true)
 	if err = e.RunGame(q); err != nil {

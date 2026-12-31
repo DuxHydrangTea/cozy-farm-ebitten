@@ -29,11 +29,12 @@ type mmoCommandUI struct {
 // Retain only nonsecret intent, scoped to exact account/farm identity.
 type mmoCommandOwner struct{ account, farm string }
 
-func (g *mmoShell) commandOwner() mmoCommandOwner {
+func (g *mmoSession) commandOwner() mmoCommandOwner {
 	return mmoCommandOwner{g.auth.Account.ID, g.auth.FarmID}
 }
 func (g *mmoShell) restoreUnresolvedCommand() {
-	if q, ok := g.unresolved[g.commandOwner()]; ok {
+	if entry := g.tracker.pending(g.commandOwner()); entry != nil {
+		q := cloneMMORequest(entry.request)
 		g.commands.retry = &q
 		g.notice = "Còn lệnh chưa xác nhận. Đang tự xác minh đúng lệnh cũ."
 	}
@@ -145,7 +146,7 @@ func (g *mmoShell) newFarmCommand(cell r.Cell) {
 // dispatched by its origin scope, never by the current visible mode.
 func (g *mmoShell) sendFarmCommand(q protocol.CommandRequest) {
 	scope := client.ModeFarm
-	if prior, ok := g.unresolved[g.commandOwner()]; ok && sameMMORequest(prior, q) && g.unresolvedScopes[g.commandOwner()] == client.ModeTown {
+	if prior := g.tracker.pending(g.commandOwner()); prior != nil && prior.scope == client.ModeTown && sameMMORequest(prior.request, q) {
 		scope = client.ModeTown
 	}
 	g.sendMMOCommand(q, scope)
@@ -155,14 +156,11 @@ func sameMMORequest(a, b protocol.CommandRequest) bool {
 	return a.RequestID == b.RequestID && a.Type == b.Type && a.ExpectedRevision == b.ExpectedRevision && bytes.Equal(a.Payload, b.Payload)
 }
 func (g *mmoShell) retryMMOCommand() {
-	if g.commands.retry == nil {
+	prior := g.tracker.pending(g.commandOwner())
+	if prior == nil || g.commands.retry == nil || !sameMMORequest(prior.request, *g.commands.retry) {
 		return
 	}
-	scope := g.unresolvedScopes[g.commandOwner()]
-	if scope == 0 {
-		scope = client.ModeFarm
-	}
-	g.sendMMOCommand(*g.commands.retry, scope)
+	g.sendMMOCommand(prior.request, prior.scope)
 }
 func (g *mmoShell) sendMMOCommand(q protocol.CommandRequest, scope client.ModeCommandScope) {
 	if (!g.recovery.dispatching && (g.helpBlocksInput() || g.inputFocusBlocked)) || g.farmMap.phase != "" || g.fishingLocked() || g.refillAnomalyLocked() || g.pending != nil || g.auth.AccessToken == "" || g.cadencePending() {
@@ -172,21 +170,20 @@ func (g *mmoShell) sendMMOCommand(q protocol.CommandRequest, scope client.ModeCo
 	if owner.account == "" || owner.farm == "" {
 		return
 	}
-	prior, recovering := g.unresolved[owner]
+	prior := g.tracker.pending(owner)
+	recovering := prior != nil
 	if g.recovery.dispatching && !recovering {
 		return
 	}
-	if recovering && !sameMMORequest(prior, q) {
+	if recovering && !sameMMORequest(prior.request, q) {
 		g.notice = "Còn lệnh chưa xác nhận. Đang tự xác minh đúng lệnh cũ."
 		return
 	}
-	if recovering {
-		if got := g.unresolvedScopes[owner]; got != 0 && got != scope {
-			g.notice = "Lệnh cũ thuộc chế độ khác."
-			return
-		}
+	if recovering && prior.scope != scope {
+		g.notice = "Lệnh cũ thuộc chế độ khác."
+		return
 	}
-	retained, retainedBound := g.unresolvedMode[owner]
+	retainedBound := recovering && prior.intent != nil
 	modeBound := retainedBound || g.movement.enabled || scope == client.ModeTown || g.loaded.Farm.ModeCommandsBound
 	var modeAPI client.ModeCommandAPI
 	var intent client.ModeCommandIntent
@@ -228,11 +225,11 @@ func (g *mmoShell) sendMMOCommand(q protocol.CommandRequest, scope client.ModeCo
 			}
 		}
 		if retainedBound {
-			if !recovering || !sameMMORequest(retained.Request(), q) {
+			if !sameMMORequest(prior.intent.Request(), q) {
 				g.notice = "Lệnh trước đó không khớp."
 				return
 			}
-			intent = retained // immutable provenance survives a capability downgrade
+			intent = *prior.intent // immutable provenance survives a capability downgrade
 		} else {
 			var e error
 			if recovering {
@@ -258,21 +255,14 @@ func (g *mmoShell) sendMMOCommand(q protocol.CommandRequest, scope client.ModeCo
 		}
 		legacy = api
 	}
-	if g.unresolved == nil {
-		g.unresolved = make(map[mmoCommandOwner]protocol.CommandRequest)
-	}
-	if g.unresolvedScopes == nil {
-		g.unresolvedScopes = make(map[mmoCommandOwner]client.ModeCommandScope)
-	}
-	q.Payload = bytes.Clone(q.Payload)
-	g.unresolved[owner] = q
-	g.unresolvedScopes[owner] = scope
+	var binding *client.ModeCommandIntent
 	if modeBound {
-		if g.unresolvedMode == nil {
-			g.unresolvedMode = make(map[mmoCommandOwner]client.ModeCommandIntent)
-		}
-		g.unresolvedMode[owner] = intent
+		binding = &intent
 	}
+	if !g.tracker.begin(owner, q, scope, binding) {
+		return
+	}
+	q = cloneMMORequest(q)
 	g.commands.busy = true
 	a := g.auth
 	g.start(func(ctx context.Context) mmoResult {
@@ -282,7 +272,7 @@ func (g *mmoShell) sendMMOCommand(q protocol.CommandRequest, scope client.ModeCo
 		} else {
 			out = client.ExecuteCommand(ctx, legacy, a, q)
 		}
-		result := mmoResult{command: &out, request: &q}
+		result := mmoCommandResult{owner: owner, command: &out, request: &q}
 		if len(out.Loaded.Farm.Snapshot) > 0 {
 			s, err := decodeMMOFarm(out.Loaded.Farm)
 			if err != nil {
@@ -323,18 +313,13 @@ func (g *mmoShell) recoverTownCommandView() {
 }
 func (g *mmoShell) hideMMOPreview() {
 	g.clearCadenceFeel()
-	if g.preview != nil {
-		g.cachedPreview = g.preview
-	}
-	g.preview = nil
-	g.loaded = client.Loaded{}
+	g.parkPreview()
 }
-func (g *mmoShell) finishFarmCommand(result mmoResult) {
+func (g *mmoShell) finishFarmCommand(result mmoCommandResult) {
 	out := result.command
+	owner := result.owner
+	prior := g.tracker.pending(owner)
 	g.commands.busy = false
-	if out == nil || result.request == nil {
-		return
-	}
 	if isMMOMarketCommand(result.request.Type) {
 		defer func() {
 			if out.RetrySame || out.CommandErr != nil || out.ReadErr != nil || result.state == nil || out.Receipt == nil || (g.townMarket.open && g.loaded.Farm.Revision < out.Receipt.Revision) {
@@ -342,27 +327,17 @@ func (g *mmoShell) finishFarmCommand(result mmoResult) {
 			}
 		}()
 	}
-	owner := g.commandOwner()
 	refillMismatch := g.verifyMMORefillResult(owner, result.request, out, result.state) != nil
 	if refillMismatch {
 		out.ReadErr = client.ErrResponse
 		g.closeFarmMovement()
 	}
-	scope := g.unresolvedScopes[owner]
-	_, retainedBound := g.unresolvedMode[owner]
-	bound := retainedBound || g.loaded.Farm.ModeCommandsBound || scope == client.ModeTown
-	if !out.RetrySame {
-		delete(g.unresolved, owner)
-		delete(g.unresolvedScopes, owner)
-		delete(g.unresolvedMode, owner)
-	}
+	bound := g.loaded.Farm.ModeCommandsBound || prior.intent != nil || prior.scope == client.ModeTown
+	g.tracker.settle(owner, *result.request, out)
 	// A valid receipt is not an unresolved POST even if refresh/read
 	// expires the session. Keep its minimum revision across re-login.
 	if out.Receipt != nil {
-		if g.acknowledgedFloor == nil {
-			g.acknowledgedFloor = make(map[mmoCommandOwner]int64)
-		}
-		g.acknowledgedFloor[owner] = max(g.acknowledgedFloor[owner], out.Receipt.Revision)
+		g.acknowledge(owner, out.Receipt.Revision)
 	}
 	if g.auth.AccessToken != "" && g.auth.AccessToken != out.Auth.AccessToken {
 		g.invalidateMMOModeAuth()
@@ -383,7 +358,7 @@ func (g *mmoShell) finishFarmCommand(result mmoResult) {
 	}
 	if out.RetrySame {
 		// No optimistic changes: hold the old preview solely for context.
-		q := *result.request
+		q := cloneMMORequest(prior.request)
 		if out.ReadErr != nil {
 			// An uncertain POST still owns its immutable UUID, not a live
 			// movement lease after an invalid owned read. Replay remains

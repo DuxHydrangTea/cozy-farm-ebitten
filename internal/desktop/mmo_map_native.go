@@ -101,12 +101,10 @@ func (g *mmoShell) startFarmMapRead(pose client.FarmPose, now time.Time) {
 	g.start(func(ctx context.Context) mmoResult {
 		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
-		v := loadMMO(ctx, api, a)
-		v.mapRead = q
-		return v
+		return mmoMapRead{mmoSnapshotResult: loadMMO(ctx, api, a), mapRead: q}
 	})
 }
-func (g *mmoShell) finishFarmMapRead(v mmoResult, now time.Time) {
+func (g *mmoShell) finishFarmMapRead(v mmoMapRead, now time.Time) {
 	q := v.mapRead
 	if q == nil || g.farmMap.scope != q || g.farmMap.phase != mapPhaseReading || g.commandOwner() != q.owner || g.movement.socket != q.socket {
 		return

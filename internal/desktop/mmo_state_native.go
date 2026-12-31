@@ -39,7 +39,7 @@ const (
 	locationIndoor
 )
 
-func (g *mmoShell) location() mmoLocation {
+func (g *mmoPlayerController) location() mmoLocation {
 	switch {
 	case g.indoor.mode == "room" && g.town.mode == "":
 		return locationIndoor

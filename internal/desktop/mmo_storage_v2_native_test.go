@@ -217,7 +217,12 @@ func TestMMOStorageV2ResyncTransport(t *testing.T) {
 				t.Fatal(err)
 			}
 			p := &riverGame{s: s}
-			g := &mmoShell{api: h, auth: a, preview: p, cachedPreview: p, movement: mmoMovementUI{enabled: true}}
+			g := &mmoShell{
+				mmoSession:          mmoSession{auth: a},
+				mmoWorldView:        mmoWorldView{preview: p, cachedPreview: p},
+				mmoNetwork:          mmoNetwork{api: h},
+				mmoPlayerController: mmoPlayerController{movement: mmoMovementUI{enabled: true}},
+			}
 			defer g.closeFarmMovement()
 			if !g.installMMOSnapshot(client.Loaded{Profile: profile(a), Farm: f}, s) {
 				t.Fatal(g.notice)

@@ -11,7 +11,9 @@ import (
 )
 
 func TestMMOPlayerPhysicalDirections(t *testing.T) {
-	g := mmoShell{preview: &riverGame{s: &r.State{}}}
+	g := mmoShell{
+		mmoWorldView: mmoWorldView{preview: &riverGame{s: &r.State{}}},
+	}
 	g.controls.focused = true
 	g.controls.stick.dy = 1
 	keys := [...]e.Key{e.KeyW, e.KeyS, e.KeyA, e.KeyD, e.KeyArrowUp, e.KeyArrowDown, e.KeyArrowLeft, e.KeyArrowRight}
@@ -33,7 +35,10 @@ func TestMMOPlayerPhysicalDirections(t *testing.T) {
 }
 
 func TestMMOPlayerFarmReleaseOrder(t *testing.T) {
-	g := mmoShell{preview: &riverGame{s: &r.State{}}, farmNeutral: true}
+	g := mmoShell{
+		mmoWorldView:        mmoWorldView{preview: &riverGame{s: &r.State{}}},
+		mmoPlayerController: mmoPlayerController{farmNeutral: true},
+	}
 	g.controls.focused = true
 	g.farmMap.phase = mapPhaseOpen
 	g.farmInputDirection()
@@ -57,7 +62,9 @@ func TestMMOPlayerFarmReleaseOrder(t *testing.T) {
 }
 
 func TestMMOPlayerFarmInterruptions(t *testing.T) {
-	g := mmoShell{preview: &riverGame{s: &r.State{}}}
+	g := mmoShell{
+		mmoWorldView: mmoWorldView{preview: &riverGame{s: &r.State{}}},
+	}
 	g.controls.focused = true
 	g.controls.keys[e.KeyA].held = true
 	step := func(want playerAction) {
@@ -154,7 +161,9 @@ func TestMMOPlayerIndoorStopWitness(t *testing.T) {
 func TestMMOPlayerInactiveSceneCannotGrantMovement(t *testing.T) {
 	for _, mode := range []string{"joining", "town", "leaving", "recover_leave"} {
 		t.Run(mode, func(t *testing.T) {
-			g := mmoShell{preview: &riverGame{s: &r.State{}}}
+			g := mmoShell{
+				mmoWorldView: mmoWorldView{preview: &riverGame{s: &r.State{}}},
+			}
 			g.controls.focused = true
 			g.controls.keys[e.KeyD].held = true
 			g.town.mode = mode
@@ -172,7 +181,10 @@ func TestMMOPlayerInactiveSceneCannotGrantMovement(t *testing.T) {
 }
 
 func TestMMOPlayerProbePreservesNeutral(t *testing.T) {
-	g := mmoShell{preview: &riverGame{s: &r.State{}}, farmNeutral: true}
+	g := mmoShell{
+		mmoWorldView:        mmoWorldView{preview: &riverGame{s: &r.State{}}},
+		mmoPlayerController: mmoPlayerController{farmNeutral: true},
+	}
 	g.controls.focused = true
 	probe := g.player
 	if g.applyFarmInput(&probe) != protocol.DirectionStop || !g.farmNeutral {

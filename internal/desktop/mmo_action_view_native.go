@@ -39,7 +39,7 @@ func (g *mmoShell) plainFarmView() (mmoFarmActionView, bool) {
 		!g.movement.enabled || g.movement.socket == nil || !g.movement.hasPose {
 		return mmoFarmActionView{}, false
 	}
-	if _, unresolved := g.unresolved[owner]; unresolved {
+	if g.tracker.unresolved(owner) {
 		return mmoFarmActionView{}, false
 	}
 	// Read the live socket, not the interpolated camera or persisted player.

@@ -26,7 +26,10 @@ func TestMMOStateRecovery(t *testing.T) {
 	}
 }
 func TestMMOStateMovement(t *testing.T) {
-	g := mmoShell{preview: &riverGame{s: &r.State{}}, farmNeutral: true}
+	g := mmoShell{
+		mmoWorldView:        mmoWorldView{preview: &riverGame{s: &r.State{}}},
+		mmoPlayerController: mmoPlayerController{farmNeutral: true},
+	}
 	g.controls.focused = true
 	g.controls.keys[e.KeyW].held = true
 	check := func(want playerAction) {

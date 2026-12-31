@@ -456,7 +456,12 @@ func TestMMOBoundNativeSenderActualProductionServer(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			g := &mmoShell{api: api, auth: a, loaded: loaded, preview: &riverGame{s: state}, hasRevision: true, lastRevision: loaded.Farm.Revision, movement: mmoMovementUI{enabled: true}}
+			g := &mmoShell{
+				mmoSession:          mmoSession{auth: a},
+				mmoWorldView:        mmoWorldView{loaded: loaded, preview: &riverGame{s: state}, lastRevision: loaded.Farm.Revision, hasRevision: true},
+				mmoNetwork:          mmoNetwork{api: api},
+				mmoPlayerController: mmoPlayerController{movement: mmoMovementUI{enabled: true}},
+			}
 			g.cachedPreview = g.preview
 			defer g.cancel()
 			farm := currentNativeBoundFarm(t, ctx, api, a)
@@ -707,7 +712,7 @@ func TestMMOBoundNativeSenderActualProductionServer(t *testing.T) {
 				t.Fatal("fresh downgrade test did not reach preflight", g.notice)
 			}
 			awaitNativeBoundPending(t, g)
-			if len(faults.recorded()) != 3 || g.commands.retry != nil || len(g.unresolved) != 0 || len(g.unresolvedMode) != 0 {
+			if len(faults.recorded()) != 3 || g.commands.retry != nil || len(g.tracker.byOwner) != 0 {
 				t.Fatal("fresh downgrade POSTed or latched unsent command", g.notice)
 			}
 			check, _, count := repo.state(t)

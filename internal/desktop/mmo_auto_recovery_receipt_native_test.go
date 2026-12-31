@@ -162,7 +162,12 @@ func TestMMOAutoRecoveryKnownAndUnknownReceipt(t *testing.T) {
 				t.Fatal(err)
 			}
 			p := &riverGame{s: s}
-			g := &mmoShell{api: api, auth: a, preview: p, cachedPreview: p, movement: mmoMovementUI{enabled: true}}
+			g := &mmoShell{
+				mmoSession:          mmoSession{auth: a},
+				mmoWorldView:        mmoWorldView{preview: p, cachedPreview: p},
+				mmoNetwork:          mmoNetwork{api: api},
+				mmoPlayerController: mmoPlayerController{movement: mmoMovementUI{enabled: true}},
+			}
 			defer g.closeFarmMovement()
 			if !g.installMMOSnapshot(client.Loaded{Profile: profile, Farm: f}, s) {
 				t.Fatal(g.notice)
@@ -206,7 +211,7 @@ func TestMMOAutoRecoveryKnownAndUnknownReceipt(t *testing.T) {
 			}
 			owner := g.commandOwner()
 			if failure == "unknown-malformed" {
-				if g.commands.retry == nil || !sameMMORequest(*g.commands.retry, request) || !sameMMORequest(g.unresolvedMode[owner].Request(), request) {
+				if record := g.tracker.pending(owner); record == nil || record.intent == nil || g.commands.retry == nil || !sameMMORequest(*g.commands.retry, request) || !sameMMORequest(record.intent.Request(), request) {
 					t.Fatal("unknown receipt lost")
 				}
 			} else if g.commands.retry != nil || g.acknowledgedFloor[owner] != 11 || g.lastRevision != 11 {

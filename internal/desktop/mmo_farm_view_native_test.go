@@ -127,7 +127,12 @@ func nativeViewFixtureWithMovement(t *testing.T, movement func(http.ResponseWrit
 	}
 	t.Cleanup(socket.Close)
 	preview := &riverGame{s: state}
-	g := &mmoShell{api: h, auth: a, loaded: client.Loaded{Profile: client.Profile{Account: a.Account, FarmID: a.FarmID, AppearanceID: protocol.DefaultAppearanceKey}, Farm: f}, preview: preview, cachedPreview: preview, hasRevision: true, lastRevision: f.Revision, movement: mmoMovementUI{enabled: true, socket: socket}}
+	g := &mmoShell{
+		mmoSession:          mmoSession{auth: a},
+		mmoWorldView:        mmoWorldView{loaded: client.Loaded{Profile: client.Profile{Account: a.Account, FarmID: a.FarmID, AppearanceID: protocol.DefaultAppearanceKey}, Farm: f}, preview: preview, cachedPreview: preview, lastRevision: f.Revision, hasRevision: true},
+		mmoNetwork:          mmoNetwork{api: h},
+		mmoPlayerController: mmoPlayerController{movement: mmoMovementUI{enabled: true, socket: socket}},
+	}
 	p, ok := socket.LatestPose()
 	if !ok {
 		t.Fatal("pose")
@@ -172,7 +177,7 @@ func viewFinish(t *testing.T, g *mmoShell, now time.Time) {
 		g.pending = nil
 		waitViewTestStopped(g)
 		g.movement.at = now
-		g.finishMMOFarmView(out.farmView, now)
+		g.finishMMOFarmView(out.(*mmoFarmViewResult), now)
 	case <-time.After(4 * time.Second):
 		t.Fatal("view timeout")
 	}
@@ -409,7 +414,7 @@ func TestMMOFarmViewBlockedHTTPForegroundPreempts(t *testing.T) {
 				// Foreground dispatcher can execute in the same frame; no
 				// need to wait for the canceled transport worker.
 				fired := make(chan struct{})
-				g.start(func(context.Context) mmoResult { close(fired); return mmoResult{} })
+				g.start(func(context.Context) mmoResult { close(fired); return mmoSnapshotResult{} })
 				select {
 				case <-fired:
 				case <-time.After(time.Second):
@@ -536,7 +541,7 @@ func TestMMOFarmViewCapabilityDowngradeClearsProof(t *testing.T) {
 				t.Fatal(e)
 			}
 			g.sendFarmCommand(q)
-			if g.pending != nil || g.unresolved[g.commandOwner()].RequestID != "" || g.notice != "Server chưa xác nhận lệnh theo phiên di chuyển. Chờ tự xác minh quyền thao tác." {
+			if g.pending != nil || g.tracker.unresolved(g.commandOwner()) || g.notice != "Server chưa xác nhận lệnh theo phiên di chuyển. Chờ tự xác minh quyền thao tác." {
 				t.Fatal("fresh command after capability downgrade")
 			}
 

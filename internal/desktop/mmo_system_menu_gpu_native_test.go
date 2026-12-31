@@ -56,7 +56,12 @@ func TestMMOSystemMenuNativeInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	sprites, _ := actors.Load(root)
-	g := &mmoShell{api: api, auth: auth, root: root, sprites: sprites, ui: &Game{font: face, riverMetrics: &riverTextMetrics{}}, movement: mmoMovementUI{enabled: true}}
+	g := &mmoShell{
+		mmoSession:          mmoSession{auth: auth},
+		mmoNetwork:          mmoNetwork{api: api},
+		mmoPlayerController: mmoPlayerController{movement: mmoMovementUI{enabled: true}},
+		mmoPresentation:     mmoPresentation{ui: &Game{font: face, riverMetrics: &riverTextMetrics{}}, sprites: sprites, root: root},
+	}
 	g.configureMMOMovementRollout()
 	if !g.installMMOSnapshot(loaded.loaded, loaded.state) {
 		t.Fatal(g.notice)

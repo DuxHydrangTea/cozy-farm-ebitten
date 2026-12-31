@@ -109,7 +109,9 @@ func TestMMOTownPostCheckpointRejectionNeverResumesFarm(t *testing.T) {
 		if townJoinCanKeepOld("town", true, false, true, e) || townJoinCanKeepOld("town", false, true, true, e) || townJoinCanKeepOld("town", false, false, false, e) {
 			t.Fatal("ambiguous/stale switch restored")
 		}
-		g := &mmoShell{town: mmoTownRuntime{mode: "joining", previous: "choose", target: "town-001", epoch: 7}}
+		g := &mmoShell{
+			mmoPlayerController: mmoPlayerController{town: mmoTownRuntime{mode: "joining", previous: "choose", target: "town-001", epoch: 7}},
+		}
 		g.finishTown(&mmoTownResult{kind: "join", target: "town-001", epoch: 7, err: e})
 		if g.town.mode != "recover_join" || !g.town.uncertain || !g.townBlocksFarm() {
 			t.Fatal("failed join unlocked", g.town.mode)
@@ -180,7 +182,10 @@ func TestMMOTownFailedAttachRetainsObservedRevisionFloor(t *testing.T) {
 	f.Revision = 9
 	auth := client.Auth{Account: client.Account{ID: "acct", Username: "farmer"}, FarmID: f.FarmID, AccessToken: "from-fetch"}
 	loaded := client.Loaded{Profile: client.Profile{Account: auth.Account, FarmID: auth.FarmID, AppearanceID: protocol.DefaultAppearanceKey}, Farm: f}
-	g := &mmoShell{auth: auth, town: mmoTownRuntime{mode: "joining", previous: "choose", target: "town-001", epoch: 1, revisionFloor: 6}}
+	g := &mmoShell{
+		mmoSession:          mmoSession{auth: auth},
+		mmoPlayerController: mmoPlayerController{town: mmoTownRuntime{mode: "joining", previous: "choose", target: "town-001", epoch: 1, revisionFloor: 6}},
+	}
 	g.finishTown(&mmoTownResult{kind: "join", target: "town-001", epoch: 1, joined: protocol.JoinResponse{ChannelID: "town-001", PublicActorID: "actor"}, auth: auth, loaded: loaded, state: state, err: client.ErrTransport})
 	if g.town.mode != "recover_join" || g.town.revisionFloor != 9 || g.preview != nil {
 		t.Fatal("failed attach lost floor or presented state", g.town.mode, g.town.revisionFloor)

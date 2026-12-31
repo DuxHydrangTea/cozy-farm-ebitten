@@ -68,8 +68,11 @@ func TestMMOCommandNativeGPU(t *testing.T) {
 	}
 	sprites, _ := actors.Load(root)
 	q := &commandGPUWitness{
-		mmoNativeWitness: mmoNativeWitness{shell: &mmoShell{api: api, root: root, ui: &Game{font: face, riverMetrics: &riverTextMetrics{}}, sprites: sprites}, out: out, width: width, height: height, started: time.Now()},
-		fixture:          fixture, tile: r.At(59, 94),
+		mmoNativeWitness: mmoNativeWitness{shell: &mmoShell{
+			mmoNetwork:      mmoNetwork{api: api},
+			mmoPresentation: mmoPresentation{ui: &Game{font: face, riverMetrics: &riverTextMetrics{}}, sprites: sprites, root: root},
+		}, out: out, width: width, height: height, started: time.Now()},
+		fixture: fixture, tile: r.At(59, 94),
 	}
 	e.SetWindowSize(width, height)
 	e.SetRunnableOnUnfocused(true)

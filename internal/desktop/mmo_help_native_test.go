@@ -183,7 +183,7 @@ func TestMMOHelpFarmRealTransportReadOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.sendFarmCommand(q)
-	if g.pending != nil || len(g.unresolved) != 0 {
+	if g.pending != nil || len(g.tracker.byOwner) != 0 {
 		t.Fatal("help permitted command")
 	}
 	viewTick(g, now.Add(time.Minute), true)

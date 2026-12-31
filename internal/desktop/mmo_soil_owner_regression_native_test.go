@@ -49,7 +49,9 @@ func TestDuxMMOSoilOwnerResetRetiresBothPreviews(t *testing.T) {
 				if !alias {
 					parked = makePreview(t)
 				}
-				g := &mmoShell{preview: active, cachedPreview: parked}
+				g := &mmoShell{
+					mmoWorldView: mmoWorldView{preview: active, cachedPreview: parked},
+				}
 				if identityReject {
 					g.auth = client.Auth{AccessToken: "synthetic", FarmID: "qa", Account: protocol.Account{ID: "owner"}}
 					foreign := client.Loaded{Profile: client.Profile{Account: protocol.Account{ID: "other"}, FarmID: "qa", AppearanceID: protocol.DefaultAppearanceKey}, Farm: client.Farm{FarmID: "qa"}}

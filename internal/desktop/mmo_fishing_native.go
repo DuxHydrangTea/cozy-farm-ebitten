@@ -214,7 +214,7 @@ func (g *mmoShell) fishCanOpen() bool {
 	if g.town.panel != nil && g.town.panel.open {
 		return false
 	}
-	if _, ok := g.unresolved[g.commandOwner()]; ok {
+	if g.tracker.unresolved(g.commandOwner()) {
 		return false
 	}
 	_, ok := g.api.(client.FishingAPI)
@@ -585,13 +585,13 @@ func (g *mmoShell) sendFishingIntent(i mmoFishingIntent, replay bool) bool {
 			out.err = err
 			out.noPost = true
 			fishReadResult(ctx, out, baseAPI, a)
-			return mmoResult{fishing: out}
+			return out
 		}
 		if cancelFresh != nil && cancelFresh.Load() {
 			out.noPost = true
 			out.err = client.ErrModeNotReady
 			fishReadResult(ctx, out, baseAPI, a)
-			return mmoResult{fishing: out}
+			return out
 		}
 		if i.action != nil {
 			v, err := api.FishingAction(ctx, a.AccessToken, q.lease, *i.action)
@@ -629,7 +629,7 @@ func (g *mmoShell) sendFishingIntent(i mmoFishingIntent, replay bool) bool {
 				out.handle = nil
 			}
 		}
-		return mmoResult{fishing: out}
+		return out
 	})
 	return true
 }
@@ -725,7 +725,7 @@ func (g *mmoShell) fishRuntimeAction(kind string, down bool) bool {
 			out.handle = nil
 			fishReadResult(ctx, out, baseAPI, a)
 		}
-		return mmoResult{fishing: out}
+		return out
 	})
 	return true
 }
@@ -775,7 +775,7 @@ func (g *mmoShell) discardLateFishingStart(out *mmoFishingResult) {
 		v.err = v.closeReturnedHandle()
 		v.handle = nil
 		fishReadExactOwned(ctx, api, a, v)
-		return mmoResult{fishing: v}
+		return v
 	})
 }
 func (g *mmoShell) finishFishing(out *mmoFishingResult) {
@@ -796,10 +796,7 @@ func (g *mmoShell) finishFishing(out *mmoFishingResult) {
 	}
 	f := &g.fishing
 	if out.receipt != nil {
-		if g.acknowledgedFloor == nil {
-			g.acknowledgedFloor = make(map[mmoCommandOwner]int64)
-		}
-		g.acknowledgedFloor[out.owner] = max(g.acknowledgedFloor[out.owner], out.receipt.Revision)
+		g.acknowledge(out.owner, out.receipt.Revision)
 	}
 	if out.kind == "intent" {
 		canceled := f.closeRequested || g.inputFocusBlocked || (f.cancelFresh != nil && f.cancelFresh.Load())

@@ -165,7 +165,12 @@ func TestMMOTownTradeNativeActualMockWire(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			g := &mmoShell{api: api, auth: a, loaded: loaded, preview: &riverGame{s: state}, hasRevision: true, lastRevision: 0, movement: mmoMovementUI{enabled: true}}
+			g := &mmoShell{
+				mmoSession:          mmoSession{auth: a},
+				mmoWorldView:        mmoWorldView{loaded: loaded, preview: &riverGame{s: state}, lastRevision: 0, hasRevision: true},
+				mmoNetwork:          mmoNetwork{api: api},
+				mmoPlayerController: mmoPlayerController{movement: mmoMovementUI{enabled: true}},
+			}
 			g.cachedPreview = g.preview
 			g.town = mmoTownRuntime{mode: "town", joined: join, conn: conn, frame: first, hasFrame: true, panel: newRiverMMOTown(100, 100, nil), pump: &mmoTownDirectionPump{desired: protocol.DirectionStop, changed: make(chan struct{}, 1)}}
 			if !g.openMMOTownShop() {
@@ -256,7 +261,9 @@ func TestMMOTownTradeQuoteRejectsClampAndNeverMutates(t *testing.T) {
 	if !ok {
 		t.Fatal("projection")
 	}
-	g := &mmoShell{townShop: mmoTownShop{open: true, mode: r.TownBuy, venue: "seed-house", items: []r.FarmItem{r.SeedItem(r.CropWheat)}, quantity: 1}}
+	g := &mmoShell{
+		mmoPanels: mmoPanels{townShop: mmoTownShop{open: true, mode: r.TownBuy, venue: "seed-house", items: []r.FarmItem{r.SeedItem(r.CropWheat)}, quantity: 1}},
+	}
 	q, ok := g.townShopQuote(projection)
 	if !ok || q.Unit != 200 || q.Quantity != 1 {
 		t.Fatal(q)

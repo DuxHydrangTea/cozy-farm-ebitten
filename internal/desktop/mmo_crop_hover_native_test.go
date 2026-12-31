@@ -205,7 +205,9 @@ func BenchmarkMMOCropHoverDensePlacement(b *testing.B) {
 			s.Fields[r.At(row, col).ID()] = r.Plot{Planted: true, Crop: r.CropApple, Growth: .85, Moist: 20}
 		}
 	}
-	g := &mmoShell{preview: &riverGame{s: s}}
+	g := &mmoShell{
+		mmoWorldView: mmoWorldView{preview: &riverGame{s: s}},
+	}
 	q := r.At(50, 50)
 	f := s.Fields[q.ID()]
 	cam := riverCamera{x: q.Col*32 - 640, y: q.Row*32 - 360, px: q.Col*32 - 32, py: q.Row * 32}

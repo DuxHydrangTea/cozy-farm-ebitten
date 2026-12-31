@@ -64,7 +64,7 @@ func (g *mmoShell) marketScope() (mmoMarketScope, *r.State, bool) {
 	return mmoMarketScope{g.auth, t.conn, t.conn.Generation(), lease.TownGeneration, t.joined.ChannelID, t.joined.PublicActorID, s.NearbyVenue(), s.NearbyMarket(), t.frame.Self.X, t.frame.Self.Y, t.frame.Self.Facing}, s, true
 }
 func (g *mmoShell) marketLocked() bool {
-	_, unresolved := g.unresolved[g.commandOwner()]
+	unresolved := g.tracker.unresolved(g.commandOwner())
 	return g.pending != nil || g.commands.busy || g.commands.retry != nil || unresolved || g.cadencePending() || g.cadenceVisualActive() || g.inputFocusBlocked || g.refillAnomalyLocked() || g.townShop.open || g.journal.ui.open || g.shipping.open || g.building.open
 }
 func (g *mmoShell) marketProjection() (mmoMarketScope, *r.State, bool) {
@@ -112,12 +112,10 @@ func (g *mmoShell) beginMarketRead() {
 	p.message = "Đang đọc dữ liệu sở hữu từ server…"
 	a, api := g.auth, g.api
 	g.start(func(ctx context.Context) mmoResult {
-		out := loadMMO(ctx, api, a)
-		out.marketRead = &q
-		return out
+		return mmoMarketRead{mmoSnapshotResult: loadMMO(ctx, api, a), marketRead: &q}
 	})
 }
-func (g *mmoShell) finishMarketRead(out mmoResult) {
+func (g *mmoShell) finishMarketRead(out mmoMarketRead) {
 	q := out.marketRead
 	if q == nil || g.auth != q.auth {
 		return

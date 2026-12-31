@@ -63,7 +63,9 @@ func TestMMOSystemMenuRecoveryPhaseChangesRetireGesture(t *testing.T) {
 		{"settle", mmoAutoRecovery{active: true, kind: "farm"}, mmoAutoRecovery{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			g := &mmoShell{recovery: tc.before}
+			g := &mmoShell{
+				mmoSession: mmoSession{recovery: tc.before},
+			}
 			g.systemMenu.begin(true)
 			g.stepMMOSystemMenu(mmoSystemInput{ready: true, quiet: true}, tc.before)
 			g.stepMMOSystemMenu(mmoSystemInput{ready: true, press: true, down: true, hit: mmoSystemLeave}, tc.before)

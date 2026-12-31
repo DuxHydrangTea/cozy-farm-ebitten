@@ -47,7 +47,7 @@ func (v *mmoIndoorResult) close() {
 		v.recovery.Farm.Close()
 	}
 }
-func (g *mmoShell) resetMMOIndoor() {
+func (g *mmoPlayerController) resetMMOIndoor() {
 	if g.indoor.socket != nil {
 		g.indoor.socket.SetDirection(protocol.DirectionStop)
 		g.indoor.socket.Close()
@@ -143,10 +143,10 @@ func (g *mmoShell) beginMMOIndoorEnter() bool {
 		defer cancel()
 		ack, err := api.EnterIndoor(op, a, s, rev)
 		if err != nil {
-			return mmoResult{indoor: &mmoIndoorResult{kind: "enter", auth: a, floor: rev, err: err}}
+			return &mmoIndoorResult{kind: "enter", auth: a, floor: rev, err: err}
 		}
 		s.Close()
-		return mmoResult{indoor: indoorRecoveryResult(op, api, a, ack.Revision, "enter", enabled)}
+		return indoorRecoveryResult(op, api, a, ack.Revision, "enter", enabled)
 	})
 	return true
 }
@@ -171,10 +171,10 @@ func (g *mmoShell) beginMMOIndoorLeave() bool {
 		op, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
 		if err := api.LeaveIndoor(op, a, socket, p.Revision); err != nil {
-			return mmoResult{indoor: &mmoIndoorResult{kind: "leave", auth: a, floor: p.Revision, err: err}}
+			return &mmoIndoorResult{kind: "leave", auth: a, floor: p.Revision, err: err}
 		}
 		socket.Close()
-		return mmoResult{indoor: indoorRecoveryResult(op, api, a, p.Revision, "leave", enabled)}
+		return indoorRecoveryResult(op, api, a, p.Revision, "leave", enabled)
 	})
 	return true
 }
@@ -188,7 +188,7 @@ func (g *mmoShell) beginMMOIndoorRecovery() bool {
 	g.start(func(ctx context.Context) mmoResult {
 		op, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
-		return mmoResult{indoor: indoorRecoveryResult(op, api, a, floor, "recover", enabled)}
+		return indoorRecoveryResult(op, api, a, floor, "recover", enabled)
 	})
 	return true
 }
@@ -205,10 +205,7 @@ func (g *mmoShell) finishMMOIndoor(v *mmoIndoorResult) {
 		return
 	}
 	g.indoor.floor = max(g.indoor.floor, v.floor, g.lastRevision, g.acknowledgedFloor[g.commandOwner()])
-	if g.acknowledgedFloor == nil {
-		g.acknowledgedFloor = make(map[mmoCommandOwner]int64)
-	}
-	g.acknowledgedFloor[g.commandOwner()] = max(g.acknowledgedFloor[g.commandOwner()], v.floor)
+	g.acknowledge(g.commandOwner(), v.floor)
 	fail := func() {
 		v.close()
 		g.recoverIndoorView()
@@ -290,7 +287,7 @@ func (g *mmoShell) finishMMOIndoor(v *mmoIndoorResult) {
 		}
 		g.resetMMOIndoor()
 		g.closeFarmMovement()
-		g.finishFarmMovement(mmoResult{movement: v.recovery.Farm})
+		g.finishFarmMovement(mmoMovementResult{movement: v.recovery.Farm})
 		g.farmNeutral = true
 		g.notice = "Đã xác minh đang ở sân nông trại."
 	default:
@@ -355,7 +352,7 @@ func (g *mmoShell) advanceMMOIndoor(ready bool) bool {
 						err = client.ErrIdentity
 					}
 					v.err = err
-					return mmoResult{indoor: v}
+					return v
 				}
 				f, err := api.Farm(op, a.AccessToken)
 				v.err = err
@@ -363,7 +360,7 @@ func (g *mmoShell) advanceMMOIndoor(ready bool) bool {
 					v.recovery.Loaded = client.Loaded{Profile: me, Farm: f}
 					v.state, v.err = decodeMMOFarm(f)
 				}
-				return mmoResult{indoor: v}
+				return v
 			})
 			return true
 		}

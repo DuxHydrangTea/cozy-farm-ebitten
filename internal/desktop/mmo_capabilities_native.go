@@ -8,7 +8,7 @@ package desktop
 type mmoCapabilities struct{ predict, mapContext, refresh, help bool }
 
 func (g *mmoShell) farmCapabilities() mmoCapabilities {
-	_, unresolved := g.unresolved[g.commandOwner()]
+	unresolved := g.tracker.unresolved(g.commandOwner())
 	if g.helpBlocksInput() || g.inputFocusBlocked || g.fishingLocked() ||
 		g.shipping.open || g.shipping.armed || g.journal.ui.open || g.journal.read != nil ||
 		g.productive.open || g.building.open || g.building.review != nil || g.building.source != nil ||

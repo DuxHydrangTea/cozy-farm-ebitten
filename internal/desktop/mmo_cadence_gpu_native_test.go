@@ -68,7 +68,11 @@ func TestMMOCadenceNativeGPU(t *testing.T) {
 		t.Fatal(e1)
 	}
 	sprites, _ := actors.Load(root)
-	g := &mmoShell{api: api, root: root, ui: &Game{font: face, riverMetrics: &riverTextMetrics{}}, sprites: sprites, movement: mmoMovementUI{enabled: true}}
+	g := &mmoShell{
+		mmoNetwork:          mmoNetwork{api: api},
+		mmoPlayerController: mmoPlayerController{movement: mmoMovementUI{enabled: true}},
+		mmoPresentation:     mmoPresentation{ui: &Game{font: face, riverMetrics: &riverTextMetrics{}}, sprites: sprites, root: root},
+	}
 	q := &cadenceNativeWitness{mmoNativeWitness: mmoNativeWitness{shell: g, out: out, width: width, height: height, started: time.Now()}, fixture: f, tile: r.At(59, 94)}
 	e.SetWindowSize(width, height)
 	e.SetRunnableOnUnfocused(true)

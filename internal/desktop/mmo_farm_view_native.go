@@ -44,7 +44,7 @@ type mmoFarmViewAnchor struct {
 func (g *mmoShell) farmViewAnchor(scope client.FarmViewScope, p client.FarmPose) mmoFarmViewAnchor {
 	return mmoFarmViewAnchor{g.movement.socket, g.preview.s, g.auth, g.loaded.Profile, scope, p.X, p.Y, p.Facing}
 }
-func (g *mmoShell) resetFarmViewTimer() {
+func (g *mmoNetwork) resetFarmViewTimer() {
 	g.farmView.next = time.Time{}
 	g.farmView.anchor = mmoFarmViewAnchor{}
 	g.farmView.ackWaitSince = time.Time{}
@@ -71,7 +71,7 @@ type mmoFarmViewResult struct {
 	err     error
 }
 
-func (g *mmoShell) clearMMOFarmView() {
+func (g *mmoNetwork) clearMMOFarmView() {
 	// Preserve the canceled-worker drain across auth/mode changes. No new
 	// periodic request may start until that worker has actually completed.
 	v := &g.farmView
@@ -96,7 +96,7 @@ func (g *mmoShell) interruptMMOFarmView() {
 func (g *mmoShell) farmViewPreemptedThisFrame() bool {
 	return g.frame != 0 && g.farmView.interruptedFrame == g.frame
 }
-func (g *mmoShell) drainMMOFarmView() {
+func (g *mmoNetwork) drainMMOFarmView() {
 	if p := g.farmView.retired; p != nil {
 		select {
 		case <-p.done:
@@ -253,7 +253,7 @@ func (g *mmoShell) tickMMOFarmView(now time.Time, idle bool) {
 				out.state, out.err = decodeMMOFarm(full)
 			}
 		}
-		return mmoResult{farmView: out}
+		return out
 	})
 	g.pending.backgroundView = true
 }
@@ -270,7 +270,7 @@ func (g *mmoShell) finishMMOFarmViewWitness(out *mmoFarmViewResult, now time.Tim
 	q := out.request
 	g.farmView.request = nil
 	g.farmView.next = now.Add(mmoFarmViewInterval)
-	_, unresolved := g.unresolved[g.commandOwner()]
+	unresolved := g.tracker.unresolved(g.commandOwner())
 	if g.commands.busy || g.commands.retry != nil || unresolved || g.cadencePending() || !live || !g.sameFarmViewPose(q, pose) || g.inputFocusBlocked || g.api != q.api || g.auth != q.auth || g.loaded.Profile != q.profile || g.movement.socket != q.socket || g.preview.s != q.owner || scope.Connection != q.scope.Connection || scope.Generation != q.scope.Generation || g.loaded.Farm.Revision != q.revision || !g.loaded.Farm.ServerTime.Equal(q.observed) || g.loaded.Farm.ModeCommandsBound != q.modeBound || g.loaded.Farm.NatureReady != q.natureReady || g.farmView.proof != q.proof {
 		g.clearMMOFarmView()
 		return

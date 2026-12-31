@@ -99,14 +99,19 @@ func TestMMOIndoorNativeShellRealTCP(t *testing.T) {
 	if res.err != nil || res.state.Player != at || !res.state.NearInteriorEntrance() {
 		t.Fatal("door fixture", res.err, res.state.Player)
 	}
-	g := &mmoShell{api: f.api, auth: a, loaded: res.loaded, preview: &riverGame{s: res.state}, movement: mmoMovementUI{enabled: true}, lastRevision: rec.Revision, hasRevision: true}
+	g := &mmoShell{
+		mmoSession:          mmoSession{auth: a},
+		mmoWorldView:        mmoWorldView{loaded: res.loaded, preview: &riverGame{s: res.state}, lastRevision: rec.Revision, hasRevision: true},
+		mmoNetwork:          mmoNetwork{api: f.api},
+		mmoPlayerController: mmoPlayerController{movement: mmoMovementUI{enabled: true}},
+	}
 	g.cachedPreview = g.preview
 	defer func() { g.cancel(); g.resetMMOIndoor(); g.closeFarmMovement() }()
 	farm, e := f.api.OpenFarmSocket(ctx, a)
 	if e != nil {
 		t.Fatal(e)
 	}
-	g.finishFarmMovement(mmoResult{movement: farm})
+	g.finishFarmMovement(mmoMovementResult{movement: farm})
 	wait := func(msg string, pred func() bool) {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)

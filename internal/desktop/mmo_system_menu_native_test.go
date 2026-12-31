@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"cozyfarm.local/golang/internal/mmo/client"
 	"cozyfarm.local/golang/internal/mmo/protocol"
 )
 
@@ -106,14 +107,15 @@ func TestMMOSystemEscapeRoutesAndStateUnchanged(t *testing.T) {
 			g.commands.kind = ""
 			owner := g.commandOwner()
 			req := protocol.CommandRequest{Type: protocol.CommandHarvest, ExpectedRevision: 1}
-			g.unresolved = map[mmoCommandOwner]protocol.CommandRequest{owner: req}
+			g.tracker.begin(owner, req, client.ModeFarm, nil)
+			g.tracker.interrupt(owner)
 			g.commands.retry = &req
 			token := g.auth.AccessToken
 			epoch := g.sessionEpoch
 			tc.setup(g)
 			g.handleMMOSystemEscape(time.Now())
 			actual, _ := json.Marshal(g.preview.s)
-			if !tc.verify(g) || g.auth.AccessToken != token || g.sessionEpoch != epoch || g.pending != nil || len(m.requests) != 0 || !bytes.Equal(actual, original) || g.commands.retry == nil || g.unresolved[owner].Type != req.Type || !g.systemMenu.blocks() {
+			if !tc.verify(g) || g.auth.AccessToken != token || g.sessionEpoch != epoch || g.pending != nil || len(m.requests) != 0 || !bytes.Equal(actual, original) || g.commands.retry == nil || !g.tracker.unresolved(owner) || g.tracker.pending(owner).request.Type != req.Type || !g.systemMenu.blocks() {
 				t.Fatalf("unexpected route: menu=%+v auth=%t pending=%t state=%t", g.systemMenu, g.auth.AccessToken == token, g.pending != nil, bytes.Equal(actual, original))
 			}
 		})

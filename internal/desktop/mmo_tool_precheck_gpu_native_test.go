@@ -48,7 +48,12 @@ func TestMMOToolPrecheckNativeInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	sprites, _ := actors.Load(root)
-	g := &mmoShell{api: api, auth: a, root: root, sprites: sprites, ui: &Game{font: face, riverMetrics: &riverTextMetrics{}}, movement: mmoMovementUI{enabled: true}}
+	g := &mmoShell{
+		mmoSession:          mmoSession{auth: a},
+		mmoNetwork:          mmoNetwork{api: api},
+		mmoPlayerController: mmoPlayerController{movement: mmoMovementUI{enabled: true}},
+		mmoPresentation:     mmoPresentation{ui: &Game{font: face, riverMetrics: &riverTextMetrics{}}, sprites: sprites, root: root},
+	}
 	t.Setenv("COZY_MMO_MOVEMENT_V1", "")
 	g.configureMMOMovementRollout()
 	if !g.installMMOSnapshot(loaded.loaded, loaded.state) {

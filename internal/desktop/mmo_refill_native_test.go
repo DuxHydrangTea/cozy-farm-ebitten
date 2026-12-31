@@ -319,7 +319,7 @@ func TestMMORefillAnomalyRequiresExplicitVerifiedRead(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	g.unresolved = map[mmoCommandOwner]protocol.CommandRequest{owner: q}
+	g.tracker.begin(owner, q, client.ModeFarm, nil)
 	g.refillWitnesses = map[mmoCommandOwner]mmoRefillWitness{owner: {requestID: q.RequestID, before: 1, capacity: 20}}
 	s, e := decodeMMOFarm(m.farm)
 	if e != nil {
@@ -330,7 +330,7 @@ func TestMMORefillAnomalyRequiresExplicitVerifiedRead(t *testing.T) {
 	profile := client.Profile{Account: g.auth.Account, FarmID: owner.farm, AppearanceID: "default"}
 	receipt := protocol.CommandResponse{Revision: 2, ServerTime: m.farm.ServerTime, Result: json.RawMessage(`{"affected":1,"quantity":18}`)}
 	outcome := client.CommandOutcome{Auth: g.auth, Loaded: client.Loaded{Profile: profile, Farm: m.farm}, Receipt: &receipt}
-	g.finishFarmCommand(mmoResult{command: &outcome, request: &q, state: s})
+	(mmoCommandResult{owner: owner, command: &outcome, request: &q, state: s}).applyMMO(g, mmoViewWitness{})
 	if !g.refillAnomalyLocked() || g.preview != nil || g.acknowledgedFloor[owner] != 2 || g.commands.retry != nil {
 		t.Fatalf("not fail closed: %s", g.notice)
 	}

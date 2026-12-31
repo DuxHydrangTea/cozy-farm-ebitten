@@ -102,7 +102,12 @@ func TestMMOAutoRecoveryFourClientsStaggeredOutage(t *testing.T) {
 			t.Fatal(e)
 		}
 		p := &riverGame{s: private}
-		g := &mmoShell{api: api, auth: x.a, preview: p, cachedPreview: p, movement: mmoMovementUI{enabled: true}}
+		g := &mmoShell{
+			mmoSession:          mmoSession{auth: x.a},
+			mmoWorldView:        mmoWorldView{preview: p, cachedPreview: p},
+			mmoNetwork:          mmoNetwork{api: api},
+			mmoPlayerController: mmoPlayerController{movement: mmoMovementUI{enabled: true}},
+		}
 		x.g = g
 		defer g.closeFarmMovement()
 		if !g.installMMOSnapshot(client.Loaded{Profile: x.profile, Farm: x.f}, private) {
@@ -201,7 +206,11 @@ func TestMMOAutoRecoveryForeignOwnerAndSessionReset(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	g := &mmoShell{api: api, auth: a, acknowledgedFloor: map[mmoCommandOwner]int64{{a.Account.ID, a.FarmID}: 9}}
+	g := &mmoShell{
+		mmoSession:      mmoSession{auth: a},
+		mmoNetwork:      mmoNetwork{api: api},
+		mmoOwnerRecords: mmoOwnerRecords{acknowledgedFloor: map[mmoCommandOwner]int64{{a.Account.ID, a.FarmID}: 9}},
+	}
 	now := time.Now()
 	g.tickMMORecovery(now)
 	oldEpoch := g.sessionEpoch
@@ -271,7 +280,10 @@ func TestMMOAutoRecoveryLogoutCancelsPendingAndNewEpoch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g := &mmoShell{api: api, auth: a}
+	g := &mmoShell{
+		mmoSession: mmoSession{auth: a},
+		mmoNetwork: mmoNetwork{api: api},
+	}
 	now := time.Now()
 	g.tickMMORecovery(now)
 	oldEpoch := g.sessionEpoch

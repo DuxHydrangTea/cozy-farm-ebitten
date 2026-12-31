@@ -190,13 +190,13 @@ func (g *mmoShell) sendMMOIndoorFurniture(intent client.IndoorFurnitureIntent, r
 					select {
 					case <-wait.Done():
 						v.err = client.ErrTransport
-						return mmoResult{indoor: v}
+						return v
 					case <-ticker.C:
 					}
 				}
 			}
 		}
-		return mmoResult{indoor: v}
+		return v
 	})
 	return true
 }
@@ -213,10 +213,7 @@ func (g *mmoShell) finishMMOIndoorFurniture(v *mmoIndoorResult) {
 		delete(g.indoorIntents, owner)
 	}
 	if out.Receipt != nil {
-		if g.acknowledgedFloor == nil {
-			g.acknowledgedFloor = map[mmoCommandOwner]int64{}
-		}
-		g.acknowledgedFloor[owner] = max(g.acknowledgedFloor[owner], out.Receipt.Revision)
+		g.acknowledge(owner, out.Receipt.Revision)
 		g.indoor.floor = max(g.indoor.floor, out.Receipt.Revision)
 	}
 	if out.Auth.AccessToken == "" {

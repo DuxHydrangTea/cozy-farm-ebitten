@@ -156,7 +156,7 @@ func (h *mmoHelpUI) step(in mmoHelpInput) int {
 	}
 	return 0
 }
-func (g *mmoShell) helpBlocksInput() bool {
+func (g *mmoPanels) helpBlocksInput() bool {
 	return g.helpUI.open || g.helpUI.releaseBlocked || g.systemMenu.blocks()
 }
 func (g *mmoShell) currentHelpScope() (mmoHelpScope, bool) {

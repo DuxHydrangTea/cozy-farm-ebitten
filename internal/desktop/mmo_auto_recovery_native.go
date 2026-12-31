@@ -50,7 +50,7 @@ func (g *mmoShell) recoveryKind() string {
 	if _, ok := g.indoorUnresolved(); ok {
 		return "indoor-receipt"
 	}
-	if _, ok := g.unresolved[owner]; ok || g.commands.retry != nil {
+	if g.tracker.unresolved(owner) || g.commands.retry != nil {
 		return "command-receipt"
 	}
 	if g.indoor.mode == "recover" {
@@ -154,48 +154,14 @@ func recoveryPermanent(err error) bool {
 	}
 	return false
 }
-func (g *mmoShell) recoveryObserve(v mmoResult) {
-	if g.auth.AccessToken == "" || v.logout {
+func (g *mmoShell) recoveryObserve(v mmoObservation) {
+	if g.auth.AccessToken == "" || v.check == skipRecovery {
 		return
 	}
-	// Existing specialized workers validate their own scoped results. Only
-	// classify a failure here when the matching worker actually completed,
-	// or an explicit owned read failed under this same owner.
 	err := v.err
-	if v.command != nil {
-		err = v.command.ReadErr
-		if err == nil && v.command.RetrySame {
-			err = v.command.CommandErr
-		}
-	}
-	if v.indoor != nil {
-		err = v.indoor.err
-		if o := v.indoor.furniture; o != nil {
-			if o.ReadErr != nil {
-				err = o.ReadErr
-			} else if o.RetrySame {
-				err = o.CommandErr
-			}
-		}
-	}
-	if v.town != nil {
-		err = v.town.err
-	}
-	if v.farmView != nil {
-		err = v.farmView.err
-	}
-	if v.fishing != nil {
-		err = v.fishing.readErr
-		if err == nil {
-			err = v.fishing.err
-		}
-	}
-	if v.cadence != nil {
-		err = v.cadence.err
-	}
 	// Scoped survey/market/journal failures previously only closed a modal.
 	// A real failed authenticated full read must also retire the old lease.
-	if err != nil && (v.mapRead != nil || v.marketRead != nil || v.journalRead != nil) && g.fishing.handle == nil {
+	if err != nil && v.check == checkScopedRead && g.fishing.handle == nil {
 		g.invalidateMMOModeAuth()
 		g.quarantineRecovery()
 	}
@@ -206,8 +172,23 @@ func (g *mmoShell) recoveryObserve(v mmoResult) {
 	if g.recovery.owner != g.commandOwner() || g.recovery.epoch != g.sessionEpoch {
 		g.recovery = mmoAutoRecovery{owner: g.commandOwner(), epoch: g.sessionEpoch}
 	}
-	if err == nil && (v.town != nil && kind == g.recovery.kind || v.indoor != nil && kind == g.recovery.kind || v.farmView != nil && g.preview == nil || v.movementOpen && g.movement.socket == nil || v.mapRead == nil && v.marketRead == nil && v.journalRead == nil && v.command == nil && v.fishing == nil && v.cadence == nil && v.indoor == nil && v.town == nil && v.farmView == nil && g.preview == nil && g.pending == nil) {
-		err = client.ErrResponse // install rejected floor/owner/wire envelope
+	if err == nil {
+		// A successful transport can still fail installation (identity,
+		// revision floor or wire envelope). Inspect the resulting state.
+		rejected := false
+		switch v.check {
+		case checkMode:
+			rejected = kind == g.recovery.kind
+		case checkFarmView:
+			rejected = g.preview == nil
+		case checkSnapshot:
+			rejected = g.preview == nil && g.pending == nil
+		case checkMovement:
+			rejected = g.movement.socket == nil || (g.preview == nil && g.pending == nil)
+		}
+		if rejected {
+			err = client.ErrResponse
+		}
 	}
 	if err == nil {
 		return

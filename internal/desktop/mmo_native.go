@@ -21,93 +21,6 @@ import (
 	e "github.com/hajimehoshi/ebiten/v2"
 )
 
-// mmoShell owns only presentation and ephemeral auth state. In M1 this
-// cannot call River Update, local save adapters or Advance. A snapshot
-// preview is explicitly read-only until M2's authoritative commands.
-type mmoShell struct {
-	player             playerFSM
-	events             mmoPresentationEvents
-	controls           mmoInputFrame
-	api                client.API
-	ui                 *Game
-	sprites            *actors.Sprites
-	root               string
-	username, password string
-	register           bool
-	focus              int
-	inputFocusBlocked  bool
-	auth               client.Auth
-	loaded             client.Loaded
-	pending            *mmoPending
-	preview            *riverGame
-	cachedPreview      *riverGame
-	lastRevision       int64
-	hasRevision        bool
-	commands           mmoCommandUI
-	shipping           mmoShippingUI
-	building           mmoBuildUI
-	journal            mmoJournalShell
-	productive         mmoProductiveUI
-	fishing            mmoFishingRuntime
-	fishingRecovery    map[mmoCommandOwner]mmoFishingIntent
-
-	cadence           mmoCadenceUI
-	movement          mmoMovementUI
-	farmView          mmoFarmViewUI
-	farmMap           mmoFarmMapUI
-	helpUI            mmoHelpUI
-	systemMenu        mmoSystemMenu
-	helpMotion        riverMotionPreference
-	town              mmoTownRuntime
-	townShop          mmoTownShop
-	townMarket        mmoTownMarketUI
-	indoor            mmoIndoorRuntime
-	indoorIntents     map[mmoCommandOwner]client.IndoorFurnitureIntent
-	farmNeutral       bool
-	unresolved        map[mmoCommandOwner]protocol.CommandRequest
-	unresolvedScopes  map[mmoCommandOwner]client.ModeCommandScope
-	unresolvedMode    map[mmoCommandOwner]client.ModeCommandIntent
-	acknowledgedFloor map[mmoCommandOwner]int64
-	observedFloor     map[mmoCommandOwner]int64 // last applied full read, scoped to owner across re-login
-	sessionEpoch      uint64
-	recovery          mmoAutoRecovery
-	refillWitnesses   map[mmoCommandOwner]mmoRefillWitness
-	refillAnomalies   map[mmoCommandOwner]mmoRefillAnomaly
-	notice            string
-	townHUDNotice     mmoTownHUDNotice
-	frame             int
-
-	townPredictionEnabled bool // negotiated local presentation rollout; never authority
-	farmPredictionEnabled bool // negotiated local presentation rollout; never authority
-}
-type mmoResult struct {
-	auth        client.Auth
-	loaded      client.Loaded
-	state       *r.State
-	err         error
-	logout      bool
-	command     *client.CommandOutcome
-	cadence     *mmoCadenceResult
-	movement    *client.FarmSocket
-	farmView    *mmoFarmViewResult
-	journalRead *mmoJournalScope
-	fishing     *mmoFishingResult
-	marketRead  *mmoMarketScope
-	mapRead     *mmoFarmMapScope
-
-	movementOpen, movementRead bool
-	cadenceRead                bool
-	refillReconcile            bool
-	request                    *protocol.CommandRequest
-	town                       *mmoTownResult
-	indoor                     *mmoIndoorResult
-}
-type mmoPending struct {
-	backgroundView bool
-	cancel         context.CancelFunc
-	done           chan mmoResult
-}
-
 func RunMMO(root string, api client.API) error {
 	if api == nil {
 		return errors.New("MMO API unavailable")
@@ -118,7 +31,10 @@ func RunMMO(root string, api client.API) error {
 	}
 	sprites, _ := actors.Load(root)
 	motion := nativeMMOMotionPreference()
-	g := &mmoShell{root: root, api: api, ui: &Game{font: face, riverMetrics: &riverTextMetrics{}, reduced: motion.reduced}, sprites: sprites, helpMotion: motion}
+	g := &mmoShell{
+		mmoNetwork:      mmoNetwork{api: api},
+		mmoPresentation: mmoPresentation{ui: &Game{font: face, riverMetrics: &riverTextMetrics{}, reduced: motion.reduced}, sprites: sprites, root: root, helpMotion: motion},
+	}
 	_, g.movement.enabled = api.(client.FarmMovementAPI)
 	g.configureMMOMovementRollout()
 	e.SetWindowTitle("Cozy Farm • Online")
@@ -136,53 +52,6 @@ func RunMMO(root string, api client.API) error {
 	return e.RunGame(g)
 }
 func (g *mmoShell) Layout(_, _ int) (int, int) { return 1280, 720 }
-func (g *mmoShell) cancel() {
-	if g.pending != nil {
-		p := g.pending
-		p.cancel()
-		g.pending = nil
-		// A canceled asynchronous socket open must not leak a live lease
-		// if the worker completed just after the UI discarded its result.
-		go func() {
-			result := <-p.done
-			if result.fishing != nil && result.fishing.handle != nil {
-				_ = result.fishing.closeReturnedHandle()
-			}
-			if result.indoor != nil {
-				result.indoor.close()
-			}
-			if result.movement != nil {
-				result.movement.Close()
-			}
-			if result.town != nil {
-				if result.town.conn != nil {
-					result.town.conn.Close()
-				}
-				if result.town.farm != nil {
-					result.town.farm.Close()
-				}
-			}
-		}()
-	}
-	g.password = ""
-}
-func (g *mmoShell) start(work func(context.Context) mmoResult) {
-	if g.pending != nil {
-		return
-	}
-	g.clearMMOFarmView()
-	g.notice = ""
-	g.startPending(work)
-}
-func (g *mmoShell) startPending(work func(context.Context) mmoResult) {
-	if g.pending != nil {
-		return
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	p := &mmoPending{cancel: cancel, done: make(chan mmoResult, 1)}
-	g.pending = p
-	go func() { p.done <- work(ctx) }()
-}
 func decodeMMOFarm(f client.Farm) (*r.State, error) {
 	if f.SchemaVersion != r.UnitEconomySaveVersion {
 		return nil, client.ErrResponse
@@ -209,66 +78,18 @@ func decodeMMOFarm(f client.Farm) (*r.State, error) {
 	s.PreparePenLayouts()
 	return &s, nil
 }
-func loadMMO(ctx context.Context, api client.API, a client.Auth) mmoResult {
+func loadMMO(ctx context.Context, api client.API, a client.Auth) mmoSnapshotResult {
 	auth, loaded, err := client.Fetch(ctx, api, a)
 	if err != nil {
-		return mmoResult{auth: auth, err: err}
+		return mmoSnapshotResult{auth: auth, err: err}
 	}
 	if loaded.Profile.AppearanceID != protocol.DefaultAppearanceKey {
-		return mmoResult{auth: auth, err: client.ErrResponse}
+		return mmoSnapshotResult{auth: auth, err: client.ErrResponse}
 	}
 	state, err := decodeMMOFarm(loaded.Farm)
-	return mmoResult{auth: auth, loaded: loaded, state: state, err: err}
+	return mmoSnapshotResult{auth: auth, loaded: loaded, state: state, err: err}
 }
 
-// Only retire renderer-owned resources when the preview is being discarded.
-func (g *mmoShell) clearMMOSoilChunks() {
-	if g.cachedPreview != nil {
-		g.cachedPreview.soilChunks.clear()
-		g.cachedPreview.soilAtlas.clear()
-	}
-	if g.preview != nil && g.preview != g.cachedPreview {
-		g.preview.soilChunks.clear()
-		g.preview.soilAtlas.clear()
-	}
-}
-func (g *mmoShell) resetSession() {
-	g.player = playerFSM{}
-	g.clearCadenceFeel()
-	g.sessionEpoch++
-	g.recovery = mmoAutoRecovery{}
-	g.helpUI = mmoHelpUI{}
-	g.systemMenu = mmoSystemMenu{}
-	g.closeMMOFarmMap()
-	g.fishing = mmoFishingRuntime{}
-	g.journal = mmoJournalShell{}
-	g.clearMMOFarmView()
-	g.resetMMOTown()
-	g.resetMMOIndoor()
-	g.farmNeutral = false
-	g.closeFarmMovement()
-	if t := g.cadenceTracker(); t != nil {
-		t.Disconnect()
-	}
-	g.cadence.live = client.CadenceLease{}
-	g.cadence.busy = false
-	g.cadence.visual = mmoCadenceVisual{}
-	g.auth = client.Auth{}
-	g.loaded = client.Loaded{}
-	g.clearMMOSoilChunks()
-	g.preview = nil
-	g.cachedPreview = nil
-	g.hasRevision = false
-	g.lastRevision = 0
-	g.commands = mmoCommandUI{}
-	g.townShop = mmoTownShop{}
-	g.townMarket = mmoTownMarketUI{}
-	g.shipping = mmoShippingUI{}
-	g.building = mmoBuildUI{}
-	g.closeMMOProductive()
-	g.password = ""
-	g.focus = 0
-}
 func (g *mmoShell) submit() {
 	if g.pending != nil || g.auth.AccessToken != "" {
 		return
@@ -293,11 +114,9 @@ func (g *mmoShell) submit() {
 			a, err = api.Login(ctx, name, pw)
 		}
 		if err != nil {
-			return mmoResult{err: err}
+			return mmoSnapshotResult{err: err}
 		}
-		result := loadMMO(ctx, api, a)
-		result.refillReconcile = true
-		return result
+		return loadMMO(ctx, api, a)
 	})
 }
 func (g *mmoShell) reconnect() {
@@ -318,15 +137,9 @@ func (g *mmoShell) reconnect() {
 	a, api := g.auth, g.api
 	// Hide the old snapshot while reconnecting. Keep renderer assets only
 	// within this same authenticated session; never draw the stale snapshot.
-	if g.preview != nil {
-		g.cachedPreview = g.preview
-	}
-	g.preview = nil
-	g.loaded = client.Loaded{}
+	g.parkPreview()
 	g.start(func(ctx context.Context) mmoResult {
-		res := loadMMO(ctx, api, a)
-		res.refillReconcile = true
-		return res
+		return loadMMO(ctx, api, a)
 	})
 }
 func (g *mmoShell) logout() {
@@ -338,7 +151,7 @@ func (g *mmoShell) logout() {
 	if a.AccessToken == "" {
 		return
 	}
-	g.start(func(ctx context.Context) mmoResult { return mmoResult{err: api.Logout(ctx, a), logout: true} })
+	g.start(func(ctx context.Context) mmoResult { return mmoLogoutResult{err: api.Logout(ctx, a)} })
 }
 func mmoNotice(err error) string {
 	if err == nil {
@@ -371,119 +184,36 @@ func mmoNotice(err error) string {
 	}
 	return "Server chưa xử lý được yêu cầu. Hãy thử lại."
 }
-func (g *mmoShell) poll() {
-	if g.pending == nil {
-		return
+func (g *mmoShell) finishSnapshotRead(result mmoSnapshotResult) {
+	if g.auth.AccessToken != "" && g.auth.AccessToken != result.auth.AccessToken {
+		g.invalidateMMOModeAuth()
 	}
-	// Keep a completed background result buffered during a benign Stop
-	// keepalive ACK gap, with the original cancel/epoch identity still live.
-	// Foreground preemption runs before poll and can retire this channel.
-	var viewNow time.Time
-	var viewScope client.FarmViewScope
-	var viewPose client.FarmPose
-	var viewLive bool
-	if g.pending.backgroundView {
-		viewNow = time.Now()
-		viewScope, viewPose, viewLive = g.quietFarmViewWitness(viewNow, false)
-		if !viewLive && g.canWaitFarmViewACK(viewNow) {
-			return
-		}
-	}
-	select {
-	case result := <-g.pending.done:
-		defer g.recoveryObserve(result)
-		g.pending.cancel()
-		g.pending = nil
-		if result.mapRead != nil {
-			g.finishFarmMapRead(result, time.Now())
-			return
-		}
-		if result.fishing != nil {
-			g.finishFishing(result.fishing)
-			return
-		}
-		if result.marketRead != nil {
-			g.finishMarketRead(result)
-
-			return
-		}
-		if result.journalRead != nil {
-			g.finishJournalRead(result)
-			return
-		}
-		if result.farmView != nil {
-			if !viewNow.IsZero() {
-				g.finishMMOFarmViewWitness(result.farmView, viewNow, viewScope, viewPose, viewLive)
-			} else {
-				g.finishMMOFarmView(result.farmView, time.Now())
-			}
-			return
-		}
-		if result.indoor != nil {
-			g.finishMMOIndoor(result.indoor)
-			return
-		}
-		if result.town != nil {
-			g.finishTown(result.town)
-			return
-		}
-		if result.movementOpen {
-			g.finishFarmMovement(result)
-			return
-		}
-		if result.cadenceRead {
-			g.commands.busy = false
-		}
-		if result.movementRead {
-			g.movement.reading = false
-		}
-		if result.cadence != nil {
-			g.finishCadence(result.cadence)
-			return
-		}
-		if result.command != nil {
-			g.finishFarmCommand(result)
-			return
-		}
-		if result.logout {
-			if result.err != nil {
-				g.notice = "Đã đăng xuất trên máy; server chưa xác nhận hủy phiên."
-			} else {
-				g.notice = "Đã đăng xuất."
-			}
-			return
-		}
-		if g.auth.AccessToken != "" && g.auth.AccessToken != result.auth.AccessToken {
+	g.auth = result.auth
+	if result.err != nil {
+		if g.auth.AccessToken == "" {
+			g.resetSession()
+		} else {
+			// Even an unchanged access token cannot keep a mode lease
+			// after its owned full-read validation failed.
 			g.invalidateMMOModeAuth()
 		}
-		g.auth = result.auth
-		if result.err != nil {
-			if g.auth.AccessToken == "" {
-				g.resetSession()
-			} else {
-				// Even an unchanged access token cannot keep a mode lease
-				// after its owned full-read validation failed.
-				g.invalidateMMOModeAuth()
-			}
-			g.notice = mmoNotice(result.err)
-			g.preview = nil
-			g.loaded = client.Loaded{}
-			return
+		g.notice = mmoNotice(result.err)
+		g.preview = nil
+		g.loaded = client.Loaded{}
+		return
+	}
+	if g.refillAnomalyLocked() && (result.source != readSession || !g.reconcileMMORefill(result.loaded, result.state)) {
+		g.hideMMOPreview()
+		g.notice = "Kết quả châm bình chưa khớp. Đang tự xác minh lại."
+		return
+	}
+	if g.installMMOSnapshot(result.loaded, result.state) {
+		if _, pending := g.indoorUnresolved(); pending {
+			g.indoor = mmoIndoorRuntime{mode: "recover", floor: g.lastRevision, neutral: true}
+			g.notice = "Đang tự xác minh giao dịch nội thất."
+		} else {
+			g.openFarmMovement()
 		}
-		if g.refillAnomalyLocked() && (!result.refillReconcile || !g.reconcileMMORefill(result.loaded, result.state)) {
-			g.hideMMOPreview()
-			g.notice = "Kết quả châm bình chưa khớp. Đang tự xác minh lại."
-			return
-		}
-		if g.installMMOSnapshot(result.loaded, result.state) {
-			if _, pending := g.indoorUnresolved(); pending {
-				g.indoor = mmoIndoorRuntime{mode: "recover", floor: g.lastRevision, neutral: true}
-				g.notice = "Đang tự xác minh giao dịch nội thất."
-			} else {
-				g.openFarmMovement()
-			}
-		}
-	default:
 	}
 }
 
@@ -569,10 +299,8 @@ func (g *mmoShell) installMMOSnapshot(loaded client.Loaded, state *r.State) bool
 	g.cachedPreview = p
 	g.hasRevision = true
 	g.lastRevision = loaded.Farm.Revision
-	if g.observedFloor == nil {
-		g.observedFloor = make(map[mmoCommandOwner]int64)
-	}
-	g.observedFloor[owner] = loaded.Farm.Revision
+	g.observeRevision(owner, loaded.Farm.Revision)
+	g.tracker.installed(owner, loaded.Farm.Revision)
 	g.journalSnapshotInstalled(loaded.Farm.Revision, time.Now())
 	g.focus = 0
 	g.initCommandSelection()

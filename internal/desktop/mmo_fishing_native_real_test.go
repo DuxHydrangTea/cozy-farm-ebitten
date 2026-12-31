@@ -405,7 +405,11 @@ func TestMMONativeFishingActualProductionServer(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	g := &mmoShell{api: api, auth: a, loaded: l, preview: &riverGame{s: state}, hasRevision: true, lastRevision: l.Farm.Revision}
+	g := &mmoShell{
+		mmoSession:   mmoSession{auth: a},
+		mmoWorldView: mmoWorldView{loaded: l, preview: &riverGame{s: state}, lastRevision: l.Farm.Revision, hasRevision: true},
+		mmoNetwork:   mmoNetwork{api: api},
+	}
 	g.cachedPreview = g.preview
 	defer g.cancel()
 	c, frame := nativeBoundTownSocket(t, ctx, api, a, joined)
@@ -1027,7 +1031,11 @@ func newFishAckNativeQA(t *testing.T) *fishAckNativeQA {
 	if e != nil {
 		t.Fatal(e)
 	}
-	g := &mmoShell{api: api, auth: a, loaded: l, preview: &riverGame{s: s}, hasRevision: true, lastRevision: l.Farm.Revision}
+	g := &mmoShell{
+		mmoSession:   mmoSession{auth: a},
+		mmoWorldView: mmoWorldView{loaded: l, preview: &riverGame{s: s}, lastRevision: l.Farm.Revision, hasRevision: true},
+		mmoNetwork:   mmoNetwork{api: api},
+	}
 	g.cachedPreview = g.preview
 	c, frame := nativeBoundTownSocket(t, ctx, api, a, joined)
 	g.town = mmoTownRuntime{mode: "town", joined: joined, conn: c, frame: frame, hasFrame: true, panel: newRiverMMOTown(100, 100, nil), pump: &mmoTownDirectionPump{desired: protocol.DirectionStop, changed: make(chan struct{}, 1)}}

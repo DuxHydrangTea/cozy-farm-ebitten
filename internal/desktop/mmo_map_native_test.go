@@ -87,7 +87,12 @@ func TestMMOFarmMapActualWireOwnedRefreshAndNeutral(t *testing.T) {
 	}
 	defer socket.Close()
 	p := &riverGame{s: state}
-	g := &mmoShell{api: api, auth: a, loaded: client.Loaded{Profile: profile, Farm: f}, preview: p, cachedPreview: p, hasRevision: true, lastRevision: f.Revision, movement: mmoMovementUI{enabled: true, socket: socket}}
+	g := &mmoShell{
+		mmoSession:          mmoSession{auth: a},
+		mmoWorldView:        mmoWorldView{loaded: client.Loaded{Profile: profile, Farm: f}, preview: p, cachedPreview: p, lastRevision: f.Revision, hasRevision: true},
+		mmoNetwork:          mmoNetwork{api: api},
+		mmoPlayerController: mmoPlayerController{movement: mmoMovementUI{enabled: true, socket: socket}},
+	}
 	waitViewTestStopped(g)
 	if !g.beginMMOFarmMap(time.Now()) {
 		t.Fatal("F4 failed")

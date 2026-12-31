@@ -126,7 +126,7 @@ func (g *mmoShell) journalCanOpen() bool {
 
 		return false
 	}
-	if _, pending := g.unresolved[g.commandOwner()]; pending {
+	if g.tracker.unresolved(g.commandOwner()) {
 		return false
 	}
 	if _, ok := g.api.(client.ModeCommandAPI); !ok || !g.loaded.Farm.ModeCommandsBound {
@@ -178,12 +178,10 @@ func (g *mmoShell) startJournalRead(scope mmoJournalScope) {
 	q := scope
 	g.journal.read = &q
 	g.start(func(ctx context.Context) mmoResult {
-		result := loadMMO(ctx, api, a)
-		result.journalRead = &q
-		return result
+		return mmoJournalRead{mmoSnapshotResult: loadMMO(ctx, api, a), journalRead: &q}
 	})
 }
-func (g *mmoShell) finishJournalRead(result mmoResult) {
+func (g *mmoShell) finishJournalRead(result mmoJournalRead) {
 	j := &g.journal
 	if result.journalRead == nil || j.read != result.journalRead {
 		return

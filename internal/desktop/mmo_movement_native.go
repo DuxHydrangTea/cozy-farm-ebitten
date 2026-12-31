@@ -232,10 +232,10 @@ func (g *mmoShell) openFarmMovement() {
 			socket = nil
 			err = client.ErrTransport
 		}
-		return mmoResult{movementOpen: true, movement: socket, err: err}
+		return mmoMovementResult{movement: socket, err: err}
 	})
 }
-func (g *mmoShell) finishFarmMovement(result mmoResult) {
+func (g *mmoShell) finishFarmMovement(result mmoMovementResult) {
 	g.movement.opening = false
 	g.commands.busy = false
 	if result.err != nil || result.movement == nil {
@@ -389,7 +389,7 @@ func (g *mmoShell) advanceFarmMovement() {
 		a, api, prior := g.auth, g.api, g.loaded
 		g.start(func(ctx context.Context) mmoResult {
 			result := loadMMOAfterVerifiedProfile(ctx, api, a, prior)
-			result.movementRead = true
+			result.source = readMovement
 			return result
 		})
 	}
@@ -460,10 +460,7 @@ func (g *mmoShell) tryFastForwardPoseCheckpoint(pose client.FarmPose) bool {
 	p.s = &nextState
 	g.loaded.Farm.Revision = pose.Revision
 	g.lastRevision = pose.Revision
-	if g.observedFloor == nil {
-		g.observedFloor = make(map[mmoCommandOwner]int64)
-	}
-	g.observedFloor[owner] = pose.Revision
+	g.observeRevision(owner, pose.Revision)
 	g.farmView.proof = nil
 	m.prediction.rebindPoseCheckpoint(oldState, &nextState, oldRev, pose.Revision)
 	if m.display.have && m.display.socket == m.socket && m.display.session == g.sessionEpoch && m.display.scope.Revision == oldRev {

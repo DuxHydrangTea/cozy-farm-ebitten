@@ -19,11 +19,11 @@ func presentationFixture() *mmoShell {
 	s := r.New()
 	pos := s.Player.Add(world.Vec{X: 24.25, Y: -8.5})
 	return &mmoShell{
-		preview: &riverGame{s: s},
-		movement: mmoMovementUI{
+		mmoWorldView: mmoWorldView{preview: &riverGame{s: s}},
+		mmoPlayerController: mmoPlayerController{movement: mmoMovementUI{
 			enabled: true, hasPose: true, from: pos, to: pos,
 			lastVisual: pos.Add(world.Vec{X: -4}), at: time.Now(),
-		},
+		}},
 	}
 }
 

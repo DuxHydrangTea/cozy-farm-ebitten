@@ -89,14 +89,16 @@ func TestMMOTextPolicy(t *testing.T) {
 	}
 }
 func TestMMOAsyncCancelAndNoDuplicate(t *testing.T) {
-	g := &mmoShell{password: "discard"}
+	g := &mmoShell{
+		mmoLoginForm: mmoLoginForm{password: "discard"},
+	}
 	started := make(chan struct{})
 	finished := make(chan struct{})
 	g.start(func(ctx context.Context) mmoResult {
 		defer close(finished)
 		close(started)
 		<-ctx.Done()
-		return mmoResult{err: ctx.Err()}
+		return mmoSnapshotResult{err: ctx.Err()}
 	})
 	<-started
 	p := g.pending
@@ -128,10 +130,13 @@ func TestMMOErrorCopyDoesNotLeak(t *testing.T) {
 }
 
 func TestMMORejectStaleRevisionAndClearSession(t *testing.T) {
-	g := &mmoShell{auth: client.Auth{AccessToken: "old", FarmID: "qa"}, hasRevision: true, lastRevision: 7, cachedPreview: &riverGame{}}
+	g := &mmoShell{
+		mmoSession:   mmoSession{auth: client.Auth{AccessToken: "old", FarmID: "qa"}},
+		mmoWorldView: mmoWorldView{cachedPreview: &riverGame{}, lastRevision: 7, hasRevision: true},
+	}
 	p := &mmoPending{cancel: func() {}, done: make(chan mmoResult, 1)}
 	g.pending = p
-	p.done <- mmoResult{auth: g.auth, loaded: client.Loaded{Farm: client.Farm{FarmID: "qa", Revision: 6}}}
+	p.done <- mmoSnapshotResult{auth: g.auth, loaded: client.Loaded{Farm: client.Farm{FarmID: "qa", Revision: 6}}}
 	g.poll()
 	if g.preview != nil || g.notice == "" || g.lastRevision != 7 || g.auth.AccessToken == "" {
 		t.Fatal("stale revision accepted or session discarded")

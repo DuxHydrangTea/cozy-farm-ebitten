@@ -404,7 +404,7 @@ func newTownWireFixtureWithNavigator(t *testing.T, factory func(time.Time) town.
 type townWireRun struct {
 	f                *townWireFixture
 	shells           [2]*mmoShell
-	loaded           [2]mmoResult
+	loaded           [2]mmoSnapshotResult
 	headless         bool
 	phase            int
 	started, phaseAt time.Time
@@ -437,7 +437,12 @@ func newTownWireRun(t *testing.T, f *townWireFixture, headless bool, root string
 			ui.font = face
 			sprites, _ = actors.Load(root)
 		}
-		q.shells[i] = &mmoShell{api: f.api, root: root, ui: ui, sprites: sprites, auth: a, movement: mmoMovementUI{enabled: true}}
+		q.shells[i] = &mmoShell{
+			mmoSession:          mmoSession{auth: a},
+			mmoNetwork:          mmoNetwork{api: f.api},
+			mmoPlayerController: mmoPlayerController{movement: mmoMovementUI{enabled: true}},
+			mmoPresentation:     mmoPresentation{ui: ui, sprites: sprites, root: root},
+		}
 	}
 	return q
 }

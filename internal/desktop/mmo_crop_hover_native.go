@@ -38,7 +38,7 @@ func (g *mmoShell) mmoHoverSnapshotValid() bool {
 		rev != g.lastRevision || rev < g.acknowledgedFloor[owner] || rev < g.observedFloor[owner] {
 		return false
 	}
-	if _, unresolved := g.unresolved[owner]; unresolved || g.commands.retry != nil {
+	if g.tracker.unresolved(owner) || g.commands.retry != nil {
 		return false
 	}
 	if g.movement.enabled && !g.farmMovementReady() {

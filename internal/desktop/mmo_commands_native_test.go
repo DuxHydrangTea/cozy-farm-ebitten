@@ -77,7 +77,11 @@ func makeMMOCommandQA(t *testing.T) (*mmoShell, *commandQAMock, []byte) {
 	}
 	f.Revision++
 	m := &commandQAMock{a: a, farm: f}
-	g := &mmoShell{api: m, auth: a, loaded: client.Loaded{Farm: client.Farm{FarmID: f.FarmID, Revision: 1}}, preview: &riverGame{s: s}, hasRevision: true, lastRevision: 1}
+	g := &mmoShell{
+		mmoSession:   mmoSession{auth: a},
+		mmoWorldView: mmoWorldView{loaded: client.Loaded{Farm: client.Farm{FarmID: f.FarmID, Revision: 1}}, preview: &riverGame{s: s}, lastRevision: 1, hasRevision: true},
+		mmoNetwork:   mmoNetwork{api: m},
+	}
 	g.cachedPreview = g.preview
 	g.commands.kind = protocol.CommandHarvest
 	return g, m, original
@@ -171,7 +175,7 @@ func TestMMOMalformedReceiptAndLogoutRecovery(t *testing.T) {
 	owner := g.commandOwner()
 	g.logout()
 	pollCommandQA(t, g)
-	if g.auth.AccessToken != "" || g.preview != nil || !reflect.DeepEqual(g.unresolved[owner], want) {
+	if g.auth.AccessToken != "" || g.preview != nil || !g.tracker.unresolved(owner) || !reflect.DeepEqual(g.tracker.pending(owner).request, want) {
 		t.Fatal("logout lost unresolved intent or retained auth")
 	}
 	// Simulate successful reauthentication of a different farm; its UI
@@ -209,7 +213,7 @@ func TestMMOUnknown4xxResyncDoesNotCommitOrUnlock(t *testing.T) {
 	m.unknown4xx = false
 	g.reconnect()
 	pollCommandQA(t, g)
-	if g.commands.retry != nil || len(m.requests) != 2 || !reflect.DeepEqual(m.requests[0], m.requests[1]) || len(g.unresolved) != 0 {
+	if g.commands.retry != nil || len(m.requests) != 2 || !reflect.DeepEqual(m.requests[0], m.requests[1]) || len(g.tracker.byOwner) != 0 {
 		t.Fatal("replayed command did not settle")
 	}
 }
@@ -218,14 +222,14 @@ func TestMMOAcknowledgedReceiptSurvivesExpiredReadAsFloorOnly(t *testing.T) {
 	g, m, _ := makeMMOCommandQA(t)
 	owner := g.commandOwner()
 	q, _ := client.NewCommand(1, protocol.CommandHarvest, 3, 4, 0)
-	g.unresolved = map[mmoCommandOwner]protocol.CommandRequest{owner: q}
-	g.finishFarmCommand(mmoResult{
+	g.tracker.begin(owner, q, client.ModeFarm, nil)
+	(mmoCommandResult{owner: owner,
 		request: &q, command: &client.CommandOutcome{
 			Receipt: &protocol.CommandResponse{Revision: 2, ServerTime: m.farm.ServerTime, Result: json.RawMessage(`{"affected":1,"item_id":32,"quantity":100}`)},
 			ReadErr: &client.Error{Status: 401, Code: "UNAUTHENTICATED"},
 		},
-	})
-	if len(g.unresolved) != 0 || g.auth.AccessToken != "" || g.acknowledgedFloor[owner] != 2 {
+	}).applyMMO(g, mmoViewWitness{})
+	if g.tracker.unresolved(owner) || g.auth.AccessToken != "" || g.acknowledgedFloor[owner] != 2 {
 		t.Fatal("known commit should never retry POST after expiry")
 	}
 	g.auth = m.a
@@ -279,9 +283,8 @@ func TestMMORetainedFarmModeNeverDowngradesOnCurrentCapabilityLoss(t *testing.T)
 		t.Fatal(e)
 	}
 	owner := g.commandOwner()
-	g.unresolved = map[mmoCommandOwner]protocol.CommandRequest{owner: q}
-	g.unresolvedScopes = map[mmoCommandOwner]client.ModeCommandScope{owner: client.ModeFarm}
-	g.unresolvedMode = map[mmoCommandOwner]client.ModeCommandIntent{owner: i}
+	g.tracker.begin(owner, q, client.ModeFarm, &i)
+	g.tracker.interrupt(owner)
 	g.commands.retry = &q
 	mm := &retainedModeQAMock{commandQAMock: m}
 	g.api = mm
@@ -295,7 +298,7 @@ func TestMMORetainedFarmModeNeverDowngradesOnCurrentCapabilityLoss(t *testing.T)
 	if mm.fresh != 0 || len(m.requests) != 0 || len(mm.replays) != 1 || !sameMMORequest(mm.replays[0], q) || g.commands.retry == nil {
 		t.Fatal("receipt-only provenance lost", mm.fresh, len(m.requests), len(mm.replays))
 	}
-	if got, ok := g.unresolvedMode[owner]; !ok || !sameMMORequest(got.Request(), q) {
+	if got := g.tracker.pending(owner); got == nil || got.intent == nil || !sameMMORequest(got.intent.Request(), q) {
 		t.Fatal("dropped retained provenance")
 	}
 }

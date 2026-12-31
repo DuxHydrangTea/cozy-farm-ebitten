@@ -49,7 +49,10 @@ func (v mmoCadenceVisual) pose(now time.Time) (*toolSwing, bool) {
 	}
 	return &toolSwing{action: v.action, tick: int(d * 60 / time.Second)}, true
 }
-func (g *mmoShell) cadenceVisualActive() bool { _, ok := g.cadence.visual.pose(time.Now()); return ok }
+func (g *mmoPlayerController) cadenceVisualActive() bool {
+	_, ok := g.cadence.visual.pose(time.Now())
+	return ok
+}
 func (g *mmoShell) startCadenceVisual(t *client.CadenceTracker) {
 	a, ok := t.LastAck()
 	if !ok || a.ImpactAt == nil || a.Phase != "scheduled" || g.cadence.visual.id == a.RequestID {
@@ -180,7 +183,7 @@ func (g *mmoShell) sendCadence(ticket *client.CadenceTicket) {
 	g.start(func(ctx context.Context) mmoResult {
 		// Keep original ticket separate from the transport-owned copy.
 		raw, err := a.SendCadence(ctx, copyTicket)
-		return mmoResult{cadence: &mmoCadenceResult{ticket: *ticket, raw: bytes.Clone(raw), err: err}}
+		return &mmoCadenceResult{ticket: *ticket, raw: bytes.Clone(raw), err: err}
 	})
 }
 func (g *mmoShell) finishCadence(r *mmoCadenceResult) {
@@ -252,10 +255,7 @@ func (g *mmoShell) finishCadence(r *mmoCadenceResult) {
 	if read {
 		if receipt, ok := t.Receipt(); ok {
 			owner := g.commandOwner()
-			if g.acknowledgedFloor == nil {
-				g.acknowledgedFloor = make(map[mmoCommandOwner]int64)
-			}
-			g.acknowledgedFloor[owner] = max(g.acknowledgedFloor[owner], receipt.Revision)
+			g.acknowledge(owner, receipt.Revision)
 			g.notice = "Server đã xử lý. Đang đồng bộ nông trại."
 		} else {
 			g.cadence.visual = mmoCadenceVisual{}
@@ -359,7 +359,7 @@ func (g *mmoShell) startCadenceRead() {
 	g.commands.busy = true
 	g.start(func(ctx context.Context) mmoResult {
 		res := loadMMOAfterVerifiedProfile(ctx, api, a, prior)
-		res.cadenceRead = true
+		res.source = readCadence
 		return res
 	})
 	g.notice = "Server đã kết thúc lệnh. Đang đồng bộ…"

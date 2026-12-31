@@ -187,7 +187,12 @@ func testMMOCadencePostgresShell(t *testing.T, v3 bool) {
 	if loaded.err != nil {
 		t.Fatal(loaded.err)
 	}
-	g := &mmoShell{api: api, auth: a, ui: &Game{riverMetrics: &riverTextMetrics{}}, movement: mmoMovementUI{enabled: true}, farmPredictionEnabled: true}
+	g := &mmoShell{
+		mmoSession:          mmoSession{auth: a},
+		mmoNetwork:          mmoNetwork{api: api},
+		mmoPlayerController: mmoPlayerController{movement: mmoMovementUI{enabled: true}, farmPredictionEnabled: true},
+		mmoPresentation:     mmoPresentation{ui: &Game{riverMetrics: &riverTextMetrics{}}},
+	}
 	g.cachedPreview = &riverGame{s: loaded.state, ui: g.ui}
 	if !g.installMMOSnapshot(loaded.loaded, loaded.state) {
 		t.Fatal(g.notice)

@@ -29,7 +29,9 @@ func TestMocLaHelpNativeGPU(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := &mocLaHelpWitness{
-		shell:   &mmoShell{ui: &Game{font: face, riverMetrics: &riverTextMetrics{}}},
+		shell: &mmoShell{
+			mmoPresentation: mmoPresentation{ui: &Game{font: face, riverMetrics: &riverTextMetrics{}}},
+		},
 		capture: mmoNativeWitness{out: out, width: width, height: height},
 	}
 	e.SetWindowSize(width, height)

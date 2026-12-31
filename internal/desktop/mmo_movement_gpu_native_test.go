@@ -98,7 +98,11 @@ func TestMMOFarmMovementNativeGPU(t *testing.T) {
 		t.Fatal(err)
 	}
 	sprites, _ := actors.Load(root)
-	g := &mmoShell{api: api, root: root, ui: &Game{font: face, riverMetrics: &riverTextMetrics{}}, sprites: sprites, movement: mmoMovementUI{enabled: true}}
+	g := &mmoShell{
+		mmoNetwork:          mmoNetwork{api: api},
+		mmoPlayerController: mmoPlayerController{movement: mmoMovementUI{enabled: true}},
+		mmoPresentation:     mmoPresentation{ui: &Game{font: face, riverMetrics: &riverTextMetrics{}}, sprites: sprites, root: root},
+	}
 	q := &movementGPUWitness{mmoNativeWitness: mmoNativeWitness{shell: g, out: out, width: width, height: height, started: time.Now()}, initial: state.Player, disconnect: disconnect, direct: &direct, logout: &logout}
 	for _, d := range []struct {
 		dir    protocol.Direction

@@ -127,7 +127,7 @@ func (g *mmoShell) captureCadenceFeel(q protocol.CommandRequest, l client.Cadenc
 	g.cadence.feel.pending = w
 }
 
-func (g *mmoShell) clearCadenceFeel() { g.cadence.feel = mmoCadenceFeel{} }
+func (g *mmoPlayerController) clearCadenceFeel() { g.cadence.feel = mmoCadenceFeel{} }
 
 func (g *mmoShell) feelScope(w mmoFeelWitness) bool {
 	if w.id == "" || g.preview == nil || g.preview.s == nil || g.auth.AccessToken == "" ||

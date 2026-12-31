@@ -209,7 +209,9 @@ func TestMMOBuildReducedCapacityReviewRequiresDeliberateConfirmation(t *testing.
 		t.Fatal("review changed fence or pen")
 	}
 	// No fresh action is ever submitted simply by creating the review.
-	g := mmoShell{building: mmoBuildUI{review: &review}}
+	g := mmoShell{
+		mmoPanels: mmoPanels{building: mmoBuildUI{review: &review}},
+	}
 	if g.pending != nil {
 		t.Fatal("review sent command")
 	}
@@ -253,7 +255,9 @@ func TestMMOBuildGhostDoorAndAllImpacts(t *testing.T) {
 	if mmoImpactPages(&review) != 2 {
 		t.Fatal("impacts pagination")
 	}
-	g := mmoShell{building: mmoBuildUI{review: &review}}
+	g := mmoShell{
+		mmoPanels: mmoPanels{building: mmoBuildUI{review: &review}},
+	}
 	g.confirmMMOBuild()
 	if g.building.review == nil || g.pending != nil {
 		t.Fatal("unseen impact page allowed confirm")

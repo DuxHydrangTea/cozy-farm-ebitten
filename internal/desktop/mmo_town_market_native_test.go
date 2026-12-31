@@ -368,7 +368,12 @@ func mmoMarketWireCase(t *testing.T, fair bool) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	g := &mmoShell{api: api, auth: a, loaded: loaded, preview: &riverGame{s: state}, hasRevision: true, movement: mmoMovementUI{enabled: true}}
+	g := &mmoShell{
+		mmoSession:          mmoSession{auth: a},
+		mmoWorldView:        mmoWorldView{loaded: loaded, preview: &riverGame{s: state}, hasRevision: true},
+		mmoNetwork:          mmoNetwork{api: api},
+		mmoPlayerController: mmoPlayerController{movement: mmoMovementUI{enabled: true}},
+	}
 	g.cachedPreview = g.preview
 	g.town = mmoTownRuntime{mode: "town", joined: join, conn: conn, frame: first, hasFrame: true, panel: newRiverMMOTown(100, 100, nil), pump: &mmoTownDirectionPump{desired: protocol.DirectionStop, changed: make(chan struct{}, 1)}}
 	if !g.openMMOTownMarket() || g.pending == nil {
