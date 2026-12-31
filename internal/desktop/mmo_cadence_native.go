@@ -49,7 +49,7 @@ func (v mmoCadenceVisual) pose(now time.Time) (*toolSwing, bool) {
 	return &toolSwing{action: v.action, tick: int(d * 60 / time.Second)}, true
 }
 func (g *mmoPlayerController) cadenceVisualActive() bool {
-	_, ok := g.cadence.visual.pose(time.Now())
+	_, ok := g.cadence.visual.pose(g.clock.visual.now())
 	return ok
 }
 func (g *mmoShell) startCadenceVisual(t *client.CadenceTracker) {
@@ -69,7 +69,7 @@ func (g *mmoShell) startCadenceVisual(t *client.CadenceTracker) {
 	dir := w.dir
 	// Server's relative time selects presentation phase only. It never
 	// determines command success, charge or local production.
-	start := time.Now().Add(a.ImpactAt.Sub(a.ServerTime) - spec.impact)
+	start := g.clock.visual.now().Add(a.ImpactAt.Sub(a.ServerTime) - spec.impact)
 	g.cadence.visual = mmoCadenceVisual{id: a.RequestID, action: spec.action, start: start, dir: dir}
 }
 
@@ -102,13 +102,6 @@ func (g *mmoShell) cadencePending() bool {
 	t := g.cadenceTracker()
 	return t != nil && t.Pending()
 }
-func isMMOTool(kind protocol.CommandType) bool {
-	switch string(kind) {
-	case "sow", "water", "harvest", "hoe", "clear", "strike_surface", "water_pattern":
-		return true
-	}
-	return false
-}
 
 // Return true when a cadence-capable runtime owns this action, even if
 // lease/tracker is unavailable. No fallback to direct M1 HTTP in M2.
@@ -128,7 +121,7 @@ func (g *mmoShell) beginCadence(q protocol.CommandRequest) bool {
 		g.cadence.owners = make(map[mmoCommandOwner]*client.CadenceTracker)
 	}
 	owner := g.commandOwner()
-	if g.cadence.cooldownOwner == owner && time.Now().Before(g.cadence.cooldownUntil) {
+	if g.cadence.cooldownOwner == owner && g.clock.retry.now().Before(g.cadence.cooldownUntil) {
 		g.notify(msgCooldown)
 		return true
 	}
@@ -198,7 +191,7 @@ func (g *mmoShell) finishCadence(r *mmoCadenceResult) {
 		g.cadence.visual = mmoCadenceVisual{}
 		g.clearCadenceFeel()
 		g.notify(msgCheckCommand)
-		g.cadence.nextPoll = time.Now().Add(time.Second)
+		g.cadence.nextPoll = g.clock.retry.now().Add(time.Second)
 		return
 	}
 	if r.err != nil {
@@ -213,7 +206,7 @@ func (g *mmoShell) finishCadence(r *mmoCadenceResult) {
 				case "ACTION_COOLDOWN":
 					// Advisory only; a skewed wall clock cannot freeze the
 					// player or deny tools for longer than one swing.
-					now := time.Now()
+					now := g.clock.retry.now()
 					g.cadence.cooldownOwner = g.commandOwner()
 					g.cadence.cooldownUntil = now.Add(max(0, min(400*time.Millisecond, failure.RetryAt.Sub(now))))
 					g.notify(msgCooldown)
@@ -240,7 +233,7 @@ func (g *mmoShell) finishCadence(r *mmoCadenceResult) {
 		if errors.As(r.err, &actionErr) && actionErr.Code == "ACTION_COOLDOWN" {
 			g.notify(msgCheckCooldown)
 		}
-		g.cadence.nextPoll = time.Now().Add(time.Second)
+		g.cadence.nextPoll = g.clock.retry.now().Add(time.Second)
 		return
 	}
 	next, read, err := t.Accept(r.ticket, r.raw)
@@ -248,7 +241,7 @@ func (g *mmoShell) finishCadence(r *mmoCadenceResult) {
 		g.cadence.visual = mmoCadenceVisual{}
 		g.clearCadenceFeel()
 		g.notify(msgUnknownCommand)
-		g.cadence.nextPoll = time.Now().Add(time.Second)
+		g.cadence.nextPoll = g.clock.retry.now().Add(time.Second)
 		return
 	}
 	if read {
@@ -266,9 +259,9 @@ func (g *mmoShell) finishCadence(r *mmoCadenceResult) {
 	}
 	switch t.Phase() {
 	case client.CadenceArmed:
-		g.captureWaterChargePreview(t, r.ticket, time.Now())
+		g.captureWaterChargePreview(t, r.ticket, g.clock.visual.now())
 		g.notify(msgHolding)
-		g.cadence.nextPoll = time.Now().Add(time.Second)
+		g.cadence.nextPoll = g.clock.retry.now().Add(time.Second)
 	case client.CadenceScheduled:
 		g.startCadenceVisual(t)
 		g.notify(msgScheduled)
@@ -276,7 +269,7 @@ func (g *mmoShell) finishCadence(r *mmoCadenceResult) {
 		if ack, ok := t.LastAck(); ok && ack.ImpactAt != nil {
 			wait = max(wait, min(2*time.Second, ack.ImpactAt.Sub(ack.ServerTime)+100*time.Millisecond))
 		}
-		g.cadence.nextPoll = time.Now().Add(wait)
+		g.cadence.nextPoll = g.clock.retry.now().Add(wait)
 	default:
 		g.notify(msgWaiting)
 	}
@@ -303,7 +296,7 @@ func (g *mmoShell) advanceCadence(release, escape bool) bool {
 			g.commands.busy = false
 		}
 		g.cadence.live = l
-		g.cadence.nextPoll = time.Now().Add(250 * time.Millisecond)
+		g.cadence.nextPoll = g.clock.retry.now().Add(250 * time.Millisecond)
 		if t.Phase() != client.CadenceReading {
 			g.notify(msgDisconnected)
 		}
@@ -322,9 +315,9 @@ func (g *mmoShell) advanceCadence(release, escape bool) bool {
 		g.sendCadence(t.Release(l))
 	}
 	receiptReady := g.movement.socket.CadenceReceiptReadyForTracker(t)
-	if g.pending == nil && (receiptReady || !g.cadence.nextPoll.After(time.Now())) {
+	if g.pending == nil && (receiptReady || !g.cadence.nextPoll.After(g.clock.retry.now())) {
 		if ticket := t.Status(l); ticket != nil {
-			g.cadence.nextPoll = time.Now().Add(time.Second)
+			g.cadence.nextPoll = g.clock.retry.now().Add(time.Second)
 			g.sendCadence(ticket)
 		}
 	}
@@ -375,7 +368,7 @@ func (g *mmoShell) settleCadenceRead(revision int64) {
 		return
 	}
 	if committed {
-		g.commitCadenceFeel(intent, receipt, revision, time.Now())
+		g.commitCadenceFeel(intent, receipt, revision, g.clock.visual.now())
 		g.notify(msgActionAccepted)
 		// Receipt was validated strictly by the tracker. Decode only
 		// presentation quantity; never update the farm locally.

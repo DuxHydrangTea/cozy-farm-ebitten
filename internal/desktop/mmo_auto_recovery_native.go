@@ -103,30 +103,7 @@ func (g *mmoShell) quarantineRecovery() {
 	}
 	g.townShop = mmoTownShop{}
 	g.townMarket = mmoTownMarketUI{}
-	g.farmNeutral = true
-	g.town.requireNeutral = true
-	g.indoor.neutral = true
-	if g.movement.socket != nil {
-		g.movement.socket.SetDirection(protocol.DirectionStop)
-	}
-	if g.indoor.socket != nil {
-		g.indoor.socket.SetDirection(protocol.DirectionStop)
-	}
-	if g.town.pump != nil {
-		g.town.pump.set(protocol.DirectionStop)
-	}
-	// Retire the exact mode lease before any subsequent read/replay.
-	// Preserve the intended recovery kind (especially an uncertain leave).
-	switch {
-	case g.indoor.mode != "":
-		g.recoverIndoorView()
-	case g.town.mode == "town":
-		g.recoverTownCommandView()
-	case g.town.mode == "recover_join" || g.town.mode == "recover_leave":
-		g.closeTownStream()
-	default:
-		g.closeFarmMovement()
-	}
+	g.suspendLocation()
 	// Modal presentation is untrusted during recovery even if the last
 	// authenticated token hasn't changed. Cached renderer assets stay private.
 	g.hideMMOPreview()

@@ -101,7 +101,20 @@ func (g *riverGame) placeCropHoverBounds(q r.Cell, f r.Plot, width, height, ox, 
 					continue
 				}
 				if n, ok := g.s.Fields[p.ID()]; ok && n.Planted && !n.Bare {
-					overlap += cropOverlap(b, g.cropInkBox(p, n, ox, oy))
+					// Equal growth and kind share extents within this query.
+					// Translate the target ink without caching across snapshots.
+					other := ink
+					if n.Crop == f.Crop && n.Growth == f.Growth {
+						other.x += (col - q.Col) * 32
+						other.y += (row - q.Row) * 32
+					} else {
+						other = g.cropInkBox(p, n, ox, oy)
+					}
+					overlap += cropOverlap(b, other)
+					// Scores only increase. Ties always keep the earlier box.
+					if overlap >= score {
+						return false
+					}
 				}
 			}
 		}

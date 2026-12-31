@@ -32,3 +32,16 @@ func TestMMOToolSpec(t *testing.T) {
 		t.Fatal("long swing")
 	}
 }
+
+func TestMMOToolRegistry(t *testing.T) {
+	seen := map[protocol.CommandType]bool{}
+	for _, v := range toolSpecs() {
+		if seen[v.kind] || !isMMOTool(v.kind) || v.kind == "" || v.impact <= 0 || v.impact >= mmoSwingDuration || v.singleTarget == (v.kind == protocol.CommandWaterPattern) {
+			t.Fatal(v)
+		}
+		seen[v.kind] = true
+	}
+	if isMMOTool("unknown") || toolVisualSpec("unknown").kind != protocol.CommandHoe {
+		t.Fatal("fallback granted a command")
+	}
+}

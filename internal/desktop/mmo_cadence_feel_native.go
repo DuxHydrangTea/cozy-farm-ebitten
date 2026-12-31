@@ -101,13 +101,11 @@ func (g *mmoShell) captureCadenceFeel(q protocol.CommandRequest, l client.Cadenc
 	if !cell.Valid() {
 		return
 	}
-	switch q.Type {
-	case protocol.CommandSow, protocol.CommandHarvest, protocol.CommandHoe, protocol.CommandWater, protocol.CommandClear, protocol.CommandStrikeSurface:
-	default:
+	if spec, ok := lookupToolSpec(q.Type); !ok || !spec.singleTarget {
 		return
 	}
 	actor := world.Vec{X: g.movement.pose.X, Y: g.movement.pose.Y}
-	w := mmoFeelWitness{id: q.RequestID, requestedAt: time.Now(), payloadSHA: sha256.Sum256(q.Payload), kind: q.Type, revision: q.ExpectedRevision, owner: g.commandOwner(), epoch: g.sessionEpoch, lease: l, target: cell, actor: actor, dir: mmoFeelDirection(actor, cell), seed: seed}
+	w := mmoFeelWitness{id: q.RequestID, requestedAt: g.clock.visual.now(), payloadSHA: sha256.Sum256(q.Payload), kind: q.Type, revision: q.ExpectedRevision, owner: g.commandOwner(), epoch: g.sessionEpoch, lease: l, target: cell, actor: actor, dir: mmoFeelDirection(actor, cell), seed: seed}
 	w.plot, w.hasPlot = p.s.Fields[cell.ID()]
 	if q.Type == protocol.CommandClear {
 		if i := p.s.Index(cell); i >= 0 {

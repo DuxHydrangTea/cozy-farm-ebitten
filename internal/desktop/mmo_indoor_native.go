@@ -277,13 +277,7 @@ func (g *mmoShell) finishMMOIndoor(v *mmoIndoorResult) {
 			fail()
 			return
 		}
-		g.closeFarmMovement()
-		if g.indoor.socket != nil {
-			g.indoor.socket.Close()
-		}
-		g.indoor.socket = v.recovery.Indoor
-		g.indoor.mode = "room"
-		g.indoor.neutral = true
+		g.enterIndoor(v)
 		g.notify(msgEnteredHouse)
 	case client.IndoorRecoveryFarm:
 		if v.recovery.Farm == nil || v.recovery.Indoor != nil {
@@ -300,10 +294,7 @@ func (g *mmoShell) finishMMOIndoor(v *mmoIndoorResult) {
 			fail()
 			return
 		}
-		g.resetMMOIndoor()
-		g.closeFarmMovement()
-		g.finishFarmMovement(mmoMovementResult{movement: v.recovery.Farm})
-		g.farmNeutral = true
+		g.resumeFarmFromIndoor(v)
 		g.notify(msgReturnedFarm)
 	default:
 		fail()

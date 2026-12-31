@@ -365,3 +365,59 @@ func BenchmarkMMOFarmPresentationCameraPair(b *testing.B) {
 		})
 	}
 }
+
+func TestMMOWaypointFeetParity(t *testing.T) {
+	g := presentationFixture()
+	p := g.preview
+	p.mapPin.hasPin = true
+	p.mapPin.pin = r.Locate(p.s.Player)
+	for _, predicted := range []bool{false, true} {
+		g.movement.prediction.rendered = predicted
+		g.movement.prediction.renderedFrame = g.frame
+		g.movement.lastVisual = p.s.Player.Add(world.Vec{X: 90})
+		at := time.Unix(700, 0)
+		g.clock.visual = func() time.Time { return at }
+		feet := g.farmHUDFeet()
+		want := g.movement.visualAt(at)
+		if predicted {
+			want = g.movement.lastVisual
+		}
+		if feet != want {
+			t.Fatalf("feet %v want %v", feet, want)
+		}
+		got := p.riverMapPinBearingAt(feet)
+		g.withFarmProjection(want, func() {
+			if p.riverMapPinBearing() != got {
+				t.Fatal("pin bearing")
+			}
+		})
+	}
+}
+func BenchmarkMMOWaypointCamera(b *testing.B) {
+	for _, old := range []bool{true, false} {
+		name := "feet"
+		if old {
+			name = "copy"
+		}
+		b.Run(name, func(b *testing.B) {
+			g := presentationFixture()
+			g.movement.prediction.rendered = true
+			g.movement.prediction.renderedFrame = g.frame
+			var pos world.Vec
+			var cam riverCamera
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if old {
+					g.withFarmPose(func() { pos = g.preview.renderState().Player })
+				} else {
+					pos = g.farmHUDFeet()
+				}
+				cam = g.mmoCamera()
+			}
+			if pos != g.movement.lastVisual || cam == (riverCamera{}) {
+				b.Fatal(pos, cam)
+			}
+		})
+	}
+}

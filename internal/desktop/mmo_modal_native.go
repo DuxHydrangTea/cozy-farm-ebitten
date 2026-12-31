@@ -103,11 +103,11 @@ func (g *mmoShell) routeModalInput(inputReady, recovering bool, recoveryBefore m
 	}
 	switch top {
 	case modalMap:
-		return g.updateMMOFarmMap(inputReady, time.Now())
+		return g.updateMMOFarmMap(inputReady, g.clock.input.now())
 	case modalFishing:
-		return g.updateMMOFishing(inputReady, time.Now())
+		return g.updateMMOFishing(inputReady, g.clock.input.now())
 	case modalJournal:
-		return g.updateMMOJournal(inputReady, time.Now())
+		return g.updateMMOJournal(inputReady, g.clock.input.now())
 	case modalIndoorBuild, modalIndoorReview:
 		return g.advanceMMOIndoor(inputReady)
 	case modalMarket, modalShop, modalTownPanel:
@@ -115,10 +115,10 @@ func (g *mmoShell) routeModalInput(inputReady, recovering bool, recoveryBefore m
 	case modalNone, modalTool, modalCadence:
 		// Opening gestures retain the existing priority. The first handler
 		// that opens a screen consumes the edge before movement or commands.
-		if g.updateMMOFarmMap(inputReady, time.Now()) ||
-			g.updateMMOFishing(inputReady, time.Now()) ||
+		if g.updateMMOFarmMap(inputReady, g.clock.input.now()) ||
+			g.updateMMOFishing(inputReady, g.clock.input.now()) ||
 			g.advanceMMOIndoor(inputReady) ||
-			g.updateMMOJournal(inputReady, time.Now()) {
+			g.updateMMOJournal(inputReady, g.clock.input.now()) {
 			return true
 		}
 	}

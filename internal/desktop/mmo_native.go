@@ -301,7 +301,7 @@ func (g *mmoShell) installMMOSnapshot(loaded client.Loaded, state *r.State) bool
 	g.lastRevision = loaded.Farm.Revision
 	g.observeRevision(owner, loaded.Farm.Revision)
 	g.tracker.installed(owner, loaded.Farm.Revision)
-	g.journalSnapshotInstalled(loaded.Farm.Revision, time.Now())
+	g.journalSnapshotInstalled(loaded.Farm.Revision, g.clock.retry.now())
 	g.focus = 0
 	g.initCommandSelection()
 	g.restoreUnresolvedCommand()
@@ -424,14 +424,14 @@ func (g *mmoShell) updateMMOFeel(now time.Time, focused bool) {
 
 func (g *mmoShell) Update() error {
 	g.controls.sample()
-	defer func() { g.updateMMOFeel(time.Now(), g.controls.focused) }()
-	defer func() { g.flushPresentation(time.Now()) }()
+	defer func() { g.updateMMOFeel(g.clock.visual.now(), g.controls.focused) }()
+	defer func() { g.flushPresentation(g.clock.visual.now()) }()
 	g.frame++
 	defer g.finishPlayerTick()
 	focused := g.controls.focused
 	// Fresh foreground gestures preempt an idle GET BEFORE any completion is
 	// applied, and are dispatched in this very frame after cancellation.
-	now := time.Now()
+	now := g.clock.input.now()
 	quiet := g.farmViewIdle(focused && !g.inputFocusBlocked) && !g.mmoHelpOpenEdge() && !g.systemMenu.blocks()
 	g.prePollMMOFarmView(now, quiet)
 	inputReady := g.mmoFocusInput(focused, g.controls.primary().held, g.mmoMovementInputDown())
@@ -452,7 +452,7 @@ func (g *mmoShell) Update() error {
 		return nil
 	}
 	g.advanceFarmMovement()
-	g.tickMMOFarmView(time.Now(), quiet && inputReady)
+	g.tickMMOFarmView(g.clock.retry.now(), quiet && inputReady)
 	if g.advanceCadence(inputReady && g.controls.primary().released, inputReady && esc && !g.shipping.open) {
 		return nil
 	}
@@ -535,7 +535,7 @@ func (g *mmoShell) Update() error {
 			dst = &g.password
 			limit = auth.MaxPasswordBytes
 		}
-		*dst = appendMMOText(*dst, e.AppendInputChars(nil), limit, g.focus == 1)
+		*dst = appendMMOText(*dst, g.controls.loginChars(), limit, g.focus == 1)
 		ticks := g.controls.backspaceTicks
 		if ticks == 1 || (ticks > 24 && (ticks-24)%4 == 0) {
 			*dst = backMMOText(*dst)
@@ -638,7 +638,10 @@ func (g *mmoShell) Draw(screen *e.Image) {
 		if !p.s.InTown() && !p.s.InInterior() {
 			g.drawMMOFarmScene(screen)
 			g.drawMMOBuildGhost(screen)
-			g.withFarmPose(func() { p.drawRiverWaypointHUD(screen) })
+			feet := g.farmHUDFeet()
+			if p.mapPin.hasPin {
+				p.drawRiverWaypointAt(screen, feet)
+			}
 		} else {
 			p.drawRiverFrame(screen)
 		}

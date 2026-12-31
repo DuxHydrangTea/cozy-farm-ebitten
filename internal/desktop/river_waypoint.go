@@ -261,6 +261,9 @@ func mapPinActions(x, y int, press, release bool, key, tap func(e.Key) bool, dow
 }
 
 func (g *riverGame) riverMapPinBearing() string {
+	return g.riverMapPinBearingAt(g.renderState().Player)
+}
+func (g *riverGame) riverMapPinBearingAt(feet world.Vec) string {
 	scene := g.renderState()
 	if !g.mapPin.hasPin {
 		return ""
@@ -269,10 +272,10 @@ func (g *riverGame) riverMapPinBearing() string {
 	if !scene.Fits(q.Center()) {
 		return "Ô đã bị chặn"
 	}
-	if world.Dist2(scene.Player, q.Center()) <= float64(r.Tile*r.Tile)/4 {
+	if world.Dist2(feet, q.Center()) <= float64(r.Tile*r.Tile)/4 {
 		return "Đã tới ghim"
 	}
-	return riverTipBearing(scene.Player, q.Center())
+	return riverTipBearing(feet, q.Center())
 }
 
 // Keep the complete legacy note in its dedicated footer, separate from
@@ -307,10 +310,13 @@ func (g *riverGame) drawRiverMapPinMarks(dst *e.Image) {
 }
 
 func (g *riverGame) drawRiverWaypointHUD(dst *e.Image) {
+	g.drawRiverWaypointAt(dst, g.renderState().Player)
+}
+func (g *riverGame) drawRiverWaypointAt(dst *e.Image, feet world.Vec) {
 	if g.help || g.build || g.mapOpen || g.inv.open || g.cropPicker || g.farmPanel.open || g.saveExit.open {
 		return
 	}
-	if bearing := g.riverMapPinBearing(); bearing != "" {
+	if bearing := g.riverMapPinBearingAt(feet); bearing != "" {
 		fill(dst, 1050, 250, 155, 48, deep)
 		border(dst, 1050, 250, 155, 48, 1, riverMapPinInk)
 		g.ui.fitLabel(dst, 1059, 254, 137, "Ghim · hướng thẳng", 14, riverMapPinInk)

@@ -107,3 +107,7 @@ func (f *mmoInputFrame) mapPin() riverMapPinInput {
 	}
 	return mapPinActions(f.x, f.y, f.primary().pressed, f.primary().released, f.down, f.tap, down, hit)
 }
+
+// Read only while editing the login form. Never retain credentials in
+// a reusable input frame or a recorded gameplay replay.
+func (f *mmoInputFrame) loginChars() []rune { return e.AppendInputChars(nil) }

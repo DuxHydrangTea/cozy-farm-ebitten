@@ -48,6 +48,7 @@ type mmoNetwork struct {
 // Mode leases are session scoped. Capability switches and per-owner
 // cadence trackers survive disconnect, so retire the leases individually.
 type mmoPlayerController struct {
+	clock                 mmoClocks
 	player                playerFSM
 	movement              mmoMovementUI
 	town                  mmoTownRuntime
@@ -142,10 +143,7 @@ func (g *mmoShell) resetSession() {
 	g.closeMMOFarmMap()
 	g.fishing = mmoFishingRuntime{}
 	g.clearMMOFarmView()
-	g.resetMMOTown()
-	g.resetMMOIndoor()
-	g.farmNeutral = false
-	g.closeFarmMovement()
+	g.exitSessionLocations()
 	if t := g.cadenceTracker(); t != nil {
 		t.Disconnect()
 	}

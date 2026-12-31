@@ -30,11 +30,6 @@ type mmoMovementUI struct {
 	anim                      mmoWalkAnim           // render-only anti-flicker walk cycle across prediction/fallback transitions
 }
 
-const (
-	mmoWalkHoldGrace   = 85 * time.Millisecond
-	mmoTurnFacingGrace = 140 * time.Millisecond
-)
-
 // Render-only animation smoothing for online movement. Bridges 50ms leg
 // boundaries, soft-presentation holds, and 1-frame fallback transitions so
 // the character never flashes between Walk and Idle rows or snaps facing
@@ -61,14 +56,15 @@ func (a *mmoWalkAnim) recordInput(dir protocol.Direction, allowed bool, now time
 }
 
 func (a *mmoWalkAnim) step(now time.Time, dist float64, visualMoving bool, visualFacing protocol.Direction, poseMoving, predicted, previousPredicted bool) (bool, float64, protocol.Direction) {
+	spec := walkSpec()
 	dt := 0.0
 	if !a.lastDrawAt.IsZero() && now.After(a.lastDrawAt) {
-		dt = math.Min(now.Sub(a.lastDrawAt).Seconds(), 0.05)
+		dt = math.Min(now.Sub(a.lastDrawAt).Seconds(), spec.maxDelta)
 	}
 	a.lastDrawAt = now
 
 	holdingMove := a.inputDir.IsMoving()
-	movedNow := dist > 0.01
+	movedNow := dist > spec.epsilon
 	if (predicted && !visualMoving && !holdingMove) || (!predicted && previousPredicted && !poseMoving && !holdingMove) {
 		movedNow = false
 	}
@@ -79,7 +75,7 @@ func (a *mmoWalkAnim) step(now time.Time, dist float64, visualMoving bool, visua
 	} else if !holdingMove && (!poseMoving || (predicted && !visualMoving)) {
 		a.walk = false
 		a.stride = 0
-	} else if a.walk && !a.lastMoveAt.IsZero() && now.Sub(a.lastMoveAt) < mmoWalkHoldGrace {
+	} else if a.walk && !a.lastMoveAt.IsZero() && now.Sub(a.lastMoveAt) < spec.hold {
 		// Hold walk animation across transient single-frame boundary/handoff pauses.
 	} else {
 		a.walk = false
@@ -88,18 +84,18 @@ func (a *mmoWalkAnim) step(now time.Time, dist float64, visualMoving bool, visua
 
 	if a.walk {
 		advance := dist
-		if advance <= 0.01 {
-			advance = 105 * dt
-		} else if advance > 6.0 {
-			advance = 6.0
+		if advance <= spec.epsilon {
+			advance = spec.speed * dt
+		} else if advance > spec.maxStep {
+			advance = spec.maxStep
 		}
-		a.stride = math.Mod(a.stride+advance, 63)
+		a.stride = math.Mod(a.stride+advance, spec.cycle)
 	} else {
 		a.stride = 0
 	}
 
 	facing := visualFacing
-	if !predicted && holdingMove && !a.inputAt.IsZero() && now.Sub(a.inputAt) < mmoTurnFacingGrace {
+	if !predicted && holdingMove && !a.inputAt.IsZero() && now.Sub(a.inputAt) < spec.turn {
 		facing = a.inputDir
 	}
 	if facing.IsMoving() {
@@ -535,15 +531,23 @@ func (g *mmoShell) withFarmProjection(position world.Vec, draw func()) {
 }
 
 func (g *mmoShell) withFarmPose(draw func()) {
+	g.withFarmProjection(g.farmHUDFeet(), draw)
+}
+
+// The waypoint needs only feet. Avoid copying and clearing an entire State
+// a second time per frame. Keep sampling even without a pin for prediction handoffs.
+func (g *mmoShell) farmHUDFeet() world.Vec {
 	m := &g.movement
+	if !m.enabled || !m.hasPose {
+		return g.preview.s.Player
+	}
 	// The waypoint HUD following a predicted scene must use the exact feet
 	// drawn on this frame, not a second advancing interpolation sample.
 	if (m.prediction.rendered || m.display.checkpointActive()) && m.prediction.renderedFrame == g.frame {
-		g.withFarmProjection(m.lastVisual, draw)
-		return
+		return m.lastVisual
 	}
-	visual, _ := g.farmRenderVisual(time.Now())
-	g.withFarmProjection(visual.Position, draw)
+	visual, _ := g.farmRenderVisual(g.clock.visual.now())
+	return visual.Position
 }
 func (g *mmoShell) mmoCamera() riverCamera {
 	p, m := g.preview, &g.movement
@@ -565,7 +569,7 @@ func (g *mmoShell) mmoCamera() riverCamera {
 }
 func (g *mmoShell) drawMMOFarmScene(screen *e.Image) {
 	p, m := g.preview, &g.movement
-	now := time.Now()
+	now := g.clock.visual.now()
 	visual, predicted := g.farmSceneVisual(now, g.controls.focused)
 	g.withFarmProjection(visual.Position, func() {
 		if m.enabled && m.hasPose {

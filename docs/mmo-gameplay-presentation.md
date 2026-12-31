@@ -30,3 +30,18 @@ Five alternating runs per version on an i7-12650H, 500 ms per benchmark, compari
 | RefillExplicitFeet/explicit-feet | 9,076 | 9,154 |
 
 Hover and camera medians increased by 12% and 5% respectively. Run-to-run variation was substantial. For example, hover ranged from 14,897 to 34,855 ns before and 14,838 to 22,237 ns after. These samples do not establish an FPS change.
+
+## Phases 8 through 13
+
+8. Keep location derived from transport modes. Only validated arrivals enter Town or Indoor. A Town return closes its streams before snapshot installation. An Indoor return validates the snapshot before closing its lease. Suspension preserves uncertain joins and leaves.
+9. Inject client input, visual and retry time for replay. The default reads the monotonic clock at each existing sampling point. Transport deadlines and server timestamps retain their own authority.
+10. Split Fishing, Building, Market, Inventory and Town into files by responsibility. The handlers share the desktop package. Keep network results separate from input and drawing.
+11. Use the tool spec for cadence eligibility, visual timing and single-target effects. Keep the fallback animation separate from eligibility. Walk parameters and preview ranges remain client-side. Existing crop and animal content stays authoritative.
+12. Pass explicit feet to waypoint rendering. Retain the prediction handoff sample even without an active pin. During hover placement reuse matching crop extents within a single query and stop scoring when the candidate cannot improve the best result.
+13. Run `TestMMOArchitecture` as part of the existing Windows CI suite. It checks imports, direct device reads in MMO files, and direct writes through the snapshot field in draw methods. Indirect writes through aliases still need regression tests and review. CI also builds WebAssembly and records allocation and timing benchmarks. Existing allocation tests enforce zero allocations on warmed paths.
+
+The local Ebitengine and input rules keep gameplay on Update, preserve held versus pressed semantics, and keep typed login characters outside recorded input. Following the performance skill, three alternating 500 ms benchmark runs on Windows compared the same dense hover fixture against `5747554`. Median placement fell from 14,900 to 7,276 ns/op. The waypoint camera comparison measured 11,302 ns/op for the copied projection and 13.46 ns/op for explicit feet. Both waypoint variants use the same predicted pose and exclude text, drawing and network work. All of these measurements reported zero heap allocations.
+
+The final local uncached run passed 4,700 tests and subtests with 90 skips. Five separate native GPU checks covered movement, Town, commands, crop hover and map export. A temporary differential test matched the original hover algorithm on 5,000 seeded cases. Map CRC32 remained `8aae5dbc`.
+
+Three local runs timed the client Draw call alone, excluding snapshot verification and screenshot writes. Median P95/P99 was 5.01/5.56 ms for Farm and 4.30/7.47 ms per client for two-client Town. Whole test processes recorded 17–18 and 25–26 GC cycles respectively, including fixture and verification work. These short scenarios do not establish sustained frame rates or crowded-server performance.

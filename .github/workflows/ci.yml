@@ -32,6 +32,16 @@ jobs:
       - name: Go tests
         run: go test ./... -count=1
 
+      - name: MMO presentation benchmarks
+        run: go test -run '^$' -bench '^BenchmarkMMO(InputRouting|FarmPresentationCameraPair|CropHoverDensePlacement|WaypointCamera)$' -benchmem -count=3 ./internal/desktop
+
+      - name: Build browser client
+        shell: pwsh
+        env:
+          GOOS: js
+          GOARCH: wasm
+        run: go build -o (Join-Path $env:RUNNER_TEMP 'cozy-farm-ci.wasm') ./cmd/cozyfarm
+
       - name: Go vet
         run: go vet ./...
 
