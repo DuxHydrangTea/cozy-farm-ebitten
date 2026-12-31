@@ -2,60 +2,7 @@
 
 package desktop
 
-import (
-	"time"
-
-	"cozyfarm.local/golang/internal/mmo/protocol"
-)
-
-type mmoFarmAction uint8
-
-const (
-	farmLocked mmoFarmAction = iota
-	farmIdle
-	farmMoving
-	farmUsingTool
-	farmFishing
-)
-
-// Resolve intent only. Walk animation and network reconciliation have their
-// own clocks and may continue after a local movement edge.
-func (g *mmoShell) stepFarmAction() (mmoFarmAction, protocol.Direction) {
-	const stop = protocol.DirectionStop
-	if g.farmMap.phase != "" {
-		return farmLocked, stop
-	}
-	if g.farmNeutral {
-		if g.controls.focused && !g.inputFocusBlocked && g.indoorDirection() == stop {
-			g.farmNeutral = false
-		}
-		return farmLocked, stop
-	}
-	if g.indoor.mode != "" {
-		return farmLocked, stop
-	}
-	if g.fishingLocked() {
-		return farmFishing, stop
-	}
-	if g.cadencePending() || g.cadenceVisualActive() {
-		return farmUsingTool, stop
-	}
-	if g.inputFocusBlocked || g.building.review != nil || g.productive.open || g.shipping.open ||
-		g.commands.busy || g.preview == nil || g.preview.s.InTown() || g.preview.s.InInterior() || !g.controls.focused {
-		return farmLocked, stop
-	}
-	if d := g.mmoKeyboardDirection(); d != stop {
-		return farmMoving, d
-	}
-	return farmIdle, stop
-}
-func (g *mmoShell) farmInputDirection() protocol.Direction {
-	action, d := g.stepFarmAction()
-	if action == farmMoving {
-		return d
-	}
-	return protocol.DirectionStop
-}
+import "time"
 
 // Return true only on entry. Repeated observations of the same failure
 // must not restart backoff or close a newly established socket.

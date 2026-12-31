@@ -329,7 +329,7 @@ func TestMMOTownPredictionNativeShellRealTCP(t *testing.T) {
 		t.Fatalf("%s: mode=%s notice=%s live=%t status=%+v", label, a.town.mode, a.notice, a.townPredictionLive(), a.town.prediction.core.Status())
 	}
 	advance := func(g *mmoShell, d protocol.Direction) {
-		actual := townInputEdge(d, true, false, &g.town.requireNeutral)
+		actual := g.stepTownPlayer(d, true, false)
 		g.advanceTownPrediction(time.Now(), d, actual)
 	}
 	until("both joined", func() bool {

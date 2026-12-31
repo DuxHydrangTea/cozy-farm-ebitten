@@ -60,6 +60,7 @@ func (g *mmoShell) recoverIndoorView() {
 		g.indoor.socket = nil
 	}
 	g.indoor.mode = "recover"
+	g.player.block(g.frame, locationTransition, playerLocked)
 	g.indoor.build = mmoIndoorBuild{}
 	g.indoor.neutral = true
 	g.indoor.floor = max(g.indoor.floor, g.lastRevision, g.loaded.Farm.Revision, g.acknowledgedFloor[g.commandOwner()])
@@ -309,6 +310,7 @@ func (g *mmoShell) indoorDirection() protocol.Direction {
 func (g *mmoShell) stepMMOIndoorMovement(d protocol.Direction, ready bool) {
 	i := &g.indoor
 	if i.socket == nil {
+		g.player.block(g.frame, g.location(), playerLocked)
 		return
 	}
 	p, live := i.socket.LatestPose()
@@ -317,25 +319,11 @@ func (g *mmoShell) stepMMOIndoorMovement(d protocol.Direction, ready bool) {
 		g.notice = "Mất kết nối nhà. Đang tự xác minh lại."
 		return
 	}
-	if !ready || p.Busy || d == protocol.DirectionStop && i.neutral {
-		i.socket.SetDirection(protocol.DirectionStop)
-		if ready && !p.Busy && d == protocol.DirectionStop && i.socket.ConfirmPhysicalNeutral() {
-			i.neutral = false
-		} else if !ready || p.Busy {
-			i.neutral = true
-		}
-		return
+	actual, confirm := g.stepIndoorPlayer(d, ready, p.Busy)
+	i.socket.SetDirection(actual)
+	if confirm && i.socket.ConfirmPhysicalNeutral() {
+		i.neutral = false
 	}
-	if i.neutral {
-		i.socket.SetDirection(protocol.DirectionStop)
-		return
-	}
-	if d == protocol.DirectionStop {
-		i.socket.SetDirection(d)
-		i.socket.ConfirmPhysicalNeutral()
-		return
-	}
-	i.socket.SetDirection(d)
 }
 func (g *mmoShell) advanceMMOIndoor(ready bool) bool {
 	i := &g.indoor
@@ -354,7 +342,7 @@ func (g *mmoShell) advanceMMOIndoor(ready bool) bool {
 		}
 		if g.pending == nil && p.Revision > g.loaded.Farm.Revision && time.Now().After(i.nextRead) {
 			i.nextRead = time.Now().Add(time.Second)
-			i.socket.SetDirection(protocol.DirectionStop)
+			i.socket.SetDirection(g.player.block(g.frame, locationIndoor, playerLocked))
 			i.neutral = true
 			a, api, floor := g.auth, g.api, p.Revision
 			g.start(func(ctx context.Context) mmoResult {

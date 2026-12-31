@@ -495,7 +495,7 @@ func townWireChoose(g *mmoShell, channel string) error {
 	return nil
 }
 func townWireInput(g *mmoShell, d protocol.Direction) {
-	g.town.pump.set(townInputEdge(d, true, false, &g.town.requireNeutral))
+	g.town.pump.set(g.stepTownPlayer(d, true, false))
 }
 func townWireSnapshotBytes(g *mmoShell) ([]byte, error) {
 	if g.preview == nil || g.preview.s == nil {

@@ -29,21 +29,23 @@ func TestMMOStateMovement(t *testing.T) {
 	g := mmoShell{preview: &riverGame{s: &r.State{}}, farmNeutral: true}
 	g.controls.focused = true
 	g.controls.keys[e.KeyW].held = true
-	check := func(want mmoFarmAction) {
+	check := func(want playerAction) {
 		t.Helper()
-		got, d := g.stepFarmAction()
-		if got != want || (d != protocol.DirectionStop) != (want == farmMoving) {
+		g.frame++
+		d := g.farmInputDirection()
+		got := g.player.current.action
+		if got != want || (d != protocol.DirectionStop) != (want == playerMoving) {
 			t.Fatalf("state %v dir %v want %v", got, d, want)
 		}
 	}
-	check(farmLocked)
+	check(playerLocked)
 	g.controls.keys[e.KeyW].held = false
-	check(farmLocked)
-	check(farmIdle)
+	check(playerLocked)
+	check(playerIdle)
 	g.controls.keys[e.KeyW].held = true
-	check(farmMoving)
+	check(playerMoving)
 	g.cadence.visual = mmoCadenceVisual{id: "test", start: time.Now()}
-	check(farmUsingTool)
+	check(playerUsingTool)
 }
 
 func TestMMOStateLocation(t *testing.T) {

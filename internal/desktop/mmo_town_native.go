@@ -626,21 +626,6 @@ func (g *mmoShell) townDirection() protocol.Direction {
 	return g.mmoKeyboardDirection()
 }
 
-// A focus/modal interruption requires a neutral physical state before
-// accepting another held direction.
-func townInputEdge(d protocol.Direction, focused, blocked bool, neutral *bool) protocol.Direction {
-	if !focused || blocked {
-		*neutral = true
-		return protocol.DirectionStop
-	}
-	if *neutral {
-		if d == protocol.DirectionStop {
-			*neutral = false
-		}
-		return protocol.DirectionStop
-	}
-	return d
-}
 func (g *mmoShell) advanceMMOTown(inputReady bool) bool {
 	if _, ok := g.townAPI(); !ok {
 		return false
@@ -662,7 +647,7 @@ func (g *mmoShell) advanceMMOTown(inputReady bool) bool {
 		g.townMarket.interrupt()
 		t.focusBlocked = true
 		t.presentation = mmoTownPresentation{}
-		t.pump.set(townInputEdge(protocol.DirectionStop, false, false, &t.requireNeutral))
+		t.pump.set(g.stepTownPlayer(protocol.DirectionStop, false, false))
 		if t.panel != nil {
 			t.panel.press = ""
 		}
@@ -674,18 +659,18 @@ func (g *mmoShell) advanceMMOTown(inputReady bool) bool {
 
 			held = held || g.controls.down(key)
 		}
-		t.pump.set(protocol.DirectionStop)
+		t.pump.set(g.player.block(g.frame, g.location(), playerLocked))
 		if !held {
 			t.focusBlocked = false
 		}
 		return true
 	}
 	if !inputReady || g.pending != nil {
-		t.pump.set(protocol.DirectionStop)
+		t.pump.set(g.player.block(g.frame, g.location(), playerLocked))
 		return true
 	}
 	if g.commands.retry != nil {
-		t.pump.set(protocol.DirectionStop)
+		t.pump.set(g.player.block(g.frame, g.location(), playerLocked))
 		if g.controls.cancel() {
 			g.openMMOSystemMenu(false)
 		}
@@ -724,7 +709,7 @@ func (g *mmoShell) advanceMMOTown(inputReady bool) bool {
 		handled := g.preview.tickMMOTown()
 		g.preview.mmoTown = old
 		if t.mode != "town" || handled || t.panel.open {
-			t.pump.set(townInputEdge(protocol.DirectionStop, true, true, &t.requireNeutral))
+			t.pump.set(g.stepTownPlayer(protocol.DirectionStop, true, true))
 			return true
 		}
 		if g.controls.interact() && g.townCanReturn() {
@@ -745,7 +730,7 @@ func (g *mmoShell) advanceMMOTown(inputReady bool) bool {
 			return true
 		}
 		physical := g.townDirection()
-		actual := townInputEdge(physical, true, false, &t.requireNeutral)
+		actual := g.stepTownPlayer(physical, true, false)
 		now := time.Now()
 		t.anim.recordInput(actual, true, now)
 		g.advanceTownPrediction(now, physical, actual)

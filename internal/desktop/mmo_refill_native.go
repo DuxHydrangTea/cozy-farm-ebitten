@@ -77,7 +77,9 @@ func (g *mmoShell) updateMMORefill() bool {
 		return false
 	}
 	// Stop/requesting movement can race a last stationary server packet.
-	if g.farmInputDirection() != protocol.DirectionStop {
+	// Re-evaluate the current gates without entering a second movement state.
+	probe := g.player
+	if g.applyFarmInput(&probe) != protocol.DirectionStop {
 		g.notice = "Dừng di chuyển trước khi châm bình."
 		return true
 	}

@@ -342,6 +342,9 @@ func TestMMOIndoorNativeShellRealTCP(t *testing.T) {
 		t.Fatal("left from away from actual portal")
 	}
 	g.stepMMOIndoorMovement(protocol.DirectionDown, true) // still held: latch blocks
+	if g.player.current != (playerState{locationIndoor, playerLocked}) || g.player.output() != protocol.DirectionStop {
+		t.Fatal("FSM resumed held indoor direction")
+	}
 	time.Sleep(150 * time.Millisecond)
 	q, _, stopped := g.indoor.socket.StoppedWitness()
 	if !stopped || q.Moving {
@@ -350,6 +353,9 @@ func TestMMOIndoorNativeShellRealTCP(t *testing.T) {
 	// Explicit room recovery after stale terminal; no speculative farm.
 	g.indoor.socket.Close()
 	g.stepMMOIndoorMovement(protocol.DirectionStop, true)
+	if g.player.current != (playerState{locationTransition, playerLocked}) {
+		t.Fatal("FSM retained motion after room disconnect")
+	}
 	if g.indoor.mode != "recover" || g.movement.socket != nil {
 		t.Fatal("terminal fell back")
 	}

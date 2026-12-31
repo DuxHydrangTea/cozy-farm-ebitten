@@ -25,6 +25,7 @@ import (
 // cannot call River Update, local save adapters or Advance. A snapshot
 // preview is explicitly read-only until M2's authoritative commands.
 type mmoShell struct {
+	player             playerFSM
 	events             mmoPresentationEvents
 	controls           mmoInputFrame
 	api                client.API
@@ -232,6 +233,7 @@ func (g *mmoShell) clearMMOSoilChunks() {
 	}
 }
 func (g *mmoShell) resetSession() {
+	g.player = playerFSM{}
 	g.clearCadenceFeel()
 	g.sessionEpoch++
 	g.recovery = mmoAutoRecovery{}
@@ -697,6 +699,7 @@ func (g *mmoShell) Update() error {
 	defer func() { g.updateMMOFeel(time.Now(), g.controls.focused) }()
 	defer func() { g.flushPresentation(time.Now()) }()
 	g.frame++
+	defer g.finishPlayerTick()
 	focused := g.controls.focused
 	// Fresh foreground gestures preempt an idle GET BEFORE any completion is
 	// applied, and are dispatched in this very frame after cancellation.
