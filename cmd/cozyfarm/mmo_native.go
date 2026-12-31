@@ -6,12 +6,16 @@ import (
 	"errors"
 	"flag"
 	"io"
+	"os"
 
 	"cozyfarm.local/golang/internal/desktop"
 	"cozyfarm.local/golang/internal/mmo/client"
 )
 
 func runMMO(args []string, out io.Writer) error {
+	if _, set := os.LookupEnv("COZY_MMO_FARM_WS_V3_CLIENT"); !set {
+		_ = os.Setenv("COZY_MMO_FARM_WS_V3_CLIENT", "1")
+	}
 	flags := flag.NewFlagSet("mmo", flag.ContinueOnError)
 	flags.SetOutput(out)
 	server := flags.String("server", "http://127.0.0.1:8080", "MMO API base URL (HTTPS, or local loopback HTTP for development)")

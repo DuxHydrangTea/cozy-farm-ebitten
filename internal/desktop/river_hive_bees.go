@@ -302,7 +302,7 @@ func (b *riverHiveBees) updateAt(owner *r.State, tick int, sources []riverHiveBe
 		b.indexed = false
 		return
 	}
-	if !reduced && (!b.indexed || tick-b.indexedTick >= hiveBeeRefresh) {
+	if !reduced && (!b.indexed || (!b.mmoProjection && tick-b.indexedTick >= hiveBeeRefresh)) {
 		b.reindex(owner.Fields, tick)
 	}
 	old, n := 0, 0

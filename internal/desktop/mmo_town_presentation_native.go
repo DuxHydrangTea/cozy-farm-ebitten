@@ -49,6 +49,19 @@ func (v mmoTownPresentation) sample(f client.TownFrame, now time.Time, stride fl
 	return v.from.Add(v.to.Sub(v.from).Scale(alpha)), math.Mod(v.startStride+v.distance*alpha, 63)
 }
 
+func townVisualChordClear(a, b world.Vec) bool {
+	if !softFinite(a) || !softFinite(b) {
+		return false
+	}
+	if a.X == b.X || a.Y == b.Y {
+		return r.TownSweepClear(a, b)
+	}
+	midX := world.Vec{X: b.X, Y: a.Y}
+	midY := world.Vec{X: a.X, Y: b.Y}
+	return r.TownSweepClear(a, midX) && r.TownSweepClear(midX, b) &&
+		r.TownSweepClear(a, midY) && r.TownSweepClear(midY, b)
+}
+
 func nextMMOTownPresentation(old mmoTownPresentation, before, after client.TownFrame, stride float64) mmoTownPresentation {
 	if before.Generation == 0 || before.Generation != after.Generation ||
 		before.Snapshot.ChannelID == "" || before.Snapshot.ChannelID != after.Snapshot.ChannelID ||
@@ -71,7 +84,8 @@ func nextMMOTownPresentation(old mmoTownPresentation, before, after client.TownF
 	b := world.Vec{X: after.Self.X, Y: after.Self.Y}
 	distance := math.Sqrt(world.Dist2(a, b))
 	if !(distance > 0 && distance <= float64(ticks)*mmoTownVisualStep+1e-6) ||
-		!r.TownSweepClear(a, b) {
+		!softAligned(after.Self.Facing, a, b) ||
+		!townVisualChordClear(a, b) {
 		return mmoTownPresentation{}
 	}
 	return mmoTownPresentation{

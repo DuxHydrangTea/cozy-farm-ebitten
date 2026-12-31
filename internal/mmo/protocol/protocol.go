@@ -4,6 +4,7 @@ package protocol
 
 import (
 	"encoding/json"
+	"math"
 	"time"
 )
 
@@ -180,12 +181,87 @@ type JoinResponse struct {
 type Direction string
 
 const (
-	DirectionUp    Direction = "up"
-	DirectionDown  Direction = "down"
-	DirectionLeft  Direction = "left"
-	DirectionRight Direction = "right"
-	DirectionStop  Direction = "stop"
+	DirectionUp        Direction = "up"
+	DirectionDown      Direction = "down"
+	DirectionLeft      Direction = "left"
+	DirectionRight     Direction = "right"
+	DirectionUpLeft    Direction = "up_left"
+	DirectionUpRight   Direction = "up_right"
+	DirectionDownLeft  Direction = "down_left"
+	DirectionDownRight Direction = "down_right"
+	DirectionStop      Direction = "stop"
 )
+
+// IsMoving reports whether d is one of the 8 legal movement directions.
+func (d Direction) IsMoving() bool {
+	switch d {
+	case DirectionUp, DirectionDown, DirectionLeft, DirectionRight,
+		DirectionUpLeft, DirectionUpRight, DirectionDownLeft, DirectionDownRight:
+		return true
+	}
+	return false
+}
+
+// IsValid reports whether d is a legal movement direction or explicit stop.
+func (d Direction) IsValid() bool { return d.IsMoving() || d == DirectionStop }
+
+// IsDiagonal reports whether d moves on both X and Y axes.
+func (d Direction) IsDiagonal() bool {
+	switch d {
+	case DirectionUpLeft, DirectionUpRight, DirectionDownLeft, DirectionDownRight:
+		return true
+	}
+	return false
+}
+
+// UnitVector returns the normalized (dx, dy) direction vector so diagonal
+// movement keeps the exact same walk speed as cardinal movement.
+func (d Direction) UnitVector() (dx, dy float64) {
+	const diag = math.Sqrt2 / 2
+	switch d {
+	case DirectionUp:
+		return 0, -1
+	case DirectionDown:
+		return 0, 1
+	case DirectionLeft:
+		return -1, 0
+	case DirectionRight:
+		return 1, 0
+	case DirectionUpLeft:
+		return -diag, -diag
+	case DirectionUpRight:
+		return diag, -diag
+	case DirectionDownLeft:
+		return -diag, diag
+	case DirectionDownRight:
+		return diag, diag
+	default:
+		return 0, 0
+	}
+}
+
+// StepDelta returns the per-tick (dx, dy) displacement for stepPixels.
+func (d Direction) StepDelta(stepPixels float64) (dx, dy float64) {
+	ux, uy := d.UnitVector()
+	return ux * stepPixels, uy * stepPixels
+}
+
+// CardinalFacing maps any moving direction to its canonical 4-way sprite
+// facing, matching offline River's vertical tie-breaker on 45-degree diagonals.
+func (d Direction) CardinalFacing() Direction {
+	switch d {
+	case DirectionUp, DirectionUpLeft, DirectionUpRight:
+		return DirectionUp
+	case DirectionDown, DirectionDownLeft, DirectionDownRight:
+		return DirectionDown
+	case DirectionLeft:
+		return DirectionLeft
+	case DirectionRight:
+		return DirectionRight
+	default:
+		return DirectionDown
+	}
+}
 
 type Motion string
 

@@ -186,6 +186,22 @@ func (p *Predictor) expect(s Scope) bool {
 	}
 	return s.valid()
 }
+
+// RebindRevision advances Revision in-place on an active Scope when the server
+// proves a pose-only checkpoint preserved identical collision geometry, lease
+// generation, mode, and epoch.
+func (p *Predictor) RebindRevision(s Scope) bool {
+	if !s.valid() || p.scope.Epoch != s.Epoch || p.scope.Generation != s.Generation ||
+		p.scope.Geometry != s.Geometry || p.scope.Mode != s.Mode || p.scope.Channel != s.Channel ||
+		s.Revision <= p.scope.Revision {
+		return false
+	}
+	p.scope = s
+	if p.have {
+		p.anchor.Scope = s
+	}
+	return true
+}
 func (p *Predictor) clearMotion() {
 	p.active = false
 	p.leg = segment{}
@@ -214,33 +230,60 @@ func (p *Predictor) clock(now time.Time) bool {
 func finite(p world.Vec) bool {
 	return !math.IsNaN(p.X) && !math.IsNaN(p.Y) && !math.IsInf(p.X, 0) && !math.IsInf(p.Y, 0)
 }
-func cardinal(d protocol.Direction) bool {
-	switch d {
-	case protocol.DirectionUp, protocol.DirectionDown, protocol.DirectionLeft, protocol.DirectionRight:
+func movingDir(d protocol.Direction) bool { return d.IsMoving() }
+func validDir(d protocol.Direction) bool  { return d.IsValid() }
+func axis(a, b world.Vec) bool            { return a.X == b.X || a.Y == b.Y }
+func clearSweep(s Sweep, a, b world.Vec) bool {
+	if s == nil || !finite(a) || !finite(b) {
+		return false
+	}
+	if axis(a, b) {
+		return s(a, b)
+	}
+	// Diagonal legs are checked as axis-separated sub-segments (matching
+	// river.StepMMOAxisSeparated), never cutting through a blocked corner.
+	midX := world.Vec{X: b.X, Y: a.Y}
+	if s(a, midX) && s(midX, b) {
 		return true
 	}
-	return false
-}
-func validDir(d protocol.Direction) bool { return cardinal(d) || d == protocol.DirectionStop }
-func axis(a, b world.Vec) bool           { return a.X == b.X || a.Y == b.Y }
-func clearSweep(s Sweep, a, b world.Vec) bool {
-	return s != nil && finite(a) && finite(b) && axis(a, b) && s(a, b)
+	midY := world.Vec{X: a.X, Y: b.Y}
+	return s(a, midY) && s(midY, b)
 }
 func offset(d protocol.Direction) world.Vec {
-	switch d {
-	case protocol.DirectionUp:
-		return world.Vec{Y: -StepPixels}
-	case protocol.DirectionDown:
-		return world.Vec{Y: StepPixels}
-	case protocol.DirectionLeft:
-		return world.Vec{X: -StepPixels}
-	case protocol.DirectionRight:
-		return world.Vec{X: StepPixels}
+	dx, dy := d.StepDelta(StepPixels)
+	return world.Vec{X: dx, Y: dy}
+}
+func stepSim(from world.Vec, d protocol.Direction, sweep Sweep) (world.Vec, bool) {
+	if sweep == nil || !finite(from) || !d.IsMoving() {
+		return from, false
 	}
-	return world.Vec{}
+	dx, dy := d.StepDelta(StepPixels)
+	cur := from
+	moved := false
+	if dx != 0 {
+		next := world.Vec{X: cur.X + dx, Y: cur.Y}
+		if sweep(cur, next) {
+			cur = next
+			moved = true
+		}
+	}
+	if dy != 0 {
+		next := world.Vec{X: cur.X, Y: cur.Y + dy}
+		if sweep(cur, next) {
+			cur = next
+			moved = true
+		}
+	}
+	return cur, moved
 }
 func parallel(v world.Vec, d protocol.Direction) bool {
-	return (v.X == 0 && (d == protocol.DirectionUp || d == protocol.DirectionDown)) || (v.Y == 0 && (d == protocol.DirectionLeft || d == protocol.DirectionRight))
+	if !d.IsDiagonal() {
+		return (v.X == 0 && (d == protocol.DirectionUp || d == protocol.DirectionDown)) ||
+			(v.Y == 0 && (d == protocol.DirectionLeft || d == protocol.DirectionRight))
+	}
+	// Diagonal movement can slide along an axis-aligned wall or settle 2D
+	// sub-tick offsets; magnitude, horizon, and clearSweep remain enforced.
+	return finite(v)
 }
 func (p *Predictor) bounded(v world.Vec) bool {
 	return finite(v) && world.Dist2(v, p.anchor.Position) <= MaxAheadPixels*MaxAheadPixels+1e-8
@@ -249,12 +292,33 @@ func (p *Predictor) fresh(now time.Time) bool {
 	age := now.Sub(p.anchor.Received)
 	return p.have && age >= 0 && age < MaxHorizon
 }
-func (p *Predictor) simAt(now time.Time) world.Vec {
+func (p *Predictor) simAt(now time.Time, sweep Sweep) world.Vec {
 	if p.leg.start.IsZero() {
 		return p.sim
 	}
 	x := math.Max(0, math.Min(1, float64(now.Sub(p.leg.start))/float64(StepDuration)))
-	return p.leg.from.Add(p.leg.to.Sub(p.leg.from).Scale(x))
+	chord := p.leg.from.Add(p.leg.to.Sub(p.leg.from).Scale(x))
+	if axis(p.leg.from, p.leg.to) || sweep == nil || clearSweep(sweep, chord, chord) {
+		return chord
+	}
+	// Corner-hugging diagonal step: stepSim stepped strictly X-then-Y
+	// (from -> midX -> to), so when the straight chord clips an obstacle
+	// corner, interpolate smoothly along that exact unobstructed L-path.
+	midX := world.Vec{X: p.leg.to.X, Y: p.leg.from.Y}
+	dx := math.Abs(p.leg.to.X - p.leg.from.X)
+	dy := math.Abs(p.leg.to.Y - p.leg.from.Y)
+	total := dx + dy
+	if total <= 1e-9 {
+		return p.leg.to
+	}
+	split := dx / total
+	if x <= split && split > 1e-9 {
+		return p.leg.from.Add(midX.Sub(p.leg.from).Scale(x / split))
+	}
+	if 1-split > 1e-9 {
+		return midX.Add(p.leg.to.Sub(midX).Scale((x - split) / (1 - split)))
+	}
+	return p.leg.to
 }
 func (p *Predictor) correctionAt(now time.Time) world.Vec {
 	if p.corr.start.IsZero() {
@@ -275,7 +339,7 @@ func (p *Predictor) Sample(s Scope, now time.Time, sweep Sweep) (Visual, bool) {
 	if !p.active || p.needNeutral || p.needFresh || p.waitBoundary || !p.fresh(now) || now.Before(p.lastNow) {
 		return fallback, false
 	}
-	sim := p.simAt(now)
+	sim := p.simAt(now, sweep)
 	if !p.bounded(sim) || !clearSweep(sweep, sim, sim) || !p.leg.start.IsZero() && !clearSweep(sweep, p.leg.from, p.leg.to) {
 		return fallback, false
 	}
@@ -283,9 +347,10 @@ func (p *Predictor) Sample(s Scope, now time.Time, sweep Sweep) (Visual, bool) {
 	if !p.bounded(pos) || !clearSweep(sweep, sim, pos) {
 		pos = sim
 	} // snap, never blend through a wall
-	moving := !p.leg.start.IsZero() && now.Before(p.leg.end) && p.leg.from != p.leg.to
+	moving := !p.leg.start.IsZero() && p.leg.from != p.leg.to &&
+		(now.Before(p.leg.end) || (!p.blocked && movingDir(p.intent.Direction) && now.Sub(p.leg.end) < StepDuration))
 	face := p.intent.Direction
-	if !cardinal(face) {
+	if !movingDir(face) {
 		face = p.anchor.Facing
 	}
 	return Visual{pos, face, moving}, true
@@ -331,9 +396,9 @@ func (p *Predictor) validBoundary(o Observation) bool {
 	case Idle:
 		return !o.Moving && b.EffectiveDirection == protocol.DirectionStop && b.EffectiveTick == o.Tick
 	case Moved:
-		return o.Moving && cardinal(b.EffectiveDirection) && b.EffectiveSeq != 0 && b.EffectiveDirection == o.Facing && b.EffectiveTick == o.Tick
+		return o.Moving && movingDir(b.EffectiveDirection) && b.EffectiveSeq != 0 && b.EffectiveDirection == o.Facing && b.EffectiveTick == o.Tick
 	case Blocked:
-		return !o.Moving && cardinal(b.EffectiveDirection) && b.EffectiveSeq != 0 && b.EffectiveDirection == o.Facing && b.EffectiveTick == o.Tick
+		return !o.Moving && movingDir(b.EffectiveDirection) && b.EffectiveSeq != 0 && b.EffectiveDirection == o.Facing && b.EffectiveTick == o.Tick
 	case Busy, TimedOut, Skipped, Suspended, Unknown:
 		return !o.Moving
 	}
@@ -364,7 +429,7 @@ func (p *Predictor) Observe(expected Scope, o Observation, now time.Time, sweep 
 	// A newer current-scope frame with invalid/ambiguous evidence must stop
 	// the old prediction immediately without falsely renewing authority.
 	// Duplicate/reordered/foreign frames above remain pure no-ops.
-	if now.IsZero() || o.Received.IsZero() || o.Received.After(now) || !finite(o.Position) || !cardinal(o.Facing) || !p.validBoundary(o) || !p.clock(now) {
+	if now.IsZero() || o.Received.IsZero() || o.Received.After(now) || !finite(o.Position) || !movingDir(o.Facing) || !p.validBoundary(o) || !p.clock(now) {
 		p.interrupt()
 		return false
 	}
@@ -402,7 +467,7 @@ func (p *Predictor) Observe(expected Scope, o Observation, now time.Time, sweep 
 		p.blocked = true
 		return true
 	}
-	if p.needNeutral || !cardinal(p.intent.Direction) {
+	if p.needNeutral || !movingDir(p.intent.Direction) {
 		return true
 	}
 	// Classify without inventing a movement count from seq or clock delta.
@@ -447,8 +512,8 @@ func (p *Predictor) Observe(expected Scope, o Observation, now time.Time, sweep 
 		} else if !pending {
 			continue
 		}
-		q := p.sim.Add(offset(rec.direction))
-		if p.used >= MaxSteps || !p.bounded(q) || !clearSweep(sweep, p.sim, q) {
+		q, moved := stepSim(p.sim, rec.direction, sweep)
+		if !moved || p.used >= MaxSteps || !p.bounded(q) || !clearSweep(sweep, p.sim, q) {
 			p.clearMotion()
 			p.waitBoundary = true
 			return true
@@ -489,7 +554,7 @@ func (p *Predictor) newEdge(d protocol.Direction, now time.Time, sweep Sweep) bo
 	// anchor budget remains consumed even if the user spams direction edges.
 	oldCorr, oldOff := p.corr, p.correctionAt(now)
 	if p.active {
-		p.sim = p.simAt(now)
+		p.sim = p.simAt(now, sweep)
 	} else {
 		p.sim = p.anchor.Position
 	}
@@ -497,7 +562,7 @@ func (p *Predictor) newEdge(d protocol.Direction, now time.Time, sweep Sweep) bo
 	p.corr = correction{}
 	// Preserve an already checked small correction on same-axis reversal;
 	// do not restart its timer. Cross-axis motion cannot reuse its envelope.
-	if p.active && cardinal(d) && oldOff != (world.Vec{}) && parallel(oldOff, d) && p.bounded(p.sim.Add(oldOff)) && clearSweep(sweep, p.sim, p.sim.Add(oldOff)) {
+	if p.active && movingDir(d) && oldOff != (world.Vec{}) && parallel(oldOff, d) && p.bounded(p.sim.Add(oldOff)) && clearSweep(sweep, p.sim, p.sim.Add(oldOff)) {
 		p.corr = oldCorr
 	}
 	clear(p.history[:])
@@ -518,7 +583,7 @@ func (p *Predictor) plan(at time.Time, sweep Sweep) bool {
 		// wait for the next authoritative processed sample. Unbound or
 		// superseded-edge budget exhaustion and overflow stay hard-latched.
 		if p.nextStep != math.MaxUint64 && p.count == MaxSteps &&
-			p.firstSent != 0 && cardinal(p.intent.Direction) &&
+			p.firstSent != 0 && movingDir(p.intent.Direction) &&
 			p.anchor.Boundary.Verified && p.fresh(at) {
 			p.clearMotion()
 			p.waitBoundary = true
@@ -528,8 +593,8 @@ func (p *Predictor) plan(at time.Time, sweep Sweep) bool {
 		p.interrupt()
 		return false
 	}
-	q := p.sim.Add(offset(p.intent.Direction))
-	if !p.bounded(q) || !clearSweep(sweep, p.sim, q) {
+	q, moved := stepSim(p.sim, p.intent.Direction, sweep)
+	if !moved || !p.bounded(q) || !clearSweep(sweep, p.sim, q) {
 		p.blocked = true
 		p.corr = correction{}
 		return false

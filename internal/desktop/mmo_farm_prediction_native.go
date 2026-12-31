@@ -101,6 +101,20 @@ func (a *mmoFarmPrediction) rebind(c mmoFarmPredictionContext, now time.Time) bo
 	return true
 }
 
+func (a *mmoFarmPrediction) rebindPoseCheckpoint(oldState, nextState *r.State, oldRev, nextRev int64) {
+	if !a.context.valid() || a.context.state != oldState || a.context.revision != oldRev || nextRev <= oldRev || nextState == nil {
+		return
+	}
+	nextScope := a.scope
+	nextScope.Revision = nextRev
+	if !a.core.RebindRevision(nextScope) {
+		return
+	}
+	a.context.state = nextState
+	a.context.revision = nextRev
+	a.scope = nextScope
+}
+
 func (a *mmoFarmPrediction) interrupt(now time.Time) {
 	a.drawReady = false
 	a.soft.reset()

@@ -289,16 +289,7 @@ func (g *mmoShell) sampleTownPrediction(now time.Time) (prediction.Visual, bool)
 // This is presentation only and never feeds input, reach or world state.
 func townPredictedStride(serverStride float64, authoritative world.Vec, visual prediction.Visual) float64 {
 	offset := visual.Position.Sub(authoritative)
-	var along float64
-	switch visual.Facing {
-	case protocol.DirectionUp:
-		along = -offset.Y
-	case protocol.DirectionDown:
-		along = offset.Y
-	case protocol.DirectionLeft:
-		along = -offset.X
-	case protocol.DirectionRight:
-		along = offset.X
-	}
+	ux, uy := visual.Facing.UnitVector()
+	along := offset.X*ux + offset.Y*uy
 	return math.Mod(math.Mod(serverStride+along, 63)+63, 63)
 }

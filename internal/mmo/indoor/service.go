@@ -16,6 +16,7 @@ import (
 	"cozyfarm.local/golang/internal/mmo/domain"
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	"cozyfarm.local/golang/internal/world"
+	r "cozyfarm.local/golang/internal/world/river"
 )
 
 const (
@@ -135,11 +136,7 @@ func validID(id Identity) bool {
 	return id.AccountID != "" && id.FarmID != "" && id.SessionID != "" && len(id.AccountID) <= 128 && len(id.FarmID) <= 128 && len(id.SessionID) <= 128
 }
 func directionOK(d protocol.Direction) bool {
-	switch d {
-	case protocol.DirectionUp, protocol.DirectionDown, protocol.DirectionLeft, protocol.DirectionRight, protocol.DirectionStop:
-		return true
-	}
-	return false
+	return d.IsValid()
 }
 func (s *Service) exhausted() bool {
 	return s.epoch == (serviceEpoch{}) || s.tick >= math.MaxUint64-ConnectionTimeoutTicks-GraceTicks-BusyTimeoutTicks
@@ -338,22 +335,12 @@ func (s *Service) Tick() []Event {
 		if a.busy != nil || s.tick-a.lastInput >= InputTimeoutTicks {
 			a.stop()
 		}
-		target := a.pos
-		switch a.dir {
-		case protocol.DirectionUp:
-			target.Y -= StepPixels
-		case protocol.DirectionDown:
-			target.Y += StepPixels
-		case protocol.DirectionLeft:
-			target.X -= StepPixels
-		case protocol.DirectionRight:
-			target.X += StepPixels
-		}
 		a.moving = false
-		if target != a.pos {
+		if a.dir.IsMoving() {
 			a.facing = a.dir
-			if a.anchor.Geometry().SweepClear(a.pos, target) {
-				a.pos = target
+			dx, dy := a.dir.StepDelta(StepPixels)
+			if next, moved := r.StepMMOAxisSeparated(a.pos, dx, dy, a.anchor.Geometry().SweepClear); moved {
+				a.pos = next
 				a.moving = true
 			}
 		}

@@ -44,6 +44,9 @@ func (g *riverGame) riverLivestockPose(index, slot int) (r.LivestockPose, bool) 
 		if g.treeRenderExport {
 			return g.s.LivestockPoseAtRealtime(index, slot, float64(g.s.Realtime.AppliedUnix%60))
 		}
+		if g.clientLivestock.activeFor(g.s) {
+			return g.clientLivestock.pose(g.s, index, slot, g.treeReduced())
+		}
 		return g.s.LivestockPoseAtCosmeticRealtime(index, slot, second)
 	}
 	active, second := g.realtimeVisualSecond()

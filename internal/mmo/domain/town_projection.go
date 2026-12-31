@@ -55,11 +55,7 @@ type TownCommandPose struct {
 }
 
 func validTownFacing(f protocol.Direction) bool {
-	switch f {
-	case protocol.DirectionUp, protocol.DirectionDown, protocol.DirectionLeft, protocol.DirectionRight:
-		return true
-	}
-	return false
+	return f.IsMoving()
 }
 
 // projectTown opens the actual native travel projection only on a disposable

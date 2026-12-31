@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -70,6 +71,7 @@ type movementActor struct {
 	pending                               *pendingAction
 	retired                               map[string][32]byte
 	recoveryUntil, cadenceLast            time.Time
+	poseOnlyFromRev                       int64
 	prediction                            protocol.MovementSelf
 }
 
@@ -96,7 +98,7 @@ func (a *movementActor) recordPredictionStep(tick uint64, gate protocol.Movement
 	if prev.ActorStep == 0 || prev.ProcessedSeq != a.seq || prev.EffectiveDirection != a.direction || prev.Gate != gate {
 		since = tick
 	}
-	a.prediction = protocol.MovementSelf{Generation: a.lease.generation, AcceptedSeq: a.seq, ProcessedSeq: a.seq, ProcessedTick: tick, ActorStep: prev.ActorStep + 1, EffectiveDirection: a.direction, EffectiveSinceTick: since, Gate: gate}
+	a.prediction = protocol.MovementSelf{Generation: a.lease.generation, AcceptedSeq: a.seq, ProcessedSeq: a.seq, ProcessedTick: tick, ActorStep: prev.ActorStep + 1, EffectiveDirection: a.direction, EffectiveSinceTick: since, Gate: gate, PoseOnlyFromRevision: a.poseOnlyFromRev}
 }
 func (a *movementActor) stop() { a.direction = protocol.DirectionStop; a.moving = false }
 
@@ -189,12 +191,7 @@ func nextCounter(c *atomic.Uint64) (uint64, bool) {
 	}
 }
 func validDirection(d protocol.Direction) bool {
-	switch d {
-	case protocol.DirectionStop, protocol.DirectionUp, protocol.DirectionDown, protocol.DirectionLeft, protocol.DirectionRight:
-		return true
-	default:
-		return false
-	}
+	return d.IsValid()
 }
 func (a *movementActor) step(tick uint64) {
 	if tick-a.lastTouch >= MovementLeaseTimeout {
@@ -205,22 +202,12 @@ func (a *movementActor) step(tick uint64) {
 	if a.suspended || tick-a.lastInput >= MovementInputTimeout {
 		a.stop()
 	}
-	q := a.pos
-	switch a.direction {
-	case protocol.DirectionUp:
-		q.Y -= MovementStepPixels
-	case protocol.DirectionDown:
-		q.Y += MovementStepPixels
-	case protocol.DirectionLeft:
-		q.X -= MovementStepPixels
-	case protocol.DirectionRight:
-		q.X += MovementStepPixels
-	}
 	a.moving = false
-	if q != a.pos {
+	if a.direction.IsMoving() {
 		a.facing = a.direction
-		if a.view.FarmSweepClear(a.pos, q) {
-			a.pos = q
+		dx, dy := a.direction.StepDelta(MovementStepPixels)
+		if next, moved := r.StepMMOAxisSeparated(a.pos, dx, dy, a.view.FarmSweepClear); moved {
+			a.pos = next
 			a.moving = true
 			if a.dirtySince == 0 {
 				a.dirtySince = tick
@@ -268,6 +255,7 @@ func (e *movementEntry) publish(snap storage.Snapshot, rev int64) {
 	a.lastSim = snap.LastSimulatedAt.UTC()
 	a.coreDigest = [32]byte{}
 	a.relational = false
+	a.poseOnlyFromRev = 0
 	a.dirtySince = 0
 	a.moving = false
 	a.suspended = false
@@ -563,9 +551,11 @@ func (s *Service) checkpointLocked(ctx context.Context, e *movementEntry) error 
 	id := fmt.Sprintf("%s%d:%d:%d", internalPosePrefix, a.rev, a.lease.generation, tick)
 	hash := sha256.Sum256([]byte(fmt.Sprintf("%s:%x:%x", id, math.Float64bits(a.pos.X), math.Float64bits(a.pos.Y))))
 	if sr, ok := asStructuredRepo(s.repo); ok {
+		prevRev, prevSim := a.rev, a.lastSim
 		var committedState *r.State
 		var committedSim time.Time
 		var committedDigest [32]byte
+		var poseOnly bool
 		rec, err := sr.ApplyFarmState(ctx, a.lease.owner, a.lease.farm, id, a.rev, hash, nil, func(in storage.StateMutatorInput) (storage.StateMutationOutput, error) {
 			if in.Meta.OwnerID != a.lease.owner || in.Meta.FarmID != a.lease.farm {
 				return storage.StateMutationOutput{}, storage.ErrForbidden
@@ -582,6 +572,7 @@ func (s *Service) checkpointLocked(ctx context.Context, e *movementEntry) error 
 			if buildErr != nil {
 				return storage.StateMutationOutput{}, buildErr
 			}
+			poseOnly = !out.WriteCore && !out.Dirty.HasTileMutations() && !out.Dirty.HasObjectMutations()
 			committedState = out.State
 			committedSim = out.LastSimulatedAt
 			committedDigest = digest
@@ -600,8 +591,13 @@ func (s *Service) checkpointLocked(ctx context.Context, e *movementEntry) error 
 			return storage.ErrStaleRevision
 		}
 		e.publishState(a.lease.owner, a.lease.farm, committedState, rec.Revision, committedSim, committedDigest, true)
+		if e.actor == a && poseOnly && prevRev >= 0 && rec.Revision == prevRev+1 && committedSim.Equal(prevSim) {
+			a.poseOnlyFromRev = prevRev
+		}
 		return nil
 	}
+	prevRev, prevSim := a.rev, a.lastSim
+	prevNodes := slices.Clone(a.view.ResourceNodeDeltas)
 	var candidate storage.Snapshot
 	rec, err := s.repo.Apply(ctx, a.lease.owner, a.lease.farm, id, a.rev, hash, func(before storage.Snapshot) (storage.Snapshot, []byte, error) {
 		if before.OwnerID != a.lease.owner || before.FarmID != a.lease.farm {
@@ -627,6 +623,9 @@ func (s *Service) checkpointLocked(ctx context.Context, e *movementEntry) error 
 		return storage.ErrStaleRevision
 	}
 	e.publish(candidate, rec.Revision)
+	if e.actor == a && prevRev >= 0 && rec.Revision == prevRev+1 && a.lastSim.Equal(prevSim) && slices.Equal(prevNodes, a.view.ResourceNodeDeltas) {
+		a.poseOnlyFromRev = prevRev
+	}
 	return nil
 }
 

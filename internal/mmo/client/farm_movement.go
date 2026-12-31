@@ -29,13 +29,7 @@ type FarmPose struct {
 }
 
 func farmDirection(d protocol.Direction, allowStop bool) bool {
-	switch d {
-	case protocol.DirectionUp, protocol.DirectionDown, protocol.DirectionLeft, protocol.DirectionRight:
-		return true
-	case protocol.DirectionStop:
-		return allowStop
-	}
-	return false
+	return d.IsMoving() || (allowStop && d == protocol.DirectionStop)
 }
 func validFarmPose(p FarmPose) bool {
 	return p.Type == "farm_pose" && p.Generation != 0 && p.AckSeq <= math.MaxInt64 && p.Revision >= 0 &&

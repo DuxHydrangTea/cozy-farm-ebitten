@@ -80,7 +80,7 @@ func (h *mmoFarmDisplayHandoff) apply(m *mmoMovementUI, scope prediction.Scope, 
 			m.from, m.to, m.at = from, auth, now
 			v.Position = from
 		} else if private && v.Moving && aligned && (!h.private || !h.last.Moving || h.entering) &&
-			softAligned(dir, h.last.Position, v.Position) && softBound(auth, v.Position, sweep) && sweep(h.last.Position, v.Position) {
+			softAligned(dir, h.last.Position, v.Position) && softBound(auth, v.Position, sweep) && softSweep(h.last.Position, v.Position, sweep) {
 			// No extrapolation: move toward the already-approved
 			// private sample, at most two nominal display steps.
 			delta := v.Position.Sub(h.last.Position)
@@ -91,7 +91,7 @@ func (h *mmoFarmDisplayHandoff) apply(m *mmoMovementUI, scope prediction.Scope, 
 				if maxAdvance > 0 {
 					p = p.Add(delta.Scale(maxAdvance / distance))
 				}
-				if softBound(auth, p, sweep) && sweep(h.last.Position, p) {
+				if softBound(auth, p, sweep) && softSweep(h.last.Position, p, sweep) {
 					v.Position, entering = p, true
 				}
 			}
@@ -189,7 +189,7 @@ func (h *mmoFarmDisplayHandoff) checkpoint(m *mmoMovementUI, pair client.FarmPre
 	pos := h.last.Position
 	if advance > 0 {
 		pos = pos.Add(delta.Scale(advance / distance))
-		if !softBound(auth, pos, view.sweep) || !view.sweep(h.last.Position, pos) {
+		if !softBound(auth, pos, view.sweep) || !softSweep(h.last.Position, pos, view.sweep) {
 			return h.checkpointSnap(m, pair, now)
 		}
 	}

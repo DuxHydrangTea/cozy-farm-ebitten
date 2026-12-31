@@ -49,7 +49,10 @@ func (t *townFishingProjection) restoreFarm() error {
 	return restore()
 }
 func townFishingFacing(p TownCommandPose) (r.FishingFacing, bool) {
-	switch p.Facing {
+	if !p.Facing.IsMoving() {
+		return 0, false
+	}
+	switch p.Facing.CardinalFacing() {
 	case protocol.DirectionUp:
 		return r.FishNorth, true
 	case protocol.DirectionRight:

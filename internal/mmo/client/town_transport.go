@@ -388,13 +388,7 @@ func (h *HTTP) dialTown(ctx context.Context, token string, join protocol.JoinRes
 	return &TownConnection{conn: conn, origin: h, accessDigest: digest, generation: gen, fishingGeneration: fishingGeneration, prediction: expectedSubprotocol == protocol.MovementPredictionSubprotocol, joined: join}, nil
 }
 func validTownDirection(d protocol.Direction, stop bool) bool {
-	switch d {
-	case protocol.DirectionUp, protocol.DirectionDown, protocol.DirectionLeft, protocol.DirectionRight:
-		return true
-	case protocol.DirectionStop:
-		return stop
-	}
-	return false
+	return d.IsMoving() || (stop && d == protocol.DirectionStop)
 }
 
 // SendDirection serializes a single per-connection sequence; only cardinal

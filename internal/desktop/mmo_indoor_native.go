@@ -302,19 +302,7 @@ func indoorDirection() protocol.Direction {
 		return d
 	}
 	in := riverControls()
-	if math.Abs(in.dx) >= math.Abs(in.dy) && math.Abs(in.dx) > .2 {
-		if in.dx < 0 {
-			return protocol.DirectionLeft
-		}
-		return protocol.DirectionRight
-	}
-	if math.Abs(in.dy) > .2 {
-		if in.dy < 0 {
-			return protocol.DirectionUp
-		}
-		return protocol.DirectionDown
-	}
-	return protocol.DirectionStop
+	return mmoStickDirection(in.dx, in.dy)
 }
 
 // Physical neutral is only observed while focused, outside a modal/pending
@@ -449,15 +437,8 @@ func (g *mmoShell) drawMMOIndoor(dst *e.Image) bool {
 	if render.walk {
 		render.stride = float64(g.frame%36) * 63 / 36
 	}
-	switch p.Facing {
-	case protocol.DirectionUp:
-		render.dir = r.At(-1, 0)
-	case protocol.DirectionDown:
-		render.dir = r.At(1, 0)
-	case protocol.DirectionLeft:
-		render.dir = r.At(0, -1)
-	case protocol.DirectionRight:
-		render.dir = r.At(0, 1)
+	if p.Facing.IsMoving() {
+		render.dir = mmoDirectionCell(p.Facing)
 	}
 	render.drawInteriorFrame(dst)
 	// Reuse native build art and layout but replace the offline save control.

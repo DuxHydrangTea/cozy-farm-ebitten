@@ -448,7 +448,7 @@ func TestNoMissedTickBurstAndReadOnlyGeometry(t *testing.T) {
 				break
 			}
 		}
-		if !cardinal(d) {
+		if !movingDir(d) {
 			t.Fatal("no clear actual River step")
 		}
 		p := seed(t, spec.s, spec.pos, spec.sw)

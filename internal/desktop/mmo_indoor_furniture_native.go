@@ -394,15 +394,16 @@ func (g *mmoShell) updateMMOIndoorBuild(s *r.State, ready bool) bool {
 		b.panel.previewKnown = false
 	}
 	if d := indoorDirection(); d != protocol.DirectionStop && g.frame%6 == 0 {
-		switch d {
-		case protocol.DirectionUp:
-			b.panel.cursor[1] -= 4
-		case protocol.DirectionDown:
-			b.panel.cursor[1] += 4
-		case protocol.DirectionLeft:
+		ux, uy := d.UnitVector()
+		if ux < 0 {
 			b.panel.cursor[0] -= 4
-		case protocol.DirectionRight:
+		} else if ux > 0 {
 			b.panel.cursor[0] += 4
+		}
+		if uy < 0 {
+			b.panel.cursor[1] -= 4
+		} else if uy > 0 {
+			b.panel.cursor[1] += 4
 		}
 		b.panel.cursor[0] = max(0, min(room.Size[0]-4, b.panel.cursor[0]))
 		b.panel.cursor[1] = max(0, min(room.Size[1]-4, b.panel.cursor[1]))

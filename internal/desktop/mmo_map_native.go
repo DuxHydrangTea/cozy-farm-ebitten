@@ -169,15 +169,7 @@ func (g *mmoShell) currentMapPresentation() bool {
 	return live && bound && lease == m.scope.lease && sameMMOMapFeet(pose, m.pose)
 }
 func mmoMapFacing(d protocol.Direction) r.Cell {
-	switch d {
-	case protocol.DirectionUp:
-		return r.At(-1, 0)
-	case protocol.DirectionLeft:
-		return r.At(0, -1)
-	case protocol.DirectionRight:
-		return r.At(0, 1)
-	}
-	return r.At(1, 0)
+	return mmoDirectionCell(d)
 }
 
 // A shallow State copy changes only the render position; the renderer reads

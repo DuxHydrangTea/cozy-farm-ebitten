@@ -64,6 +64,13 @@ func (s *State) livestockSweep(k Kind, a, b world.Vec) bool {
 	return s.freeBounds(min(a.X, b.X)-half, max(a.X, b.X)+half, min(a.Y, b.Y)+top, max(a.Y, b.Y)+bottom, currentGround)
 }
 
+// LivestockStepClear reports whether a species footprint can stand on and sweep
+// across the segment a->b without colliding with fences, troughs, buildings,
+// surface nodes, water, or out-of-bounds terrain. Read-only for client visuals.
+func (s *State) LivestockStepClear(k Kind, a, b world.Vec) bool {
+	return s != nil && finiteFarmPose(a) && finiteFarmPose(b) && s.livestockSweep(k, a, b)
+}
+
 // SplitMix64, independent of the simulation/weather RNG.
 func livestockHash(x uint64) uint64 {
 	x += 0x9e3779b97f4a7c15

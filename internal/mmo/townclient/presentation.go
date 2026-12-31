@@ -92,7 +92,7 @@ func (b *Buffer) validPeer(p Peer) bool {
 		return false
 	}
 	switch p.Facing {
-	case "up", "down", "left", "right":
+	case "up", "down", "left", "right", "up_left", "up_right", "down_left", "down_right":
 		return true
 	}
 	return false

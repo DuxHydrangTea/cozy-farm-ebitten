@@ -37,6 +37,10 @@ type mmoTownRuntime struct {
 	frame          client.TownFrame
 	hasFrame       bool
 	stride         float64
+	lastVisual     world.Vec
+	hasLastVisual  bool
+	lastPredicted  bool
+	anim           mmoWalkAnim
 	presentation   mmoTownPresentation // render only; no authoritative pose replacement
 	prediction     mmoTownPrediction   // negotiated, detached self-only visual state
 	requireNeutral bool
@@ -620,17 +624,7 @@ func (g *mmoShell) recoverFarmMode() {
 	})
 }
 func townDirection() protocol.Direction {
-	switch {
-	case e.IsKeyPressed(e.KeyW) || e.IsKeyPressed(e.KeyArrowUp):
-		return protocol.DirectionUp
-	case e.IsKeyPressed(e.KeyS) || e.IsKeyPressed(e.KeyArrowDown):
-		return protocol.DirectionDown
-	case e.IsKeyPressed(e.KeyA) || e.IsKeyPressed(e.KeyArrowLeft):
-		return protocol.DirectionLeft
-	case e.IsKeyPressed(e.KeyD) || e.IsKeyPressed(e.KeyArrowRight):
-		return protocol.DirectionRight
-	}
-	return protocol.DirectionStop
+	return mmoKeyboardDirection()
 }
 
 // A focus/modal interruption requires a neutral physical state before
@@ -753,7 +747,9 @@ func (g *mmoShell) advanceMMOTown(inputReady bool) bool {
 		}
 		physical := townDirection()
 		actual := townInputEdge(physical, true, false, &t.requireNeutral)
-		g.advanceTownPrediction(time.Now(), physical, actual)
+		now := time.Now()
+		t.anim.recordInput(actual, true, now)
+		g.advanceTownPrediction(now, physical, actual)
 	case "recover_join", "recover_leave":
 		// Recovery is owned by the shared Update-thread coordinator.
 		if inpututil.IsKeyJustPressed(e.KeyEscape) {
@@ -784,37 +780,50 @@ func (g *mmoShell) drawNativeTown(screen *e.Image) bool {
 			p.frame = g.frame
 			p.walk = t.frame.Self.Motion == protocol.MotionWalk
 			p.stride = t.stride
+			now := time.Now()
 			oldPresentation := p.townRenderPosition
 			// Always isolate the online camera from stale farm follow, even
 			// for idle or suppressed interpolation. The detached state stays
 			// at the exact server pose. Accepted movement is essential spatial
 			// presentation, not a cosmetic FX or reduced-motion clock.
-			p.townRenderPosition = &cp.Player
+			renderPos := cp.Player
+			visualMoving := t.frame.Self.Motion == protocol.MotionWalk
 			facing := t.frame.Self.Facing
-			if visual, ok := g.sampleTownPrediction(time.Now()); ok {
-				p.townRenderPosition = &visual.Position
-				p.walk = visual.Moving
+			predicted := false
+			if visual, ok := g.sampleTownPrediction(now); ok {
+				renderPos = visual.Position
+				visualMoving = visual.Moving
 				facing = visual.Facing
-				p.stride = townPredictedStride(t.stride, cp.Player, visual)
+				predicted = true
 				// Do not reveal an earlier accepted interpolation segment when
 				// the predictor expires or is suspended.
 				t.presentation = mmoTownPresentation{}
 			} else if !t.focusBlocked && !t.requireNeutral && !p.debugCollision && !g.fishingLocked() && t.presentation.matches(t.frame) {
-				pos, stride := t.presentation.sample(t.frame, time.Now(), t.stride)
-				p.townRenderPosition = &pos
-				p.stride = stride
+				pos, _ := t.presentation.sample(t.frame, now, t.stride)
+				renderPos = pos
 			} else {
 				// A suppressed visual segment must not reappear if a modal
 				// or debug view closes inside the interpolation window.
 				t.presentation = mmoTownPresentation{}
 			}
+			dist := 0.0
+			if t.hasLastVisual {
+				dist = math.Sqrt(world.Dist2(renderPos, t.lastVisual))
+			}
+			t.lastVisual, t.hasLastVisual = renderPos, true
+			prevPredicted := t.lastPredicted
+			t.lastPredicted = predicted
+			walk, stride, stableFacing := t.anim.step(now, dist, visualMoving, facing, t.frame.Self.Motion == protocol.MotionWalk, predicted, prevPredicted)
+			p.townRenderPosition = &renderPos
+			p.walk = walk
+			p.stride = stride
 			p.idle = float64(g.frame%120) / 60
-			p.dir = map[protocol.Direction]r.Cell{protocol.DirectionUp: r.At(-1, 0), protocol.DirectionDown: r.At(1, 0), protocol.DirectionLeft: r.At(0, -1), protocol.DirectionRight: r.At(0, 1)}[facing]
+			p.dir = mmoDirectionCell(stableFacing)
 			p.drawRiverFrame(screen)
 			p.townRenderPosition = oldPresentation
 			p.stride = t.stride
 			p.walk = t.frame.Self.Motion == protocol.MotionWalk
-			p.dir = map[protocol.Direction]r.Cell{protocol.DirectionUp: r.At(-1, 0), protocol.DirectionDown: r.At(1, 0), protocol.DirectionLeft: r.At(0, -1), protocol.DirectionRight: r.At(0, 1)}[t.frame.Self.Facing]
+			p.dir = mmoDirectionCell(t.frame.Self.Facing)
 			p.s = old
 			p.mmoTown = oldTown
 			if !t.panel.open {

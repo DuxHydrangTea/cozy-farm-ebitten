@@ -28,32 +28,33 @@ type MovementSelf struct {
 	ProcessedSeq       uint64       `json:"processed_seq" required:"true"`
 	ProcessedTick      uint64       `json:"processed_tick" required:"true"`
 	ActorStep          uint64       `json:"actor_step" required:"true"`
-	EffectiveDirection Direction    `json:"effective_direction" required:"true"`
-	EffectiveSinceTick uint64       `json:"effective_since_tick" required:"true"`
-	Gate               MovementGate `json:"gate" required:"true"`
+	EffectiveDirection   Direction    `json:"effective_direction" required:"true"`
+	EffectiveSinceTick   uint64       `json:"effective_since_tick" required:"true"`
+	Gate                 MovementGate `json:"gate" required:"true"`
+	PoseOnlyFromRevision int64        `json:"pose_only_from_revision,omitempty"`
 }
 
 func (s MovementSelf) Valid(serverTick uint64, moving bool) bool {
 	if s.Generation == 0 || s.AcceptedSeq > math.MaxInt64 || s.ProcessedSeq > s.AcceptedSeq ||
 		s.ProcessedTick > serverTick || s.ActorStep > s.ProcessedTick ||
-		s.EffectiveSinceTick > s.ProcessedTick {
+		s.EffectiveSinceTick > s.ProcessedTick || s.PoseOnlyFromRevision < 0 {
 		return false
 	}
 	if s.ActorStep == 0 {
 		return s.ProcessedSeq == 0 && s.ProcessedTick == 0 && s.EffectiveSinceTick == 0 &&
+			s.PoseOnlyFromRevision == 0 &&
 			s.EffectiveDirection == DirectionStop && !moving && (s.Gate == MovementReady || s.Gate == MovementBusy)
 	}
 	if s.ProcessedTick == 0 || s.EffectiveSinceTick == 0 {
 		return false
 	}
-	switch s.EffectiveDirection {
-	case DirectionUp, DirectionDown, DirectionLeft, DirectionRight:
+	if s.EffectiveDirection.IsMoving() {
 		return (s.Gate == MovementReady && moving) || (s.Gate == MovementBlocked && !moving)
-	case DirectionStop:
-		return !moving && (s.Gate == MovementReady || s.Gate == MovementBusy || s.Gate == MovementTimeout || s.Gate == MovementSuspended)
-	default:
-		return false
 	}
+	if s.EffectiveDirection == DirectionStop {
+		return !moving && (s.Gate == MovementReady || s.Gate == MovementBusy || s.Gate == MovementTimeout || s.Gate == MovementSuspended)
+	}
+	return false
 }
 
 // Validate monotonic metadata from the same negotiated private stream. A

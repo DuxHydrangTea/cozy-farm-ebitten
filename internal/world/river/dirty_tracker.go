@@ -25,6 +25,14 @@ type StateDirtySet struct {
 	TruncateObjectsFrom int
 }
 
+func (d StateDirtySet) HasTileMutations() bool {
+	return len(d.UpsertTiles) > 0 || len(d.DeleteTiles) > 0
+}
+
+func (d StateDirtySet) HasObjectMutations() bool {
+	return len(d.UpsertObjects) > 0 || d.TruncateObjectsFrom >= 0
+}
+
 type dirtyTracker struct {
 	owner             *State
 	initialObjectsLen int

@@ -146,12 +146,12 @@ func mmoTownLayers(layers []townLayer, peers []townclient.Pose, ox, oy int) []to
 }
 
 func mmoFacing(dir string) int {
-	switch dir {
-	case "up":
+	switch protocol.Direction(dir).CardinalFacing() {
+	case protocol.DirectionUp:
 		return farm.North
-	case "left":
+	case protocol.DirectionLeft:
 		return farm.West
-	case "right":
+	case protocol.DirectionRight:
 		return farm.East
 	default:
 		return farm.South

@@ -23,27 +23,12 @@ func (RiverNavigator) Fits(p world.Vec) bool {
 	return r.TownSweepClear(p, p)
 }
 func (RiverNavigator) Step(p world.Vec, d protocol.Direction) world.Vec {
-	if !finite(p) {
+	if !finite(p) || !d.IsMoving() {
 		return p
 	}
-	var dx, dy float64
-	switch d {
-	case protocol.DirectionUp:
-		dy = -StepPixels
-	case protocol.DirectionDown:
-		dy = StepPixels
-	case protocol.DirectionLeft:
-		dx = -StepPixels
-	case protocol.DirectionRight:
-		dx = StepPixels
-	default:
-		return p
-	}
-	q := world.Vec{X: p.X + dx, Y: p.Y + dy}
-	if r.TownSweepClear(p, q) {
-		return q
-	}
-	return p
+	dx, dy := d.StepDelta(StepPixels)
+	next, _ := r.StepMMOAxisSeparated(p, dx, dy, r.TownSweepClear)
+	return next
 }
 
 // NearExit uses the exact shipped town portal reach rules.

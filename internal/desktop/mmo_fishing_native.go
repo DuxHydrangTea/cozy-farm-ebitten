@@ -109,7 +109,10 @@ type mmoFishingResult struct {
 }
 
 func mmoFishingFacing(d protocol.Direction) r.FishingFacing {
-	switch d {
+	if !d.IsMoving() {
+		return 0
+	}
+	switch d.CardinalFacing() {
 	case protocol.DirectionUp:
 		return r.FishNorth
 	case protocol.DirectionRight:

@@ -32,6 +32,9 @@ func main() {
 }
 
 func run() error {
+	if _, set := os.LookupEnv("COZY_MMO_FARM_WS_V3_SERVER"); !set {
+		_ = os.Setenv("COZY_MMO_FARM_WS_V3_SERVER", "1")
+	}
 	listen := flag.String("listen", "127.0.0.1:8080", "local loopback HTTP listen address")
 	natureRoot := flag.String("nature-asset-root", "", "optional authorized local Nature art root (never uploaded)")
 	flag.Parse()

@@ -65,6 +65,7 @@ func (g *riverGame) updateMMOCosmetic(account, farm string, serverTime, now time
 		*c = riverMMOCosmeticClock{account: account, farm: farm}
 		g.hiveBees.settle()
 		g.hiveBeeSources = g.hiveBeeSources[:0]
+		g.clientLivestock.resetAll(account, farm)
 	}
 	if account == "" || farm == "" || g.s == nil || g.s.Realtime == nil ||
 		serverTime.IsZero() || serverTime.Before(time.Unix(g.s.Realtime.AppliedUnix, 0)) {
@@ -76,9 +77,12 @@ func (g *riverGame) updateMMOCosmetic(account, farm string, serverTime, now time
 	}
 	if !active || !c.running || !farmScene || g.s.InTown() || g.s.InInterior() {
 		g.hiveBees.settle()
+		g.clientLivestock.settle()
 		c.hiveOwner = nil
 		return
 	}
+	reduced := g.treeReduced()
+	g.clientLivestock.update(account, farm, g.s, now, true, true, reduced)
 	if c.hiveOwner != g.s {
 		// Reuse slots only within the same verified account/farm. A new
 		// snapshot refreshes source geometry and the crop index; the existing
@@ -94,8 +98,8 @@ func (g *riverGame) updateMMOCosmetic(account, farm string, serverTime, now time
 	if len(focus) == 1 && hiveBeeFinite(focus[0]) {
 		position = focus[0]
 	}
-	g.hiveBees.updateAt(g.s, frame, g.hiveBeeSources, g.treeReduced(), position)
 	g.hiveBees.mmoProjection = true
+	g.hiveBees.updateAt(g.s, frame, g.hiveBeeSources, reduced, position)
 }
 
 // Seconds since the accepted cursor's logical minute began, deliberately

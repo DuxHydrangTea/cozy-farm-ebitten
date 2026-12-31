@@ -43,6 +43,7 @@ type riverGame struct {
 	siloPanel                                   riverSiloPanel
 	hivePanel                                   riverHivePanel
 	hiveBees                                    riverHiveBees
+	clientLivestock                             riverClientLivestock
 	hiveBeeAtlas                                riverHiveBeeAtlas
 	hiveBeeSources                              []riverHiveBeeSource
 	hiveBuild                                   riverHiveBuild

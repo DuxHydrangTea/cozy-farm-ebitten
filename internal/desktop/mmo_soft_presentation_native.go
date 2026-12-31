@@ -29,27 +29,42 @@ type mmoSoftPresentation struct {
 
 func (h *mmoSoftPresentation) reset() { *h = mmoSoftPresentation{} }
 func softDirection(d protocol.Direction) bool {
-	return d == protocol.DirectionLeft || d == protocol.DirectionRight || d == protocol.DirectionUp || d == protocol.DirectionDown
+	return d.IsMoving()
 }
 func softAxis(d protocol.Direction, p world.Vec) float64 {
-	switch d {
-	case protocol.DirectionLeft:
-		return -p.X
-	case protocol.DirectionRight:
-		return p.X
-	case protocol.DirectionUp:
-		return -p.Y
-	case protocol.DirectionDown:
-		return p.Y
+	ux, uy := d.UnitVector()
+	return ux*p.X + uy*p.Y
+}
+func softFinite(p world.Vec) bool {
+	return !math.IsNaN(p.X) && !math.IsNaN(p.Y) && !math.IsInf(p.X, 0) && !math.IsInf(p.Y, 0)
+}
+func softSweep(a, b world.Vec, sweep prediction.Sweep) bool {
+	if sweep == nil || !softFinite(a) || !softFinite(b) {
+		return false
 	}
-	return 0
+	if a.X == b.X || a.Y == b.Y {
+		return sweep(a, b)
+	}
+	midX := world.Vec{X: b.X, Y: a.Y}
+	if sweep(a, midX) && sweep(midX, b) {
+		return true
+	}
+	midY := world.Vec{X: a.X, Y: b.Y}
+	return sweep(a, midY) && sweep(midY, b)
 }
 
-// Our held input is cardinal. A transverse or backward authoritative
-// change must not be hidden by a presentation effect.
+// Cardinal inputs keep exact axis alignment. Diagonal inputs permit forward
+// or backward movement in the same quadrant (including axis-separated wall
+// slides), while rejecting transverse jumps.
 func softAligned(d protocol.Direction, a, b world.Vec) bool {
-	return (d == protocol.DirectionLeft || d == protocol.DirectionRight) && a.Y == b.Y ||
-		(d == protocol.DirectionUp || d == protocol.DirectionDown) && a.X == b.X
+	if !d.IsDiagonal() {
+		return (d == protocol.DirectionLeft || d == protocol.DirectionRight) && a.Y == b.Y ||
+			(d == protocol.DirectionUp || d == protocol.DirectionDown) && a.X == b.X
+	}
+	ux, uy := d.UnitVector()
+	dx, dy := b.X-a.X, b.Y-a.Y
+	const eps = 1e-6
+	return (dx*ux >= -eps && dy*uy >= -eps) || (dx*ux <= eps && dy*uy <= eps)
 }
 
 // Each validated ActorStep allows at most one existing server step. This
@@ -59,8 +74,17 @@ func softAuthorityEdge(d protocol.Direction, a, b world.Vec, from, to uint64, sw
 	if !softDirection(d) || !softAligned(d, a, b) || to < from || sweep == nil {
 		return false
 	}
+	maxDist := float64(to-from)*prediction.StepPixels + 1e-6
+	if d.IsDiagonal() {
+		ux, uy := d.UnitVector()
+		dx, dy := b.X-a.X, b.Y-a.Y
+		if dx*ux < -1e-6 || dy*uy < -1e-6 || math.Hypot(dx, dy) > maxDist {
+			return false
+		}
+		return a == b || softSweep(a, b, sweep)
+	}
 	distance := softAxis(d, b) - softAxis(d, a)
-	return distance >= 0 && distance <= float64(to-from)*prediction.StepPixels+1e-6 && (a == b || sweep(a, b))
+	return distance >= 0 && distance <= maxDist && (a == b || softSweep(a, b, sweep))
 }
 
 // Record only an independently consumed healthy pair. A rejected edge
@@ -80,7 +104,7 @@ func softWithin(a, p world.Vec) bool {
 		world.Dist2(a, p) <= prediction.MaxAheadPixels*prediction.MaxAheadPixels+1e-6
 }
 func softBound(a, p world.Vec, sweep prediction.Sweep) bool {
-	return sweep != nil && softWithin(a, p) && sweep(a, p)
+	return sweep != nil && softWithin(a, p) && softSweep(a, p, sweep)
 }
 func (h *mmoSoftPresentation) begin(dir protocol.Direction) {
 	h.ready = false
@@ -99,7 +123,7 @@ func (h *mmoSoftPresentation) prove(now time.Time, auth, newest world.Vec, recei
 		now.Sub(received) >= prediction.MaxHorizon || h.sampled.IsZero() || now.Before(h.sampled) || now.Sub(h.sampled) >= prediction.MaxHorizon ||
 		!softAligned(h.dir, auth, h.last.Position) || !softAligned(h.dir, newest, h.last.Position) ||
 		!softWithin(auth, h.last.Position) || !softWithin(newest, h.last.Position) || sweep == nil ||
-		checkSweep && (!sweep(auth, h.last.Position) || !sweep(newest, h.last.Position)) {
+		checkSweep && (!softSweep(auth, h.last.Position, sweep) || !softSweep(newest, h.last.Position, sweep)) {
 		h.reset()
 		return false
 	}
@@ -137,7 +161,7 @@ func (h *mmoSoftPresentation) permit(now time.Time, sweep prediction.Sweep) bool
 func (h *mmoSoftPresentation) candidateSafe(v prediction.Visual, sweep prediction.Sweep) bool {
 	return v.Facing == h.dir && softAligned(h.dir, h.last.Position, v.Position) &&
 		softBound(h.authoritative, v.Position, sweep) && softBound(h.newest, v.Position, sweep) &&
-		sweep(h.last.Position, v.Position)
+		softSweep(h.last.Position, v.Position, sweep)
 }
 func (h *mmoSoftPresentation) sample(now time.Time, v prediction.Visual, ok bool, sweep prediction.Sweep) (prediction.Visual, bool) {
 	if !h.paused {
@@ -175,12 +199,12 @@ func (h *mmoSoftPresentation) sample(now time.Time, v prediction.Visual, ok bool
 		}
 		if distance > 0 && maxAdvance > 0 {
 			next := pos.Add(delta.Scale(maxAdvance / distance))
-			if softBound(h.authoritative, next, sweep) && softBound(h.newest, next, sweep) && sweep(pos, next) {
+			if softBound(h.authoritative, next, sweep) && softBound(h.newest, next, sweep) && softSweep(pos, next, sweep) {
 				pos = next
 			}
 		}
 	}
-	shown := prediction.Visual{Position: pos, Facing: h.dir, Moving: pos != h.last.Position}
+	shown := prediction.Visual{Position: pos, Facing: h.dir, Moving: pos != h.last.Position || h.waiting || h.rebase}
 	h.last, h.sampled = shown, now
 	return shown, true
 }

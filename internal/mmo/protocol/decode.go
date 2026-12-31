@@ -617,8 +617,7 @@ func (r MoveRequest) validate() error {
 	if r.Type != MoveMessageType || r.Seq == 0 || r.Seq > math.MaxInt64 {
 		return ErrorFor(CodeInvalidRequest)
 	}
-	switch r.Direction {
-	case DirectionUp, DirectionDown, DirectionLeft, DirectionRight, DirectionStop:
+	if r.Direction.IsValid() {
 		return nil
 	}
 	return ErrorFor(CodeInvalidAction)

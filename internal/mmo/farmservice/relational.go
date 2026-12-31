@@ -86,6 +86,7 @@ func (e *movementEntry) publishState(owner, farm string, next *r.State, rev int6
 	a.lastSim = lastSim.UTC()
 	a.coreDigest = coreDigest
 	a.relational = relational
+	a.poseOnlyFromRev = 0
 	a.dirtySince = 0
 	a.moving = false
 	a.suspended = false

@@ -201,6 +201,10 @@ func decodeMMOFarm(f client.Farm) (*r.State, error) {
 	if err := s.ValidateLoaded(); err != nil {
 		return nil, client.ErrResponse
 	}
+	// Warm pen layout and roam projections once on the worker goroutine so
+	// render-time shallow State borrows never rebuild 25,600-tile pasture
+	// graphs per frame in Draw.
+	s.PreparePenLayouts()
 	return &s, nil
 }
 func loadMMO(ctx context.Context, api client.API, a client.Auth) mmoResult {
@@ -524,6 +528,7 @@ func (g *mmoShell) installMMOSnapshot(loaded client.Loaded, state *r.State) bool
 	}
 	// Install a coherent snapshot only on the update thread. Reuse the
 	// loaded atlas within the same account; clear presentation caches.
+	state.PreparePenLayouts()
 	p := g.cachedPreview
 	if p == nil {
 		p = g.preview

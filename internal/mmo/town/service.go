@@ -458,9 +458,7 @@ func (s *Service) ApplyInputBeforeMotion(l Lease, req protocol.MoveRequest, befo
 	if req.Type != protocol.MoveMessageType || req.Seq == 0 || req.Seq > math.MaxInt64 {
 		return protocol.ErrorFor(protocol.CodeInvalidRequest)
 	}
-	switch req.Direction {
-	case protocol.DirectionUp, protocol.DirectionDown, protocol.DirectionLeft, protocol.DirectionRight, protocol.DirectionStop:
-	default:
+	if !req.Direction.IsValid() {
 		return protocol.ErrorFor(protocol.CodeInvalidAction)
 	}
 	if req.Seq <= a.lastSeq {
@@ -477,22 +475,22 @@ func (s *Service) ApplyInputBeforeMotion(l Lease, req protocol.MoveRequest, befo
 }
 
 func validStep(from, to world.Vec, d protocol.Direction) bool {
-	if !finite(to) {
+	if !finite(to) || !d.IsMoving() {
 		return false
 	}
 	dx, dy := to.X-from.X, to.Y-from.Y
+	wantX, wantY := d.StepDelta(StepPixels)
 	const eps = 1e-7
-	switch d {
-	case protocol.DirectionUp:
-		return math.Abs(dx) < eps && dy <= eps && dy >= -StepPixels-eps
-	case protocol.DirectionDown:
-		return math.Abs(dx) < eps && dy >= -eps && dy <= StepPixels+eps
-	case protocol.DirectionLeft:
-		return math.Abs(dy) < eps && dx <= eps && dx >= -StepPixels-eps
-	case protocol.DirectionRight:
-		return math.Abs(dy) < eps && dx >= -eps && dx <= StepPixels+eps
+	axisOK := func(got, want float64) bool {
+		if want == 0 {
+			return math.Abs(got) < eps
+		}
+		if want > 0 {
+			return got >= -eps && got <= want+eps
+		}
+		return got <= eps && got >= want-eps
 	}
-	return false
+	return axisOK(dx, wantX) && axisOK(dy, wantY) && math.Hypot(dx, dy) <= StepPixels+eps
 }
 
 // Tick advances exactly 50ms of authoritative simulation. A single server

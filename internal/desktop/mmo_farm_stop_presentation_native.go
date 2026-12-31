@@ -78,7 +78,7 @@ func (h *mmoFarmStopPresentation) sample(now time.Time, sweep prediction.Sweep) 
 			pos = h.authority
 		} else if maxAdvance > 0 {
 			next := pos.Add(delta.Scale(maxAdvance / distance))
-			if softBound(h.authority, next, sweep) && sweep(pos, next) {
+			if softBound(h.authority, next, sweep) && softSweep(pos, next, sweep) {
 				pos = next
 			}
 		}

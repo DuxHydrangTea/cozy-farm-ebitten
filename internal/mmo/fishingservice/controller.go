@@ -151,7 +151,10 @@ func validAdmission(a Admission) bool {
 	return a.Admit != nil && a.Publish != nil && a.Invalidate != nil
 }
 func facing(a Authority) (r.FishingFacing, bool) {
-	switch a.Facing {
+	if !a.Facing.IsMoving() {
+		return 0, false
+	}
+	switch a.Facing.CardinalFacing() {
 	case protocol.DirectionUp:
 		return r.FishNorth, true
 	case protocol.DirectionRight:

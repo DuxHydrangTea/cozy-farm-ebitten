@@ -27,6 +27,159 @@ type mmoMovementUI struct {
 	predictionConsumed        client.FarmPredictionObservation // exact accepted pose pair, visual gate only
 	presentation              *mmoFarmPresentation
 	display                   mmoFarmDisplayHandoff // actual scene handoff, survives prediction retirement only until next validated draw
+	anim                      mmoWalkAnim           // render-only anti-flicker walk cycle across prediction/fallback transitions
+}
+
+const (
+	mmoWalkHoldGrace   = 85 * time.Millisecond
+	mmoTurnFacingGrace = 140 * time.Millisecond
+)
+
+// Render-only animation smoothing for online movement. Bridges 50ms leg
+// boundaries, soft-presentation holds, and 1-frame fallback transitions so
+// the character never flashes between Walk and Idle rows or snaps facing
+// backwards during turns. Never influences gameplay, physics, or authority.
+type mmoWalkAnim struct {
+	walk       bool
+	stride     float64
+	facing     protocol.Direction
+	lastDrawAt time.Time
+	lastMoveAt time.Time
+	inputDir   protocol.Direction
+	inputAt    time.Time
+}
+
+func (a *mmoWalkAnim) recordInput(dir protocol.Direction, allowed bool, now time.Time) {
+	if !allowed || !dir.IsMoving() {
+		a.inputDir = protocol.DirectionStop
+		return
+	}
+	if a.inputDir != dir {
+		a.inputAt = now
+	}
+	a.inputDir = dir
+}
+
+func (a *mmoWalkAnim) step(now time.Time, dist float64, visualMoving bool, visualFacing protocol.Direction, poseMoving, predicted, previousPredicted bool) (bool, float64, protocol.Direction) {
+	dt := 0.0
+	if !a.lastDrawAt.IsZero() && now.After(a.lastDrawAt) {
+		dt = math.Min(now.Sub(a.lastDrawAt).Seconds(), 0.05)
+	}
+	a.lastDrawAt = now
+
+	holdingMove := a.inputDir.IsMoving()
+	movedNow := dist > 0.01
+	if (predicted && !visualMoving && !holdingMove) || (!predicted && previousPredicted && !poseMoving && !holdingMove) {
+		movedNow = false
+	}
+
+	if visualMoving || movedNow {
+		a.walk = true
+		a.lastMoveAt = now
+	} else if !holdingMove && (!poseMoving || (predicted && !visualMoving)) {
+		a.walk = false
+		a.stride = 0
+	} else if a.walk && !a.lastMoveAt.IsZero() && now.Sub(a.lastMoveAt) < mmoWalkHoldGrace {
+		// Hold walk animation across transient single-frame boundary/handoff pauses.
+	} else {
+		a.walk = false
+		a.stride = 0
+	}
+
+	if a.walk {
+		advance := dist
+		if advance <= 0.01 {
+			advance = 105 * dt
+		} else if advance > 6.0 {
+			advance = 6.0
+		}
+		a.stride = math.Mod(a.stride+advance, 63)
+	} else {
+		a.stride = 0
+	}
+
+	facing := visualFacing
+	if !predicted && holdingMove && !a.inputAt.IsZero() && now.Sub(a.inputAt) < mmoTurnFacingGrace {
+		facing = a.inputDir
+	}
+	if facing.IsMoving() {
+		a.facing = facing
+	} else if a.facing.IsMoving() {
+		facing = a.facing
+	}
+	return a.walk, a.stride, facing
+}
+
+func mmoAxisDirection(up, down, left, right bool) protocol.Direction {
+	dx, dy := 0, 0
+	if left {
+		dx--
+	}
+	if right {
+		dx++
+	}
+	if up {
+		dy--
+	}
+	if down {
+		dy++
+	}
+	switch {
+	case dx < 0 && dy < 0:
+		return protocol.DirectionUpLeft
+	case dx > 0 && dy < 0:
+		return protocol.DirectionUpRight
+	case dx < 0 && dy > 0:
+		return protocol.DirectionDownLeft
+	case dx > 0 && dy > 0:
+		return protocol.DirectionDownRight
+	case dy < 0:
+		return protocol.DirectionUp
+	case dy > 0:
+		return protocol.DirectionDown
+	case dx < 0:
+		return protocol.DirectionLeft
+	case dx > 0:
+		return protocol.DirectionRight
+	default:
+		return protocol.DirectionStop
+	}
+}
+
+func mmoStickDirection(dx, dy float64) protocol.Direction {
+	if math.Hypot(dx, dy) <= 0.2 {
+		return protocol.DirectionStop
+	}
+	const octant = math.Sqrt2 - 1 // tan(22.5 deg)
+	ax, ay := math.Abs(dx), math.Abs(dy)
+	return mmoAxisDirection(
+		dy < 0 && ay >= ax*octant,
+		dy > 0 && ay >= ax*octant,
+		dx < 0 && ax >= ay*octant,
+		dx > 0 && ax >= ay*octant,
+	)
+}
+
+func mmoKeyboardDirection() protocol.Direction {
+	return mmoAxisDirection(
+		e.IsKeyPressed(e.KeyW) || e.IsKeyPressed(e.KeyArrowUp),
+		e.IsKeyPressed(e.KeyS) || e.IsKeyPressed(e.KeyArrowDown),
+		e.IsKeyPressed(e.KeyA) || e.IsKeyPressed(e.KeyArrowLeft),
+		e.IsKeyPressed(e.KeyD) || e.IsKeyPressed(e.KeyArrowRight),
+	)
+}
+
+func mmoDirectionCell(d protocol.Direction) r.Cell {
+	switch d.CardinalFacing() {
+	case protocol.DirectionUp:
+		return r.At(-1, 0)
+	case protocol.DirectionLeft:
+		return r.At(0, -1)
+	case protocol.DirectionRight:
+		return r.At(0, 1)
+	default:
+		return r.At(1, 0)
+	}
 }
 
 func (g *mmoShell) closeFarmMovement() {
@@ -202,20 +355,9 @@ func (g *mmoShell) farmInputDirection() protocol.Direction {
 		return protocol.DirectionStop
 	}
 	if g.inputFocusBlocked || g.building.review != nil || g.productive.open || g.shipping.open || g.cadencePending() || g.cadenceVisualActive() || g.commands.busy || g.preview == nil || g.preview.s.InTown() || g.preview.s.InInterior() || !e.IsFocused() {
-
 		return protocol.DirectionStop
 	}
-	switch {
-	case e.IsKeyPressed(e.KeyW) || e.IsKeyPressed(e.KeyArrowUp):
-		return protocol.DirectionUp
-	case e.IsKeyPressed(e.KeyS) || e.IsKeyPressed(e.KeyArrowDown):
-		return protocol.DirectionDown
-	case e.IsKeyPressed(e.KeyA) || e.IsKeyPressed(e.KeyArrowLeft):
-		return protocol.DirectionLeft
-	case e.IsKeyPressed(e.KeyD) || e.IsKeyPressed(e.KeyArrowRight):
-		return protocol.DirectionRight
-	}
-	return protocol.DirectionStop
+	return mmoKeyboardDirection()
 }
 func (g *mmoShell) advanceFarmMovement() {
 	m := &g.movement
@@ -241,14 +383,19 @@ func (g *mmoShell) advanceFarmMovement() {
 		g.notice = "Mất kết nối di chuyển. Đang tự xác minh lại."
 		return
 	}
+	if g.tryFastForwardPoseCheckpoint(pose) {
+		pose = m.pose
+	}
 	// Capture the visual gate before farmInputDirection can clear its
 	// neutral latch. The original input function is still called exactly
 	// once, and only its direction is sent to the existing writer.
 	focused := e.IsFocused()
 	allowed := g.farmPredictionAllowed(focused)
 	actual := g.farmInputDirection()
+	now := time.Now()
+	m.anim.recordInput(actual, focused && !g.inputFocusBlocked, now)
 	physicalNeutral := allowed && focused && !mmoMovementInputDown() && actual == protocol.DirectionStop
-	g.writeFarmDirection(actual, allowed, physicalNeutral, time.Now())
+	g.writeFarmDirection(actual, allowed, physicalNeutral, now)
 	// Movement checkpoints can advance durable revision independently of
 	// tools. Refresh only when observed revision is ahead, coalesced; no
 	// network or database request on every frame. If a foreground gesture
@@ -264,6 +411,86 @@ func (g *mmoShell) advanceFarmMovement() {
 			return result
 		})
 	}
+}
+
+// tryFastForwardPoseCheckpoint reconciles a periodic server pose checkpoint
+// locally when negotiated MovementSelf proves that oldRev -> oldRev+1 changed
+// only Player coordinates (zero tile, object, surface-node, or clock changes).
+// This avoids a 637 KB HTTP GET /api/v1/farm, avoids freezing visual feet in
+// checkpoint hold, and preserves held-key prediction without requiring neutral.
+func (g *mmoShell) tryFastForwardPoseCheckpoint(pose client.FarmPose) bool {
+	m := &g.movement
+	owner := g.commandOwner()
+	if !g.farmPredictionEnabled || !m.enabled || m.socket == nil || !m.hasPose ||
+		g.auth.AccessToken == "" || g.preview == nil || g.preview.s == nil ||
+		g.preview.s.InTown() || g.preview.s.InInterior() || g.townBlocksFarm() || g.indoor.mode != "" ||
+		g.recovery.active || g.refillAnomalyLocked() || g.pending != nil || g.cadencePending() ||
+		g.commands.retry != nil || g.commands.busy || !g.hasRevision ||
+		owner.account == "" || owner.farm == "" ||
+		g.loaded.Profile.Account != g.auth.Account || g.loaded.Profile.FarmID != owner.farm || g.loaded.Farm.FarmID != owner.farm {
+		return false
+	}
+	oldRev := g.loaded.Farm.Revision
+	if oldRev < 0 || g.lastRevision != oldRev || oldRev < g.acknowledgedFloor[owner] || oldRev < g.observedFloor[owner] ||
+		pose.Revision != oldRev+1 {
+		return false
+	}
+	l, ok := m.socket.CadenceLease()
+	if !ok || l.AccountID != owner.account || l.FarmID != owner.farm || l.Connection == 0 || l.Generation == 0 ||
+		pose.Generation != l.Generation {
+		return false
+	}
+	raw := m.predictionConsumed
+	if raw.Lease != l || raw.Pose != pose || raw.Self.Generation != l.Generation ||
+		raw.Self.PoseOnlyFromRevision != oldRev || raw.Received.IsZero() ||
+		raw.Self.ActorStep == 0 || raw.Self.ProcessedTick != pose.ServerTick ||
+		!raw.Self.Valid(pose.ServerTick, pose.Moving) {
+		return false
+	}
+	feet := world.Vec{X: pose.X, Y: pose.Y}
+	p := g.preview
+	oldState := p.s
+	if !oldState.FarmSweepClear(feet, feet) {
+		return false
+	}
+	oldState.PreparePenLayouts()
+	nextState := *oldState
+	nextState.Player = feet
+	if p.penPathCache.owner == oldState {
+		p.penPathCache.owner = &nextState
+		p.penPathCache.revision = nextState.PenVisualRevision()
+	}
+	if p.realtimeSession.mmoCosmetic.hiveOwner == oldState {
+		p.realtimeSession.mmoCosmetic.hiveOwner = &nextState
+	}
+	if p.hiveBees.owner == oldState {
+		p.hiveBees.owner = &nextState
+	}
+	if p.clientLivestock.owner == oldState {
+		p.clientLivestock.rebindOwner(&nextState)
+	}
+	if p.quickOwner == oldState {
+		p.quickOwner = &nextState
+	}
+	if p.fishing.owner == oldState {
+		p.fishing.owner = &nextState
+	}
+	p.s = &nextState
+	g.loaded.Farm.Revision = pose.Revision
+	g.lastRevision = pose.Revision
+	if g.observedFloor == nil {
+		g.observedFloor = make(map[mmoCommandOwner]int64)
+	}
+	g.observedFloor[owner] = pose.Revision
+	g.farmView.proof = nil
+	m.prediction.rebindPoseCheckpoint(oldState, &nextState, oldRev, pose.Revision)
+	if m.display.have && m.display.socket == m.socket && m.display.session == g.sessionEpoch && m.display.scope.Revision == oldRev {
+		m.display.scope.Revision = pose.Revision
+		if m.display.state == oldState {
+			m.display.state = &nextState
+		}
+	}
+	return true
 }
 
 // One render-owned scratch per movement session. State contains a large
@@ -349,6 +576,12 @@ func (g *mmoShell) mmoCamera() riverCamera {
 	// Mouse target mapping uses the last actually drawn camera, including
 	// predicted presentation. This is NOT a reach, action, portal or stop
 	// witness; those still use the existing confirmed transport pose.
+	if p != nil && p.s != nil && !p.s.InTown() {
+		if m.presentation == nil {
+			m.presentation = new(mmoFarmPresentation)
+		}
+		return p.cameraPixelsAt(m.lastVisual)
+	}
 	var cam riverCamera
 	m.withPresentation(p, m.lastVisual, func() { cam = p.cameraPixels() })
 	return cam
@@ -363,39 +596,17 @@ func (g *mmoShell) drawMMOFarmScene(screen *e.Image) {
 			m.lastVisual = visual.Position
 			previousPredicted := m.prediction.rendered
 			m.prediction.rendered, m.prediction.renderedFrame = predicted, g.frame
+			walk, stride, facing := m.anim.step(now, dist, visual.Moving, visual.Facing, m.pose.Moving, predicted, previousPredicted)
 			if predicted {
 				// The private facing/motion/stride are renderer-local. Never
 				// leave a predicted direction on the actual preview object.
 				oldDir, oldWalk, oldStride := p.dir, p.walk, p.stride
 				defer func() { p.dir, p.walk, p.stride = oldDir, oldWalk, oldStride }()
-				if !previousPredicted {
-					m.prediction.stride = oldStride
-				}
-				if visual.Moving {
-					m.prediction.stride = math.Mod(m.prediction.stride+dist, 63)
-				} else {
-					m.prediction.stride = 0
-				}
-				p.walk, p.stride = visual.Moving, m.prediction.stride
-			} else {
-				// Keep legacy interpolation/presentation. A snap back from
-				// a stopped predicted leg is not an authoritative walk.
-				p.walk = m.pose.Moving || (!previousPredicted && dist > 0.01)
-				if p.walk {
-					p.stride = math.Mod(p.stride+dist, 63)
-				} else {
-					p.stride = 0
-				}
+				m.prediction.stride = stride
 			}
-			switch visual.Facing {
-			case protocol.DirectionUp:
-				p.dir = r.At(-1, 0)
-			case protocol.DirectionDown:
-				p.dir = r.At(1, 0)
-			case protocol.DirectionLeft:
-				p.dir = r.At(0, -1)
-			case protocol.DirectionRight:
-				p.dir = r.At(0, 1)
+			p.walk, p.stride = walk, stride
+			if facing.IsMoving() {
+				p.dir = mmoDirectionCell(facing)
 			}
 		}
 		if swing, ok := g.cadence.visual.pose(now); ok {
