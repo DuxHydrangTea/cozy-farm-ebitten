@@ -60,7 +60,7 @@ Cần trái tay cầm hỗ trợ đi chậm theo độ nghiêng; di chuyển b�
 
 ## Thư viện CozyKit
 
-[Mở sổ tay HTML](docs/cozykit/index.html) để thử 13 bài Go, 12 bài tích hợp Ebitengine và 7 bài về [TileMap và terrain](docs/cozykit/tilemap.md). Chạy demo riêng bằng `go run ./examples/cozykit`.
+[Mở sổ tay HTML](docs/cozykit/index.html) để thử 13 bài Go, 12 bài tích hợp Ebitengine, 7 bài về [TileMap và terrain](docs/cozykit/tilemap.md) và 9 bài [DevTools cho người và AI](docs/cozykit/devtools.md). Chạy demo riêng bằng `go run ./examples/cozykit`.
 
 Xem [hướng dẫn tiếng Việt](docs/cozykit/README.md), [ví dụ theo từng thao tác](docs/cozykit/cookbook.md) và [kết quả kiểm tra](docs/cozykit/kiem-thu.md).
 

@@ -32,8 +32,11 @@ jobs:
       - name: Go tests
         run: go test ./... -count=1
 
+      - name: CozyKit DevTools
+        run: go test -tags cozydev -count=1 -run '^Test(Dev|Logging|Profile|Timeline|Console|Report)' ./pkg/cozykit/... ./cmd/cozydiag ./internal/desktop ./internal/mmo/client
+
       - name: CozyKit benchmarks
-        run: go test -run '^$' -bench '^Benchmark[KE]' -benchmem -benchtime=200ms -count=3 ./pkg/cozykit ./pkg/cozykit/ebitenkit ./pkg/cozykit/tilemap
+        run: go test -run '^$' -bench '^Benchmark[KE]' -benchmem -benchtime=200ms -count=3 ./pkg/cozykit ./pkg/cozykit/ebitenkit ./pkg/cozykit/tilemap ./pkg/cozykit/diagnostics
 
       - name: Check server dependencies
         shell: pwsh

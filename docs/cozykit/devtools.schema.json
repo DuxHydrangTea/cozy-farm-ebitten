@@ -1,0 +1,407 @@
+{
+  "type": "object",
+  "required": [
+    "schema",
+    "at_utc",
+    "reason",
+    "tick",
+    "player",
+    "world",
+    "network",
+    "performance",
+    "timeline",
+    "logs",
+    "log_dropped",
+    "log_errors",
+    "snapshot_skipped",
+    "snapshot_errors"
+  ],
+  "properties": {
+    "schema": {
+      "const": "cozykit.devtools/v1"
+    },
+    "at_utc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "reason": {
+      "enum": [
+        "periodic",
+        "manual",
+        "stop",
+        "error",
+        "panic"
+      ]
+    },
+    "tick": {
+      "type": "integer"
+    },
+    "player": {
+      "type": "object",
+      "required": [
+        "scene",
+        "action",
+        "previous",
+        "entered_tick",
+        "intent",
+        "focused",
+        "neutral_required",
+        "pose_valid",
+        "x",
+        "y",
+        "facing"
+      ],
+      "properties": {
+        "scene": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string"
+        },
+        "previous": {
+          "type": "string"
+        },
+        "entered_tick": {
+          "type": "integer"
+        },
+        "intent": {
+          "type": "string"
+        },
+        "focused": {
+          "type": "boolean"
+        },
+        "neutral_required": {
+          "type": "boolean"
+        },
+        "pose_valid": {
+          "type": "boolean"
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "facing": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "world": {
+      "type": "object",
+      "required": [
+        "available",
+        "revision",
+        "plots",
+        "objects",
+        "peers",
+        "camera_x",
+        "camera_y",
+        "hover",
+        "row",
+        "col",
+        "planted",
+        "crop",
+        "growth",
+        "moist",
+        "object",
+        "kind",
+        "solid",
+        "animals"
+      ],
+      "properties": {
+        "available": {
+          "type": "boolean"
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "plots": {
+          "type": "integer"
+        },
+        "objects": {
+          "type": "integer"
+        },
+        "peers": {
+          "type": "integer"
+        },
+        "camera_x": {
+          "type": "integer"
+        },
+        "camera_y": {
+          "type": "integer"
+        },
+        "hover": {
+          "type": "boolean"
+        },
+        "row": {
+          "type": "integer"
+        },
+        "col": {
+          "type": "integer"
+        },
+        "planted": {
+          "type": "boolean"
+        },
+        "crop": {
+          "type": "integer"
+        },
+        "growth": {
+          "type": "number"
+        },
+        "moist": {
+          "type": "number"
+        },
+        "object": {
+          "type": "boolean"
+        },
+        "kind": {
+          "type": "integer"
+        },
+        "solid": {
+          "type": "boolean"
+        },
+        "animals": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false
+    },
+    "network": {
+      "type": "object",
+      "required": [
+        "predicted_last_draw",
+        "http_requests",
+        "http_errors",
+        "last_status",
+        "header_us",
+        "header_delta_us",
+        "ws_upgrades",
+        "http_body_in",
+        "http_body_out",
+        "ws_bytes_in",
+        "ws_bytes_out",
+        "pending",
+        "command_busy",
+        "socket_present",
+        "server_tick",
+        "ack_seq",
+        "visual_gap"
+      ],
+      "properties": {
+        "predicted_last_draw": {
+          "type": "boolean"
+        },
+        "http_requests": {
+          "type": "integer"
+        },
+        "http_errors": {
+          "type": "integer"
+        },
+        "last_status": {
+          "type": "integer"
+        },
+        "header_us": {
+          "type": "integer"
+        },
+        "header_delta_us": {
+          "type": "integer"
+        },
+        "ws_upgrades": {
+          "type": "integer"
+        },
+        "http_body_in": {
+          "type": "integer"
+        },
+        "http_body_out": {
+          "type": "integer"
+        },
+        "ws_bytes_in": {
+          "type": "integer"
+        },
+        "ws_bytes_out": {
+          "type": "integer"
+        },
+        "pending": {
+          "type": "boolean"
+        },
+        "command_busy": {
+          "type": "boolean"
+        },
+        "socket_present": {
+          "type": "boolean"
+        },
+        "server_tick": {
+          "type": "integer"
+        },
+        "ack_seq": {
+          "type": "integer"
+        },
+        "visual_gap": {
+          "type": "number"
+        }
+      },
+      "additionalProperties": false
+    },
+    "performance": {
+      "type": "object",
+      "required": [
+        "update",
+        "draw_cpu",
+        "fps",
+        "tps",
+        "heap_bytes",
+        "gc_cycles",
+        "gpu_image_bytes"
+      ],
+      "properties": {
+        "update": {
+          "type": "object",
+          "required": [
+            "samples",
+            "mean_us",
+            "p95_us",
+            "max_us"
+          ],
+          "properties": {
+            "samples": {
+              "type": "integer"
+            },
+            "mean_us": {
+              "type": "integer"
+            },
+            "p95_us": {
+              "type": "integer"
+            },
+            "max_us": {
+              "type": "integer"
+            }
+          },
+          "additionalProperties": false
+        },
+        "draw_cpu": {
+          "type": "object",
+          "required": [
+            "samples",
+            "mean_us",
+            "p95_us",
+            "max_us"
+          ],
+          "properties": {
+            "samples": {
+              "type": "integer"
+            },
+            "mean_us": {
+              "type": "integer"
+            },
+            "p95_us": {
+              "type": "integer"
+            },
+            "max_us": {
+              "type": "integer"
+            }
+          },
+          "additionalProperties": false
+        },
+        "fps": {
+          "type": "number"
+        },
+        "tps": {
+          "type": "number"
+        },
+        "heap_bytes": {
+          "type": "integer"
+        },
+        "gc_cycles": {
+          "type": "integer"
+        },
+        "gpu_image_bytes": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false
+    },
+    "timeline": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "seq",
+          "tick",
+          "event",
+          "value"
+        ],
+        "properties": {
+          "seq": {
+            "type": "integer"
+          },
+          "tick": {
+            "type": "integer"
+          },
+          "event": {
+            "type": "string"
+          },
+          "before": {
+            "type": "string"
+          },
+          "after": {
+            "type": "string"
+          },
+          "value": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "logs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "tick",
+          "level",
+          "event",
+          "value"
+        ],
+        "properties": {
+          "tick": {
+            "type": "integer"
+          },
+          "level": {
+            "type": "string"
+          },
+          "event": {
+            "type": "string"
+          },
+          "value": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "log_dropped": {
+      "type": "integer"
+    },
+    "log_errors": {
+      "type": "integer"
+    },
+    "snapshot_skipped": {
+      "type": "integer"
+    },
+    "snapshot_errors": {
+      "type": "integer"
+    },
+    "stack": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CozyKit DevTools v1"
+}

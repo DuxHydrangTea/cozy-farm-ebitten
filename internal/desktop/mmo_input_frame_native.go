@@ -40,12 +40,18 @@ func (f *mmoInputFrame) sample() {
 	f.scratch = inpututil.AppendPressedKeys(f.scratch[:0])
 	f.heldCount = len(f.scratch)
 	for _, k := range f.scratch {
+		if devKey(k) {
+			f.heldCount--
+		}
 		f.keys[k].held = true
 		f.keys[k].pressed = inpututil.IsKeyJustPressed(k)
 	}
 	f.scratch = inpututil.AppendJustReleasedKeys(f.scratch[:0])
 	f.releaseCount = len(f.scratch)
 	for _, k := range f.scratch {
+		if devKey(k) {
+			f.releaseCount--
+		}
 		f.keys[k].released = true
 	}
 	for b := e.MouseButton(0); b <= e.MouseButtonMax; b++ {

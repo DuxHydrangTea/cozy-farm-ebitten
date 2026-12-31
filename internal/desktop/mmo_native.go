@@ -51,7 +51,7 @@ func RunMMO(root string, api client.API) error {
 	defer g.resetMMOTown()
 	defer g.resetMMOIndoor()
 	defer g.closeFarmMovement()
-	return e.RunGame(g)
+	return runMMOGame(g)
 }
 func (g *mmoShell) Layout(_, _ int) (int, int) { return 1280, 720 }
 func decodeMMOFarm(f client.Farm) (*r.State, error) {

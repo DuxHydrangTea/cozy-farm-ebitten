@@ -1,12 +1,18 @@
 # CozyKit cho người viết gameplay
 
-**[Mở sổ tay tương tác](index.html)** · Mở tệp trực tiếp bằng trình duyệt để thử 13 bài lõi, 12 bài tích hợp và 7 bài bản đồ, xem từng bước tính và đọc mã Go khi không có mạng.
+**[Mở sổ tay tương tác](index.html)** · Mở tệp trực tiếp bằng trình duyệt để thử 13 bài lõi, 12 bài tích hợp, 7 bài bản đồ và 9 bài DevTools, xem từng bước tính và đọc mã Go khi không có mạng.
 
 Bạn đang thêm tính năng và cần biết **gọi hàm nào, truyền gì, nhận gì**? Tra bảng dưới rồi mở [ví dụ theo thao tác](cookbook.md). Nếu cần hiểu lý do tách code, xem [kiểm kê nguồn](kiem-ke.md) và [đo hiệu năng](kiem-thu.md).
 
 CozyKit nằm trong `pkg/cozykit`, dùng chung `go.mod` với game. Các gói lõi chỉ dùng Go chuẩn và các gói lõi khác. Chạy `go test ./pkg/cozykit ./pkg/cozykit/tilemap` để kiểm tra lõi.
 
 Lớp [ebitenkit](ebitenkit.md) dành cho client dùng trực tiếp API Ebitengine. Test lớp này cần môi trường hỗ trợ Ebitengine. Chạy `go run ./examples/cozykit` để thử phím mũi tên, Space, chuột, Esc và F3 mà không cần asset của game.
+
+## Debug cho người và AI
+
+[Mở bài E20](index.html#e20) · [Hướng dẫn DevTools](devtools.md) · [JSON Schema](devtools.schema.json)
+
+Chạy `go run -tags cozydev ./cmd/cozyfarm --mmo`. Dùng F8 để ẩn hoặc hiện dashboard, F9 chuyển bảng và F12 xuất báo cáo. Agent đọc đường dẫn phiên được chỉ định bằng `go run ./cmd/cozydiag <đường-dẫn-báo-cáo>`. Bản thường không bật DevTools.
 
 ## Bản đồ và địa hình
 
