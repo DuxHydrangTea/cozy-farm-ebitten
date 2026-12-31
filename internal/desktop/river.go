@@ -266,7 +266,17 @@ func (f *riverFollow) reset(p world.Vec) {
 }
 
 func (f *riverFollow) advance(p world.Vec) {
-	const alpha = .30
+	f.advanceAlpha(p, .30) // exact legacy offline tick
+}
+
+func (f *riverFollow) advanceElapsed(p world.Vec, seconds float64) {
+	// Equivalent to .30 at 60 Hz. Cap long stalls rather than catching up
+	// several visual steps after an interruption.
+	const rate = 21.400496636323945
+	f.advanceAlpha(p, -math.Expm1(-rate*max(0, min(.05, seconds))))
+}
+
+func (f *riverFollow) advanceAlpha(p world.Vec, alpha float64) {
 	f.last = p
 	f.goal = f.goal.Add(p.Sub(f.goal).Scale(alpha))
 	f.center = f.center.Add(f.goal.Sub(f.center).Scale(alpha))
@@ -277,6 +287,10 @@ func (f *riverFollow) advance(p world.Vec) {
 
 // Quantize after 2x scaling. The low bit scrolls the native scene by
 // one display pixel without filtering the pixel art.
+// Shared viewport renderer permits an MMO HUD-covered strip above the
+// world; offline and export retain their existing nonnegative cameras.
+const riverFarmTopOverscan = 43
+
 type riverCamera struct{ x, y, px, py int }
 
 func (g *riverGame) cameraPixels() riverCamera {

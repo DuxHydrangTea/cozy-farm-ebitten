@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"cozyfarm.local/golang/internal/mmo/client"
+	"cozyfarm.local/golang/internal/mmo/prediction"
 	"cozyfarm.local/golang/internal/mmo/protocol"
 	"cozyfarm.local/golang/internal/world"
 	r "cozyfarm.local/golang/internal/world/river"
@@ -27,6 +28,7 @@ type mmoMovementUI struct {
 	predictionConsumed        client.FarmPredictionObservation // exact accepted pose pair, visual gate only
 	presentation              *mmoFarmPresentation
 	display                   mmoFarmDisplayHandoff // actual scene handoff, survives prediction retirement only until next validated draw
+	camera                    mmoFarmCameraRuntime
 }
 
 func (g *mmoShell) closeFarmMovement() {
@@ -134,6 +136,7 @@ func (g *mmoShell) acceptFarmPose(p client.FarmPose) {
 		// teleport or predict beyond the latest server-confirmed feet.
 		if world.Dist2(m.from, pos) > 32*32 {
 			m.from = pos
+			m.camera.resetPending = true
 		}
 	}
 	m.pose = p
@@ -342,6 +345,9 @@ func (g *mmoShell) withFarmPose(draw func()) {
 	g.withFarmProjection(visual.Position, draw)
 }
 func (g *mmoShell) mmoCamera() riverCamera {
+	if cam, ok := g.farmCameraDrawn(); ok {
+		return cam
+	}
 	p, m := g.preview, &g.movement
 	if !m.enabled || !m.hasPose {
 		return p.cameraPixels()
@@ -356,7 +362,21 @@ func (g *mmoShell) mmoCamera() riverCamera {
 func (g *mmoShell) drawMMOFarmScene(screen *e.Image) {
 	p, m := g.preview, &g.movement
 	now := time.Now()
-	visual, predicted := g.farmSceneVisual(now, e.IsFocused())
+	focused := e.IsFocused()
+	previousPrivate, previousCheckpoint := m.prediction.rendered, m.display.checkpointActive()
+	visual, predicted := g.farmSceneVisual(now, focused)
+	pos := visual.Position
+	if !m.enabled || !m.hasPose {
+		pos = p.s.Player
+	}
+	status := m.prediction.core.Status()
+	hard := previousPrivate && !predicted && !m.display.checkpointActive() &&
+		(status.NeedsNeutral || status.NeedsFresh || !focused || g.inputFocusBlocked)
+	// A checkpoint's normal bounded settlement must keep the camera
+	// filtering. Only an abrupt exit beyond its permitted step reanchors.
+	hard = hard || (previousCheckpoint && !m.display.checkpointActive() &&
+		world.Dist2(pos, m.lastVisual) > prediction.StepPixels*prediction.StepPixels+1e-6)
+	cam := g.presentMMOFarmCamera(pos, now, focused, hard)
 	g.withFarmProjection(visual.Position, func() {
 		if m.enabled && m.hasPose {
 			dist := math.Sqrt(world.Dist2(visual.Position, m.lastVisual))
@@ -403,6 +423,6 @@ func (g *mmoShell) drawMMOFarmScene(screen *e.Image) {
 			p.swing, p.mmoPoseOnly, p.dir = swing, true, g.cadence.visual.dir
 			defer func() { p.swing, p.mmoPoseOnly, p.dir = oldSwing, oldOnly, oldDir }()
 		}
-		g.withCadenceFeel(now, func() { p.drawFarmScene(screen, p.cameraPixels(), 640, 360, 2, false) })
+		g.withCadenceFeel(now, func() { p.drawFarmScene(screen, cam, 640, 360, 2, false) })
 	})
 }
