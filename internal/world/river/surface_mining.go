@@ -281,10 +281,10 @@ func (s *State) trySurfaceRestore(id string, player world.Vec) bool {
 // touching the player's feet or a prop. Only defer pristine catalog nodes if
 // the underlying pre-deposit route was valid; keep all damaged/depleted deltas
 // authoritative and leave unrelated invalid saves to ordinary validation.
-func (s *State) preserveLegacySurfaceRoutes() {
+func (s *State) preserveLegacySurfaceRoutes() bool {
 	player := s.surfaceFarmPlayer()
 	if s.farmRoutes(player, true) == "" {
-		return
+		return true
 	}
 	old := s.ResourceNodeDeltas
 	s.ResourceNodeDeltas = append([]ResourceNodeState(nil), old...)
@@ -297,12 +297,13 @@ func (s *State) preserveLegacySurfaceRoutes() {
 	}
 	if why := s.farmRoutes(player, true); why != "" && why != blockedTownGate {
 		s.ResourceNodeDeltas = old
-		return
+		return false
 	}
 	for _, id := range candidates {
 		s.trySurfaceRestore(id, player)
 	}
 	s.ResourceNodeDeltas = s.surfaceRuntime().Snapshot()
+	return false // legacy recovery may still leave the portal blocked
 }
 
 func (s *State) respawnSurfaceResources(dawn bool) {

@@ -651,6 +651,7 @@ func (s *Service) commitDueAction(ctx context.Context, l MovementLease, i domain
 		return done
 	}
 	var candidate storage.Snapshot
+	var routeWitness *r.RouteValidationWitness
 	rec, err := s.cadence.repo.ApplyWithCooldown(ctx, l.owner, l.farm, i.ID(), i.Revision(), i.Hash(),
 		storage.CooldownPolicy{Now: s.clock.Now, Recovery: i.Recovery()}, func(before storage.Snapshot) (storage.Snapshot, []byte, error) {
 			if before.OwnerID != l.owner || before.FarmID != l.farm || a.rev != before.Revision || a.pos != claimed.locked.Pose() {
@@ -662,7 +663,7 @@ func (s *Service) commitDueAction(ctx context.Context, l MovementLease, i domain
 				return storage.Snapshot{}, nil, ErrActionNotPending
 			}
 			observed := s.clock.Now().UTC()
-			next, result, err := domain.ExecuteToolImpact(ctx, fromSnapshot(before), observed, claimed.locked, claimed.held)
+			next, result, witness, err := domain.ExecuteToolImpactWithRouteWitness(ctx, fromSnapshot(before), observed, claimed.locked, claimed.held, a.view.RouteWitness())
 			if err != nil {
 				return storage.Snapshot{}, nil, err
 			}
@@ -675,6 +676,7 @@ func (s *Service) commitDueAction(ctx context.Context, l MovementLease, i domain
 				return storage.Snapshot{}, nil, err
 			}
 			candidate = withFarm(before, next)
+			routeWitness = witness
 			return candidate, body, nil
 		})
 	if err != nil {
@@ -697,7 +699,7 @@ func (s *Service) commitDueAction(ctx context.Context, l MovementLease, i domain
 		// The durable UTC policy is committed with the receipt and survives
 		// restart; this monotonic deadline is at least as conservative.
 		a.recoveryUntil = s.cadence.now().Add(i.Recovery())
-		e.publish(candidate, rec.Revision)
+		e.publishWithRouteWitness(candidate, rec.Revision, routeWitness)
 	} else {
 		s.reconcileReceipt(e, l.owner, &rec)
 	}

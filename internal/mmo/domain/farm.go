@@ -91,7 +91,15 @@ func NewFarm(ctx context.Context, observed time.Time) (Farm, error) {
 
 // Decode is only for a trusted repository read. The player must never be able
 // to replace this snapshot. Validate both persisted schema and UTC cursor.
-func Decode(f Farm) (*r.State, error) {
+func Decode(f Farm) (*r.State, error) { return decode(f, nil, false) }
+
+// DecodeWithRouteWitness accepts only an opaque River validation hint.
+// Full schema, cursor, JSON, gameplay and load normalization checks remain.
+func DecodeWithRouteWitness(f Farm, w *r.RouteValidationWitness) (*r.State, error) {
+	return decode(f, w, true)
+}
+
+func decode(f Farm, w *r.RouteValidationWitness, memo bool) (*r.State, error) {
 	if f.SchemaVersion != SchemaVersion || len(f.Data) == 0 || len(f.Data) > MaxSnapshotBytes || f.LastSimulatedAt.IsZero() {
 		return nil, ErrSnapshot
 	}
@@ -106,7 +114,13 @@ func Decode(f Farm) (*r.State, error) {
 		!f.LastSimulatedAt.Equal(time.Unix(s.Realtime.AppliedUnix, 0).UTC()) {
 		return nil, fmt.Errorf("%w: version/cursor", ErrSnapshot)
 	}
-	if err := s.ValidateLoaded(); err != nil {
+	var err error
+	if memo {
+		err = s.ValidateLoadedWithRouteWitness(w)
+	} else {
+		err = s.ValidateLoaded()
+	}
+	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrSnapshot, err)
 	}
 	return &s, nil
